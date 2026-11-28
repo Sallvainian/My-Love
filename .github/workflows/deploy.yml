@@ -22,6 +22,8 @@ on:
       - 'eslint.config.js'
       - '_bmad-output/**'
       - '.bmad-loop/**'
+      # The installed-skills list the daily update commits; it never reaches the site.
+      - 'skills-lock.json'
       # The native shell's own project: it ships through Xcode, never the site.
       - 'ios/**'
       - 'capacitor.config.ts'
