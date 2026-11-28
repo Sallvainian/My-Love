@@ -4611,3 +4611,12 @@ reason: Each reload in the live check aborts requests still in flight, so the de
 status: done 2026-11-28
 resolution: daily-question-live.spec.ts watches both pages for the announce and load-failure lines and fails on any not logged during its own navigation, and waits for each nudge's announce before the reload that follows it; proved in local mode by probes that made the nudge announce (prompt and button) throw: each run failed at the new check, and the normal run passes.
 decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+
+### DW-571: Four specs still keep their own copies of the love-notes join log, the upload route and the picture fixture
+
+origin: bmad-build review 2026-11-28, bug-a-picture-only-love-note-never-sends
+source_spec: `backlog/bug-a-picture-only-love-note-never-sends-plan.md`
+location: tests/e2e/notes/love-notes-realtime.spec.ts:49, tests/e2e/partner/partner-connect.spec.ts:53, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:76, tests/e2e/offline/needs-a-connection.spec.ts:67-71,401,438-441
+severity: low
+reason: The picture-only bug's review moved NOTES_SUBSCRIBED_LOG into tests/support/helpers/request-tracker.ts and UPLOAD_FUNCTION, the PNG fixture and attachPicture into tests/support/helpers/love-notes.ts for its new spec, but the older specs keep their own copies (the DW-313 pattern); each copy can drift from the shared one.
+status: open

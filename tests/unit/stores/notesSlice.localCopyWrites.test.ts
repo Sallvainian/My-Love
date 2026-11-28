@@ -42,8 +42,17 @@ vi.mock('../../../src/services/localCopy', () => ({
 
 import 'fake-indexeddb/auto';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
-import { NoteRefusedOfflineError } from '../../../src/stores/slices/notesSlice';
-import { CHECK_VIOLATION_CODE } from '../../support/sqlstate';
+import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
+import {
+  NOTE_REFUSED_MESSAGE,
+  NoteRefusedError,
+  NoteRefusedOfflineError,
+} from '../../../src/stores/slices/notesSlice';
+import {
+  CHECK_VIOLATION_CODE,
+  CONNECTION_FAILURE,
+  INSUFFICIENT_PRIVILEGE,
+} from '../../support/sqlstate';
 import {
   USER_A,
   PARTNER,
@@ -174,6 +183,119 @@ describe('notesSlice love-notes local copy', () => {
       expect(saved).toHaveLength(1);
       expect(saved[0].image_url).toBe(`${USER_A}/uploaded.jpg`);
       expect(serialized(saved)).not.toContain('blob:');
+    });
+
+    describe('a picture with no text (bug ticket 3)', () => {
+      const picture = () => new File(['x'], 'p.jpg', { type: 'image/jpeg' });
+
+      beforeEach(() => {
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+        vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+      });
+
+      it("is sent with content '' and confirmed", async () => {
+        const store = createTestStore();
+
+        await expect(store.getState().sendNote('', picture())).resolves.toBeUndefined();
+
+        expect(server.rows).toHaveLength(1);
+        expect(server.rows[0]).toMatchObject({ content: '', image_url: `${USER_A}/uploaded.jpg` });
+        expect(store.getState().notes).toHaveLength(1);
+        expect(store.getState().notes[0]).toMatchObject({
+          id: 'server-1',
+          content: '',
+          image_url: `${USER_A}/uploaded.jpg`,
+          sending: false,
+          error: false,
+        });
+        expect(store.getState().notesError).toBeNull();
+      });
+
+      it("survives the saved-copy round trip with its content ''", async () => {
+        await createTestStore().getState().sendNote('', picture());
+        expect(savedIds()).toEqual(['server-1']);
+
+        // A later start whose page read fails shows the saved thread.
+        server.readError = { message: 'network error' };
+        const reopened = createTestStore();
+        await reopened.getState().fetchNotes();
+
+        expect(reopened.getState().notes).toHaveLength(1);
+        expect(reopened.getState().notes[0]).toMatchObject({
+          id: 'server-1',
+          content: '',
+          image_url: `${USER_A}/uploaded.jpg`,
+        });
+      });
+
+      it('a database refusal takes the note out, shows the reason and rejects with NoteRefusedError', async () => {
+        server.rows = [row('1')];
+        const store = createTestStore();
+        await store.getState().fetchNotes();
+        server.insertError = REJECTED;
+
+        await expect(store.getState().sendNote('', picture())).rejects.toBeInstanceOf(
+          NoteRefusedError
+        );
+
+        // Nothing left in the thread to Retry; the banner owns the message.
+        expect(stateIds(store)).toEqual(['1']);
+        expect(store.getState().notesError).toBe(NOTE_REFUSED_MESSAGE);
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+        // Nothing references the uploaded object, so it is removed.
+        expect(deleteLoveNoteImage).toHaveBeenCalledWith(`${USER_A}/uploaded.jpg`);
+        expect(savedIds()).toEqual(['1']);
+      });
+
+      it('a refusal other than CHECK leaves its banner only until a later send lands', async () => {
+        const store = createTestStore();
+        server.insertError = {
+          code: INSUFFICIENT_PRIVILEGE,
+          message: 'new row violates row-level security policy',
+          details: '',
+          hint: '',
+        };
+        await expect(store.getState().sendNote('', picture())).rejects.toBeInstanceOf(
+          NoteRefusedError
+        );
+        // The plain sentence, never the shared map's "Permission denied" wording.
+        expect(store.getState().notesError).toBe(NOTE_REFUSED_MESSAGE);
+
+        server.insertError = null;
+        await expect(store.getState().sendNote('', picture())).resolves.toBeUndefined();
+
+        expect(stateIds(store)).toEqual(['server-1']);
+        expect(store.getState().notesError).toBeNull();
+      });
+
+      it('a transient failure keeps a failed note with its picture for Retry and resolves', async () => {
+        const store = createTestStore();
+        server.insertError = {
+          code: CONNECTION_FAILURE,
+          message: 'connection failure',
+          details: '',
+          hint: '',
+        };
+
+        await expect(store.getState().sendNote('', picture())).resolves.toBeUndefined();
+
+        expect(store.getState().notes).toHaveLength(1);
+        expect(store.getState().notes[0]).toMatchObject({
+          content: '',
+          error: true,
+          sending: false,
+          imageBlob: expect.any(Blob),
+        });
+        expect(store.getState().notesError).toBeNull();
+
+        // Retry resends under the same key and lands.
+        const tempId = store.getState().notes[0].tempId!;
+        server.insertError = null;
+        await store.getState().retryFailedMessage(tempId);
+        expect(server.rows).toHaveLength(1);
+        expect(server.rows[0].idempotency_key).toBe(tempId);
+        expect(stateIds(store)).toEqual(['server-1']);
+      });
     });
 
     it('a failed send is not saved; the copy holds confirmed rows only', async () => {
