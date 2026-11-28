@@ -126,7 +126,7 @@ test.describe('Love note push trigger', () => {
       .insert({
         from_user_id: userId,
         to_user_id: partnerId,
-        content: ' ',
+        content: '',
         image_url: `${userId}/${randomUUID()}.jpg`,
         idempotency_key: noteKey,
       })

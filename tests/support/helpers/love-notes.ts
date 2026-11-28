@@ -1,5 +1,6 @@
 /**
- * Love-note test helpers — teardown for the notes a spec sends.
+ * Love-note test helpers — teardown for the notes a spec sends, and the
+ * picture a spec attaches in the composer.
  *
  * Import by this deep path: `tests/support/helpers` has no barrel.
  *
@@ -9,10 +10,29 @@
  * so a content collision or a mis-resolved identity deletes nothing of another
  * worker's — the same shape as the teardown in `love-notes-realtime.spec.ts`.
  */
+import type { Page } from '@playwright/test';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { TypedSupabaseClient } from '../factories';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
+
+/** The upload Edge Function a note's picture goes to, as a `page.route` glob. */
+export const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
+
+/** A 2x2 opaque PNG: valid for the upload validators and decodable. */
+export const PNG_BYTES = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP479AARAwQCgAy7gb9EreIQQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+/** That PNG as a file for `setInputFiles`. */
+export const PNG_FILE = { name: 'picture.png', mimeType: 'image/png', buffer: PNG_BYTES };
+
+/** Attach the PNG in the composer and wait for its preview. */
+export async function attachPicture(page: Page): Promise<void> {
+  await page.getByTestId('message-input-file').setInputFiles(PNG_FILE);
+  await expect(page.getByAltText('Selected image preview')).toBeVisible();
+}
 
 /**
  * Delete the `love_notes` rows with exactly this content sent by either half of
@@ -64,3 +84,10 @@ export async function deleteSentNote(
     expect.soft(error, 'Teardown must delete the note this test sent').toBeUndefined();
   }
 }
+
+/**
+ * The Love Notes banner for a note the database refused
+ * (`NOTE_REFUSED_MESSAGE` in `src/stores/slices/notesSlice.ts`), spelled out
+ * here so a spec does not load the slice.
+ */
+export const NOTE_REFUSED_BANNER = "Something went wrong and this note couldn't be sent.";

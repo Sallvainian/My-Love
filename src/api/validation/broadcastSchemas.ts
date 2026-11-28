@@ -145,16 +145,22 @@ export const LoveNoteBroadcastSchema = z.object({
   id: UUIDSchema,
   from_user_id: UUIDSchema,
   to_user_id: UUIDSchema,
-  // Bounded to the DB's own range. `love_notes_content_check` is
-  // `char_length(content) between 1 and 1000`, so anything outside it cannot be
-  // a real row and has no business reaching the chat.
-  content: z.string().min(1).max(1000),
+  // Bounded to the DB's own range, with the refine below. `love_notes_content_check`
+  // is `char_length(content) <= 1000` and text or a picture
+  // (20261128120000_love_notes_text_or_picture.sql), so anything outside it
+  // cannot be a real row and has no business reaching the chat.
+  content: z.string().max(1000),
   created_at: TimestampSchema,
   image_url: z.string().nullable().optional(),
   idempotency_key: z.string().nullable().optional(),
   // Optional: a client from before the column existed sends no such key.
   written_at: TimestampSchema.nullable().optional(),
-});
+}).refine(
+  // Text, a picture, or both: a picture-only note carries `content ''`, and a
+  // note with neither (an empty `image_url` is no picture) cannot be a row.
+  (note) => note.content.length >= 1 || (note.image_url?.length ?? 0) >= 1,
+  { message: 'A love note needs text or a picture' }
+);
 
 /**
  * Mood wire schema: the validated mood row, minus `updated_at`.

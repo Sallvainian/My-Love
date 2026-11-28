@@ -8,14 +8,15 @@ import {
   CHECK_ERROR_LEAK_FRAGMENTS,
   createCheckErrorPathData,
 } from '../../support/factories/check-error-path-data';
+import { NOTE_REFUSED_BANNER } from '../../support/helpers/love-notes';
 
 test.describe('DW-38 CHECK error presentation', () => {
   test(
-    '[P1] DW38-E2E-001 note send and retry show CHECK text, then successful retry clears it',
+    '[P1] DW38-E2E-001 note send and retry show the plain refusal, then successful retry clears it',
     { annotation: [{ type: 'skipNetworkMonitoring' }] },
     async ({ page, authToken, interceptNetworkCall, recurse }) => {
       expect(authToken).not.toBe('');
-      const { friendlyCheck, checkError, noteId, createdAt, content } = createCheckErrorPathData();
+      const { checkError, noteId, createdAt, content } = createCheckErrorPathData();
       const load = interceptNetworkCall({
         method: 'GET',
         url: '**/rest/v1/love_notes_visible**',
@@ -37,14 +38,14 @@ test.describe('DW-38 CHECK error presentation', () => {
       expect(payload.idempotency_key).toEqual(expect.any(String));
       await recurse(
         () => page.evaluate(() => window.__APP_STORE__?.getState().notesError),
-        (error) => error === friendlyCheck,
+        (error) => error === NOTE_REFUSED_BANNER,
         { timeout: 10000 }
       );
       const bubble = page.getByTestId('love-note-message').filter({ hasText: content });
       await expect(bubble).toHaveCount(1);
       const errorBanner = page.getByTestId('notes-error-banner');
       await expect(errorBanner).toBeVisible();
-      await expect(errorBanner).toHaveText(friendlyCheck);
+      await expect(errorBanner).toHaveText(NOTE_REFUSED_BANNER);
       await expect(page.getByRole('main')).not.toContainText(checkError.message);
 
       await log.step('Retry receives the same CHECK and keeps the retry action');
@@ -67,7 +68,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       );
       await expect(bubble.getByRole('button', { name: 'Retry sending message' })).toBeVisible();
       await expect(errorBanner).toBeVisible();
-      await expect(errorBanner).toHaveText(friendlyCheck);
+      await expect(errorBanner).toHaveText(NOTE_REFUSED_BANNER);
 
       await log.step('Successful retry replaces the optimistic row and dismisses the CHECK banner');
       // maybeSingle on POST accepts the one-row representation array from PostgREST.
@@ -97,7 +98,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       await expect(bubble).toBeVisible();
       await expect(bubble.getByRole('button', { name: 'Retry sending message' })).toHaveCount(0);
       await expect(errorBanner).toHaveCount(0);
-      await expect(page.getByRole('main')).not.toContainText(friendlyCheck);
+      await expect(page.getByRole('main')).not.toContainText(NOTE_REFUSED_BANNER);
     }
   );
 

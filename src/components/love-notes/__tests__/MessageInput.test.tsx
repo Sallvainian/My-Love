@@ -12,7 +12,11 @@ import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoteRefusedOfflineError } from '../../../stores/slices/notesSlice';
+import {
+  NOTE_REFUSED_MESSAGE,
+  NoteRefusedError,
+  NoteRefusedOfflineError,
+} from '../../../stores/slices/notesSlice';
 import { MessageInput } from '../MessageInput';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
@@ -357,6 +361,27 @@ describe('MessageInput', () => {
       });
     });
 
+    it('sends a picture whose caption is only spaces as a picture with no text', async () => {
+      const { imageCompressionService } = await import('../../../services/imageCompressionService');
+      vi.mocked(imageCompressionService.validateImageFile).mockReturnValue({ valid: true });
+
+      const user = userEvent.setup();
+      render(<MessageInput />);
+
+      const mockFile = jpegFile();
+      await user.upload(screen.getByTestId('message-input-file') as HTMLInputElement, mockFile);
+      await waitFor(() => {
+        expect(screen.getByAltText('Selected image preview')).toBeInTheDocument();
+      });
+      await user.type(screen.getByRole('textbox'), '   ');
+
+      await user.click(screen.getByRole('button', { name: /send message/i }));
+
+      await waitFor(() => {
+        expect(mockSendNote).toHaveBeenCalledWith('', mockFile);
+      });
+    });
+
     it('sends the caption together with the selected picture', async () => {
       const { imageCompressionService } = await import('../../../services/imageCompressionService');
       vi.mocked(imageCompressionService.validateImageFile).mockReturnValue({ valid: true });
@@ -502,6 +527,35 @@ describe('MessageInput', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent(/^Failed to send\. Try again\.$/);
       expect(screen.getByRole('textbox')).toHaveValue('Hello');
+    });
+  });
+
+  describe('A picture note the database refused (bug ticket 3)', () => {
+    it('keeps the text and picture, buzzes the error haptic and shows no message of its own', async () => {
+      const { imageCompressionService } = await import('../../../services/imageCompressionService');
+      vi.mocked(imageCompressionService.validateImageFile).mockReturnValue({ valid: true });
+      // The slice has already taken the note out and put the reason in the banner.
+      mockSendNote.mockRejectedValueOnce(
+        new NoteRefusedError(NOTE_REFUSED_MESSAGE)
+      );
+      const user = userEvent.setup();
+      render(<MessageInput />);
+
+      await user.upload(screen.getByTestId('message-input-file') as HTMLInputElement, jpegFile());
+      await user.type(screen.getByRole('textbox'), 'Look!');
+      await waitFor(() => {
+        expect(screen.getByAltText('Selected image preview')).toBeInTheDocument();
+      });
+      await user.click(screen.getByRole('button', { name: /send message/i }));
+
+      await waitFor(() => expect(mockVibrate).toHaveBeenCalledWith(ERROR_HAPTIC, 'error'));
+      // The composer unlocks only once the refusal has been handled, so the
+      // absences below cannot run early.
+      await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled());
+      expect(mockVibrate).not.toHaveBeenCalledWith(50, 'success');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox')).toHaveValue('Look!');
+      expect(screen.getByAltText('Selected image preview')).toBeInTheDocument();
     });
   });
 

@@ -14,6 +14,7 @@ import { getPartnerId, lookupPartnerId } from '../../../src/api/supabaseClient';
 import { readLocalCopy, writeLocalCopy } from '../../../src/services/localCopy';
 import { enqueueNote, listQueuedNotes, removeQueuedNote } from '../../../src/services/noteQueue';
 import {
+  NOTE_REFUSED_MESSAGE,
   IMAGE_NOTE_NEEDS_CONNECTION,
   LOVE_NOTES_COPY_KIND,
   NoteRefusedOfflineError,
@@ -89,7 +90,7 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
   },
 }));
 
-const FRIENDLY_CHECK = 'Some values are not allowed - check length and format limits';
+const FRIENDLY_CHECK = NOTE_REFUSED_MESSAGE;
 
 /** Wait for every copy write started so far, so a read-back sees them all. */
 const copyWritesSettled = () => Promise.allSettled(copyWrites);
@@ -550,7 +551,8 @@ describe('notesSlice offline send queue', () => {
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
       vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
       uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/pic.jpg`, compressedSize: 3 });
-      server.outcomes = [{ reject: CHECK_VIOLATION_CODE }];
+      // Failed on the way: a refusal would hand the note back to the composer.
+      server.outcomes = ['network'];
       await store.getState().sendNote('pic', new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
       const note = store.getState().notes[0];
       expect(note).toMatchObject({ error: true });
