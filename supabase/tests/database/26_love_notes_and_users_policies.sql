@@ -3,7 +3,8 @@
 --
 -- Replaces the scripture-only policies_are coverage that lived in
 -- 02_rls_policies.sql. Names are the local set after `supabase db reset`
--- with 20260916000000 applied:
+-- with 20260916000000 applied (20261128130000 replaced the INSERT policy with
+-- love_notes_sender_to_partner_insert):
 --
 --   select policyname from pg_policies
 --    where tablename in ('love_notes','users')
@@ -23,8 +24,8 @@ select policies_are(
   'public',
   'love_notes',
   array[
-    'Users can insert their own messages',
-    'Users can view their own messages'
+    'Users can view their own messages',
+    'love_notes_sender_to_partner_insert'
   ],
   'LN-DB-POL: love_notes carries exactly the two expected policies'
 );
