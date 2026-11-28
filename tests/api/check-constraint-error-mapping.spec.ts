@@ -154,7 +154,9 @@ test.describe('CHECK-constraint rejections over the wire', () => {
    *
    *   events (3), moods (3), interactions (1) — original adopters
    *   photos (2)            — `src/services/photoService.ts:396-397`
-   *   love_notes (2)        — `src/stores/slices/notesSlice.ts:519-520`
+   *   love_notes (1)        — `src/stores/slices/notesSlice.ts`; its
+   *                           `different_users` CHECK is unreachable over the
+   *                           API since 20261128130000 (see below)
    *   partner_requests (2)  — `src/api/partnerService.ts:208-210`
    *                           (accept/decline around :317 and :345)
    *
@@ -165,11 +167,14 @@ test.describe('CHECK-constraint rejections over the wire', () => {
    * not listed here; `events_icon_check` is the "commits no row" probe below.
    *
    * INSERT RLS (live `pg_policies`) is `auth.uid()` = owner/sender, so a
-   * self-row still reaches CHECK: `different_users` and `no_self_requests`
-   * fire with `to_user_id = from_user_id`. Content/status CHECKs send to the
+   * self-row still reaches CHECK: `no_self_requests` fires with
+   * `to_user_id = from_user_id`. love_notes' `different_users` no longer can:
+   * its INSERT policy requires the current partner
+   * (`20261128130000_love_notes_partner_only_insert.sql`), so a self-note is
+   * refused by RLS first (pgTAP 53_love_notes_partner_only.sql). Content/status CHECKs send to the
    * already-paired partner so the self-row CHECK does not fire first.
-   * Interactions still need `resolveOwnPair` because their INSERT policy
-   * requires the current partner (`20260912020000`).
+   * Interactions and love notes need `resolveOwnPair` because their INSERT
+   * policies require the current partner (`20260912020000`, `20261128130000`).
    */
   const REJECTIONS = [
     {
@@ -228,14 +233,6 @@ test.describe('CHECK-constraint rejections over the wire', () => {
         createCheckWritePayload('love_notes', userId, partnerId, {
           content: OVER_LONG_NOTE_CONTENT,
         }),
-    },
-    {
-      table: 'love_notes',
-      constraint: 'different_users',
-      context: 'NotesSlice.sendNote',
-      priority: 'P1',
-      body: (userId: string, partnerId: string) =>
-        createCheckWritePayload('love_notes', userId, partnerId, { to_user_id: userId }),
     },
     {
       table: 'partner_requests',
