@@ -1,0 +1,48 @@
+# Epic 9, Reply in Love Notes: every planned story in build order.
+# One lane (owner, 2026-11-28): story 2 reuses story 1's question box, and
+# story 3 changes the same note bubble as story 2. No story removes code
+# another rewrites (epic 11 retrospective, action 4). Story 1 pins the epic's
+# four waits: 6.12 (the reveal card and its stored question), 7.5 (the card's
+# +1), and 8.11 and 11.3 (the two epics whose migrations and types come before
+# this epic's; story 1's migration is dated after
+# 20261128000000_drop_hosted_leftovers.sql).
+
+[[entry]]
+id = 1
+type = "story"
+title = "A text reply sent from the reveal shows with its question in both partners' Love Notes"
+description = "Reply in Love Notes on the reveal opens Love Notes with the day's question and both picks attached, and the sent text reply shows that question box in both partners' threads, live, after a reload and offline, keeping its question when it was written offline. Story 2 adds picture replies and story 3 makes the box tappable."
+verify = "pgTAP proves a note naming another couple's day is refused while a note with no day still inserts, love_notes_visible returns the day column, and couple_day_in_pair is in FN-GRANT-008; Playwright with two signed-in partners shows Reply on the reveal, the reply bar with the question and both picks, X leaving an ordinary note, and a sent text reply showing the box, with both picks named from each reader's side, in the sender's thread and live in the partner's, both after a reload, and the boxes still shown offline after a load; a reply written offline arrives with its box after reconnect, and a unit test proves a refused queued reply is marked failed and keeps its day on Retry."
+covers = ["R1", "R2", "R3"]
+after = ["6.12", "7.5", "8.11", "11.3"]
+hitl = false
+risk = "medium"
+references = ["architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-14, AD-15, AD-16)", "design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh, screens 4 · Both answered: reveal, 11 · Love Notes: replying to the question, 12 · Love Notes: reply sent"]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A picture reply shows with its question in both partners' Love Notes"
+description = "While the reply bar shows, the photo button sends a picture reply that carries the day's question, and it shows story 1's question box in both partners' threads; like any picture note it needs a connection."
+verify = "Playwright with two signed-in partners and the upload answered by page.route on /functions/v1/upload-love-note-image (the chromium project runs no edge runtime), the fake also storing the file through the admin client so the picture still shows after a reload: a picture reply shows the box with the question and both picks in the sender's thread and live in the partner's, both after a reload; offline, the picture reply is refused with the standard offline message and the reply bar stays; a failed picture reply keeps its box on Retry; a picture reply with no text sends and shows its box."
+covers = ["R4"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh, screens 11 · Love Notes: replying to the question, 12 · Love Notes: reply sent"]
+notes = ["Starts only after backlog bug 3, _bmad-output/backlog/bug-a-picture-only-love-note-never-sends.md, is done (owner, 2026-11-28); tickets.py cannot pin an after on a backlog ticket."]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Tapping a reply's question opens that day's reveal"
+description = "Tapping the question box on a reply opens Daily when its day is today's, and otherwise the Past questions page scrolled to that day's row, loading older days until it is reached. It builds on story 1's question box and epic 7's Past questions page (7.8)."
+verify = "Playwright: tapping the box on a reply to today's question opens Daily showing that day's reveal; tapping the box on replies to earlier days, seeded with seedPairDays (tests/support/factories/daily-question.ts), as partner-history.spec.ts seeds 35 days, and love_notes rows naming those days, opens the Past questions page at /partner/history with that day's row on screen, for a day inside the first 30 loaded and for one older than them; offline, a day missing from the saved history opens the page at its top."
+covers = ["R5"]
+after = [2, "7.8"]
+hitl = false
+risk = "low"
+references = ["design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh, screen 12 · Love Notes: reply sent"]
+refine = true
