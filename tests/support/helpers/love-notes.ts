@@ -84,3 +84,10 @@ export async function deleteSentNote(
     expect.soft(error, 'Teardown must delete the note this test sent').toBeUndefined();
   }
 }
+
+/**
+ * The Love Notes banner for a note the database refused
+ * (`NOTE_REFUSED_MESSAGE` in `src/stores/slices/notesSlice.ts`), spelled out
+ * here so a spec does not load the slice.
+ */
+export const NOTE_REFUSED_BANNER = "Something went wrong and this note couldn't be sent.";

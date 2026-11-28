@@ -76,7 +76,7 @@
  *   queued notes stay, and send when that account signs back in.
  */
 
-import { CHECK_CONSTRAINT_MESSAGE, handleSupabaseError, isPostgrestError } from '../../api/errorHandlers';
+import { isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { getPartnerId, lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
@@ -139,6 +139,14 @@ const NOTES_LOAD_NEEDS_CONNECTION = offlineMessage('Love notes', 'load');
 
 /** The refusal for a text note that has no loaded partner while offline. */
 const NOTES_SEND_NEEDS_CONNECTION = offlineMessage('Love notes', 'send');
+
+/**
+ * The banner for a note the database refused. Every refusal the app can meet
+ * here (the text rule, a partner account that no longer exists, a refused
+ * permission) gets this one plain sentence rather than the shared
+ * `handleSupabaseError` wording, which names database internals.
+ */
+export const NOTE_REFUSED_MESSAGE = "Something went wrong and this note couldn't be sent.";
 
 /** The refusal for removing a note while the device is offline. */
 const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
@@ -454,15 +462,6 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     get().userId === userId && get().authSessionVersion === authSessionVersion;
 
   /**
-   * The reason the last refused picture note put in `notesError`. Any refusal
-   * code sets one (not only CHECK), so a later confirmed send or resend clears
-   * the banner when it still shows either.
-   */
-  let pictureRefusalReason: string | null = null;
-  const showsRefusal = (message: string | null) =>
-    message === CHECK_CONSTRAINT_MESSAGE || (message !== null && message === pictureRefusalReason);
-
-  /**
    * After a server answer or confirmed change for `userId` in
    * `authSessionVersion` has been set into state: mark the session fresh and
    * save the thread's confirmed rows as the copy, under the captured `userId`.
@@ -670,7 +669,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Only a note the thread showed goes into the copy: a drain before
           // the thread is loaded must not write [] over the saved copy.
           const wasShown = get().notes.some((note) => note.tempId === next.id);
-          if (!raisedCheckBanner && get().notesError === CHECK_CONSTRAINT_MESSAGE) {
+          if (!raisedCheckBanner && get().notesError === NOTE_REFUSED_MESSAGE) {
             set({ notesError: null });
           }
           set((state) => ({ notes: confirmOptimisticNote(state.notes, next.id, data) }));
@@ -700,7 +699,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
         if (!owns()) return 'stale';
         if (isPostgrestError(error) && error.code === '23514') {
-          set({ notesError: handleSupabaseError(error).message });
+          set({ notesError: NOTE_REFUSED_MESSAGE });
           raisedCheckBanner = true;
         }
         patchNote(next.id, { sending: false, error: true });
@@ -1401,17 +1400,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           // The database refused this row for good, so a Retry would only be
           // refused again: the note leaves the thread and goes back to the
-          // composer, which keeps its text and picture, with the reason in the
+          // composer, which keeps its text and picture, with the refusal in the
           // banner.
           if (isPostgrestError(error) && isServerRejection(error)) {
             URL.revokeObjectURL(imagePreviewUrl);
-            const reason = handleSupabaseError(error).message;
-            pictureRefusalReason = reason;
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
-              notesError: reason,
+              notesError: NOTE_REFUSED_MESSAGE,
             }));
-            throw new NoteRefusedError(reason);
+            throw new NoteRefusedError(NOTE_REFUSED_MESSAGE);
           }
 
           // Anything else, such as a dropped connection, may land next time:
@@ -1437,7 +1434,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // session check guards only the store write; the broadcast below still
         // goes out, because the partner is owed a note the database now holds.
         if (ownsRequest()) {
-          if (showsRefusal(get().notesError)) {
+          if (get().notesError === NOTE_REFUSED_MESSAGE) {
             set({ notesError: null });
           }
 
@@ -1626,7 +1623,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           await discardUnreferencedImage(storagePath, userId, tempId);
           if (!ownsRequest()) return;
           if (isPostgrestError(error) && error.code === '23514') {
-            set({ notesError: handleSupabaseError(error).message });
+            set({ notesError: NOTE_REFUSED_MESSAGE });
           }
 
           // Mark as failed again
@@ -1667,7 +1664,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // The note is committed whatever happened to the session meanwhile:
         // the session check guards only the store write, as in sendNote.
         if (ownsRequest()) {
-          if (showsRefusal(get().notesError)) {
+          if (get().notesError === NOTE_REFUSED_MESSAGE) {
             set({ notesError: null });
           }
 

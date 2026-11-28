@@ -12,7 +12,11 @@ import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoteRefusedError, NoteRefusedOfflineError } from '../../../stores/slices/notesSlice';
+import {
+  NOTE_REFUSED_MESSAGE,
+  NoteRefusedError,
+  NoteRefusedOfflineError,
+} from '../../../stores/slices/notesSlice';
 import { MessageInput } from '../MessageInput';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
@@ -532,7 +536,7 @@ describe('MessageInput', () => {
       vi.mocked(imageCompressionService.validateImageFile).mockReturnValue({ valid: true });
       // The slice has already taken the note out and put the reason in the banner.
       mockSendNote.mockRejectedValueOnce(
-        new NoteRefusedError('Some values are not allowed - check length and format limits')
+        new NoteRefusedError(NOTE_REFUSED_MESSAGE)
       );
       const user = userEvent.setup();
       render(<MessageInput />);

@@ -44,6 +44,7 @@ import 'fake-indexeddb/auto';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
 import {
+  NOTE_REFUSED_MESSAGE,
   NoteRefusedError,
   NoteRefusedOfflineError,
 } from '../../../src/stores/slices/notesSlice';
@@ -239,9 +240,7 @@ describe('notesSlice love-notes local copy', () => {
 
         // Nothing left in the thread to Retry; the banner owns the message.
         expect(stateIds(store)).toEqual(['1']);
-        expect(store.getState().notesError).toBe(
-          'Some values are not allowed - check length and format limits'
-        );
+        expect(store.getState().notesError).toBe(NOTE_REFUSED_MESSAGE);
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
         // Nothing references the uploaded object, so it is removed.
         expect(deleteLoveNoteImage).toHaveBeenCalledWith(`${USER_A}/uploaded.jpg`);
@@ -259,9 +258,8 @@ describe('notesSlice love-notes local copy', () => {
         await expect(store.getState().sendNote('', picture())).rejects.toBeInstanceOf(
           NoteRefusedError
         );
-        expect(store.getState().notesError).toBe(
-          'Permission denied - check Row Level Security policies'
-        );
+        // The plain sentence, never the shared map's "Permission denied" wording.
+        expect(store.getState().notesError).toBe(NOTE_REFUSED_MESSAGE);
 
         server.insertError = null;
         await expect(store.getState().sendNote('', picture())).resolves.toBeUndefined();

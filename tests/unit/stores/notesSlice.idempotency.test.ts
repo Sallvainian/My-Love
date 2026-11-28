@@ -174,6 +174,7 @@ import { deleteLoveNoteImage, uploadCompressedBlob } from '../../../src/services
 import { getPartnerId } from '../../../src/api/supabaseClient';
 import {
   createNotesSlice,
+  NOTE_REFUSED_MESSAGE,
   NoteRefusedError,
   type NotesSlice,
 } from '../../../src/stores/slices/notesSlice';
@@ -227,7 +228,7 @@ describe('notesSlice send idempotency', () => {
     await clearNoteQueue();
   });
 
-  const friendly = 'Some values are not allowed - check length and format limits';
+  const friendly = NOTE_REFUSED_MESSAGE;
   const checkError = { code: CHECK_VIOLATION_CODE, message: 'new row violates love_notes constraint', details: 'raw table', hint: '' };
 
   /** Sends a note with `image` whose row the server refuses with CHECK; resolves to the rejection. */

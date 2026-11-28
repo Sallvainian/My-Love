@@ -157,7 +157,8 @@ test.describe('CHECK-constraint rejections over the wire', () => {
    *
    *   events (3), moods (3), interactions (1) — original adopters
    *   photos (2)            — `src/services/photoService.ts:396-397`
-   *   love_notes (2)        — `src/stores/slices/notesSlice.ts:519-520`
+   *   love_notes (2)        — mapped here, though Love Notes shows its own
+   *                           `NOTE_REFUSED_MESSAGE` (`notesSlice.ts`) instead
    *   partner_requests (2)  — `src/api/partnerService.ts:208-210`
    *                           (accept/decline around :317 and :345)
    *

@@ -46,15 +46,15 @@ import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { resolveOwnPair } from '../../support/helpers/events';
-import { attachPicture, UPLOAD_FUNCTION } from '../../support/helpers/love-notes';
+import {
+  attachPicture,
+  NOTE_REFUSED_BANNER,
+  UPLOAD_FUNCTION,
+} from '../../support/helpers/love-notes';
 import { LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { NOTES_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
-import {
-  CHECK_VIOLATION_HTTP_STATUS,
-  CHECK_VIOLATION_MESSAGE,
-  checkViolation,
-} from '../../support/check-constraint-envelopes';
+import { CHECK_VIOLATION_HTTP_STATUS, checkViolation } from '../../support/check-constraint-envelopes';
 import type { TypedSupabaseClient } from '../../support/factories';
 
 const BUCKET = 'love-notes-images';
@@ -216,7 +216,7 @@ test.describe('A love note with only a picture', () => {
     await expect(sent.getByTestId('love-note-text')).toHaveCount(0);
     await expect(sent.getByTestId('love-note-image-uploading')).toHaveCount(0);
     expect(await page.evaluate(() => window.__APP_STORE__?.getState().notesError ?? null)).toBeNull();
-    await expect(notesBanner(page, CHECK_VIOLATION_MESSAGE)).toHaveCount(0);
+    await expect(notesBanner(page, NOTE_REFUSED_BANNER)).toHaveCount(0);
     await expect(page.getByRole('alert').filter({ hasText: 'Failed to send' })).toHaveCount(0);
 
     // AND: it reached the partner live, with no thread read in between.
@@ -276,7 +276,7 @@ test.describe('A love note with only a picture', () => {
       await page.getByLabel('Send message', { exact: true }).click();
 
       // The banner shows the reason; the composer shows no message of its own.
-      await expect(notesBanner(page, CHECK_VIOLATION_MESSAGE)).toBeVisible();
+      await expect(notesBanner(page, NOTE_REFUSED_BANNER)).toBeVisible();
       expect(refusedInserts).toBe(1);
       await expect(page.getByRole('alert').filter({ hasText: 'Failed to send. Try again.' })).toHaveCount(0);
       // The composer keeps the text and the picture; no bubble is left to Retry.
@@ -325,7 +325,7 @@ test.describe('A love note with only a picture', () => {
     const failed = noteBubble(page, text);
     await expect(failed.getByLabel('Retry sending message')).toBeVisible();
     await expect(composerInput(page)).toHaveValue('');
-    await expect(notesBanner(page, CHECK_VIOLATION_MESSAGE)).toHaveCount(0);
+    await expect(notesBanner(page, NOTE_REFUSED_BANNER)).toHaveCount(0);
     expect(await rowsAt(supabaseAdmin, path)).toEqual([]);
   });
 });
