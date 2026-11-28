@@ -150,11 +150,14 @@ const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
 class NoteNotAcceptedError extends Error {}
 
 /**
- * The note was refused up front because the device is offline. The slice has
- * already put the reason in `notesError`, so the composer keeps what was
- * typed and shows nothing of its own — one message per failure.
+ * The note was refused, and the slice has already put the reason in
+ * `notesError`, so the composer keeps what was typed (and the picture) and
+ * shows nothing of its own — one message per failure.
  */
-export class NoteRefusedOfflineError extends NoteNotAcceptedError {}
+export class NoteRefusedError extends NoteNotAcceptedError {}
+
+/** The note was refused up front because the device is offline. */
+export class NoteRefusedOfflineError extends NoteRefusedError {}
 
 /** What one drain pass ended on (see `drainOnce`). */
 type DrainPassOutcome = 'done' | 'transient' | 'stale';
@@ -449,6 +452,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     notesFreshFor?.userId === userId && notesFreshFor.authSessionVersion === authSessionVersion;
   const ownsSession = (userId: string, authSessionVersion: number) =>
     get().userId === userId && get().authSessionVersion === authSessionVersion;
+
+  /**
+   * The reason the last refused picture note put in `notesError`. Any refusal
+   * code sets one (not only CHECK), so a later confirmed send or resend clears
+   * the banner when it still shows either.
+   */
+  let pictureRefusalReason: string | null = null;
+  const showsRefusal = (message: string | null) =>
+    message === CHECK_CONSTRAINT_MESSAGE || (message !== null && message === pictureRefusalReason);
 
   /**
    * After a server answer or confirmed change for `userId` in
@@ -1386,11 +1398,24 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // been lost, in which case the stored note points at this very object.
           await discardUnreferencedImage(storagePath, userId, tempId);
           if (!ownsRequest()) return;
-          if (isPostgrestError(error) && error.code === '23514') {
-            set({ notesError: handleSupabaseError(error).message });
+
+          // The database refused this row for good, so a Retry would only be
+          // refused again: the note leaves the thread and goes back to the
+          // composer, which keeps its text and picture, with the reason in the
+          // banner.
+          if (isPostgrestError(error) && isServerRejection(error)) {
+            URL.revokeObjectURL(imagePreviewUrl);
+            const reason = handleSupabaseError(error).message;
+            pictureRefusalReason = reason;
+            set((state) => ({
+              notes: state.notes.filter((note) => note.tempId !== tempId),
+              notesError: reason,
+            }));
+            throw new NoteRefusedError(reason);
           }
 
-          // Mark message as failed (preserve imageBlob for retry)
+          // Anything else, such as a dropped connection, may land next time:
+          // mark the message as failed (preserve imageBlob for retry)
           set((state) => ({
             notes: state.notes.map((note) =>
               note.tempId === tempId
@@ -1412,7 +1437,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // session check guards only the store write; the broadcast below still
         // goes out, because the partner is owed a note the database now holds.
         if (ownsRequest()) {
-          if (get().notesError === CHECK_CONSTRAINT_MESSAGE) {
+          if (showsRefusal(get().notesError)) {
             set({ notesError: null });
           }
 
@@ -1451,8 +1476,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (errorMessage.includes('Rate limit')) {
           throw error;
         }
-        // Not accepted (a failed enqueue, an offline picture): the composer
-        // keeps the text and shows its own error.
+        // Not accepted (a failed enqueue, an offline picture, a picture note
+        // the database refused): the composer keeps the text.
         if (error instanceof NoteNotAcceptedError) {
           throw error;
         }
@@ -1642,7 +1667,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // The note is committed whatever happened to the session meanwhile:
         // the session check guards only the store write, as in sendNote.
         if (ownsRequest()) {
-          if (get().notesError === CHECK_CONSTRAINT_MESSAGE) {
+          if (showsRefusal(get().notesError)) {
             set({ notesError: null });
           }
 

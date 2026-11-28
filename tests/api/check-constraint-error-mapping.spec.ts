@@ -64,7 +64,10 @@ const OVER_LONG_NOTE = 'n'.repeat(501);
 /** `photos.caption` is `check (char_length(caption) <= 500)` (`photos_caption_check`). */
 const OVER_LONG_CAPTION = 'c'.repeat(501);
 
-/** `love_notes.content` is `check (char_length(content) <= 1000 AND char_length(content) >= 1)`. */
+/**
+ * `love_notes_content_check` is `char_length(content) <= 1000` and text or a
+ * picture (20261128120000), so 1001 characters are refused with or without one.
+ */
 const OVER_LONG_NOTE_CONTENT = 'x'.repeat(1001);
 
 /**

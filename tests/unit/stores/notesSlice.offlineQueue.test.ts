@@ -550,7 +550,8 @@ describe('notesSlice offline send queue', () => {
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
       vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
       uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/pic.jpg`, compressedSize: 3 });
-      server.outcomes = [{ reject: CHECK_VIOLATION_CODE }];
+      // Failed on the way: a refusal would hand the note back to the composer.
+      server.outcomes = ['network'];
       await store.getState().sendNote('pic', new File(['x'], 'p.jpg', { type: 'image/jpeg' }));
       const note = store.getState().notes[0];
       expect(note).toMatchObject({ error: true });

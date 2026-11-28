@@ -172,7 +172,11 @@ import 'fake-indexeddb/auto';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteLoveNoteImage, uploadCompressedBlob } from '../../../src/services/loveNoteImageService';
 import { getPartnerId } from '../../../src/api/supabaseClient';
-import { createNotesSlice, type NotesSlice } from '../../../src/stores/slices/notesSlice';
+import {
+  createNotesSlice,
+  NoteRefusedError,
+  type NotesSlice,
+} from '../../../src/stores/slices/notesSlice';
 
 const mockedGetPartnerId = vi.mocked(getPartnerId);
 const mockedUploadCompressedBlob = vi.mocked(uploadCompressedBlob);
@@ -226,52 +230,80 @@ describe('notesSlice send idempotency', () => {
   const friendly = 'Some values are not allowed - check length and format limits';
   const checkError = { code: CHECK_VIOLATION_CODE, message: 'new row violates love_notes constraint', details: 'raw table', hint: '' };
 
-  /** Sends a note with `image` whose row the server refuses with CHECK; returns the failed note. */
-  async function failCheckSend(
+  /** Sends a note with `image` whose row the server refuses with CHECK; resolves to the rejection. */
+  async function checkRefusedSend(
     store: ReturnType<typeof createTestStore>,
     image = new File(['abc'], 'image.jpg', { type: 'image/jpeg' })
   ) {
     mockedUploadCompressedBlob.mockResolvedValue({ storagePath: `${USER_ID}/image.jpg`, compressedSize: 3 });
     backend.failNextWrite = true;
     backend.writeError = checkError;
+    return store.getState().sendNote('hello', image).then(
+      () => null,
+      (error: unknown) => error
+    );
+  }
+
+  /**
+   * Sends a note with `image` whose insert fails with no SQLSTATE, as a dropped
+   * connection does; returns the failed note, which keeps Retry.
+   */
+  async function failTransientSend(
+    store: ReturnType<typeof createTestStore>,
+    image = new File(['abc'], 'image.jpg', { type: 'image/jpeg' })
+  ) {
+    mockedUploadCompressedBlob.mockResolvedValue({ storagePath: `${USER_ID}/image.jpg`, compressedSize: 3 });
+    backend.failNextWrite = true;
+    backend.writeError = null;
     await expect(store.getState().sendNote('hello', image)).resolves.toBeUndefined();
     return store.getState().notes[0];
   }
 
-  /** Clears the banner, then retries the failed note into another CHECK refusal. */
+  /** Clears the banner, then retries the failed note into a CHECK refusal. */
   async function failCheckRetry(store: ReturnType<typeof createTestStore>, failed: TestStore['notes'][number]) {
     store.setState({ notesError: null });
     backend.failNextWrite = true;
+    backend.writeError = checkError;
     await expect(store.getState().retryFailedMessage(failed.tempId!)).resolves.toBeUndefined();
   }
 
-  it('a CHECK failure on send marks the note failed, keeps its image and shows the friendly banner', async () => {
+  it('a CHECK failure on send takes the note out of the thread, shows the friendly banner and rejects', async () => {
     const store = createTestStore();
-    const file = new File(['abc'], 'image.jpg', { type: 'image/jpeg' });
-    const failed = await failCheckSend(store, file);
-    expect(failed.error).toBe(true);
-    // The compressImage mock hands back the File it was given.
-    expect(failed.imageBlob).toBe(file);
+    const refusal = await checkRefusedSend(store);
+    // The composer keeps the text and picture; nothing is left to Retry.
+    expect(refusal).toBeInstanceOf(NoteRefusedError);
+    expect(store.getState().notes).toEqual([]);
     expect(store.getState().notesError).toBe(friendly);
   });
 
   it('a CHECK failure on send deletes the uploaded image', async () => {
     const store = createTestStore();
-    await failCheckSend(store);
+    await checkRefusedSend(store);
     expect(mockedDeleteLoveNoteImage).toHaveBeenCalledWith(`${USER_ID}/image.jpg`);
   });
 
-  it('a CHECK failure on retry shows the banner again and keeps the same image blob', async () => {
+  it('a send that fails on the way keeps a failed note with its image and no banner', async () => {
     const store = createTestStore();
-    const failed = await failCheckSend(store);
+    const file = new File(['abc'], 'image.jpg', { type: 'image/jpeg' });
+    const failed = await failTransientSend(store, file);
+    expect(failed.error).toBe(true);
+    // The compressImage mock hands back the File it was given.
+    expect(failed.imageBlob).toBe(file);
+    expect(store.getState().notesError).toBeNull();
+  });
+
+  it('a CHECK failure on retry shows the banner and keeps the same image blob', async () => {
+    const store = createTestStore();
+    const failed = await failTransientSend(store);
     await failCheckRetry(store, failed);
     expect(store.getState().notesError).toBe(friendly);
+    expect(store.getState().notes[0].error).toBe(true);
     expect(store.getState().notes[0].imageBlob).toBe(failed.imageBlob);
   });
 
   it("a retry that lands clears the banner and stores one row under the note's tempId", async () => {
     const store = createTestStore();
-    const failed = await failCheckSend(store);
+    const failed = await failTransientSend(store);
     await failCheckRetry(store, failed);
     backend.writeError = null;
     await store.getState().retryFailedMessage(failed.tempId!);

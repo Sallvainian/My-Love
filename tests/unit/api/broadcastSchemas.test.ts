@@ -82,6 +82,12 @@ describe('parseLoveNoteBroadcast', () => {
     expect(parsed).toMatchObject({ image_url: 'love-notes/abc.jpg', idempotency_key: 'key-1' });
   });
 
+  it('keeps a picture-only note, whose content is empty', () => {
+    expect(
+      parseLoveNoteBroadcast(note({ content: '', image_url: 'love-notes/abc.jpg' }), identity)
+    ).toMatchObject({ id: NOTE_ID, content: '', image_url: 'love-notes/abc.jpg' });
+  });
+
   it('keeps written_at, and still accepts a note from a client that sends none', () => {
     const written = '2026-09-12T08:00:00.000000+00:00';
     expect(parseLoveNoteBroadcast(note({ written_at: written }), identity)).toMatchObject({
@@ -158,10 +164,16 @@ describe('parseLoveNoteBroadcast', () => {
     ['missing created_at', note({ created_at: undefined })],
     ['non-UUID id', note({ id: 'msg-1' })],
     ['unparseable created_at', note({ created_at: 'yesterday' })],
-    // love_notes_content_check is `char_length(content) between 1 and 1000`, so
-    // neither of these can be a real row.
-    ['empty content', note({ content: '' })],
+    // love_notes_content_check is `char_length(content) <= 1000` and text or a
+    // picture, so none of these can be a real row.
+    ['empty content and no picture', note({ content: '' })],
+    ['empty content and a null picture', note({ content: '', image_url: null })],
+    ['empty content and an empty picture path', note({ content: '', image_url: '' })],
     ['content past the 1000-char DB limit', note({ content: 'x'.repeat(1001) })],
+    [
+      'content past the 1000-char DB limit, with a picture',
+      note({ content: 'x'.repeat(1001), image_url: 'love-notes/abc.jpg' }),
+    ],
   ])('drops a malformed note (%s)', (_label, raw) => {
     expect(parseLoveNoteBroadcast(raw, identity)).toBeNull();
   });

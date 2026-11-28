@@ -15,6 +15,15 @@ import type { Page, Request } from '@playwright/test';
 export const MOOD_SUBSCRIBED_LOG = /\[MoodSyncService\] Broadcast subscription status:.*SUBSCRIBED/;
 
 /**
+ * `useRealtimeMessages` reporting a join of the love-notes topic
+ * (`logger.info`, unconditional). Playwright joins a console call's arguments
+ * with spaces, so the tag and the status land in one `msg.text()`. Arm
+ * `page.waitForEvent('console', { predicate })` on it before the navigation
+ * that logs it.
+ */
+export const NOTES_SUBSCRIBED_LOG = /\[useRealtimeMessages\].*SUBSCRIBED/;
+
+/**
  * Counts the requests of one method and path a page starts and settles, failed
  * ones too, so a spec can tell that none is in flight and that none started
  * later. A GET read of a REST table by default; pass `'POST'` for an RPC. The

@@ -33,9 +33,14 @@ Deno.test('a text note is titled with the sender and carries its text', () => {
 });
 
 Deno.test('a picture-only note says a picture was sent', () => {
-  const payload = buildLoveNotePayload({ content: ' ', image_url: 'abc/pic.jpg' }, 'Casey');
+  const payload = buildLoveNotePayload({ content: '', image_url: 'abc/pic.jpg' }, 'Casey');
   assertEquals(payload.aps.alert.body, PICTURE_ONLY_BODY);
   assertEquals(PICTURE_ONLY_BODY, 'Sent you a picture');
+});
+
+Deno.test('a picture whose text is only spaces says a picture was sent', () => {
+  const payload = buildLoveNotePayload({ content: ' ', image_url: 'abc/pic.jpg' }, 'Casey');
+  assertEquals(payload.aps.alert.body, PICTURE_ONLY_BODY);
 });
 
 Deno.test('a picture with a caption pushes the caption', () => {

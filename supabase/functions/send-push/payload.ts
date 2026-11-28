@@ -115,8 +115,8 @@ export function withKind(payload: ApnsPayload, kind: string): ApnsPayload {
 }
 
 /**
- * A picture-only note stores no caption. The column cannot be empty, so the
- * client's stand-in text counts as no text too.
+ * A picture-only note stores no caption: its `content` is `''`. Text that is
+ * only spaces counts as no text too.
  */
 function hasCaption(note: PushNote): boolean {
   return note.content.trim().length > 0;
