@@ -81,6 +81,7 @@ context: []
 - Step-03 matrix audit: added `MessageInput.test.tsx` "sends a picture whose caption is only spaces as a picture with no text" for the matrix's "(or only spaces)" row; 31/31 pass.
 
 - Red checks (orchestrator, 2026-11-28): with the old constraint restored in the local stack, the P0 spec fails at the composer (the refusal keeps the picture); with the baseline `notesSlice.ts`/`MessageInput.tsx` against the new constraint, P0 passes (an older app's picture-only send works once the migration ships) and the refusal spec fails (composer cleared). Constraint restored and confirmed afterwards.
+- Owner follow-up 2026-11-28: every Love Notes refusal banner (picture send, retry and the text-note drain's CHECK case) shows "Something went wrong and this note couldn't be sent." (`NOTE_REFUSED_MESSAGE`) instead of `handleSupabaseError` wording; the success paths clear that sentence, so the per-reason tracking is gone. The shared map and other features are unchanged. The planned DW-572 entry was dropped as resolved here.
 
 ## Plan Change Log
 
@@ -94,7 +95,7 @@ Pass 1 (quick): high 0, medium 3, low 3, false 1, maybe-false 0.
 | 2 | P0 "no banner" only rules out two texts | low | patch | Any other notesError passed; patched to assert store notesError null |
 | 3 | Hand-rolled thread-read counter duplicates `trackReads` | low | patch | `request-tracker.ts:27` is the same code; spec now uses it |
 | 4 | `NOTE_INSERT`, `SUBSCRIBED_LOG`, upload route, PNG fixture, `attachPicture` copied | low | patch + defer | `LOVE_NOTE_SEND` imported; the rest moved to `tests/support/helpers`; older specs' copies are DW-571 |
-| 5 | A non-CHECK refusal's banner is never cleared by a later success; developer wording | medium | patch + defer | Success cleared only `CHECK_CONSTRAINT_MESSAGE`; slice now clears the reason it set, unit test added; wording is DW-572 (owner decision) |
+| 5 | A non-CHECK refusal's banner is never cleared by a later success; developer wording | medium | patch + defer | Success cleared only `CHECK_CONSTRAINT_MESSAGE`; slice now clears the reason it set, unit test added; wording: owner chose (2026-11-28) one plain sentence, `NOTE_REFUSED_MESSAGE`, for every Love Notes refusal banner |
 | 6 | AC "baseline red" not recorded | medium | patch | Red checks run and recorded under Implementation Notes |
 | 7 | Older-app answers not in the change | false | — | The AC places them in the report, not the code; delivered in step 5 |
 

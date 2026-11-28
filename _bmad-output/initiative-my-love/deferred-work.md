@@ -4620,12 +4620,3 @@ location: tests/e2e/notes/love-notes-realtime.spec.ts:49, tests/e2e/partner/part
 severity: low
 reason: The picture-only bug's review moved NOTES_SUBSCRIBED_LOG into tests/support/helpers/request-tracker.ts and UPLOAD_FUNCTION, the PNG fixture and attachPicture into tests/support/helpers/love-notes.ts for its new spec, but the older specs keep their own copies (the DW-313 pattern); each copy can drift from the shared one.
 status: open
-
-### DW-572: A picture note refused for a reason other than a CHECK shows developer wording in the banner
-
-origin: bmad-build review 2026-11-28, bug-a-picture-only-love-note-never-sends
-source_spec: `backlog/bug-a-picture-only-love-note-never-sends-plan.md`
-location: src/stores/slices/notesSlice.ts (sendNote picture refusal), src/api/errorHandlers.ts:66-72
-severity: low
-reason: Since the fix, every non-transient database refusal of a picture note puts handleSupabaseError's message in the Love Notes banner, so a rare 42501 reads "Permission denied - check Row Level Security policies" and an unmapped code reads "Database error: <raw message>". Before the fix only 23514 set a banner. Rewording is a user-facing choice (a plain sentence for every non-CHECK refusal, or new wording in the shared map that other features also show) and needs the owner.
-status: open
