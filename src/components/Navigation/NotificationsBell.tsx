@@ -11,7 +11,9 @@
  * ("{partner} sent you a love note", "{partner} added a photo", "{name} sent
  * you a partner request", "{partner} added an event: {title}", a date
  * reminder's own text, "{partner} nudged you", "You both answered today's
- * question", "{partner} answered {Weekday}'s question" for an earlier day); every
+ * question" ("{Weekday}'s" once that date is before the device's date, worded
+ * when shown: `bothAnsweredText`), "{partner} answered {Weekday}'s question" for an
+ * earlier day); every
  * kind has its icon, its sentence and the place a tap opens
  * (`LINE_TARGET`: love note Love Notes, photo Photos, the partner kinds Partner,
  * the date kinds Home, the daily kinds Daily, a late answer Past questions at
@@ -116,10 +118,34 @@ function weekdayOf(date: string | null): string | null {
 }
 
 /**
- * The line's sentence, worded after its push: names the partner, counts what
- * is counted, no exclamation mark. `fallbackName` is "Your partner".
+ * The both-answered line's sentence, worded when it is shown, as the late-answer
+ * line is: "today's" while the question's date is not before `today` (the
+ * device's date; a later date is a device whose zone is behind the recipient's
+ * stored one, as when travelling), its weekday once it is earlier. Since
+ * 20261129050000 `detail` is that date. A line written
+ * before it holds `null` for a question that was the recipient's date when the
+ * line arrived (so its date is the arrival's) or the weekday of an earlier one,
+ * shown as it was stored.
  */
-function lineText(line: BellLine, fallbackName: string): string {
+function bothAnsweredText(line: BellLine, detail: string | null, today: string): string {
+  const arrived = new Date(line.latestAt);
+  const date = detail ?? (Number.isNaN(arrived.getTime()) ? null : formatDateISO(arrived));
+  const weekday = weekdayOf(date);
+  // Both are valid YYYY-MM-DD dates here, so the strings compare as the days do.
+  if (weekday && date! >= today) return "You both answered today's question";
+  if (weekday) return `You both answered ${weekday}'s question`;
+  // An older line's weekday; anything else names no day.
+  return detail && !/\d/.test(detail)
+    ? `You both answered ${detail}'s question`
+    : 'You both answered a question';
+}
+
+/**
+ * The line's sentence, worded after its push: names the partner, counts what
+ * is counted, no exclamation mark. `fallbackName` is "Your partner"; `today`
+ * is the device's date (`YYYY-MM-DD`).
+ */
+function lineText(line: BellLine, fallbackName: string, today: string): string {
   const name = line.partnerName?.trim() || fallbackName;
   const detail = line.detail?.trim() || null;
   switch (line.kind) {
@@ -143,9 +169,7 @@ function lineText(line: BellLine, fallbackName: string): string {
     case 'daily_nudge':
       return `${name} nudged you`;
     case 'daily_both_answered':
-      return detail
-        ? `You both answered ${detail}'s question`
-        : "You both answered today's question";
+      return bothAnsweredText(line, detail, today);
     case 'daily_late_answer': {
       const weekday = weekdayOf(detail);
       return weekday ? `${name} answered ${weekday}'s question` : `${name} answered an earlier question`;
@@ -198,6 +222,9 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
   const pinnedUnanswered = useAppStore((state) => isTodayUnanswered(state, formatDateISO(new Date())));
   const showDot = pinnedUnanswered || updateReady || unreadLines.length > 0;
   const partnerFallbackName = partner?.displayName?.trim() || 'Your partner';
+  // Read at every render, so a line is worded against the device's date when
+  // the list opens.
+  const today = formatDateISO(new Date());
 
   // A change of view closes the list (adjusting state while rendering, so the
   // new view never paints with it open).
@@ -275,7 +302,7 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
         <span
           className={`min-w-0 flex-1 text-[15px] wrap-break-word text-ink ${line.isRead ? 'font-normal' : 'font-semibold'}`}
         >
-          {lineText(line, partnerFallbackName)}
+          {lineText(line, partnerFallbackName, today)}
         </span>
         {!line.isRead && (
           <span

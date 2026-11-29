@@ -285,20 +285,23 @@ insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, u
 select pg_temp.day_of(0), b_id, 'that', now(), 'UTC', 0, 'UTC', true from t_ids;
 select is(
   pg_temp.items((select a_id from t_ids), 'daily_both_answered'),
-  'Bravo',
-  'NOTIF-KIND-021: a second pick adds the first picker''s item, from the second picker, with no detail for the recipient''s current date'
+  'Bravo:' || (select to_char(today, 'YYYY-MM-DD') from t_days),
+  'NOTIF-KIND-021: a second pick adds the first picker''s item, from the second picker, with the question''s date as detail'
 );
 
--- An earlier date than the recipient's current one: the weekday is decided now.
+-- An earlier date than the recipient's current one: the date is kept, never a weekday (20261129050000).
 insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, utc_offset_minutes, effective_zone, is_second)
 select pg_temp.day_of(3), a_id, 'this', now(), 'UTC', 0, 'UTC', false from t_ids;
 insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, utc_offset_minutes, effective_zone, is_second)
 select pg_temp.day_of(3), b_id, 'that', now(), 'UTC', 0, 'UTC', true from t_ids;
 select is(
+  -- By its source, the second pick of that day: today's item carries a detail too.
   (select n.detail from public.notifications n, t_ids
-    where n.user_id = a_id and n.kind = 'daily_both_answered' and n.detail is not null),
-  (select to_char(today - 3, 'FMDay') from t_days),
-  'NOTIF-KIND-022: an earlier question''s item carries its weekday as detail'
+    where n.user_id = a_id and n.kind = 'daily_both_answered'
+      and n.source_id = (select p.id from public.daily_picks p
+                          where p.day_id = pg_temp.day_of(3) and p.is_second)),
+  (select to_char(today - 3, 'YYYY-MM-DD') from t_days),
+  'NOTIF-KIND-022: an earlier question''s item carries its date as detail'
 );
 
 -- The other direction: A answers second, B is the recipient.
@@ -308,7 +311,7 @@ insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, u
 select pg_temp.day_of(5), a_id, 'that', now(), 'UTC', 0, 'UTC', true from t_ids;
 select is(
   pg_temp.items((select b_id from t_ids), 'daily_both_answered'),
-  'Alpha:' || (select to_char(today - 5, 'FMDay') from t_days),
+  'Alpha:' || (select to_char(today - 5, 'YYYY-MM-DD') from t_days),
   'NOTIF-KIND-023: the item goes to the pair''s other member, whichever seat they hold'
 );
 

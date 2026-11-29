@@ -61,9 +61,10 @@ export interface BellLine {
   readAt: string | null;
   /**
    * What the line says beyond the partner: an event's or anniversary's title,
-   * a date reminder's text, the weekday of an earlier question, or (for a late
-   * answer) the date of an earlier question as `YYYY-MM-DD`; `null`
-   * otherwise (and for a copy saved before story 12.2).
+   * a date reminder's text, or (for a both-answered line or a late answer) the
+   * question's date as `YYYY-MM-DD`; `null` otherwise (and for a copy saved
+   * before story 12.2). A both-answered line written before 20261129050000
+   * holds `null` (the date it arrived) or the weekday of an earlier question.
    */
   detail: string | null;
 }

@@ -157,8 +157,8 @@ select is(
 select is(
   (select n.detail from public.notifications n, t_ids
     where n.user_id = a_id and n.kind = 'daily_both_answered'),
-  (select to_char(dz - 1, 'FMDay') from t_days),
-  'NOTIF-LATE-007: the both-answered item is still added beside it, with its weekday'
+  (select to_char(dz - 1, 'YYYY-MM-DD') from t_days),
+  'NOTIF-LATE-007: the both-answered item is still added beside it, with the question''s date'
 );
 
 -- The other seat: A answers second, B is the recipient.
@@ -218,7 +218,8 @@ select is(
   'NOTIF-LATE-012: the recipient''s current date (UTC-12) adds no late-answer item'
 );
 select is(
-  (select count(*)::int from public.notifications n, t_ids where n.user_id = a_id and n.kind = 'daily_both_answered' and n.detail is null),
+  (select count(*)::int from public.notifications n, t_ids, t_days
+    where n.user_id = a_id and n.kind = 'daily_both_answered' and n.detail = to_char(dz, 'YYYY-MM-DD')),
   1,
   'NOTIF-LATE-013: the both-answered item for the current date is still added'
 );

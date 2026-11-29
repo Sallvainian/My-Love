@@ -508,8 +508,7 @@ describe('NotificationsBell: every kind of line (story 12.2)', () => {
     [{ kind: 'anniversary', detail: 'First kiss' }, 'Jessie added an anniversary: First kiss'],
     [{ kind: 'date_reminder', detail: 'Tomorrow: Paris trip' }, 'Tomorrow: Paris trip'],
     [{ kind: 'daily_nudge' }, 'Jessie nudged you'],
-    [{ kind: 'daily_both_answered' }, "You both answered today's question"],
-    [{ kind: 'daily_both_answered', detail: 'Monday' }, "You both answered Monday's question"],
+    // The both-answered line is worded against the device's date: its own describe below.
   ] as const)('words %j as "%s"', async (overrides, text) => {
     await openWith([kindLine(overrides as Partial<BellLine>)]);
 
@@ -608,6 +607,79 @@ describe('NotificationsBell: every kind of line (story 12.2)', () => {
     await userEvent.click(screen.getByTestId('notifications-tab-old'));
     expect(lineTexts()).toEqual(['Jessie added an event: Paris trip']);
   });
+});
+
+describe("NotificationsBell: the both-answered line is worded when shown, from the question's date", () => {
+  // Wednesday 25 November 2026, noon on the device's clock.
+  const TODAY = new Date(2026, 10, 25, 12, 0, 0);
+  const bothLine = (overrides: Partial<BellLine> = {}) =>
+    bellLine({
+      key: 'both-1',
+      kind: 'daily_both_answered',
+      detail: '2026-11-25',
+      latestAt: new Date(2026, 10, 25, 9, 0, 0).toISOString(),
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openWith(lines: BellLine[]) {
+    showLines(lines);
+    renderBell();
+    await userEvent.click(bell());
+  }
+
+  const lineTexts = () => screen.getAllByTestId('notification-line').map((el) => el.textContent);
+
+  it.each([
+    [{ detail: '2026-11-25' }, "You both answered today's question"],
+    [{ detail: '2026-11-23' }, "You both answered Monday's question"],
+    [{ detail: '2026-11-24' }, "You both answered Tuesday's question"],
+    // A date after the device's: its zone is behind the recipient's stored one (travelling).
+    [{ detail: '2026-11-26' }, "You both answered today's question"],
+    // Written before 20261129050000: null was the recipient's date on arrival.
+    [{ detail: null }, "You both answered today's question"],
+    [
+      { detail: null, latestAt: new Date(2026, 10, 23, 21, 0, 0).toISOString() },
+      "You both answered Monday's question",
+    ],
+    // Written before 20261129050000: an earlier question's weekday, as stored.
+    [{ detail: 'Monday' }, "You both answered Monday's question"],
+    [{ detail: '2026-02-30' }, 'You both answered a question'],
+  ] as const)('words %j as "%s"', async (overrides, text) => {
+    await openWith([bothLine(overrides as Partial<BellLine>)]);
+
+    expect(lineTexts()).toEqual([text]);
+    expect(text).not.toContain('!');
+  });
+
+  it.each([
+    ['carries the date', { detail: '2026-11-25' }],
+    ['was saved with no detail, before 20261129050000', { detail: null }],
+  ] as const)(
+    "stops saying today's once that day has passed, in Old too, when the line %s",
+    async (_case, overrides) => {
+      const line = bothLine({ ...overrides, isRead: true, readAt: TODAY.toISOString() });
+      await openWith([line]);
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+      expect(lineTexts()).toEqual(["You both answered today's question"]);
+
+      // The next morning the same saved line, opened again, names its weekday.
+      await userEvent.click(bell());
+      vi.setSystemTime(new Date(2026, 10, 26, 8, 0, 0));
+      await userEvent.click(bell());
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+
+      expect(lineTexts()).toEqual(["You both answered Wednesday's question"]);
+    }
+  );
 });
 
 describe('NotificationsBell: the late-answer line (story 12.4)', () => {
