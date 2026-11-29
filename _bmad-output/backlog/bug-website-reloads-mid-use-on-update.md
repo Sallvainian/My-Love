@@ -5,7 +5,7 @@ title: "The website reloads without warning when a new build arrives, losing a h
 parent:
 covers: []
 after: []
-refined: false
+refined: true
 hitl: false
 risk: medium
 severity: P2
@@ -15,43 +15,69 @@ severity: P2
 
 ## Description
 
-On the website and the Home Screen web app, when a newer build has been deployed since the last visit, the page reloads by itself once the new service worker installs, with no notice. Anything in progress is lost, such as a love note half-typed in the composer. The user should not lose work they are in the middle of when an update arrives.
+On the website and the Home Screen web app, when a newer build has been deployed, the page reloads by itself once the new service worker takes over, with no notice. Anything in progress is lost, such as a love note half-typed in the composer. An open page should never reload or announce an update; the new build should be used on the next page load instead, quietly.
 
 ## Reproduction
 
-Not yet run: it needs a deploy between two visits.
+Confirmed still present on main on 2026-11-28 (owner); the code path is in the Cause Hypothesis. Environment: Chrome and Safari, on the deployed site or a local production build served twice on one address (a dev server registers no service worker).
 
 1. Open the website (or the Home Screen web app) and sign in; close it.
 2. Deploy a new build.
 3. Open it again and, straight away, start typing a love note.
-4. Actual: once the new service worker finishes installing, the page reloads and the typed text is gone. Expected: the text stays until the user chooses to update.
+4. Actual: once the new service worker finishes installing and takes over, the page reloads and the typed text is gone. Expected: the page stays as it is, and the new build is used on the next page load.
 
 ## Cause Hypothesis
 
-`src/main.tsx:21` handles a waiting service worker in `onNeedRefresh` by calling `updateSW(true)`, which reloads the page, and `src/sw.ts:52` calls `skipWaiting()` so the new worker takes over at once. The composer keeps no draft that survives a reload. The window is the seconds after launch while the new worker downloads and installs; the browser can also check for a new worker later in a session, for example on a background-sync event.
+`vite.config.ts:76` sets `registerType: 'autoUpdate'`. In that mode vite-plugin-pwa's register code reloads the page itself (`window.location.reload()`) when the new service worker activates, because no `onNeedReload` is passed. `src/sw.ts:52-53` calls `skipWaiting()` and `clientsClaim()`, so the new worker activates and takes over the open page as soon as it installs, which fires that reload. The `onNeedRefresh` handler at `src/main.tsx:27-31` never runs in `autoUpdate` mode, so it is not the source. The window is mostly the seconds after launch while the new worker downloads and installs. Later in a session the browser checks again only on a navigation, or on an event such as background sync when its last check was over 24 hours ago; and another open tab that installs the new worker reloads this one too.
 
 ## Acceptance Criteria
 
-1. **An update does not discard work in progress**
-   **Given** a newer build is deployed while a love note is half-typed
-   **When** the new service worker installs
-   **Then** the typed text is still there, and the update applies only when the user chooses or the page is next opened
-2. **Tests cover the condition found and fixed**
+1. **An open page never reloads or announces an update**
+   **Given** the website or the Home Screen web app is open on one build, with a love note half-typed
+   **When** a newer build is deployed and the browser finds and installs it
+   **Then** the page does not reload, the typed text is still there, and no toast, banner, dialog or other message about an update appears
+
+2. **One refresh runs the new build**
+   **Given** a newer build has been found and installed while the page was open on the older one
+   **When** the person refreshes the page once
+   **Then** the page runs the newer build after that one refresh, without a second refresh or a reload by itself
+   **And** the newer build's service worker is the one in charge of the page, so going offline straight after and opening a view not yet opened in that session works on the newer build
+   **And** closing the Home Screen web app and opening it again runs the newer build the same way (in a browser test, closing every open page and opening a new one stands for this)
+
+3. **The older build keeps working until the next load**
+   **Given** the page is still open on the older build after the newer one has been installed
+   **When** the person opens a view they had not yet opened in that session
+   **Then** it loads and works as on the older build, with no error screen
+
+4. **Tests cover the condition found and fixed**
    **Given** the test suite
    **When** it runs
-   **Then** a test that fails on the defect and passes on the fix covers the reproduction, and one covers each related case the fix touched
-3. **Or: no change is needed, with proof**
+   **Then** a browser test that installs a newer build's service worker on an open page fails on the defect and passes on the fix, proving the page did not reload (criterion 1) and that one refresh runs the newer build with its service worker in charge (criterion 2), and a test covers each related case the fix touched
+
+5. **Or: no change is needed, with proof**
    **Given** the reproduction
    **When** it is run on the current code
-   **Then** the expected behavior already holds, or the report was mistaken, with the evidence recorded in Notes — this supersedes 1 and 2
+   **Then** the expected behavior already holds, or the report was mistaken, with the evidence recorded in Notes — this supersedes 1 to 4
+
+## Boundaries
+
+- Must not change: the native iOS shell's updates (story 1 in this folder), which do not use the service worker.
+- Must not change: the website and the Home Screen web app open and work offline, and moods logged offline still sync in the background through the service worker.
+- Must not change: a page load online fetches the page fresh from the network, falling back to the saved copy only when offline or when the network takes over 3 seconds.
+- Out: keeping a half-typed love note across a refresh the person makes; that refresh still drops it.
 
 ## References
 
 - parent — none
-- story — _bmad-output/backlog/story-native-shell-live-update-prompt.md (the native shell's visible update flow)
+- story — _bmad-output/backlog/story-native-shell-live-update-prompt.md, Requirements 10. The website is unchanged
+- ux — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md, Out of scope and follow-ups
 
 ## Notes
 
 - Decision: 2026-10-30 recorded as its own ticket, out of the native shell's live-update story.
+- Decision: 2026-11-28 (owner) the website and the Home Screen web app never reload or announce an update while open; a new build is used on the next page load (a refresh, or reopening the Home Screen app), with no message. This answers the 2026-10-30 open question: the website gets no toast or confirm like the native shell's.
+- Note for the build: by default a waiting service worker does not take over on a plain refresh, because the old page stays a client of the old worker until the new page replaces it; criterion 2 must prove one refresh is enough. A refresh fetches the page itself fresh from the network even while the older worker is in charge, so new code on screen alone does not prove it; the offline check in criterion 2 does.
+- Note for the build: switching back to a Home Screen web app that is still running in the background is not a page load, so it stays on the build it was opened with; only a refresh, or reopening it after it was closed, uses the new build (criterion 2).
 - Assumption: severity P2: work is lost, but retyping is the workaround.
-- Open question: should the website get the same toast and confirm as the native shell (story 1 in this folder)? Answered in this bug's work.
+- Note for the build: the Playwright web server runs the dev mode, which removes every service worker, so criterion 4's browser test needs a production build served on its own.
+- Note for the build: the deploy that carries the fix is delivered by the code already on each device, so that one update may still reload an open page; the behavior holds from the next deploy.
