@@ -41,6 +41,9 @@ jobs:
         with:
           build-script: build
           pattern: './dist/**/*.{js,mjs,cjs,css}'
-          strip-hash: '\-[A-Za-z0-9_-]{8}\.'
+          # Three Capacitor plugin chunks are all named web-<hash>.js; stripping
+          # their hash turned them into one name, and the report compared the
+          # wrong pair (a 758 B "shrink" on comment-only PR #541). Their hash stays.
+          strip-hash: '(?<!(?:^|\/)web)\-[A-Za-z0-9_-]{8}\.'
           compression: brotli
           minimum-change-threshold: 100
