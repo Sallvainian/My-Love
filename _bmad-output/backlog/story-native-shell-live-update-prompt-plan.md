@@ -3,7 +3,7 @@ title: 'The native shell shows a live update and lets the owner apply it now'
 type: 'feature'
 ticket: '1'
 created: '2026-11-04'
-status: 'built'
+status: done
 baseline_revision: '11d56905b57a58c2dec244dd7c8611bbc99eecb3'
 route: 'full'
 route_source: 'auto'
