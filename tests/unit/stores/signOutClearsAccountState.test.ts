@@ -105,6 +105,8 @@ const EXPECTED_RESET: Record<string, unknown> = {
   ownProfileLoadFailed: false,
   pushPreferences: null,
   pushPreferencesLoadFailed: false,
+  bellLines: [],
+  bellLinesLoaded: false,
   settingsPushedPath: null,
   partnerHistoryTarget: null,
   remindersOff: null,

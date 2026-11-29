@@ -4679,3 +4679,51 @@ source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospe
 severity: low
 reason: (a) No unit test loads an older page holding a reply, so the resolveReplyDays call at notesSlice.ts:1297 could be deleted with every test green (notesSlice.reply.test.ts never calls fetchOlderNotes). (b) The text-path draft race in DW-574 has no test; the only race test is the picture one. (c) No pgTAP test deletes a day a note names, so `on delete set null` could become a cascade unnoticed (53_love_notes_partner_only.sql has no delete). One test story covers all three. Retrospective finding R7 (a)-(c); (d) is on DW-572.
 status: open
+
+### DW-579: A device clock set ahead marks love notes sent in the gap as read when an offline visit to Love Notes is sent later.
+origin: spec-deferred fa0e1d466ea6
+location: src/stores/slices/notificationsSlice.ts (markBellKindRead, sendPendingReads); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff)
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+reason: An offline visit is kept with the device clock (`bell-pending-reads`) and sent as `p_seen_at` once online, so a note sent after the visit stays unread (epic 12, owner decision on offline opening). `mark_notifications_read` clamps `p_seen_at` to the server's now(), which stops a clock set into the future from reading notes that do not exist yet, but a clock running N minutes ahead still reads every note the partner sent in the N minutes after the visit's real moment. Those lines go to Old, read, without the person having opened them. Needs a wrong device clock and a note inside the gap. A fix would stamp the visit with an estimate of the server clock (the offset seen on the last server answer). The Love Notes marker and the badge keep the server clock and are unaffected.
+status: open
+
+### DW-580: AGENTS.md still calls the header bell native-only and lists neither the bell-lines nor the bell-pending-reads local-copy kind.
+origin: spec-deferred 0723c4c8089e
+location: AGENTS.md (Maintained by hand: the data-model paragraph and the native iOS shell paragraph)
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: medium
+reason: Story 12.1 put the bell on every surface, but the "Maintained by hand" paragraph on the iOS shell still says "the header's native-only `Navigation/NotificationsBell.tsx`", and the data-model paragraph lists every local-copy kind without `bell-lines` (server answers of `get_notification_lines`) or `bell-pending-reads` (an offline visit's moment, kept until `mark_notifications_read` succeeds), and still says `daily-write-declined` and `daily-celebrated` are "the two kinds the server never fills" (`bell-pending-reads` is a third). An agent writing data-layer or bell code reads these as fact. The fix edits agent-context files, so it is deferred (follow-up review, blind hunter).
+status: open
+
+### DW-581: public.notifications has no index on love_note_id or partner_id, so a love-note or account delete scans the table for its cascade.
+origin: spec-deferred ae9bddf7f4c0
+location: supabase/migrations/20261129000000_notification_history.sql:49-62
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+reason: Both foreign keys cascade (`love_note_id` to love_notes, `partner_id` to auth.users), and the only indexes lead with `user_id` (`notifications_one_per_note (user_id, kind, love_note_id)`, `notifications_user_read_idx (user_id, read_at)`). Each love-note delete and each account delete therefore scans `notifications`. With two accounts the cost is nil today; Supabase's unindexed-foreign-key advisor will list both. Fix: a forward migration adding `(love_note_id)` and `(partner_id)` indexes.
+status: open
+
+### DW-582: Bell items from an earlier partner are never read, trimmed or deleted, so every re-pairing leaves rows nothing shows or removes.
+origin: spec-deferred 5923aab35146
+location: supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, the trim delete)
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+reason: `mark_notifications_read` marks and trims only `partner_id = get_my_partner_id()`, and `get_notification_lines` shows only the current partner's items (NOTIF-030 pins both). Items an earlier partner caused stay until that note or that account is deleted (the cascades). Growth is bounded by the notes an old partner sent and needs a re-pairing, so it is rare. A fix would trim or delete another pairing's items, which changes the planned decision that a same-partner re-link shows that partner's earlier lines again.
+status: open
+
+### DW-583: A device clock set behind leaves love notes the person saw during an offline visit unread once the visit is sent.
+origin: spec-deferred 19e06664c203
+location: src/stores/slices/notificationsSlice.ts (markBellKindRead visitedAt); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff)
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+reason: The mirror of DW-579. An offline visit, or an online one whose call failed, is kept with the device clock (`visitedAt` in `markBellKindRead`) and sent as `p_seen_at`; the server marks items with `created_at <= p_seen_at`. With the device N minutes behind, every note created in the N minutes before the visit's real moment stays unread on every device, though the person had Love Notes open. The online path sends no `p_seen_at` and is unaffected. Shares DW-579's fix: stamp the visit with an estimate of the server clock (follow-up review, edge-case hunter).
+status: open
+
+### DW-584: Until the partner lookup answers, the bell shows every saved line, so an earlier partner's lines can show at an offline start.
+origin: spec-deferred 37c33025d80a
+location: src/stores/slices/notificationsSlice.ts (bellLinesForPartner); src/components/Navigation/NotificationsBell.tsx
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+reason: `bellLinesForPartner` returns the account's saved lines unfiltered while `partnerKnown` is false. The `bell-lines` copy is keyed by account and replaced by each server answer (which holds only the current partner's lines, or none when unlinked), so it holds an earlier partner's lines only when the unlink or re-link happened on another device and this device has not read since. Starting this device offline then shows those lines until the partner is known. Story R11 reads strictly as "only lines for the current partner". Rare: needs a pairing change on another device and an offline start here.
+status: open

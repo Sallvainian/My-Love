@@ -1,8 +1,9 @@
 /**
  * moodSyncService.subscribePartnerEvents — the partner event registry
  *
- * One `mood-updates:<uid>` channel carries five events (`PARTNER_EVENTS`:
- * `partner_linked`, `daily_pick`, `daily_nudge`, `new_mood`, `dates_changed`). Each is
+ * One `mood-updates:<uid>` channel carries six events (`PARTNER_EVENTS`:
+ * `partner_linked`, `daily_pick`, `daily_nudge`, `new_mood`, `dates_changed`,
+ * `notifications_changed`). Each is
  * validated by `parsePartnerEvent` and fanned out to the subscribers' handler
  * for that event alone. The refcount, the reopen and the identity snapshot are
  * covered by the `moodSyncSubscription*` files; the Realtime fake is in
@@ -140,6 +141,19 @@ describe('subscribePartnerEvents', () => {
 
     expect(dates_changed).toHaveBeenCalledTimes(1);
     expect(dates_changed).toHaveBeenCalledWith({ event: 'dates_changed' });
+    expect(new_mood).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it('delivers notifications_changed to its handler alone', async () => {
+    const new_mood = vi.fn();
+    const notifications_changed = vi.fn();
+    const { channel, unsubscribe } = await join({ new_mood, notifications_changed });
+
+    emitEvent(channel, 'notifications_changed');
+
+    expect(notifications_changed).toHaveBeenCalledTimes(1);
+    expect(notifications_changed).toHaveBeenCalledWith({ event: 'notifications_changed' });
     expect(new_mood).not.toHaveBeenCalled();
     unsubscribe();
   });

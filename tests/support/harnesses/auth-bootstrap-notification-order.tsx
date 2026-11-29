@@ -16,7 +16,10 @@ import {
   REMINDERS_OFF_COPY_KIND,
   COUPLE_SETTINGS_COPY_KIND,
 } from '../../../src/stores/slices/datesSlice';
-import { PUSH_PREFERENCES_COPY_KIND } from '../../../src/stores/slices/notificationsSlice';
+import {
+  BELL_LINES_COPY_KIND,
+  PUSH_PREFERENCES_COPY_KIND,
+} from '../../../src/stores/slices/notificationsSlice';
 import { PROFILE_COPY_KIND } from '../../../src/stores/slices/profileSlice';
 import { MOOD_HISTORY_KIND } from '../../../src/stores/slices/moodSlice';
 import { INTERACTIONS_COPY_KIND } from '../../../src/stores/slices/interactionsSlice';
@@ -234,6 +237,7 @@ export function createAuthBootstrapHarness(): AuthBootstrapBridge {
     const unregisterPushPreferencesNoop = registerLocalCopy(PUSH_PREFERENCES_COPY_KIND, async () => {});
     const unregisterDailyDaysNoop = registerLocalCopy(DAILY_DAYS_COPY_KIND, async () => {});
     const unregisterDailyStreakNoop = registerLocalCopy(DAILY_STREAK_COPY_KIND, async () => {});
+    const unregisterBellLinesNoop = registerLocalCopy(BELL_LINES_COPY_KIND, async () => {});
     restoreCoupleSettingsRefresher = () => {
       unregisterNoop();
       unregisterProfileNoop();
@@ -246,6 +250,7 @@ export function createAuthBootstrapHarness(): AuthBootstrapBridge {
       unregisterPushPreferencesNoop();
       unregisterDailyDaysNoop();
       unregisterDailyStreakNoop();
+      unregisterBellLinesNoop();
       registerLocalCopy(COUPLE_SETTINGS_COPY_KIND, () => useAppStore.getState().loadCoupleSettings());
       registerLocalCopy(PARTNER_COPY_KIND, () => useAppStore.getState().loadPartner());
       registerLocalCopy(PROFILE_COPY_KIND, () => useAppStore.getState().loadOwnProfile());
@@ -255,6 +260,7 @@ export function createAuthBootstrapHarness(): AuthBootstrapBridge {
       );
       registerLocalCopy(DAILY_DAYS_COPY_KIND, () => useAppStore.getState().loadDailyDay());
       registerLocalCopy(DAILY_STREAK_COPY_KIND, () => useAppStore.getState().loadCoupleStreak());
+      registerLocalCopy(BELL_LINES_COPY_KIND, () => useAppStore.getState().loadBellLines());
       registerLocalCopy(MOOD_HISTORY_KIND, () => useAppStore.getState().loadMoodHistoryFromServer());
       registerLocalCopy(INTERACTIONS_COPY_KIND, async () => {
         if (!useAppStore.getState().userId) return;

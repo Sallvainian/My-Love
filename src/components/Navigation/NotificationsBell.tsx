@@ -1,14 +1,21 @@
 /**
  * NotificationsBell
  *
- * The native shell's header bell, in the header's top-left slot (AppNavigation
- * renders it there only under `Capacitor.isNativePlatform()`; the website keeps
- * the empty span). It is sized and coloured like the Settings gear, and carries
- * a dot while a live update is ready (`nativeUpdates`' status). A tap opens the
- * Notifications drop-down under it, a general list whose only kind of entry
- * today is "Update now"; a tap on the entry closes the list and opens the
- * update confirm dialog (`openUpdateConfirm`). Opening the list never clears the
- * dot: only applying the update does, by reloading the web view.
+ * The header's bell, in its top-left slot on every surface: the website, the
+ * Home Screen web app and the native shell. It is sized and coloured like the
+ * Settings gear. A tap opens the Notifications drop-down under it, a history
+ * (epic 12) with New and Old tabs, opening on New: New holds "Update now" while
+ * a live update is ready (the native shell only, never the website, never Old)
+ * and then the unread lines; Old holds the read ones. A line names the partner
+ * ("{partner} sent you a love note"); a tap on it closes the list, reads that
+ * kind (`markBellKindRead`) and opens where it came from (`setView('notes')`).
+ * Opening the list or switching tabs reads nothing.
+ *
+ * The bell carries a red dot while an update is ready or any line is unread, and
+ * an unread line carries one too. Only the current partner's lines show
+ * (`bellLinesForPartner`). The list is as wide as its longest line, at least
+ * `min(320px, the room)` and at most the room between the dock sides and two
+ * gutters, so a line shows whole and wraps only past the screen.
  *
  * The drop-down is an overlay, not a view: no URL, no history entry. It is
  * portalled to <body>, because the header's backdrop-filter makes it the
@@ -18,12 +25,32 @@
  * when the app goes to the background.
  */
 import { AnimatePresence, m as motion, useReducedMotion } from 'motion/react';
-import { Bell, RefreshCw } from 'lucide-react';
-import { useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { Bell, Heart, RefreshCw } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { getUpdateStatus, openUpdateConfirm, subscribeUpdateStatus } from '../../services/nativeUpdates';
+import type { BellLine } from '../../services/notificationHistoryService';
 import type { ViewType } from '../../stores/slices/navigationSlice';
+import { bellLinesForPartner } from '../../stores/slices/notificationsSlice';
+import { useAppStore } from '../../stores/useAppStore';
 import { GROUP_TILE } from '../shared/kitClasses';
+
+type BellTab = 'new' | 'old';
+
+/** The room for the list between the dock's sides and two 16px gutters. */
+const LIST_ROOM = 'calc(100vw - var(--dock-left) - var(--dock-right) - 32px)';
+
+/** The line's sentence: names the partner, counts the notes, no exclamation mark. */
+function lineText(line: BellLine, fallbackName: string): string {
+  const name = line.partnerName?.trim() || fallbackName;
+  return line.count === 1
+    ? `${name} sent you a love note`
+    : `${name} sent you ${line.count} love notes`;
+}
+
+const ROW =
+  'flex min-h-11 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent active:bg-tint';
 
 interface NotificationsBellProps {
   /** The current view; a change closes the drop-down. */
@@ -32,11 +59,34 @@ interface NotificationsBellProps {
 
 export function NotificationsBell({ currentView }: NotificationsBellProps) {
   const status = useSyncExternalStore(subscribeUpdateStatus, getUpdateStatus);
-  const updateReady = status.state === 'ready';
+  // "Update now" exists only in the native shell; the website never shows it.
+  const updateReady = Capacitor.isNativePlatform() && status.state === 'ready';
   const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<BellTab>('new');
   const listId = useId();
-  const labelId = useId();
+  const newPanelId = useId();
+  const oldPanelId = useId();
+
+  const bellLines = useAppStore((state) => state.bellLines);
+  const partner = useAppStore((state) => state.partner);
+  const partnerKnown = useAppStore((state) => state.partnerKnown);
+  const markBellKindRead = useAppStore((state) => state.markBellKindRead);
+  const setView = useAppStore((state) => state.setView);
+
+  const { unreadLines, readLines } = useMemo(() => {
+    const shown = bellLinesForPartner(bellLines, partner?.id ?? null, partnerKnown);
+    return {
+      unreadLines: shown
+        .filter((line) => !line.isRead)
+        .sort((a, b) => Date.parse(b.latestAt) - Date.parse(a.latestAt)),
+      readLines: shown
+        .filter((line) => line.isRead)
+        .sort((a, b) => Date.parse(b.readAt ?? b.latestAt) - Date.parse(a.readAt ?? a.latestAt)),
+    };
+  }, [bellLines, partner?.id, partnerKnown]);
+  const showDot = updateReady || unreadLines.length > 0;
+  const partnerFallbackName = partner?.displayName?.trim() || 'Your partner';
 
   // A change of view closes the list (adjusting state while rendering, so the
   // new view never paints with it open).
@@ -60,11 +110,57 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
     openUpdateConfirm();
   };
 
+  // Reads the line's kind and opens the place it came from. The kind's lines
+  // turn read once the server has answered; a failure leaves them unread.
+  const handleLineTap = (line: BellLine) => {
+    setOpen(false);
+    void markBellKindRead(line.kind);
+    setView('notes');
+  };
+
+  const toggle = () => {
+    if (!open) setTab('new');
+    setOpen((wasOpen) => !wasOpen);
+  };
+
+  const renderLine = (line: BellLine) => (
+    <button
+      key={line.key}
+      type="button"
+      onClick={() => handleLineTap(line)}
+      className={ROW}
+      data-testid="notification-line"
+      data-kind={line.kind}
+      data-unread={line.isRead ? 'false' : 'true'}
+    >
+      <span className={GROUP_TILE} aria-hidden="true">
+        <Heart className="h-4.5 w-4.5" />
+      </span>
+      <span
+        className={`min-w-0 flex-1 text-[15px] text-ink ${line.isRead ? 'font-normal' : 'font-semibold'}`}
+      >
+        {lineText(line, partnerFallbackName)}
+      </span>
+      {!line.isRead && (
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full bg-danger"
+          data-testid="notification-line-dot"
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+
+  const tabClass = (value: BellTab) =>
+    `min-h-11 rounded-full px-4 text-sm font-semibold transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
+      tab === value ? 'bg-tint text-accent' : 'text-muted'
+    }`;
+
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen((wasOpen) => !wasOpen)}
+        onClick={toggle}
         className={`relative flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors hover:text-ink active:text-ink ${
           open ? 'text-ink' : 'text-muted'
         }`}
@@ -74,7 +170,7 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
         aria-controls={open ? listId : undefined}
       >
         <Bell className="h-5 w-5" />
-        {updateReady && (
+        {showDot && (
           <span
             className="absolute top-2.5 right-2.75 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-glass"
             data-testid="nav-notifications-dot"
@@ -99,55 +195,104 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
                 key="notifications-list"
                 id={listId}
                 role="group"
-                aria-labelledby={labelId}
+                aria-label="Notifications"
                 initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={{ duration: 0.15, ease: 'easeOut' }}
                 // Hangs 4px below the header (4rem under the status bar), lined
-                // up with the bell's 12px inset; narrowed to fit between the dock
-                // sides and two gutters, and scrolls past 12px above the dock.
+                // up with the bell's 12px inset. As wide as its longest line, at
+                // least min(320px, the room) and at most the room, so a line is
+                // never cut and wraps only past the screen; scrolls past 12px
+                // above the dock.
                 style={{
                   top: 'calc(env(safe-area-inset-top) + 4rem + 4px)',
-                  width: 'min(320px, calc(100vw - var(--dock-left) - var(--dock-right) - 32px))',
+                  minWidth: `min(320px, ${LIST_ROOM})`,
+                  maxWidth: LIST_ROOM,
                   maxHeight:
                     'calc(100dvh - env(safe-area-inset-top) - 4rem - 4px - var(--dock-top) - 12px)',
                 }}
-                className="fixed left-3 z-110 flex flex-col overflow-y-auto rounded-[20px] border border-line bg-card p-2 shadow-float"
+                className="fixed left-3 z-110 flex w-max flex-col overflow-y-auto rounded-[20px] border border-line bg-card p-2 shadow-float"
                 data-testid="notifications-list"
               >
-                <span
-                  id={labelId}
-                  className="px-2 pt-1.5 pb-2 text-xs font-semibold tracking-[.08em] text-muted uppercase"
-                >
-                  Notifications
-                </span>
-                {updateReady ? (
-                  <div className="flex flex-col gap-1">
-                    <button
-                      type="button"
-                      onClick={handleEntryTap}
-                      className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent active:bg-tint"
-                      data-testid="notifications-update-entry"
-                    >
-                      <span className={GROUP_TILE} aria-hidden="true">
-                        <RefreshCw className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="flex min-w-0 flex-col">
-                        <span className="text-[15px] font-semibold text-ink">Update now</span>
-                        <span className="text-[13px] leading-[1.4] text-muted">
-                          A new version of My Love is ready.
+                <div role="tablist" aria-label="Notification lists" className="flex justify-center gap-1 pb-1">
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`${newPanelId}-tab`}
+                    aria-selected={tab === 'new'}
+                    aria-controls={newPanelId}
+                    onClick={() => setTab('new')}
+                    className={tabClass('new')}
+                    data-testid="notifications-tab-new"
+                  >
+                    New
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`${oldPanelId}-tab`}
+                    aria-selected={tab === 'old'}
+                    aria-controls={oldPanelId}
+                    onClick={() => setTab('old')}
+                    className={tabClass('old')}
+                    data-testid="notifications-tab-old"
+                  >
+                    Old
+                  </button>
+                </div>
+                {tab === 'new' ? (
+                  <div
+                    role="tabpanel"
+                    id={newPanelId}
+                    aria-labelledby={`${newPanelId}-tab`}
+                    className="flex flex-col gap-1"
+                  >
+                    {updateReady && (
+                      <button
+                        type="button"
+                        onClick={handleEntryTap}
+                        className={ROW}
+                        data-testid="notifications-update-entry"
+                      >
+                        <span className={GROUP_TILE} aria-hidden="true">
+                          <RefreshCw className="h-4.5 w-4.5" />
                         </span>
-                      </span>
-                    </button>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="text-[15px] font-semibold text-ink">Update now</span>
+                          <span className="text-[13px] leading-[1.4] text-muted">
+                            A new version of My Love is ready.
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                    {unreadLines.map(renderLine)}
+                    {!updateReady && unreadLines.length === 0 && (
+                      <p
+                        className="flex min-h-11 items-center justify-center text-sm text-muted"
+                        data-testid="notifications-empty"
+                      >
+                        No new notifications
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <p
-                    className="flex min-h-11 items-center justify-center text-sm text-muted"
-                    data-testid="notifications-empty"
+                  <div
+                    role="tabpanel"
+                    id={oldPanelId}
+                    aria-labelledby={`${oldPanelId}-tab`}
+                    className="flex flex-col gap-1"
                   >
-                    No notifications
-                  </p>
+                    {readLines.map(renderLine)}
+                    {readLines.length === 0 && (
+                      <p
+                        className="flex min-h-11 items-center justify-center text-sm text-muted"
+                        data-testid="notifications-empty"
+                      >
+                        No earlier notifications
+                      </p>
+                    )}
+                  </div>
                 )}
               </motion.div>
             )}

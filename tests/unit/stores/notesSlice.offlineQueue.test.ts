@@ -176,13 +176,30 @@ describe('notesSlice offline send queue', () => {
   it("reconnect: each sent note is broadcast on the partner's topic, in order", async () => {
     await reconnectAfterThreeOffline();
 
-    expect(sendEphemeralBroadcast.mock.calls.map(([topic, , payload]) => [
-      topic,
-      (payload as { message: { content: string } }).message.content,
-    ])).toEqual([
+    expect(
+      sendEphemeralBroadcast.mock.calls
+        .filter(([, event]) => event === 'new_message')
+        .map(([topic, , payload]) => [
+          topic,
+          (payload as { message: { content: string } }).message.content,
+        ])
+    ).toEqual([
       [`love-notes:${PARTNER}`, 'one'],
       [`love-notes:${PARTNER}`, 'two'],
       [`love-notes:${PARTNER}`, 'three'],
+    ]);
+  });
+
+  it("reconnect: each sent note pokes the partner's bell after its own broadcast", async () => {
+    await reconnectAfterThreeOffline();
+
+    expect(sendEphemeralBroadcast.mock.calls.map(([topic, event]) => [topic, event])).toEqual([
+      [`love-notes:${PARTNER}`, 'new_message'],
+      [`mood-updates:${PARTNER}`, 'notifications_changed'],
+      [`love-notes:${PARTNER}`, 'new_message'],
+      [`mood-updates:${PARTNER}`, 'notifications_changed'],
+      [`love-notes:${PARTNER}`, 'new_message'],
+      [`mood-updates:${PARTNER}`, 'notifications_changed'],
     ]);
   });
 
@@ -322,7 +339,7 @@ describe('notesSlice offline send queue', () => {
 
     expect(server.rows.map((r) => r.content)).toEqual(['one', 'two', 'three']);
     expect(server.upserts).toBe(3);
-    expect(sendEphemeralBroadcast).toHaveBeenCalledTimes(3);
+    expect(sendEphemeralBroadcast.mock.calls.filter(([, event]) => event === 'new_message')).toHaveLength(3);
   });
 
   it('online: when the head note fails transiently, a later note on screen ends waiting, not sending', async () => {

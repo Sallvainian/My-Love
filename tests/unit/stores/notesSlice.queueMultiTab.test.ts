@@ -239,7 +239,9 @@ describe('notesSlice offline send queue', () => {
       await tab2.getState().drainQueuedNotes();
       // Confirmed from the stored row, not sent a second time or broadcast by tab 2.
       expect(server.upserts).toBe(2);
-      expect(sendEphemeralBroadcast).toHaveBeenCalledTimes(2);
+      expect(
+        sendEphemeralBroadcast.mock.calls.filter(([, event]) => event === 'new_message')
+      ).toHaveLength(2);
     });
 
     it('the confirmed note is saved in the local copy', async () => {

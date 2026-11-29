@@ -704,6 +704,55 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          love_note_id: string | null
+          partner_id: string
+          read_at: string | null
+          read_batch: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          love_note_id?: string | null
+          partner_id: string
+          read_at?: string | null
+          read_batch?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          love_note_id?: string | null
+          partner_id?: string
+          read_at?: string | null
+          read_batch?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_love_note_id_fkey"
+            columns: ["love_note_id"]
+            isOneToOne: false
+            referencedRelation: "love_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_love_note_id_fkey"
+            columns: ["love_note_id"]
+            isOneToOne: false
+            referencedRelation: "love_notes_visible"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       partner_requests: {
         Row: {
           created_at: string
@@ -1245,9 +1294,26 @@ export type Database = {
           to_user_id: string
         }[]
       }
+      get_notification_lines: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          is_read: boolean
+          item_count: number
+          kind: string
+          latest_at: string
+          line_key: string
+          partner_id: string
+          partner_name: string
+          read_at: string
+        }[]
+      }
       mark_love_notes_read: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      mark_notifications_read: {
+        Args: { p_kind: string; p_seen_at?: string }
+        Returns: number
       }
       record_daily_nudge: {
         Args: { at: string; day_id: string; source: string; viewer: string }

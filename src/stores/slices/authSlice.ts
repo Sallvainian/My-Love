@@ -247,9 +247,13 @@ export function signedOutState() {
     ownProfile: null,
     ownProfileLoadFailed: false,
 
-    // notificationsSlice — the outgoing account's push switches.
+    // notificationsSlice — the outgoing account's push switches and the bell's
+    // lines (which name its partner); the `bell-lines` and `bell-pending-reads`
+    // copies go with the account's other copies.
     pushPreferences: null,
     pushPreferencesLoadFailed: false,
+    bellLines: [],
+    bellLinesLoaded: false,
 
     // dailyDaySlice (with dailyStreakSlice and dailyHistorySlice below) — the
     // couple's question and the picks the gate released to the outgoing

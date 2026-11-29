@@ -1,14 +1,24 @@
 /**
- * NotificationsBell: the native shell's header bell, its dot while an update
- * is ready, and the Notifications drop-down with the "Update now" entry. The
- * status comes from a stub of nativeUpdates' store, driven per test.
+ * NotificationsBell: the header bell on every surface, its dot while an update
+ * is ready (native shell) or any line is unread, and the Notifications
+ * drop-down: New and Old tabs, "Update now" (native shell only) and the lines.
+ * The update status comes from a stub of nativeUpdates' store, driven per test;
+ * the lines come from the real store.
  */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, forwardRef, type ComponentType, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateStatus } from '../../../services/nativeUpdates';
+import type { BellLine } from '../../../services/notificationHistoryService';
 import type { ViewType } from '../../../stores/slices/navigationSlice';
+import { useAppStore } from '../../../stores/useAppStore';
+
+const isNativePlatform = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@capacitor/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@capacitor/core')>()),
+  Capacitor: { isNativePlatform },
+}));
 
 const store = vi.hoisted(() => {
   let status: UpdateStatus = { state: 'idle' };
@@ -76,9 +86,42 @@ function setVisibility(state: DocumentVisibilityState) {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
+const markBellKindRead = vi.fn(() => Promise.resolve());
+const setView = vi.fn();
+
+const PARTNER = 'partner-1';
+
+function bellLine(overrides: Partial<BellLine> = {}): BellLine {
+  return {
+    key: 'love_note:partner-1',
+    kind: 'love_note',
+    partnerId: PARTNER,
+    partnerName: 'Jessie',
+    count: 1,
+    latestAt: '2026-11-29T10:00:00.000Z',
+    isRead: false,
+    readAt: null,
+    ...overrides,
+  };
+}
+
+function showLines(lines: BellLine[]) {
+  act(() => useAppStore.setState({ bellLines: lines }));
+}
+
 beforeEach(() => {
   store.set({ state: 'idle' });
   store.openUpdateConfirm.mockClear();
+  isNativePlatform.mockReturnValue(true);
+  markBellKindRead.mockClear();
+  setView.mockClear();
+  useAppStore.setState({
+    bellLines: [],
+    partner: null,
+    partnerKnown: false,
+    markBellKindRead,
+    setView,
+  });
 });
 
 afterEach(() => {
@@ -96,7 +139,7 @@ describe('NotificationsBell', () => {
     expect(list()).not.toBeInTheDocument();
   });
 
-  it('shows the dot only while an update is ready', () => {
+  it('shows the dot only while an update is ready or a line is unread', () => {
     renderBell();
     expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
 
@@ -117,17 +160,27 @@ describe('NotificationsBell', () => {
       'right-2.75'
     );
     expect(dot).not.toHaveClass('bg-fill');
+
+    act(() => store.set({ state: 'idle' }));
+    expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
+
+    showLines([bellLine()]);
+    expect(screen.getByTestId('nav-notifications-dot')).toBeInTheDocument();
+
+    showLines([bellLine({ isRead: true, readAt: '2026-11-29T10:05:00.000Z' })]);
+    expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
   });
 
-  it('opens "No notifications" when nothing is waiting', async () => {
+  it('opens on New with "No new notifications" when nothing is waiting', async () => {
     renderBell();
 
     await userEvent.click(bell());
 
     const dropDown = screen.getByRole('group', { name: 'Notifications' });
     expect(dropDown).toBeVisible();
-    expect(within(dropDown).getByText('No notifications')).toBeVisible();
-    expect(within(dropDown).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('notifications-tab-new')).toHaveAttribute('aria-selected', 'true');
+    expect(within(dropDown).getByText('No new notifications')).toBeVisible();
+    expect(within(dropDown).queryByTestId('notification-line')).not.toBeInTheDocument();
     expect(bell()).toHaveAttribute('aria-expanded', 'true');
     expect(bell()).toHaveClass('text-ink');
   });
@@ -142,8 +195,178 @@ describe('NotificationsBell', () => {
     const entry = within(dropDown).getByRole('button', { name: /Update now/ });
     expect(entry).toHaveTextContent('Update nowA new version of My Love is ready.');
     expect(entry).toHaveClass('min-h-11');
-    expect(within(dropDown).queryByText('No notifications')).not.toBeInTheDocument();
+    expect(within(dropDown).queryByText('No new notifications')).not.toBeInTheDocument();
     expect(screen.getByTestId('nav-notifications-dot')).toBeInTheDocument();
+  });
+
+  it('never shows "Update now" on the website, whatever the update status says', async () => {
+    isNativePlatform.mockReturnValue(false);
+    store.set({ state: 'ready' });
+    renderBell();
+
+    expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
+    await userEvent.click(bell());
+
+    expect(screen.queryByTestId('notifications-update-entry')).not.toBeInTheDocument();
+    expect(screen.getByText('No new notifications')).toBeVisible();
+  });
+
+  it('keeps "Update now" out of Old, and lists it before the unread lines in New', async () => {
+    store.set({ state: 'ready' });
+    showLines([bellLine()]);
+    renderBell();
+    await userEvent.click(bell());
+
+    const rows = within(screen.getByRole('tabpanel')).getAllByRole('button');
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      'notifications-update-entry',
+      'notification-line',
+    ]);
+
+    await userEvent.click(screen.getByTestId('notifications-tab-old'));
+    expect(screen.queryByTestId('notifications-update-entry')).not.toBeInTheDocument();
+    expect(screen.getByText('No earlier notifications')).toBeVisible();
+  });
+
+  describe('tabs and lines', () => {
+    const UNREAD = bellLine();
+    const READ_BATCH = bellLine({
+      key: 'batch-1',
+      count: 3,
+      isRead: true,
+      readAt: '2026-11-29T09:00:00.000Z',
+    });
+
+    it('centres two close, 44px tabs at the top, and opens on New', async () => {
+      showLines([UNREAD, READ_BATCH]);
+      renderBell();
+      await userEvent.click(bell());
+
+      const tabs = screen.getByRole('tablist');
+      expect(tabs).toHaveClass('justify-center');
+      expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['New', 'Old']);
+      for (const tab of within(tabs).getAllByRole('tab')) expect(tab).toHaveClass('min-h-11');
+      expect(screen.getByTestId('notifications-tab-new')).toHaveAttribute('aria-selected', 'true');
+      expect(tabs.nextElementSibling).toBe(screen.getByRole('tabpanel'));
+    });
+
+    it('names the partner, counts the notes and has no exclamation mark', async () => {
+      showLines([UNREAD]);
+      renderBell();
+      await userEvent.click(bell());
+      expect(screen.getByTestId('notification-line')).toHaveTextContent('Jessie sent you a love note');
+
+      showLines([bellLine({ count: 3 })]);
+      expect(screen.getByTestId('notification-line')).toHaveTextContent(
+        'Jessie sent you 3 love notes'
+      );
+      expect(screen.getByTestId('notification-line').textContent).not.toContain('!');
+    });
+
+    it('marks an unread line with a red dot, a 44px row and a heart tile, and a read one with none', async () => {
+      showLines([UNREAD, READ_BATCH]);
+      renderBell();
+      await userEvent.click(bell());
+
+      const line = screen.getByTestId('notification-line');
+      expect(line).toHaveClass('min-h-11');
+      expect(line).toHaveAttribute('data-unread', 'true');
+      expect(within(line).getByTestId('notification-line-dot')).toHaveClass('bg-danger');
+      expect(line.querySelector('svg.lucide-heart')).not.toBeNull();
+
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+      const old = screen.getByTestId('notification-line');
+      expect(old).toHaveTextContent('Jessie sent you 3 love notes');
+      expect(old).toHaveAttribute('data-unread', 'false');
+      expect(within(old).queryByTestId('notification-line-dot')).not.toBeInTheDocument();
+    });
+
+    it('reads nothing when the list is opened, tabs are switched and it is closed', async () => {
+      showLines([UNREAD]);
+      renderBell();
+
+      await userEvent.click(bell());
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+      await userEvent.click(screen.getByTestId('notifications-tab-new'));
+      await userEvent.click(bell());
+
+      expect(markBellKindRead).not.toHaveBeenCalled();
+      expect(setView).not.toHaveBeenCalled();
+      expect(screen.getByTestId('nav-notifications-dot')).toBeInTheDocument();
+      await userEvent.click(bell());
+      expect(screen.getByTestId('notification-line-dot')).toBeInTheDocument();
+    });
+
+    it('opens on New again after the list was closed on Old', async () => {
+      renderBell();
+      await userEvent.click(bell());
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+      await userEvent.click(bell());
+      await userEvent.click(bell());
+
+      expect(screen.getByTestId('notifications-tab-new')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('closes, reads the kind and opens Love Notes when a line is tapped', async () => {
+      showLines([UNREAD]);
+      renderBell();
+      await userEvent.click(bell());
+
+      await userEvent.click(screen.getByTestId('notification-line'));
+
+      expect(list()).not.toBeInTheDocument();
+      expect(markBellKindRead).toHaveBeenCalledWith('love_note');
+      expect(setView).toHaveBeenCalledWith('notes');
+    });
+
+    it("shows only the current partner's lines once the partner is known", async () => {
+      showLines([UNREAD, bellLine({ key: 'love_note:other', partnerId: 'earlier-partner' })]);
+      renderBell();
+      await userEvent.click(bell());
+      // Nothing has answered yet: the account's own saved lines show.
+      expect(screen.getAllByTestId('notification-line')).toHaveLength(2);
+
+      act(() =>
+        useAppStore.setState({
+          partnerKnown: true,
+          partner: { id: PARTNER, displayName: 'Jessie' } as never,
+        })
+      );
+      expect(screen.getAllByTestId('notification-line')).toHaveLength(1);
+
+      act(() => useAppStore.setState({ partner: null }));
+      expect(screen.queryByTestId('notification-line')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
+    });
+
+    it('lists Old newest read first', async () => {
+      showLines([
+        bellLine({ key: 'older', count: 2, isRead: true, readAt: '2026-11-29T08:00:00.000Z' }),
+        bellLine({ key: 'newer', count: 3, isRead: true, readAt: '2026-11-29T09:00:00.000Z' }),
+      ]);
+      renderBell();
+      await userEvent.click(bell());
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+
+      expect(screen.getAllByTestId('notification-line').map((l) => l.textContent)).toEqual([
+        'Jessie sent you 3 love notes',
+        'Jessie sent you 2 love notes',
+      ]);
+    });
+
+    it('is as wide as its longest line, within the room: 320px at least, never past the screen', async () => {
+      renderBell();
+      await userEvent.click(bell());
+
+      const dropDown = list() as HTMLElement;
+      expect(dropDown).toHaveClass('w-max');
+      expect(dropDown.style.minWidth).toBe(
+        'min(320px, calc(100vw - var(--dock-left) - var(--dock-right) - 32px))'
+      );
+      expect(dropDown.style.maxWidth).toBe(
+        'calc(100vw - var(--dock-left) - var(--dock-right) - 32px)'
+      );
+    });
   });
 
   it('closes and opens the confirm dialog when the entry is tapped, and keeps the dot', async () => {

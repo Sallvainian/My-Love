@@ -14,12 +14,38 @@
  * offline and after a failed read. The kind's refresher runs
  * `loadPushPreferences` only in a shell with the local-notifications plugin,
  * so the web and an older shell never read the table on their own.
+ *
+ * The bell's history (epic 12, story 12.1): `bellLines` holds the account's
+ * lines as the server grouped them (`get_notification_lines`), loaded from the
+ * `bell-lines` local copy first and then the server, on start, on `online`, and
+ * on the partner's `notifications_changed` poke. A visit to the place a kind
+ * points to reads that kind (`markBellKindRead`): online it asks the server and
+ * re-reads; offline, or when the call fails, it keeps the moment of the visit
+ * in the `bell-pending-reads` copy (`{ love_note?: ISO }`, the latest wins) and
+ * the refresher sends it first on the next read, so notes that arrived after
+ * the visit stay unread. Until it is sent, every set of lines shown (the saved
+ * copy's or the server's) shows the lines it covers read; the copy itself
+ * holds server answers only. Read state, not unsent content: a sign-out may
+ * drop it. Both fields go in `signedOutState()`.
  */
 
 import { requireOnline } from '../../services/accountDataError';
 import { serializeAccountDataWrite } from '../../services/accountDataQueue';
 import { hasNativeReminders } from '../../services/dateReminders';
-import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
+import {
+  deleteLocalCopy,
+  readLocalCopy,
+  readLocalCopyStatus,
+  registerLocalCopy,
+  writeLocalCopy,
+} from '../../services/localCopy';
+import {
+  type BellLine,
+  type NotificationKind,
+  fetchNotificationLines,
+  isNotificationKind,
+  markNotificationsRead,
+} from '../../services/notificationHistoryService';
 import {
   type PushPreferenceKey,
   type PushPreferences,
@@ -53,6 +79,104 @@ export interface NotificationsSlice {
    * `AccountDataError('offline')` without a connection, and the save's error.
    */
   setPushPreference: (key: PushPreferenceKey, enabled: boolean) => Promise<void>;
+
+  /**
+   * The bell's lines for the signed-in account: New first, then Old newest
+   * first. Empty until the saved copy or the server has answered. A line is
+   * tagged with its partner; the bell shows only the current partner's.
+   */
+  bellLines: BellLine[];
+  /** Whether `bellLines` came from an answer (the saved copy's or the server's), even an empty one. */
+  bellLinesLoaded: boolean;
+
+  /**
+   * Load the bell's lines: the saved copy first (while nothing is loaded), then,
+   * online, any pending read of a visit made while offline, then the server's
+   * lines. Never throws. A failed read keeps what is shown.
+   */
+  loadBellLines: () => Promise<void>;
+  /**
+   * The person visited the place `kind` points to: read every line of that
+   * kind. Online it marks on the server and re-reads. Offline, or when the call
+   * fails, it keeps the moment of the visit to send later. Offline only, and
+   * only once the lines are loaded, the kind's lines also show read on this
+   * screen at once; the saved copy is left as it was, and every later load
+   * shows the kept visit until it is sent. Never throws.
+   */
+  markBellKindRead: (kind: NotificationKind) => Promise<void>;
+}
+
+/** Local-copy kind for the bell's lines (the whole `BellLine[]`). */
+export const BELL_LINES_COPY_KIND = 'bell-lines';
+
+/** Local-copy kind for visits not yet sent: `{ [kind]: ISO time of the visit }`. */
+export const BELL_PENDING_READS_COPY_KIND = 'bell-pending-reads';
+
+type PendingReads = Partial<Record<NotificationKind, string>>;
+
+function isBellLine(value: unknown): value is BellLine {
+  if (typeof value !== 'object' || value === null) return false;
+  const line = value as Record<string, unknown>;
+  return (
+    typeof line.key === 'string' &&
+    isNotificationKind(line.kind) &&
+    typeof line.partnerId === 'string' &&
+    (line.partnerName === null || typeof line.partnerName === 'string') &&
+    typeof line.count === 'number' &&
+    typeof line.latestAt === 'string' &&
+    typeof line.isRead === 'boolean' &&
+    (line.readAt === null || typeof line.readAt === 'string')
+  );
+}
+
+/** A saved bell-lines copy: an array of well-formed lines, otherwise `null`. */
+function parseSavedBellLines(value: unknown): BellLine[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.every(isBellLine) ? (value as BellLine[]) : null;
+}
+
+/** A saved pending-reads copy: only known kinds with a parseable time are kept. */
+function parsePendingReads(value: unknown): PendingReads {
+  if (typeof value !== 'object' || value === null) return {};
+  const pending: PendingReads = {};
+  for (const [kind, at] of Object.entries(value as Record<string, unknown>)) {
+    if (isNotificationKind(kind) && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
+      pending[kind] = at;
+    }
+  }
+  return pending;
+}
+
+/**
+ * The lines as a visit at `visitedAt` leaves them: the kind's unread lines no
+ * newer than the visit show read, as the server will answer once it is sent.
+ */
+function showVisit(lines: BellLine[], kind: NotificationKind, visitedAt: string): BellLine[] {
+  const visitedMs = Date.parse(visitedAt);
+  return lines.map((line) =>
+    line.kind === kind && !line.isRead && Date.parse(line.latestAt) <= visitedMs
+      ? { ...line, key: `visit:${visitedAt}:${line.key}`, isRead: true, readAt: visitedAt }
+      : line
+  );
+}
+
+/** The saved bell-lines copy for `userId`, or `null` (absent, failed or malformed). */
+export async function readSavedBellLines(userId: string): Promise<BellLine[] | null> {
+  return parseSavedBellLines(await readLocalCopy<unknown>(userId, BELL_LINES_COPY_KIND));
+}
+
+/**
+ * The bell's lines for one partner: a line saved for another partner is hidden
+ * once the partner is known (a loaded answer, linked or not). While nothing has
+ * answered, the account's own saved lines show.
+ */
+export function bellLinesForPartner(
+  lines: readonly BellLine[],
+  partnerId: string | null,
+  partnerKnown: boolean
+): BellLine[] {
+  if (!partnerKnown) return [...lines];
+  return partnerId ? lines.filter((line) => line.partnerId === partnerId) : [];
 }
 
 /** Local-copy kind for the account's push switches (the whole `PushPreferences` row). */
@@ -111,6 +235,118 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     hasNativeReminders() ? get().loadPushPreferences() : Promise.resolve()
   );
 
+  registerLocalCopy(BELL_LINES_COPY_KIND, () => get().loadBellLines());
+
+  // One chain for the bell's reads and marks: a read that started before a mark
+  // would otherwise land after it and show the lines unread again.
+  let bellTail: Promise<unknown> = Promise.resolve();
+  const serializeBell = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = bellTail.then(task, task);
+    bellTail = run.catch(() => {});
+    return run;
+  };
+
+  /** Save the lines as the copy, unless the session ended meanwhile. A failed save is logged. */
+  const saveBellLinesCopy = async (userId: string, isCurrent: () => boolean, lines: BellLine[]) => {
+    if (!isCurrent()) return;
+    try {
+      await writeLocalCopy(userId, BELL_LINES_COPY_KIND, lines);
+    } catch (error) {
+      console.error('[Notifications] Failed to save the bell lines copy:', error);
+    }
+  };
+
+  /** The lines as shown: every visit still kept (not yet sent) applied to them. */
+  const withKeptVisits = async (userId: string, lines: BellLine[]): Promise<BellLine[]> => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    if (read.status !== 'found') return lines;
+    const pending = parsePendingReads(read.value);
+    return (Object.keys(pending) as NotificationKind[]).reduce(
+      (shown, kind) => showVisit(shown, kind, pending[kind]!),
+      lines
+    );
+  };
+
+  /**
+   * Read the server's lines into state and copy: state shows any visit still
+   * kept, the copy holds the answer as it came. A failed read keeps what is shown.
+   */
+  const readBellLines = async (userId: string, isCurrent: () => boolean) => {
+    try {
+      const lines = await fetchNotificationLines();
+      const shown = await withKeptVisits(userId, lines);
+      if (!isCurrent()) return;
+      set({ bellLines: shown, bellLinesLoaded: true });
+      await saveBellLinesCopy(userId, isCurrent, lines);
+    } catch (error) {
+      console.error('[Notifications] Failed to load the bell lines:', error);
+    }
+  };
+
+  /** Keep the moment of a visit until a mark succeeds; the latest visit wins. */
+  const savePendingRead = async (
+    userId: string,
+    isCurrent: () => boolean,
+    kind: NotificationKind,
+    visitedAt: string
+  ) => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    // A failed read must not overwrite a visit already kept.
+    if (read.status === 'failed' || !isCurrent()) return;
+    const pending = read.status === 'found' ? parsePendingReads(read.value) : {};
+    try {
+      await writeLocalCopy(userId, BELL_PENDING_READS_COPY_KIND, { ...pending, [kind]: visitedAt });
+    } catch (error) {
+      console.error('[Notifications] Failed to keep the visit for later:', error);
+    }
+  };
+
+  /** Forget a kept visit once it was sent, unless a later visit replaced it. */
+  const clearPendingRead = async (
+    userId: string,
+    isCurrent: () => boolean,
+    kind: NotificationKind,
+    sentAt: string
+  ) => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    if (read.status !== 'found' || !isCurrent()) return;
+    const pending = parsePendingReads(read.value);
+    if (pending[kind] !== sentAt) return;
+    // Only this kind goes; the other kinds' kept visits are written back.
+    const { [kind]: _sent, ...rest } = pending;
+    try {
+      if (Object.keys(rest).length === 0) {
+        await deleteLocalCopy(userId, BELL_PENDING_READS_COPY_KIND);
+      } else {
+        await writeLocalCopy(userId, BELL_PENDING_READS_COPY_KIND, rest);
+      }
+    } catch (error) {
+      console.error('[Notifications] Failed to clear the kept visit:', error);
+    }
+  };
+
+  /**
+   * Send every kept visit, each with its own moment, so notes that arrived
+   * after it stay unread. Resolves `false` when one failed (it stays kept).
+   */
+  const sendPendingReads = async (userId: string, isCurrent: () => boolean): Promise<boolean> => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    if (read.status !== 'found') return true;
+    const pending = parsePendingReads(read.value);
+    for (const kind of Object.keys(pending) as NotificationKind[]) {
+      const at = pending[kind];
+      if (!at || !isCurrent()) continue;
+      try {
+        await markNotificationsRead(kind, at);
+      } catch (error) {
+        console.error('[Notifications] Could not send a kept visit:', error);
+        return false;
+      }
+      await clearPendingRead(userId, isCurrent, kind, at);
+    }
+    return true;
+  };
+
   /** After a confirmed server answer for `userId`: save the row as the copy. A failed save is logged. */
   const savePushPreferencesCopy = async (userId: string, value: PushPreferences) => {
     try {
@@ -123,6 +359,8 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
   return {
     pushPreferences: null,
     pushPreferencesLoadFailed: false,
+    bellLines: [],
+    bellLinesLoaded: false,
 
     loadPushPreferences: async () => {
       const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
@@ -177,6 +415,77 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         if (!isCurrent()) return;
         set({ pushPreferences: next, pushPreferencesLoadFailed: false });
         await savePushPreferencesCopy(requestedBy, next);
+      });
+    },
+
+    loadBellLines: async () => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const isCurrent = () =>
+        get().userId === requestedBy && get().authSessionVersion === requestedInSession;
+
+      // 1. The saved copy, at once, online or offline: only while nothing is
+      // loaded, since a server answer is newer. A visit kept offline shows.
+      if (!get().bellLinesLoaded) {
+        const saved = await readSavedBellLines(requestedBy);
+        const shown = saved && (await withKeptVisits(requestedBy, saved));
+        if (!isCurrent()) return;
+        if (shown && !get().bellLinesLoaded) set({ bellLines: shown, bellLinesLoaded: true });
+      }
+
+      // 2. Offline there is nothing to ask; the copy (or nothing) stays shown.
+      if (!isOnline()) return;
+
+      // 3. A visit kept while offline goes first, then the server's lines
+      // replace state and copy, only on success.
+      await serializeBell(async () => {
+        if (!isCurrent()) return;
+        await sendPendingReads(requestedBy, isCurrent);
+        if (!isCurrent()) return;
+        await readBellLines(requestedBy, isCurrent);
+      });
+    },
+
+    markBellKindRead: async (kind) => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const isCurrent = () =>
+        get().userId === requestedBy && get().authSessionVersion === requestedInSession;
+      const visitedAt = new Date().toISOString();
+
+      await serializeBell(async () => {
+        if (!isCurrent()) return;
+        const online = isOnline();
+
+        if (online) {
+          try {
+            // An earlier visit kept offline is sent first, with its own moment.
+            if (await sendPendingReads(requestedBy, isCurrent)) {
+              if (!isCurrent()) return;
+              const marked = await markNotificationsRead(kind);
+              if (!isCurrent()) return;
+              const showsUnread = get().bellLines.some((l) => l.kind === kind && !l.isRead);
+              if (marked > 0 || showsUnread) await readBellLines(requestedBy, isCurrent);
+              return;
+            }
+          } catch (error) {
+            // The lines stay as they are; the visit is kept below.
+            console.error('[Notifications] Could not mark the bell lines read:', error);
+          }
+        }
+
+        // No connection, or the call failed: the visit counts at the moment it
+        // happened, whenever it is sent.
+        await savePendingRead(requestedBy, isCurrent, kind, visitedAt);
+        if (online || !isCurrent()) return;
+
+        // Offline, nothing will tell the screen: the lines this visit covers
+        // show read now, as the server will answer once it is sent. A failed
+        // call shows nothing, so the line stays unread. Before the lines are
+        // loaded nothing is shown here; the load applies the kept visit. The
+        // copy is never written from here: it holds server answers only.
+        if (!get().bellLinesLoaded) return;
+        set({ bellLines: showVisit(get().bellLines, kind, visitedAt) });
       });
     },
   };
