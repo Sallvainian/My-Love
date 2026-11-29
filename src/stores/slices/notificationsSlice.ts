@@ -125,7 +125,10 @@ export interface NotificationsSlice {
 /** Local-copy kind for the bell's lines (the whole `BellLine[]`). */
 export const BELL_LINES_COPY_KIND = 'bell-lines';
 
-/** Local-copy kind for visits not yet sent: `{ [kind]: ISO time of the visit }`. */
+/**
+ * Local-copy kind for reads not yet sent: `{ [kind]?: ISO time of the visit,
+ * items?: tapped date items' ids }`.
+ */
 export const BELL_PENDING_READS_COPY_KIND = 'bell-pending-reads';
 
 /** Visits not yet sent (a time per kind) and tapped date items not yet sent. */
