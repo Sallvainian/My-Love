@@ -5,7 +5,7 @@ title: "A pinned line says today's question is not answered"
 parent: epic-notification-bell
 covers: ["R5"]
 after: [1]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---

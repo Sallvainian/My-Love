@@ -5,7 +5,7 @@ title: "The bell says when the partner answered an earlier day's question"
 parent: epic-notification-bell
 covers: ["R6"]
 after: [1, 2]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---

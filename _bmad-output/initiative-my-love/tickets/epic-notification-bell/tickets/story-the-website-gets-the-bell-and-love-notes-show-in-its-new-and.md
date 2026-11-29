@@ -5,7 +5,7 @@ title: "The website gets the bell, and love notes show in its New and Old list"
 parent: epic-notification-bell
 covers: ["R1", "R2", "R3", "R4"]
 after: []
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---

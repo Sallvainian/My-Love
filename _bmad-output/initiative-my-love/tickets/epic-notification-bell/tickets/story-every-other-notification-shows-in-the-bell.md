@@ -5,7 +5,7 @@ title: "Every other notification shows in the bell"
 parent: epic-notification-bell
 covers: ["R2", "R3"]
 after: [1]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
