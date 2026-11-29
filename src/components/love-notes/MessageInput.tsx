@@ -20,6 +20,7 @@ import { AnimatePresence } from 'motion/react';
 import { ImageIcon, LoaderCircle, Send } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { useComposerClearance } from '../../hooks/useComposerClearance';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { useLoveNotes } from '../../hooks/useLoveNotes';
 import { useVibration } from '../../hooks/useVibration';
 import { imageCompressionService } from '../../services/imageCompressionService';
@@ -50,6 +51,10 @@ export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerNam
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Lifts the screen's end above the on-screen keyboard. Before the toast's
+  // clearance below, so that on a keyboard change it moves the composer
+  // before the clearance is measured.
+  useKeyboardInset();
   // Keeps the native shell's update toast above the composer, not over it.
   const composerRef = useRef<HTMLDivElement>(null);
   useComposerClearance(composerRef);
