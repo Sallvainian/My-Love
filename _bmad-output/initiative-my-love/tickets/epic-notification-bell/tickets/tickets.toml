@@ -1,6 +1,7 @@
 # Epic 12, Every Notification in the Bell: every planned story in build order.
 # Story 1 builds the shared history, read state and the website's bell; 2 to 4
-# each add one kind of line to it and wait only on 1.
+# each add one kind of line to it. Story 4 waits on 2 as well: both react to
+# the partner's answer landing second (one line or two is an open question).
 
 [[entry]]
 id = 1
@@ -26,7 +27,7 @@ covers = ["R2", "R3"]
 after = [1]
 hitl = false
 risk = "low"
-references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-10)"]
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md", "copy — _bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/push-copy.md", "architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-10, AD-17)"]
 refine = true
 
 [[entry]]
@@ -39,7 +40,7 @@ covers = ["R5"]
 after = [1]
 hitl = false
 risk = "low"
-references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md"]
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md"]
 refine = true
 
 [[entry]]
@@ -49,8 +50,8 @@ title = "The bell says when the partner answered an earlier day's question"
 description = "A partner's answer to the question of a date the person has moved past adds a line naming the partner and the weekday, and a tap opens Past questions at that day."
 verify = "Playwright with a partner whose clock is behind: their late answer adds the line live, one per question, and its tap opens /partner/history at that day; an answer to today's question adds none."
 covers = ["R6"]
-after = [1]
+after = [1, 2]
 hitl = false
 risk = "low"
-references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md"]
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md"]
 refine = true

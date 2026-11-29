@@ -3,7 +3,7 @@ type: epic
 title: "Every Notification in the Bell"
 parent: initiative-my-love
 covers: []
-sources: ["_bmad-output/backlog/story-the-bell-says-when-the-partner-answered-an-earlier-day-s-que.md"]
+sources: ["_bmad-output/initiative-my-love/tickets/epic-notification-bell/tickets/story-the-bell-says-when-the-partner-answered-an-earlier-day-s-que.md"]
 companions: ["_bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "_bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md"]
 after: []
 refined: true
@@ -67,7 +67,8 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 - Code: the bell (`Navigation/NotificationsBell.tsx`) renders only under `Capacitor.isNativePlatform()`; the website keeps an empty span in that spot. It went iPhone-only because its one entry, "Update now", exists only there.
 - Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as a line in the bell, which opens Past questions; the website gets the bell; the text has no exclamation mark.
 - Decision: 2026-11-29 (owner) the bell's list is a notification history. A new notification is a line with a red dot; the bell has a red dot while any line is unread, and opening the list keeps both. Tapping a line opens where the notification came from (a love note opens Love Notes), clears that line's dot and, with nothing else unread, the bell's; the line itself stays.
-- Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), and EXPERIENCE.md ("Update now" leaves the list once the update is applied) — the owner's history model above.
+- Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), Bell dot ("It shows while an update waits") and the Don't "or a dot to an entry" — the owner's history model above, where every unread line and the bell carry a dot.
+- Decision: 2026-11-29 (owner) the history model settles the conflict above; the builder of story 1 updates DESIGN.md and EXPERIENCE.md to match.
 - Decision: 2026-11-29 (owner) a line names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
 - Decision: 2026-11-29 (owner) one line per answered question, so two late answers give two lines.
 - Decision: 2026-11-29 (owner) everything the person can get a notification for goes in the list; it is the one place to see them all. Today's push kinds: a love note, a photo, a partner request and its acceptance, a date added, the daily reminder, a nudge and both partners having answered, plus the 9:00 date reminders.
@@ -83,7 +84,8 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 - Decision: 2026-11-29 (owner) the 50-line limit counts only the read lines in Old, oldest dropped first; an unread line is never dropped before it is read.
 - Decision: 2026-11-29 (owner, on the PO's sketch) the New and Old tabs sit close together and centred at the top of the list, and every line stays on one line, never wrapping and never cut short: the list widens to fit its longest line.
 - Decision: 2026-11-29 (owner) reading a line on one device marks it read on every device; another device that sits open shows it read once its page is refreshed, as the dots did.
+- Decision: 2026-11-29 (owner, offline opening) a visit made with no connection counts at the moment it happened, not when the connection returned: a notification sent after it stays unread on every device, and the ones before it are read.
 - Decision: 2026-11-29 (PO) no epic PRD, UX or architecture pass: the owner settled every rule above, the look is planned by the builder per the decision above, and this is a personal app.
-- Decision: 2026-11-29 (PO) four stories: 1 the website's bell, the list and its history with love notes as the first kind, which proves the shared history, read state and website bell before anything builds on them; 2 every other kind; 3 the pinned Daily line; 4 the late answer, which was backlog story 9. Stories 2 to 4 wait on 1 and can go in any order after it.
+- Decision: 2026-11-29 (PO) four stories: 1 the website's bell, the list and its history with love notes as the first kind, which proves the shared history, read state and website bell before anything builds on them; 2 every other kind; 3 the pinned Daily line; 4 the late answer, which was backlog story 9. Stories 2 to 4 wait on 1; story 4 waits on 2 too, since both react to the partner's answer landing second.
 - Decision: 2026-11-29 (PO) the epic does not wait on epic 10: it adds no line for a mood or an interaction, so epic 10 has nothing of it to remove.
 - Waits on backlog story 4 because: the bell's dot must be red before the lines' dots copy it; `tickets.py` cannot pin an `after` on a backlog ticket, so story 1's entry carries the wait in its notes.

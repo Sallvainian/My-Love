@@ -4,7 +4,7 @@ type: story
 title: "The bell says when the partner answered an earlier day's question"
 parent: epic-notification-bell
 covers: ["R6"]
-after: [1]
+after: [1, 2]
 refined: false
 hitl: false
 risk: low
@@ -43,15 +43,19 @@ A partner can answer a question after the person's day has moved on: their clock
 ## Boundaries
 
 - Must not change: Past questions lists only days both partners answered (epic-streak-and-partner-page R7).
-- Must not change: the both-answered push for that day, which story 2 gives its own line.
+- Must not change: the both-answered push for that day; whether it also adds a line is story 2's open question.
 
 ## References
 
 - epic — _bmad-output/initiative-my-love/tickets/epic-notification-bell/epic-notification-bell.md, R3 and R6
 - epic — _bmad-output/initiative-my-love/tickets/epic-streak-and-partner-page/epic-streak-and-partner-page.md, R7 (Past questions)
 - design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md, Notification entry
+- design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md, Information Architecture
+- design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md, Voice; ux-settings-page/EXPERIENCE.md, Touch Floor
+- copy — _bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/push-copy.md (the both-answered push)
 
 ## Notes
 
 - Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as a line in the bell, which opens Past questions; Daily shows no dot for it. This story was backlog story 9 until the bell epic was split on 2026-11-29.
+- Waits on 2 because: both react to the partner's answer landing second, and story 2 settles whether that adds one line or two.
 - Risk: low because a wrong build misses or misplaces one kind of line; no answer or streak changes.
