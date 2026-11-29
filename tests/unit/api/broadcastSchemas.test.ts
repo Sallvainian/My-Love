@@ -101,6 +101,23 @@ describe('parseLoveNoteBroadcast', () => {
     expect(older).not.toHaveProperty('written_at');
   });
 
+  it('keeps couple_day_id, and still accepts a note from a client that sends none', () => {
+    const DAY_ID = '00000000-0000-4000-8000-0000000000d1';
+    expect(parseLoveNoteBroadcast(note({ couple_day_id: DAY_ID }), identity)).toMatchObject({
+      couple_day_id: DAY_ID,
+    });
+    expect(parseLoveNoteBroadcast(note({ couple_day_id: null }), identity)).toMatchObject({
+      couple_day_id: null,
+    });
+    const older = parseLoveNoteBroadcast(note(), identity);
+    expect(older).not.toBeNull();
+    expect(older).not.toHaveProperty('couple_day_id');
+  });
+
+  it('drops a note whose couple_day_id is not a UUID', () => {
+    expect(parseLoveNoteBroadcast(note({ couple_day_id: 'not-a-day' }), identity)).toBeNull();
+  });
+
   it('drops a note whose written_at is not a timestamp', () => {
     expect(parseLoveNoteBroadcast(note({ written_at: 'yesterday' }), identity)).toBeNull();
   });

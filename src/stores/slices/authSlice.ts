@@ -185,6 +185,9 @@ export function signedOutState() {
     notesHasMore: true,
     sentMessageTimestamps: [],
     notesPendingRemoval: [],
+    // A reply being written names a day of this couple (the question and both
+    // picks), so it must not outlive the account that started it.
+    noteReplyDraft: null,
 
     // messagesSlice — a custom message is one account's private writing, and
     // the AdminPanel lists `customMessages` directly. `customMessagesLoaded` is
@@ -280,6 +283,9 @@ export function signedOutState() {
     // session is not one the next sign-in just opened: left set, that page
     // would mount after sign-in as a fresh push, with the slide and focus move.
     settingsPushedPath: null,
+    // The day a reply's question box asked the Past questions page to scroll to
+    // names one couple's day, so it goes with the account.
+    partnerHistoryTarget: null,
   } satisfies Partial<AppState>;
 }
 

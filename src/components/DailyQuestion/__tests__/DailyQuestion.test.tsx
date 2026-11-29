@@ -4,7 +4,7 @@
  * changed notice have their own files (DailyQuestion.streak.test.tsx,
  * DailyQuestion.dayChanged.test.tsx).
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,12 +49,17 @@ import {
   setPartner,
 } from '../../../../tests/unit/stores/dailyQuestionViewFixture';
 
+const realNavigateNotes = useAppStore.getState().navigateNotes;
+
 beforeEach(async () => {
   resetDailyQuestionMocks();
   await resetDailyQuestionView();
 });
 
-afterEach(restoreDailyQuestionView);
+afterEach(() => {
+  restoreDailyQuestionView();
+  useAppStore.setState({ noteReplyDraft: null, navigateNotes: realNavigateNotes });
+});
 
 describe('DailyQuestion', () => {
   it('mounts the listener that shows the partner\'s pick without a reload', async () => {
@@ -178,6 +183,41 @@ describe('DailyQuestion', () => {
     render(<DailyQuestion />);
 
     expect(await screen.findByTestId('daily-reveal-mark')).toHaveTextContent('Same picks');
+  });
+
+  it('reveal: Reply in Love Notes is the card\'s one action, and starts the reply then opens Love Notes', async () => {
+    const user = userEvent.setup();
+    const navigateNotes = vi.fn();
+    useAppStore.setState({ navigateNotes });
+    fetchDailyDay.mockResolvedValue(ok(revealSnapshot('this', 'that')));
+
+    render(<DailyQuestion />);
+
+    const reveal = await screen.findByTestId('daily-reveal');
+    expect(within(reveal).getAllByRole('button')).toEqual([screen.getByTestId('daily-reply')]);
+    const reply = screen.getByTestId('daily-reply');
+    expect(reply).toHaveTextContent('Reply in Love Notes');
+    expect(reply.parentElement).toHaveClass('flex');
+
+    await user.click(reply);
+
+    expect(useAppStore.getState().noteReplyDraft).toEqual({
+      dayId: DAY_ID,
+      day: '2026-11-05',
+      question: { this: 'Beach day', that: 'Mountain day' },
+      myChoice: 'this',
+      partnerChoice: 'that',
+    });
+    expect(navigateNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no reply before both have picked', async () => {
+    fetchDailyDay.mockResolvedValue(ok(waitingSnapshot('this')));
+
+    render(<DailyQuestion />);
+
+    await screen.findByTestId('daily-waiting');
+    expect(screen.queryByTestId('daily-reply')).toBeNull();
   });
 
   it('shows the loading line while the first fetch is pending', async () => {

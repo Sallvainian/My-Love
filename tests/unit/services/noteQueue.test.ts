@@ -44,6 +44,37 @@ describe('noteQueue', () => {
     await clearQueue();
   });
 
+  it('keeps the day a reply names, and the box shown while it waits, with the row', async () => {
+    const replyDay = {
+      day: '2026-11-05',
+      question: { this: 'Coffee', that: 'Tea' },
+      myChoice: 'this' as const,
+      partnerChoice: 'that' as const,
+    };
+    await enqueueNote(queued('temp-reply', { coupleDayId: 'day-1', replyDay }));
+
+    expect(await listQueuedNotes(A)).toEqual([queued('temp-reply', { coupleDayId: 'day-1', replyDay })]);
+  });
+
+  it('marking a reply failed keeps its day', async () => {
+    await enqueueNote(queued('temp-reply', { coupleDayId: 'day-1' }));
+
+    await setQueuedNoteFailed('temp-reply', true);
+
+    expect(await listQueuedNotes(A)).toEqual([
+      queued('temp-reply', { coupleDayId: 'day-1', failed: true }),
+    ]);
+  });
+
+  it('a row without the new fields stays without them', async () => {
+    await enqueueNote(queued('temp-plain'));
+
+    const [row] = await listQueuedNotes(A);
+
+    expect(row).not.toHaveProperty('coupleDayId');
+    expect(row).not.toHaveProperty('replyDay');
+  });
+
   it('keeps an enqueued note as plain data under its account', async () => {
     await enqueueNote(queued('temp-1'));
 

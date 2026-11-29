@@ -8,7 +8,9 @@
  *
  * One IndexedDB store, `note-queue`, keyed by the note's `tempId` with a
  * `by-user` index (see `dbSchema.ts`, v14). Each row is plain data:
- * `{ id: tempId, userId, toUserId, content, createdAt, failed }`.
+ * `{ id: tempId, userId, toUserId, content, createdAt, failed }`, plus
+ * `coupleDayId` and `replyDay` on a reply to a daily question (optional, so a
+ * row written before replies existed still parses and sends as an ordinary note).
  *
  * ## API
  *
@@ -77,6 +79,8 @@ export async function enqueueNote(note: QueuedNote): Promise<void> {
     content: note.content,
     createdAt: note.createdAt,
     failed: note.failed,
+    ...(note.coupleDayId ? { coupleDayId: note.coupleDayId } : null),
+    ...(note.coupleDayId && note.replyDay ? { replyDay: note.replyDay } : null),
   });
 }
 

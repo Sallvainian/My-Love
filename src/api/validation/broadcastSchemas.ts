@@ -155,6 +155,9 @@ export const LoveNoteBroadcastSchema = z.object({
   idempotency_key: z.string().nullable().optional(),
   // Optional: a client from before the column existed sends no such key.
   written_at: TimestampSchema.nullable().optional(),
+  // The daily-question day a reply names (AD-14). Optional for the same reason;
+  // the receiver reads the day itself, and nothing but the id crosses the wire.
+  couple_day_id: UUIDSchema.nullable().optional(),
 }).refine(
   // Text, a picture, or both: a picture-only note carries `content ''`, and a
   // note with neither (an empty `image_url` is no picture) cannot be a row.

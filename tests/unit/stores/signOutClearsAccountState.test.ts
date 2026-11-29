@@ -81,6 +81,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   notesHasMore: true,
   sentMessageTimestamps: [],
   notesPendingRemoval: [],
+  noteReplyDraft: null,
   customMessages: [],
   customMessagesLoaded: false,
   favoriteError: null,
@@ -105,6 +106,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   pushPreferences: null,
   pushPreferencesLoadFailed: false,
   settingsPushedPath: null,
+  partnerHistoryTarget: null,
   remindersOff: null,
   dailyDay: null,
   dailyDayLoading: false,
@@ -227,6 +229,17 @@ function seedSignedInSession(): void {
     // Which messages the previous account removed is theirs, not the next
     // signer-in's — and left behind it would filter their notes by stale ids.
     notesPendingRemoval: ['note-1'],
+    // A reply being written names the previous couple's day: the question and both picks.
+    noteReplyDraft: {
+      dayId: 'day-1',
+      day: '2026-11-05',
+      question: { this: 'Coffee', that: 'Tea' },
+      myChoice: 'this',
+      partnerChoice: 'that',
+    },
+
+    // A scroll target names the previous couple's day.
+    partnerHistoryTarget: { dayId: 'day-1', day: '2026-11-05' },
 
     photos: [{ id: 'photo-1', caption: SECRETS.photoCaption }],
     photosLoaded: true,

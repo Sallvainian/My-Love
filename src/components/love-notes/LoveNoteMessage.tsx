@@ -30,6 +30,7 @@ import {
 } from '../../utils/dateUtils';
 import { logger } from '../../utils/logger';
 import { FullScreenImageViewer } from './FullScreenImageViewer';
+import { NoteReplyBox } from './NoteReplyBox';
 
 /** Maximum number of URL refresh attempts before giving up */
 const MAX_IMAGE_RETRIES = 2;
@@ -41,6 +42,8 @@ export interface LoveNoteMessageProps {
   isOwnMessage: boolean;
   /** Display name for the sender */
   senderName: string;
+  /** The reader's partner, named on the question box's pick chips; "Partner" when unknown */
+  partnerName?: string;
   /** Callback when user clicks retry on a failed message (Story 2.2) */
   onRetry?: (tempId: string) => void;
   /** Callback when the user asks to remove this message from their own history */
@@ -70,6 +73,7 @@ function LoveNoteMessageComponent({
   message,
   isOwnMessage,
   senderName,
+  partnerName = 'Partner',
   onRetry,
   onRequestRemove,
   animateEntrance = true,
@@ -349,6 +353,16 @@ function LoveNoteMessageComponent({
             </button>
           )}
         </span>
+
+        {/* The question a reply answers: above the bubble, on its side. A note
+            whose day is unread or gone shows none. */}
+        {message.replyDay && (
+          <NoteReplyBox
+            replyDay={message.replyDay}
+            partnerName={partnerName}
+            dayId={message.couple_day_id}
+          />
+        )}
 
         {/* Message bubble */}
         {/* Edges are outlines, not borders or rings: an outline adds no

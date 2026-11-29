@@ -1,6 +1,7 @@
 import type { DBSchema, IDBPDatabase, IDBPTransaction, StoreNames } from 'idb';
 import { openDB, unwrap } from 'idb';
 import type { Message, MoodEntry } from '../types';
+import type { NoteReplyDay } from '../types/models';
 import { logger } from '../utils/logger';
 
 /**
@@ -154,6 +155,13 @@ export interface StoredQueuedNote {
   createdAt: string;
   /** True once the server rejected it; only a Retry sends it again. */
   failed: boolean;
+  /**
+   * The daily-question day this note replies to (AD-14), sent as `couple_day_id`.
+   * Absent on a row written before replies existed and on an ordinary note.
+   */
+  coupleDayId?: string;
+  /** The question box shown while the note waits; kept with the row so a reload still shows it. */
+  replyDay?: NoteReplyDay;
 }
 
 /**

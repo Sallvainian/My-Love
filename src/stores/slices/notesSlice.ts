@@ -71,6 +71,18 @@
  * - Note images are cached separately, per account and storage path, by
  *   `LoveNoteMessage` through `services/imageCache.ts`. A confirmed
  *   `removeNote` deletes that note's cached image.
+ * - A reply to a daily question: the reveal on Daily starts a draft
+ *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above
+ *   the composer until a note is sent (text or picture), X stops it, or the
+ *   account signs out. It is not persisted. The note sent with it stores only
+ *   the day's id (`couple_day_id`, AD-14); the queue row also keeps the day's
+ *   content (`replyDay`) so the box shows while the note waits. A note naming a
+ *   day shows a question box read through `get_daily_day_by_id` (AD-16), from
+ *   the reader's side, kept in the `love-notes` copy for offline. A day the
+ *   server no longer gives the reader makes the note an ordinary one; a failed
+ *   read leaves it unresolved until the next successful load. A note with a
+ *   picture takes the day too (it needs a connection, so it is never queued):
+ *   the failed note keeps `couple_day_id` and `replyDay` for Retry.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
@@ -80,8 +92,9 @@ import { isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { getPartnerId, lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
+import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { NOTES_CONFIG } from '../../config/images';
-import { offlineMessage } from '../../services/accountDataError';
+import { AccountDataError, offlineMessage } from '../../services/accountDataError';
 import { deleteCachedImages } from '../../services/imageCache';
 import { imageCompressionService } from '../../services/imageCompressionService';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
@@ -93,8 +106,9 @@ import {
   setQueuedNoteFailed,
   type QueuedNote,
 } from '../../services/noteQueue';
+import { replyDayFromDraft, replyDayFromSnapshot } from '../../services/noteReply';
 import { NOTE_QUEUE_LOCK, waitForSyncLock, withSyncLock } from '../../services/syncLock';
-import type { LoveNote } from '../../types/models';
+import type { LoveNote, NoteReplyDay, NoteReplyDraft } from '../../types/models';
 import { logger } from '../../utils/logger';
 import type { AppStateCreator } from '../types';
 
@@ -107,8 +121,14 @@ export interface NotesSlice {
   sentMessageTimestamps: number[]; // For rate limiting
   /** Note ids whose removal has been applied locally but not yet committed */
   notesPendingRemoval: string[];
+  /** The daily-question day the next text note replies to; null shows no reply bar. Never persisted. */
+  noteReplyDraft: NoteReplyDraft | null;
 
   // Actions
+  /** Start replying to a day: the bar shows above the composer until a text note is sent, X, or sign-out. */
+  startNoteReply: (draft: NoteReplyDraft) => void;
+  /** Stop replying (the bar's X): the next note is an ordinary one. */
+  stopNoteReply: () => void;
   fetchNotes: (limit?: number, options?: { keepOlder?: boolean }) => Promise<void>;
   fetchOlderNotes: (limit?: number) => Promise<void>;
   addNote: (note: LoveNote) => void;
@@ -231,6 +251,9 @@ function queuedToNote(row: QueuedNote): LoveNote {
     sending: false,
     error: row.failed,
     queued: true,
+    ...(row.coupleDayId
+      ? { couple_day_id: row.coupleDayId, ...(row.replyDay ? { replyDay: row.replyDay } : null) }
+      : null),
   };
 }
 
@@ -256,6 +279,10 @@ interface SavedLoveNote {
    * column existed, which still parses.
    */
   written_at?: string | null;
+  /** The daily-question day the note replies to; absent on an ordinary note and on an older copy. */
+  couple_day_id?: string | null;
+  /** The question box read for it; absent while unread, null once the server gave no such day. */
+  reply_day?: NoteReplyDay | null;
 }
 
 /** A confirmed server row: not optimistic, not sending, not failed. */
@@ -272,6 +299,40 @@ function toSavedNote(note: LoveNote): SavedLoveNote {
     created_at: note.created_at,
     image_url: note.image_url ?? null,
     written_at: note.written_at ?? null,
+    ...(note.couple_day_id
+      ? {
+          couple_day_id: note.couple_day_id,
+          ...(note.replyDay !== undefined ? { reply_day: note.replyDay } : null),
+        }
+      : null),
+  };
+}
+
+function isSavedChoice(value: unknown): value is 'this' | 'that' {
+  return value === 'this' || value === 'that';
+}
+
+/** A saved question box in a shape the thread can show, or `undefined` when it is malformed. */
+function parseSavedReplyDay(value: unknown): NoteReplyDay | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  const question = v.question as Record<string, unknown> | null | undefined;
+  if (
+    typeof v.day !== 'string' ||
+    !question ||
+    typeof question !== 'object' ||
+    typeof question.this !== 'string' ||
+    typeof question.that !== 'string' ||
+    !isSavedChoice(v.myChoice) ||
+    !isSavedChoice(v.partnerChoice)
+  ) {
+    return undefined;
+  }
+  return {
+    day: v.day,
+    question: { this: question.this, that: question.that },
+    myChoice: v.myChoice,
+    partnerChoice: v.partnerChoice,
   };
 }
 
@@ -285,7 +346,9 @@ function parseSavedNote(value: unknown): LoveNote | null {
     typeof v.content !== 'string' ||
     typeof v.created_at !== 'string' ||
     (v.image_url !== null && typeof v.image_url !== 'string') ||
-    (v.written_at !== undefined && v.written_at !== null && typeof v.written_at !== 'string')
+    (v.written_at !== undefined && v.written_at !== null && typeof v.written_at !== 'string') ||
+    (v.couple_day_id !== undefined && v.couple_day_id !== null && typeof v.couple_day_id !== 'string') ||
+    (v.reply_day !== undefined && v.reply_day !== null && !parseSavedReplyDay(v.reply_day))
   ) {
     return null;
   }
@@ -297,6 +360,16 @@ function parseSavedNote(value: unknown): LoveNote | null {
     created_at: v.created_at,
     image_url: v.image_url,
     ...(typeof v.written_at === 'string' ? { written_at: v.written_at } : null),
+    ...(typeof v.couple_day_id === 'string'
+      ? {
+          couple_day_id: v.couple_day_id,
+          ...(v.reply_day === null
+            ? { replyDay: null }
+            : v.reply_day !== undefined
+              ? { replyDay: parseSavedReplyDay(v.reply_day) }
+              : null),
+        }
+      : null),
   };
 }
 
@@ -321,11 +394,26 @@ function parseSavedNotes(value: unknown): LoveNote[] | null {
  * optimistic note is dropped rather than doubled.
  */
 function confirmOptimisticNote(notes: LoveNote[], tempId: string, confirmed: LoveNote): LoveNote[] {
+  const optimistic = notes.find((note) => note.tempId === tempId);
+  // The question box the sender already shows goes with the note: the server
+  // row names only the day, and a box that vanished for a read would flicker.
+  const box =
+    optimistic?.replyDay !== undefined &&
+    confirmed.couple_day_id &&
+    confirmed.couple_day_id === optimistic.couple_day_id
+      ? { replyDay: optimistic.replyDay }
+      : null;
   const alreadyListed = notes.some((note) => note.id === confirmed.id && note.tempId !== tempId);
-  if (alreadyListed) return notes.filter((note) => note.tempId !== tempId);
+  if (alreadyListed) {
+    return notes
+      .filter((note) => note.tempId !== tempId)
+      .map((note) =>
+        box && note.id === confirmed.id && note.replyDay === undefined ? { ...note, ...box } : note
+      );
+  }
   return notes.map((note) =>
     note.tempId === tempId
-      ? { ...confirmed, sending: false, imageUploading: false, error: false }
+      ? { ...confirmed, ...box, sending: false, imageUploading: false, error: false }
       : note
   );
 }
@@ -426,6 +514,8 @@ async function insertNoteOnce(payload: {
   idempotency_key: string;
   /** Composition time of a queued note; the server NULLs an impossible one. */
   written_at?: string;
+  /** The daily-question day a reply names; the policy refuses another couple's. */
+  couple_day_id?: string;
 }): Promise<{ data: LoveNote | null; error: unknown }> {
   const { data, error } = await supabase
     .from('love_notes')
@@ -479,6 +569,75 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     } catch (error) {
       console.error('[NotesSlice] Failed to save the love-notes copy:', error);
     }
+  };
+
+  /**
+   * Day reads in flight, by session and day id: one read per distinct day however
+   * many notes name it, never shared across sessions (the snapshot is the reader's
+   * own side). Per slice instance.
+   */
+  const replyDayReads = new Map<string, Promise<NoteReplyDay | null | undefined>>();
+
+  /**
+   * One day's box: the reader's snapshot as a `NoteReplyDay`; `null` when the
+   * server does not give the reader that day (deleted, or another pairing's);
+   * `undefined` when the read failed, so the note stays unresolved.
+   */
+  const readReplyDay = (userId: string, authSessionVersion: number, dayId: string) => {
+    const key = `${userId}:${authSessionVersion}:${dayId}`;
+    let read = replyDayReads.get(key);
+    if (!read) {
+      read = (async (): Promise<NoteReplyDay | null | undefined> => {
+        try {
+          return replyDayFromSnapshot(await fetchDailyDayById(dayId)) ?? undefined;
+        } catch (error) {
+          if (error instanceof AccountDataError && error.code === 'not-found') {
+            logger.debug('[NotesSlice] A replied-to day is not available; showing an ordinary note:', dayId);
+            return null;
+          }
+          logger.debug('[NotesSlice] Could not read a replied-to day:', dayId, error);
+          return undefined;
+        }
+      })().finally(() => {
+        replyDayReads.delete(key);
+      });
+      replyDayReads.set(key, read);
+    }
+    return read;
+  };
+
+  /**
+   * Read the question box of every note that names a day and has none yet, one
+   * read per distinct day, then put the answers on those notes and save the
+   * copy. A failed read leaves its notes as they are for the next load; a
+   * session that ended meanwhile writes nothing. Never throws.
+   */
+  const resolveReplyDays = async (userId: string, authSessionVersion: number) => {
+    if (!ownsSession(userId, authSessionVersion) || knownOffline()) return;
+    const dayIds = [
+      ...new Set(
+        get()
+          .notes.filter((note) => note.couple_day_id && note.replyDay === undefined)
+          .map((note) => note.couple_day_id as string)
+      ),
+    ];
+    if (dayIds.length === 0) return;
+    const answers = await Promise.all(
+      dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
+    );
+    if (!ownsSession(userId, authSessionVersion)) return;
+    const resolved = new Map(answers.filter(([, answer]) => answer !== undefined));
+    if (resolved.size === 0) return;
+    let changedConfirmed = false;
+    set((state) => ({
+      notes: state.notes.map((note) => {
+        const dayId = note.couple_day_id;
+        if (!dayId || note.replyDay !== undefined || !resolved.has(dayId)) return note;
+        if (isConfirmedNote(note)) changedConfirmed = true;
+        return { ...note, replyDay: resolved.get(dayId) };
+      }),
+    }));
+    if (changedConfirmed) await saveNotesCopy(userId, authSessionVersion);
   };
 
   /**
@@ -651,6 +810,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           idempotency_key: next.id,
           // When it was written, so a note sent late still shows that time.
           written_at: next.createdAt,
+          ...(next.coupleDayId ? { couple_day_id: next.coupleDayId } : null),
         });
       } catch (error) {
         result = { data: null, error };
@@ -788,8 +948,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     notesHasMore: true,
     sentMessageTimestamps: [],
     notesPendingRemoval: [],
+    noteReplyDraft: null,
 
     // Actions
+
+    startNoteReply: (draft) => {
+      set({ noteReplyDraft: draft });
+    },
+
+    stopNoteReply: () => {
+      set({ noteReplyDraft: null });
+    },
 
     /**
      * Fetch notes for the conversation between current user and partner
@@ -922,11 +1091,31 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Reverse to show oldest first in UI (chat order)
         const pendingRemoval = get().notesPendingRemoval;
-        const notesInChatOrder = rows.filter((note) => !pendingRemoval.includes(note.id)).reverse();
+        const current = get().notes;
+        // A day's box for a note already on screen carries over: a both-picked
+        // day's question and picks never change, and a refresh must not flash
+        // the box away (or read the same day again). Matched by day, and by id
+        // or, for a note still sending whose row this refresh brings, its key.
+        const knownBoxes = new Map(
+          current
+            .filter((note) => note.couple_day_id && note.replyDay !== undefined)
+            .map((note) => [note.id, note] as const)
+        );
+        const notesInChatOrder = rows
+          .filter((note) => !pendingRemoval.includes(note.id))
+          .reverse()
+          .map((row) => {
+            const key = (row as LoveNote & { idempotency_key?: string }).idempotency_key;
+            const known = row.couple_day_id
+              ? (knownBoxes.get(row.id) ?? (key ? knownBoxes.get(key) : undefined))
+              : undefined;
+            return known && known.couple_day_id === row.couple_day_id
+              ? { ...row, replyDay: known.replyDay }
+              : row;
+          });
 
         // A note still sending, or failed and offered for retry, has no server
         // row yet: a refresh (reconnect, signed-in start) must not drop it.
-        const current = get().notes;
         // Matched on the idempotency key: an optimistic note's id is its tempId,
         // while its committed row has a uuid id and carries the tempId as
         // `idempotency_key` (the view is `select *`).
@@ -970,6 +1159,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
         hasMoreFromServerFor = { userId, authSessionVersion: requestedInSession };
         await saveNotesCopy(userId, requestedInSession);
+        void resolveReplyDays(userId, requestedInSession);
 
         logger.debug('[NotesSlice] Fetched notes:', notesInChatOrder.length);
       } catch (error) {
@@ -1104,6 +1294,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         hasMoreFromServerFor = { userId, authSessionVersion: requestedInSession };
         // The copy keeps the whole confirmed thread, older pages included.
         await saveNotesCopy(userId, requestedInSession);
+        void resolveReplyDays(userId, requestedInSession);
 
         logger.debug('[NotesSlice] Fetched older notes:', olderNotes.length);
       } catch (error) {
@@ -1148,7 +1339,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
       // Rewrite the copy from the whole confirmed thread (an optimistic note is
       // filtered out there). Session guard as in every other copy write.
-      if (added && userId) void saveNotesCopy(userId, authSessionVersion);
+      if (added && userId) {
+        void saveNotesCopy(userId, authSessionVersion);
+        // A reply from the partner arrives naming only its day: read its box.
+        if (note.couple_day_id && note.replyDay === undefined) {
+          void resolveReplyDays(userId, authSessionVersion);
+        }
+      }
     },
 
     /**
@@ -1252,8 +1449,20 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
           const createdAt = nextQueuedAt();
+          // The reply bar's day goes with this text note, to the queue row and
+          // the note shown. A picture note takes it below, on its own path.
+          const draft = get().noteReplyDraft;
+          const replyDay = draft ? replyDayFromDraft(draft) : null;
           try {
-            await enqueueNote({ id: tempId, userId, toUserId, content, createdAt, failed: false });
+            await enqueueNote({
+              id: tempId,
+              userId,
+              toUserId,
+              content,
+              createdAt,
+              failed: false,
+              ...(draft && replyDay ? { coupleDayId: draft.dayId, replyDay } : null),
+            });
           } catch (queueError) {
             console.error('[NotesSlice] Failed to queue note:', queueError);
             throw new NoteNotAcceptedError('Failed to save the note');
@@ -1275,8 +1484,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
                 // Online it looks as it always has; offline it is waiting.
                 sending: !knownOffline(),
                 queued: true,
+                ...(draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null),
               },
             ],
+            // Sent: the bar is done, unless the person already replaced it.
+            ...(draft && state.noteReplyDraft === draft && { noteReplyDraft: null }),
             ...(rateLimit && {
               sentMessageTimestamps: [...rateLimit.recentTimestamps, rateLimit.now],
             }),
@@ -1290,6 +1502,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // An offline picture was refused above, so the limit was already
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
+
+        // The reply bar's day goes with this picture note too. Read once, before
+        // the first await, so what is sent is what was showing when Send was tapped.
+        const draft = get().noteReplyDraft;
+        const replyDay = draft ? replyDayFromDraft(draft) : null;
+        const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
 
         const partnerId = await getPartnerId();
         if (!partnerId) {
@@ -1324,11 +1542,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           sending: true,
           imageUploading: true,
           imagePreviewUrl,
+          ...reply,
         };
 
-        // Optimistic update - add note immediately
+        // Optimistic update - add note immediately. Sent: the bar is done,
+        // unless the person already replaced it.
         set((state) => ({
           notes: [...state.notes, optimisticNote],
+          ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
           sentMessageTimestamps: [...recentTimestamps, now],
         }));
 
@@ -1390,6 +1611,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           content,
           image_url: storagePath,
           idempotency_key: tempId,
+          ...(reply && { couple_day_id: reply.couple_day_id }),
         });
 
         if (error || !data) {
@@ -1407,6 +1629,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_REFUSED_MESSAGE,
+              // The note goes back to the composer, so its reply goes back with
+              // it, unless the person started another reply meanwhile.
+              ...(draft && !state.noteReplyDraft && { noteReplyDraft: draft }),
             }));
             throw new NoteRefusedError(NOTE_REFUSED_MESSAGE);
           }
@@ -1531,6 +1756,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               content: failedNote.content,
               createdAt: failedNote.created_at,
               failed: false,
+              ...(failedNote.couple_day_id
+                ? {
+                    coupleDayId: failedNote.couple_day_id,
+                    ...(failedNote.replyDay ? { replyDay: failedNote.replyDay } : null),
+                  }
+                : null),
             });
           }
           if (!ownsRequest()) return;
@@ -1615,6 +1846,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           content: failedNote.content,
           image_url: storagePath,
           idempotency_key: tempId,
+          ...(failedNote.couple_day_id ? { couple_day_id: failedNote.couple_day_id } : null),
         });
 
         if (error || !data) {

@@ -24,9 +24,11 @@ import { useLoveNotes } from '../../hooks/useLoveNotes';
 import { useVibration } from '../../hooks/useVibration';
 import { imageCompressionService } from '../../services/imageCompressionService';
 import { NoteRefusedError } from '../../stores/slices/notesSlice';
+import { useAppStore } from '../../stores/useAppStore';
 import { logger } from '../../utils/logger';
 import { sanitizeMessageContent, validateMessageContent } from '../../utils/messageValidation';
 import { ImagePreview } from './ImagePreview';
+import { NoteReplyBar } from './NoteReplyBar';
 
 const MAX_CHARACTERS = 1000;
 const SHOW_COUNTER_AT = 900;
@@ -38,7 +40,9 @@ const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp';
 /**
  * MessageInput - Text input with send button and image picker for Love Notes
  */
-export function MessageInput() {
+export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerName?: string }) {
+  const noteReplyDraft = useAppStore((state) => state.noteReplyDraft);
+  const stopNoteReply = useAppStore((state) => state.stopNoteReply);
   const [content, setContent] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
@@ -221,6 +225,12 @@ export function MessageInput() {
       className="relative z-10 flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3"
       data-testid="message-composer"
     >
+      {/* A reply started on Daily's reveal: inside the measured element, so
+          `--composer-clearance` (the update toast's floor) includes the bar. */}
+      {noteReplyDraft && (
+        <NoteReplyBar draft={noteReplyDraft} partnerName={replyPartnerName} onStop={stopNoteReply} />
+      )}
+
       {/* Image preview (when image selected) */}
       <AnimatePresence>
         {selectedImage && (

@@ -17,7 +17,11 @@ vi.mock('../../../hooks/usePartnerStreakListener', () => ({
   usePartnerStreakListener: vi.fn(),
 }));
 vi.mock('../../../stores/useAppStore', () => ({
-  useAppStore: (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+  // PastQuestionsPage subscribes to see its first history read settle.
+  useAppStore: Object.assign(
+    (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+    { subscribe: () => () => {} }
+  ),
 }));
 
 import { usePartnerStreakListener } from '../../../hooks/usePartnerStreakListener';

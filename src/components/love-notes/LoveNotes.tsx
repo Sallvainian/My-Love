@@ -29,6 +29,9 @@ import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 import { NoteRemoveConfirmation } from './NoteRemoveConfirmation';
 
+/** The partner's name until the server gives one. */
+const DEFAULT_PARTNER_NAME = 'Partner';
+
 /**
  * LoveNotes - Full chat page component
  *
@@ -105,7 +108,7 @@ export function LoveNotes(): ReactElement {
   );
   const [userName, setUserName] = useState<string>('You');
   // Partner name fetched from database (not local config)
-  const [partnerName, setPartnerName] = useState<string>('Partner');
+  const [partnerName, setPartnerName] = useState<string>(DEFAULT_PARTNER_NAME);
 
   // Fetch display names on mount
   useEffect(() => {
@@ -163,6 +166,13 @@ export function LoveNotes(): ReactElement {
       current = false;
     };
   }, [storePartnerId]);
+
+  // The name on the reply bar and the question boxes. The row above reads the
+  // partner's name from the server and shows "Partner" until that answers,
+  // which never happens offline; the store holds the name from the last load.
+  const storePartnerName = useAppStore((state) => state.partner?.displayName)?.trim();
+  const replyPartnerName =
+    partnerName === DEFAULT_PARTNER_NAME && storePartnerName ? storePartnerName : partnerName;
 
   // The avatar's initial: the partner's name, or "P" while it is unknown
   // (getPartnerDisplayName answered null, or has not answered yet). The first
@@ -278,6 +288,7 @@ export function LoveNotes(): ReactElement {
           notes={notes}
           currentUserId={currentUserId}
           partnerName={partnerName}
+          replyPartnerName={replyPartnerName}
           userName={userName}
           isLoading={isLoading}
           onLoadMore={fetchOlderNotes}
@@ -287,8 +298,9 @@ export function LoveNotes(): ReactElement {
         />
       </div>
 
-      {/* Message input - Story 2.2 */}
-      <MessageInput />
+      {/* Message input - Story 2.2. Carries the reply bar, so the bar is part of
+          the composer the update toast clears. */}
+      <MessageInput replyPartnerName={replyPartnerName} />
 
       {notePendingRemoval && (
         <NoteRemoveConfirmation

@@ -8,6 +8,7 @@ companions: ["_bmad-output/initiative-my-love/architecture-daily-question/archit
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Reply in Love Notes
@@ -78,3 +79,4 @@ R5 (design screen 12; Decision 2026-11-28): Tapping a reply's question box opens
 - Decision: 2026-11-28 (owner) a reply whose day the server no longer gives the reader (deleted, or from an earlier pairing) shows as an ordinary note.
 - Decision: 2026-11-28 (owner) an installed build from before this epic shows a reply as an ordinary note until it takes the live update.
 - Decision: 2026-11-28 (owner) the pair check alters `love_notes_sender_to_partner_insert`, which `20261128130000_love_notes_partner_only_insert.sql` created that day in place of "Users can insert their own messages"; Constraints and spine AD-14 now name it.
+- Decision: 2026-11-28 the epic is closed and its Done when accepted as met (owner). Every Done when line and R1 to R5 have evidence at `loop/integration` `86847789`; R3's refused-reply case is proved by unit tests only, which its Met when allows. Two deviations: of the three pgTAP files the Constraints name, only `18_function_execute_grants.sql` changed, as altering the policy keeps its name and the recreated view passes `17_love_note_removals.sql`, so `26` and `17` stayed green unedited; and spine AD-14's `send-push` join was not built, per the push decision above, though the spine still states it (retrospective action 5). Nothing was dropped. The retrospective's verdict is accepted-with-open-items; its findings R1 to R4 and R7 are not yet in the deferred-work ledger (action 2), and R5 became backlog story 6 (`_bmad-output/backlog/story-back-from-a-reply-s-question-keeps-the-half-written-love-note.md`). Record: `epic-reply-in-love-notes-retrospective.md`, on PR #540's branch.
