@@ -17,8 +17,9 @@
  * kind has its icon, its sentence and the place a tap opens
  * (`LINE_TARGET`: love note Love Notes, photo Photos, the partner kinds Partner,
  * the date kinds Home, the daily kinds Daily, a late answer Past questions at
- * that day, `/partner/history`). A tap closes the list and opens
- * that place; it reads the line's kind (`markBellKindRead`), except a date line
+ * that day, `/partner/history`, and so does a both-answered line once its
+ * question's date is before the device's: `pastQuestionsDay`). A tap closes
+ * the list and opens that place; it reads the line's kind (`markBellKindRead`), except a date line
  * (an event, an anniversary, a date reminder), where it reads that one line
  * (`markBellLineRead`) because opening Home never reads one. Opening the list
  * or switching tabs reads nothing.
@@ -92,6 +93,7 @@ const LINE_TARGET: Record<NotificationKind, ViewType> = {
   anniversary: 'home',
   date_reminder: 'home',
   daily_nudge: 'daily',
+  // Daily while its question is today's; an earlier day's opens Past questions.
   daily_both_answered: 'daily',
   // Past questions, a page of the Partner view, opened with a scroll target.
   daily_late_answer: 'partner',
@@ -118,6 +120,27 @@ function weekdayOf(date: string | null): string | null {
 }
 
 /**
+ * Whether `date` is a `YYYY-MM-DD` date before `today` (the device's date): a
+ * both-answered line about it names its weekday rather than "today's", and a
+ * tap on it opens Past questions at that day rather than Daily.
+ */
+function isEarlierDay(date: string | null, today: string): date is string {
+  // A valid YYYY-MM-DD date compares as a string as the days do.
+  return weekdayOf(date) !== null && date! < today;
+}
+
+/**
+ * The question date a both-answered line is worded from (and opens): its
+ * `detail`, or for a line written before 20261129050000 with `null`, the day
+ * it arrived (the device's date then). A stored weekday is no date, and passes
+ * through for `bothAnsweredText` to show as stored.
+ */
+function bothAnsweredDate(line: BellLine, detail: string | null): string | null {
+  const arrived = new Date(line.latestAt);
+  return detail ?? (Number.isNaN(arrived.getTime()) ? null : formatDateISO(arrived));
+}
+
+/**
  * The both-answered line's sentence, worded when it is shown, as the late-answer
  * line is: "today's" while the question's date is not before `today` (the
  * device's date; a later date is a device whose zone is behind the recipient's
@@ -128,11 +151,9 @@ function weekdayOf(date: string | null): string | null {
  * shown as it was stored.
  */
 function bothAnsweredText(line: BellLine, detail: string | null, today: string): string {
-  const arrived = new Date(line.latestAt);
-  const date = detail ?? (Number.isNaN(arrived.getTime()) ? null : formatDateISO(arrived));
+  const date = bothAnsweredDate(line, detail);
   const weekday = weekdayOf(date);
-  // Both are valid YYYY-MM-DD dates here, so the strings compare as the days do.
-  if (weekday && date! >= today) return "You both answered today's question";
+  if (weekday && !isEarlierDay(date, today)) return "You both answered today's question";
   if (weekday) return `You both answered ${weekday}'s question`;
   // An older line's weekday; anything else names no day.
   return detail && !/\d/.test(detail)
@@ -175,6 +196,26 @@ function lineText(line: BellLine, fallbackName: string, today: string): string {
       return weekday ? `${name} answered ${weekday}'s question` : `${name} answered an earlier question`;
     }
   }
+}
+
+/**
+ * Where on Past questions a tap on `line` opens: a late answer's day (`null`,
+ * the page's top, when its date does not parse), and a both-answered line's
+ * question date once it is before `today`, decided as `bothAnsweredText` words
+ * it ("Monday's" opens Monday; "today's" opens Daily). `undefined`: the line
+ * opens its kind's view (`LINE_TARGET`). A both-answered line written before
+ * 20261129050000 with no date opens the day it arrived, as it is worded; one
+ * holding a stored weekday has no exact date and opens Daily.
+ */
+function pastQuestionsDay(line: BellLine, today: string): string | null | undefined {
+  if (line.kind === 'daily_late_answer') {
+    return line.detail && parseEventDate(line.detail) ? line.detail : null;
+  }
+  if (line.kind === 'daily_both_answered') {
+    const date = bothAnsweredDate(line, line.detail?.trim() || null);
+    if (isEarlierDay(date, today)) return date;
+  }
+  return undefined;
 }
 
 const ROW =
@@ -254,11 +295,11 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
   // has answered; a failure leaves them unread.
   const handleLineTap = (line: BellLine) => {
     setOpen(false);
-    if (line.kind === 'daily_late_answer') {
+    const day = pastQuestionsDay(line, today);
+    if (day !== undefined) {
       // Past questions at that day: the page matches the row by the date. A
-      // line with no parseable date opens the page at its top.
+      // late answer with no parseable date opens the page at its top.
       void markBellKindRead(line.kind);
-      const day = line.detail && parseEventDate(line.detail) ? line.detail : null;
       openPartnerPage('history', day ? { scrollToDay: { dayId: null, day } } : undefined);
       // Partner's load effect runs on mount only, so already on that view the
       // page needs its own read for its "first read of this visit" to settle.

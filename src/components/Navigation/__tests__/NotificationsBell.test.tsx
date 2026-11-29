@@ -630,9 +630,9 @@ describe("NotificationsBell: the both-answered line is worded when shown, from t
     vi.useRealTimers();
   });
 
-  async function openWith(lines: BellLine[]) {
+  async function openWith(lines: BellLine[], view: ViewType = 'home') {
     showLines(lines);
-    renderBell();
+    renderBell(view);
     await userEvent.click(bell());
   }
 
@@ -680,6 +680,89 @@ describe("NotificationsBell: the both-answered line is worded when shown, from t
       expect(lineTexts()).toEqual(["You both answered Wednesday's question"]);
     }
   );
+
+  it.each([
+    [{ detail: '2026-11-25' }],
+    // A date after the device's reads "today's", so it opens Daily too.
+    [{ detail: '2026-11-26' }],
+    // Written before 20261129050000: no date and arrived today, or a stored weekday.
+    [{ detail: null }],
+    [{ detail: 'Monday' }],
+    [{ detail: '2026-02-30' }],
+  ] as const)('a tap on the line %j reads its kind and opens Daily', async (overrides) => {
+    await openWith([bothLine(overrides as Partial<BellLine>)]);
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(list()).not.toBeInTheDocument();
+    expect(markBellKindRead).toHaveBeenCalledWith('daily_both_answered');
+    expect(markBellLineRead).not.toHaveBeenCalled();
+    expect(setView).toHaveBeenCalledWith('daily');
+    expect(openPartnerPage).not.toHaveBeenCalled();
+  });
+
+  it("a tap on an earlier day's line reads its kind and opens Past questions at that day", async () => {
+    await openWith([bothLine({ detail: '2026-11-23' })]);
+    expect(lineTexts()).toEqual(["You both answered Monday's question"]);
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(list()).not.toBeInTheDocument();
+    expect(markBellKindRead).toHaveBeenCalledWith('daily_both_answered');
+    expect(markBellLineRead).not.toHaveBeenCalled();
+    expect(openPartnerPage).toHaveBeenCalledWith('history', {
+      scrollToDay: { dayId: null, day: '2026-11-23' },
+    });
+    expect(setView).not.toHaveBeenCalled();
+    expect(loadDailyHistory).not.toHaveBeenCalled();
+  });
+
+  it('a tap on a line saved with no date that arrived on an earlier day opens Past questions at that day', async () => {
+    // Written before 20261129050000: worded from the day it arrived, Monday.
+    await openWith([
+      bothLine({ detail: null, latestAt: new Date(2026, 10, 23, 21, 0, 0).toISOString() }),
+    ]);
+    expect(lineTexts()).toEqual(["You both answered Monday's question"]);
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(markBellKindRead).toHaveBeenCalledWith('daily_both_answered');
+    expect(openPartnerPage).toHaveBeenCalledWith('history', {
+      scrollToDay: { dayId: null, day: '2026-11-23' },
+    });
+    expect(setView).not.toHaveBeenCalled();
+  });
+
+  it("re-reads the history when an earlier day's line is tapped on the Partner view itself", async () => {
+    await openWith([bothLine({ detail: '2026-11-23' })], 'partner');
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(openPartnerPage).toHaveBeenCalledTimes(1);
+    expect(loadDailyHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens where it is worded: Daily while it reads today's, that day once it names the weekday", async () => {
+    const line = bothLine({ isRead: true, readAt: TODAY.toISOString() });
+    await openWith([line]);
+    await userEvent.click(screen.getByTestId('notifications-tab-old'));
+    expect(lineTexts()).toEqual(["You both answered today's question"]);
+    await userEvent.click(screen.getByTestId('notification-line'));
+    expect(setView).toHaveBeenCalledWith('daily');
+    expect(openPartnerPage).not.toHaveBeenCalled();
+
+    // The next morning the same saved line names its weekday and opens that day.
+    vi.setSystemTime(new Date(2026, 10, 26, 8, 0, 0));
+    await userEvent.click(bell());
+    await userEvent.click(screen.getByTestId('notifications-tab-old'));
+    expect(lineTexts()).toEqual(["You both answered Wednesday's question"]);
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(openPartnerPage).toHaveBeenCalledWith('history', {
+      scrollToDay: { dayId: null, day: '2026-11-25' },
+    });
+    expect(setView).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('NotificationsBell: the late-answer line (story 12.4)', () => {

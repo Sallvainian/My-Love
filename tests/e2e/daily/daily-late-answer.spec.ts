@@ -21,7 +21,11 @@
  *    is opened from the dock.
  * B. Both contexts in one zone: the partner answers the worker's current
  *    question, "You both answered today's question" arrives and no late-answer
- *    line is in New or Old.
+ *    line is in New or Old; a tap on it opens Daily.
+ * C. Both answered D-1 (seeded, the worker first): the worker's line reads
+ *    "You both answered {Weekday of D-1}'s question", and a tap opens
+ *    /partner/history with D-1's row in the viewport, as the late-answer tap
+ *    does; the line is then in Old.
  *
  * Listeners attach before sign-in or the navigation they observe. The tests use
  * this worker's own pair and clear its days and bell items before and after,
@@ -327,5 +331,72 @@ test.describe('Notification bell: the late-answer line', () => {
     await page.getByTestId('notifications-tab-old').click();
     await expect(lateLines(page)).toHaveCount(0);
     await expect(page.getByTestId('notifications-empty')).toHaveText('No earlier notifications');
+
+    await log.step("WHEN: the worker taps today's both-answered line");
+    await page.getByTestId('notifications-tab-new').click();
+    await bothAnsweredLines(page).click();
+
+    await log.step('THEN: Daily opens');
+    await expect(page.getByTestId('notifications-list')).toBeHidden();
+    await expect(page).toHaveURL(/\/daily$/);
+  });
+
+  test("[P1] 12.4-E2E-003 a both-answered line for an earlier day names its weekday, and a tap opens Past questions at that day", async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    const earlierDay = zoneDay(PARTNER_ZONE, 1);
+    const ownDay = zoneDay(OWN_ZONE);
+    expect(ownDay > earlierDay, "D-1 is before the worker's date").toBe(true);
+    const lineText = `You both answered ${weekdayOf(earlierDay)}'s question`;
+
+    await log.step('GIVEN: both answered D-1, the worker first, and the worker answered its own day');
+    await clearPairDaysAndBellItems(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's days and bell items, and restore both zones", async () => {
+      await clearPairDaysAndBellItems(supabaseAdmin, pair);
+      await restoreHostZones(pair);
+    });
+    // Closed before the clear runs: the page can still write its zone.
+    cleanup.defer('close the worker page', () => page.context().close());
+    await runSeed([
+      replaceZoneSql(pair.userId, OWN_ZONE, OWN_OFFSET),
+      replaceZoneSql(pair.partnerId, PARTNER_ZONE, PARTNER_OFFSET),
+      ...pairDaySql(pair, earlierDay, [
+        pick(pair.userId, OWN_ZONE, OWN_OFFSET, false),
+        pick(pair.partnerId, PARTNER_ZONE, PARTNER_OFFSET, true),
+      ]),
+      ...pairDaySql(pair, ownDay, [pick(pair.userId, OWN_ZONE, OWN_OFFSET, false)]),
+    ]);
+    await dismissWelcomeSplash(page);
+
+    await log.step("WHEN: the worker opens the bell on Home");
+    await page.goto('/');
+    await openBell(page);
+
+    await log.step("THEN: D-1's both-answered line names its weekday, unread");
+    await expect(bothAnsweredLines(page)).toHaveText([lineText]);
+    await expect(bothAnsweredLines(page)).toHaveAttribute('data-unread', 'true');
+
+    await log.step('WHEN: the worker taps it');
+    await bothAnsweredLines(page).click();
+
+    await log.step("THEN: Past questions opens with D-1's row on screen, not Daily");
+    await expect(page.getByTestId('notifications-list')).toBeHidden();
+    await expect(page).toHaveURL(/\/partner\/history$/);
+    const row = page.locator(`[data-testid="partner-history-row"][data-day="${earlierDay}"]`);
+    await expect(row).toBeVisible();
+    await expect(row).toBeInViewport();
+    await expect(row.getByTestId('partner-history-mine')).toBeVisible();
+
+    await log.step('AND: back on Home, the line is in Old');
+    await page.getByTestId('partner-history-back').click();
+    await expect(page).toHaveURL(/\/$/);
+    await openBell(page);
+    await expect(bothAnsweredLines(page)).toHaveCount(0);
+    await page.getByTestId('notifications-tab-old').click();
+    await expect(bothAnsweredLines(page)).toHaveText([lineText]);
+    await expect(bothAnsweredLines(page)).toHaveAttribute('data-unread', 'false');
   });
 });
