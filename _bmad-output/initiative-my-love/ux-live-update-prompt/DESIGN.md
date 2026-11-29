@@ -1,7 +1,7 @@
 ---
 name: My Love — Live update prompt
 status: final
-updated: 2026-11-04
+updated: 2026-11-29
 description: The native iOS shell's live-update toasts, the confirm dialog that applies an update, and the header's Notifications bell with its drop-down list. Inherits My Love's style kit (src/index.css --kit-* tokens, src/components/shared/kitClasses.ts); no new palette.
 colors:
   # Light values: :root in src/index.css. Dark values: its
@@ -124,7 +124,7 @@ components:
     rounded: '{rounded.full}'
   bell-dot:
     size: '{spacing.dot}'
-    color: '{colors.fill}'
+    color: '{colors.danger}'
     ring: '{spacing.dot-ring} {colors.glass}'
     rounded: '{rounded.full}'
   notifications-list:
@@ -152,7 +152,7 @@ components:
 
 ## Brand & Style
 
-My Love is a private app for one couple, warm and rose-tinted, and it should feel like a finished production app. An update is housekeeping, so the flow stays quiet. A toast says what is happening in a few words and leaves by itself, and the bell's dot is the only lasting sign. Nothing flashes, nothing is red until the person is about to restart, and nothing uses engineering words ("bundle", "build", a build id or a version number).
+My Love is a private app for one couple, warm and rose-tinted, and it should feel like a finished production app. An update is housekeeping, so the flow stays quiet. A toast says what is happening in a few words and leaves by itself, and the bell's dot is the only lasting sign. Nothing flashes, nothing but the bell's dot is red until the person is about to restart, and nothing uses engineering words ("bundle", "build", a build id or a version number).
 
 **Voice.** The same as Settings: plain, short, warm, never technical, no exclamation marks, no emoji. Exact strings are in `EXPERIENCE.md` → Voice and Tone.
 
@@ -164,10 +164,10 @@ The kit is used as it is. Components use the kit utilities (`bg-card`, `text-mut
 - **Ink (`#1F2430` / `#F3F4F6`)**: the toast text, an entry's title, the dialog title, the bell while pressed.
 - **Muted (`#646B78` / `#9AA3B2`)**: the bell at rest (as the gear is), the percent, an entry's line, the empty line, the dialog body.
 - **Accent (`#C8216B` / `#F472B6`)**: the download glyph and an entry's glyph.
-- **Fill (`#DB2777` both)**: the progress bar and the bell's dot.
+- **Fill (`#DB2777` both)**: the progress bar.
 - **Tint (`#FCE7F3` / `rgba(244,114,182,0.14)`)**: the progress track, an entry's icon tile, the No button.
 - **Good (`#15803D` / `#4ADE80`)**: the ready toast's glyph only. The toast already shipped with it, and it is the one place in this flow that says "done".
-- **Danger (`#CF2121` / `#F87171`) on Dtint (`#FDECEC` / `rgba(248,113,113,0.12)`)**: the Yes button, because a restart can lose what the person was doing. Never used elsewhere in this flow.
+- **Danger (`#CF2121` / `#F87171`) on Dtint (`#FDECEC` / `rgba(248,113,113,0.12)`)**: the Yes button, because a restart can lose what the person was doing. Danger alone, with no dtint, is also the bell's dot, the same red as the dock's dots (owner, 2026-11-29). Never used elsewhere in this flow.
 - **Line (`rgba(157,23,77,0.09)` / `rgba(255,255,255,0.07)`)**: the toast's and the list's border.
 - **Glass (`rgba(255,255,255,0.8)` / `rgba(17,21,30,0.78)`)**: the header the bell sits in, and the dot's ring, which cuts the dot out of the bell glyph.
 
@@ -177,7 +177,7 @@ The kit is used as it is. Components use the kit utilities (`bg-card`, `text-mut
 |---|---|---|
 | Muted on card | 5.36:1 | 6.91:1 |
 | Good on card | 5.02:1 | 10.08:1 |
-| Fill dot on the header glass, taken as opaque | 4.60:1 | 3.97:1 |
+| Danger dot on the header glass, taken as opaque | 5.39:1 | 6.60:1 |
 
 The dot is a status mark, not text, and needs 3:1.
 
@@ -219,7 +219,7 @@ All Inter, sized as the kit's existing toast, row and dialog text already are.
 - **Update toast, downloading** ([key screens, frame 1](mockups/key-live-update.html)). Download glyph, "Downloading update…" in ink, the percent in muted at the right, and under them a 6px tint track with a fill bar. Before the first percent arrives, a third-width bar slides across the track (the shipped indeterminate state) and no percent shows. It has no close X.
 - **Update toast, ready** (frame 2). The good RefreshCw glyph, then "Update ready — tap to restart" in ink, on one 44px-high line. The whole toast is the tap target. It has no button and no X.
 - **Bell button** (every frame). The lucide Bell at 20px in muted inside a 44px round hit area, sized and coloured exactly like the gear. It turns ink when pressed or while its drop-down is open, and never gets a background.
-- **Bell dot.** A 10px fill circle at the glyph's top-right corner, inside the 44px hit area, with a 2px glass ring. It shows while an update waits.
+- **Bell dot.** A 10px danger circle at the glyph's top-right corner, inside the 44px hit area, with a 2px glass ring. It shows while an update waits.
 - **Notifications drop-down** (frame 3). The kit card with the line border and float shadow, the "NOTIFICATIONS" list label, then the entries. Empty (frame 4): the list label, then "No notifications" centred in muted, in a 44px-high row.
 - **Notification entry.** A 36px tint tile holding the accent RefreshCw glyph at 18px, then the title in ink at 15/600 and one muted line under it at 13/400. Pressed: the kit's tint highlight at `{rounded.tile}` behind the whole entry. No chevron, no time stamp, no unread mark.
 - **Update confirm dialog** (frame 5). The kit dialog: "Update now?" as the title, "You may lose what you're doing." as the muted body, then No (`SECONDARY_BUTTON`) and Yes (`DESTRUCTIVE_BUTTON`). While Yes is restarting the app, both pills sit at the kit's disabled 50% opacity.
@@ -231,6 +231,6 @@ All Inter, sized as the kit's existing toast, row and dialog text already are.
 | Put the toast `{spacing.toast-gap}` above `--dock-top` (above the composer on Love Notes) and pad its sides by `--dock-left` / `--dock-right` | Hard-code a bottom offset, cover the Love Notes typing box, or put the toast at the top over the header (the shipped placement) |
 | Make the bell match the gear: size, colour, hit area | Fill the bell, tint its background, or give it a count |
 | Show waiting with the dot alone | Add a number badge to the bell, or a dot to an entry |
-| Use danger only on Yes | Colour the toast, the entry or the dot red |
+| Use danger only on Yes and the bell's dot | Colour the toast or the entry red |
 | Use the kit card and float shadow for the drop-down | Add a scrim behind the drop-down, or slide it in as a full-height sheet |
 | Use plain words: "update", "restart", "a new version" | Use "bundle", "build", a build id or a version number in any string |
