@@ -5,7 +5,7 @@
  * update toast's clearance includes it) while a reply to a daily question is being
  * written: the question, both picks (the person's own as "You") and an X that
  * stops replying. It shows from the reveal's "Reply in Love Notes" until a
- * text note is sent, the X, or sign-out.
+ * note, text or picture, is sent, the X, or sign-out.
  */
 
 import { X } from 'lucide-react';

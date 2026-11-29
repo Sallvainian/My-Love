@@ -121,11 +121,11 @@ export interface NotesSlice {
   sentMessageTimestamps: number[]; // For rate limiting
   /** Note ids whose removal has been applied locally but not yet committed */
   notesPendingRemoval: string[];
-  /** The daily-question day the next text note replies to; null shows no reply bar. Never persisted. */
+  /** The daily-question day the next note, text or picture, replies to; null shows no reply bar. Never persisted. */
   noteReplyDraft: NoteReplyDraft | null;
 
   // Actions
-  /** Start replying to a day: the bar shows above the composer until a text note is sent, X, or sign-out. */
+  /** Start replying to a day: the bar shows above the composer until a note (text or picture) is sent, X, or sign-out. */
   startNoteReply: (draft: NoteReplyDraft) => void;
   /** Stop replying (the bar's X): the next note is an ordinary one. */
   stopNoteReply: () => void;
