@@ -8,7 +8,8 @@
 -- line per read batch, only the current partner's), mark_notifications_read
 -- (respects p_seen_at, clamps it to now, separate batches, keeps unread items,
 -- trims Old to the 50 newest batches; since 20261129070000 a visit's age,
--- NOTIF-039 .. 041), a history fault that never stops a note
+-- NOTIF-039 .. 041, and the partner a visit was made with, NOTIF-042 .. 044),
+-- a history fault that never stops a note
 -- (NOTIF-037, 038) and the cascade.
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files
@@ -21,7 +22,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(42);
+select plan(45);
 
 create or replace function tests.create_test_user(test_email text, test_name text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -352,6 +353,37 @@ select is(
   public.mark_notifications_read('photo', p_visit_age_ms => -3600000),
   0,
   'NOTIF-041: a negative age never reads past now(): the photo an hour ahead stays unread'
+);
+
+-- ============================================
+-- The partner a visit was made with (20261129070000)
+-- ============================================
+reset role;
+select tests.clear_jwt();
+
+insert into public.notifications (user_id, partner_id, kind, created_at)
+select a_id, b_id, 'photo', now() - interval '1 minute' from t_ids;
+
+select tests.authenticate_as((select a_id from t_ids));
+
+-- A visit kept while linked to C (an old or other partner): A is linked to B now.
+select is(
+  public.mark_notifications_read('photo', now(), p_partner_id => (select c_id from t_ids)),
+  0,
+  'NOTIF-042: a visit made with another partner marks nothing'
+);
+
+select is(
+  (select count(*)::int from public.notifications
+    where user_id = (select a_id from t_ids) and kind = 'photo' and read_at is null and created_at < now()),
+  1,
+  'NOTIF-043: and the current partner''s photo stays unread'
+);
+
+select is(
+  public.mark_notifications_read('photo', now(), p_partner_id => (select b_id from t_ids)),
+  1,
+  'NOTIF-044: a visit made with the current partner marks as before'
 );
 
 -- ============================================

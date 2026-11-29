@@ -64,12 +64,13 @@ import {
   writeLocalCopy,
 } from '../../../src/services/localCopy';
 import { moodService } from '../../../src/services/moodService';
-import type { BellLine } from '../../../src/services/notificationHistoryService';
+import type { BellLine, NotificationKind } from '../../../src/services/notificationHistoryService';
 import {
   BELL_LINES_COPY_KIND,
   BELL_PENDING_READS_COPY_KIND,
   bellLinesForPartner,
 } from '../../../src/stores/slices/notificationsSlice';
+import { PARTNER_COPY_KIND } from '../../../src/stores/slices/partnerSlice';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { accountDeletesSettled, deferred, setOnline } from './accountDataFixtures';
 
@@ -366,7 +367,9 @@ describe('markBellKindRead, online', () => {
 
       await state().markBellKindRead('love_note');
 
-      expect(markNotificationsRead.mock.calls).toEqual([['love_note', '2026-11-29T10:00:00.000Z']]);
+      expect(markNotificationsRead.mock.calls).toEqual([
+        ['love_note', '2026-11-29T10:00:00.000Z', { partnerId: PARTNER }],
+      ]);
       expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:05:00.000Z') });
       expect(console.error).toHaveBeenCalledWith(
         '[Notifications] Could not send a kept visit:',
@@ -510,7 +513,7 @@ describe('an offline visit', () => {
 
       // The kept visit with its own moment; the online one with its age.
       expect(markNotificationsRead.mock.calls).toEqual([
-        ['love_note', visitedAt],
+        ['love_note', visitedAt, { partnerId: PARTNER }],
         ['love_note', undefined, { visitAgeMs: 0 }],
       ]);
       expect(await savedPending()).toBeNull();
@@ -521,10 +524,43 @@ describe('an offline visit', () => {
 });
 
 describe('a kept visit and the partner it was made with', () => {
-  it('is dropped unsent once the account is linked to another partner', async () => {
+  /** An offline visit at `at`, kept; resolves once it is saved. */
+  async function keepVisitAt(at: string, kind: NotificationKind = 'love_note') {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(at));
+      setOnline(false);
+      await state().markBellKindRead(kind);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('is sent with the partner it was made with after a re-link, and forgotten when the server reads nothing', async () => {
     linkTo(OLD_PARTNER);
-    setOnline(false);
-    await state().markBellKindRead('love_note');
+    await keepVisitAt('2026-11-29T10:00:00.000Z');
+    expect(await savedPending()).toEqual({
+      love_note: kept('2026-11-29T10:00:00.000Z', OLD_PARTNER),
+    });
+
+    // The device has not heard of the re-link yet, or has: the server decides.
+    linkTo(PARTNER);
+    setOnline(true);
+    markNotificationsRead.mockResolvedValue(0);
+    fetchNotificationLines.mockResolvedValue([UNREAD]);
+    await state().loadBellLines();
+
+    expect(markNotificationsRead.mock.calls).toEqual([
+      ['love_note', '2026-11-29T10:00:00.000Z', { partnerId: OLD_PARTNER }],
+    ]);
+    expect(await savedPending()).toBeNull();
+    expect(state().bellLines).toEqual([UNREAD]);
+  });
+
+  it('a visit made while unlinked is dropped unsent once the account is linked', async () => {
+    useAppStore.setState({ partner: null, partnerKnown: true });
+    await keepVisitAt('2026-11-29T10:00:00.000Z');
+    expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:00:00.000Z', null) });
 
     linkTo(PARTNER);
     setOnline(true);
@@ -533,47 +569,51 @@ describe('a kept visit and the partner it was made with', () => {
 
     expect(markNotificationsRead).not.toHaveBeenCalled();
     expect(await savedPending()).toBeNull();
-    expect(state().bellLines).toEqual([UNREAD]);
   });
 
-  it('is dropped unsent once the account is known to be unlinked', async () => {
-    setOnline(false);
-    await state().markBellKindRead('love_note');
-    useAppStore.setState({ partner: null, partnerKnown: true });
+  it('on a cold start before the partner copy has loaded, is tagged with the saved partner copy', async () => {
+    // Offline straight onto Love Notes: the store has no partner answer yet.
+    useAppStore.setState({ partner: null, partnerKnown: false });
+    await writeLocalCopy(A, PARTNER_COPY_KIND, {
+      status: 'linked',
+      partner: {
+        id: PARTNER,
+        email: 'p@example.com',
+        displayName: 'Jessie',
+        linkedSince: null,
+        birthday: null,
+      },
+    });
+    await keepVisitAt('2026-11-29T10:00:00.000Z');
 
+    expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:00:00.000Z', PARTNER) });
+
+    linkTo(PARTNER);
     setOnline(true);
-    fetchNotificationLines.mockResolvedValue([]);
+    markNotificationsRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([READ]);
     await state().loadBellLines();
 
-    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(markNotificationsRead.mock.calls).toEqual([
+      ['love_note', '2026-11-29T10:00:00.000Z', { partnerId: PARTNER }],
+    ]);
     expect(await savedPending()).toBeNull();
   });
 
-  it('stays kept, unsent, while no partner answer is known, and is sent once it is the same partner', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      const visitedAt = '2026-11-29T10:00:00.000Z';
-      vi.setSystemTime(new Date(visitedAt));
-      setOnline(false);
-      await state().markBellKindRead('love_note');
-      useAppStore.setState({ partner: null, partnerKnown: false });
+  it('with no partner known anywhere, is kept as { at } and sent with no partner, never dropped', async () => {
+    useAppStore.setState({ partner: null, partnerKnown: false });
+    await keepVisitAt('2026-11-29T10:00:00.000Z');
 
-      setOnline(true);
-      markNotificationsRead.mockResolvedValue(1);
-      fetchNotificationLines.mockResolvedValue([READ]);
-      await state().loadBellLines();
+    // Not the bare time a visit saved before the partner tag holds.
+    expect(await savedPending()).toEqual({ love_note: { at: '2026-11-29T10:00:00.000Z' } });
 
-      expect(markNotificationsRead).not.toHaveBeenCalled();
-      expect(await savedPending()).toEqual({ love_note: kept(visitedAt) });
+    setOnline(true);
+    markNotificationsRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([READ]);
+    await state().loadBellLines();
 
-      linkTo(PARTNER);
-      await state().loadBellLines();
-
-      expect(markNotificationsRead.mock.calls).toEqual([['love_note', visitedAt]]);
-      expect(await savedPending()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(markNotificationsRead.mock.calls).toEqual([['love_note', '2026-11-29T10:00:00.000Z']]);
+    expect(await savedPending()).toBeNull();
   });
 
   it("shows read offline only the lines of the partner it was made with", async () => {
@@ -1044,6 +1084,7 @@ describe('a bell call that runs out of time', () => {
     expect(rpc).toHaveBeenNthCalledWith(2, 'mark_notifications_read', {
       p_kind: 'love_note',
       p_seen_at: saved.love_note.at,
+      p_partner_id: PARTNER,
     });
     expect(await savedPending()).toBeNull();
     expect(state().bellLines).toEqual([]);

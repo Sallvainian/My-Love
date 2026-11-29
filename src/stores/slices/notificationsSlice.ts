@@ -25,8 +25,9 @@
  * string[] }`, the latest visit of a kind wins) and the refresher sends it first
  * on the next read, so notes that arrived after the visit stay unread. A kept
  * visit is tagged with the partner it was made with and is sent only while that
- * is still the partner (`keptVisitFate`), so after a re-link it never reads the
- * new partner's lines. Until it is sent,
+ * is still the partner: it is sent with that partner and the server marks
+ * nothing when it is no longer the current one (`keptVisitFate`), so after a
+ * re-link made elsewhere it never reads the new partner's lines. Until it is sent,
  * every set of lines shown (the saved copy's or the server's) shows the lines
  * it covers read; the copy itself holds server answers only. Read state, not
  * unsent content: a sign-out may drop it. Both fields go in `signedOutState()`.
@@ -63,6 +64,7 @@ import {
   pushPreferencesService,
 } from '../../services/pushPreferencesService';
 import { BELL_PENDING_READS_LOCK, withWaitingLock } from '../../services/syncLock';
+import { readSavedPartner } from './partnerSlice';
 import type { AppStateCreator } from '../types';
 import { isOnline } from '../../api/errorHandlers';
 
@@ -139,12 +141,14 @@ export const BELL_PENDING_READS_COPY_KIND = 'bell-pending-reads';
 
 /**
  * A visit not yet sent: its moment, and the partner it was made with (`null`
- * while unlinked). `partnerId` is absent for a visit saved before the tag, or
- * made before any partner answer was known: whose lines it covered is unknown.
+ * while unlinked; absent when neither the store nor the saved partner copy
+ * knew one, saved as `{ at }`). `legacy` marks a visit saved as a bare time
+ * before the tag, whose partner is unknowable: it is dropped unsent.
  */
 interface KeptVisit {
   at: string;
   partnerId?: string | null;
+  legacy?: true;
 }
 
 /** Visits not yet sent (one per kind) and tapped date items not yet sent. */
@@ -217,24 +221,35 @@ function parsePendingReads(value: unknown): PendingReads {
 const isTime = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
 
-/** A saved visit: `{ at, partner_id }`, or a time alone (saved before the tag, untagged). */
+/**
+ * A saved visit: `{ at, partner_id }` (tagged), `{ at }` (no partner was known
+ * at the visit), or a time alone (saved before the tag: legacy).
+ */
 function parseKeptVisit(value: unknown): KeptVisit | null {
-  if (typeof value === 'string') return isTime(value) ? { at: value } : null;
+  if (typeof value === 'string') return isTime(value) ? { at: value, legacy: true } : null;
   if (typeof value !== 'object' || value === null) return null;
-  const { at, partner_id: partnerId } = value as Record<string, unknown>;
-  if (!isTime(at) || (partnerId !== null && typeof partnerId !== 'string')) return null;
-  return { at, partnerId };
+  const record = value as Record<string, unknown>;
+  if (!isTime(record.at)) return null;
+  if (!('partner_id' in record)) return { at: record.at };
+  const partnerId = record.partner_id;
+  if (partnerId !== null && typeof partnerId !== 'string') return null;
+  return { at: record.at, partnerId };
 }
 
 /**
- * The copy's saved shape: each visit as `{ at, partner_id }` (an untagged one as
- * its time alone, so it stays untagged), and `items` only while some are kept.
+ * The copy's saved shape: each visit as `{ at, partner_id }`, `{ at }` when no
+ * partner was known, or its time alone when legacy (so it stays legacy), and
+ * `items` only while some are kept.
  */
 function serializePendingReads(pending: PendingReads): Record<string, unknown> {
   const visits = Object.fromEntries(
     Object.entries(pending.visits).map(([kind, visit]) => [
       kind,
-      visit.partnerId === undefined ? visit.at : { at: visit.at, partner_id: visit.partnerId },
+      visit.legacy
+        ? visit.at
+        : visit.partnerId === undefined
+          ? { at: visit.at }
+          : { at: visit.at, partner_id: visit.partnerId },
     ])
   );
   return {
@@ -244,26 +259,26 @@ function serializePendingReads(pending: PendingReads): Record<string, unknown> {
 }
 
 /**
- * What to do with a kept visit of `kind`, given the partner now: send it,
- * drop it unsent, or keep it for later. A partner request is read whoever sent
- * it, linked or not (as the server and `bellLinesForPartner` treat it), so it
- * is always sent. Any other kind is sent only while the partner it was made
- * with is still the partner; once the partner is known to be another (or none),
- * it is dropped, so it never reads a new partner's lines. An untagged visit is
- * dropped: whose lines it covered is unknown, and the safe reading is to leave
- * them unread, read by the next visit. While no partner answer is known it is
- * kept, neither sent nor dropped.
+ * Whether a kept visit of `kind` is sent, and with which partner. The server,
+ * not this device, decides whether that partner is still the current one: the
+ * device learns of a re-link made elsewhere only from the partner read's
+ * answer, which may land after the visit is sent, so a visit sent with
+ * another partner marks nothing (0) and is then forgotten like any sent one.
+ * A partner request is read whoever sent it, linked or not (as the server and
+ * `bellLinesForPartner` treat it), so it is sent with no partner. A visit with
+ * no partner known at the time is sent with none, as before the tag. A visit
+ * made while unlinked (`null`) could read nothing then, and is dropped, so
+ * it never reads a partner linked since. A legacy visit (a bare time) is
+ * dropped: whose lines it covered is unknowable, and the safe reading is to
+ * leave them unread for the next visit.
  */
 function keptVisitFate(
   kind: NotificationKind,
-  visit: KeptVisit,
-  partnerId: string | null,
-  partnerKnown: boolean
-): 'send' | 'drop' | 'keep' {
-  if (kind === 'partner_request') return 'send';
-  if (visit.partnerId === undefined) return 'drop';
-  if (!partnerKnown) return 'keep';
-  return visit.partnerId === partnerId ? 'send' : 'drop';
+  visit: KeptVisit
+): { send: false } | { send: true; partnerId?: string } {
+  if (kind === 'partner_request') return { send: true };
+  if (visit.legacy || visit.partnerId === null) return { send: false };
+  return visit.partnerId === undefined ? { send: true } : { send: true, partnerId: visit.partnerId };
 }
 
 function isPendingEmpty(pending: PendingReads): boolean {
@@ -273,14 +288,16 @@ function isPendingEmpty(pending: PendingReads): boolean {
 /**
  * The lines as a kept visit leaves them: the kind's unread lines no newer than
  * the visit, of the partner it was made with (any sender for a partner
- * request), show read, as the server will answer once it is sent. An untagged
- * visit, never sent, shows nothing read.
+ * request, any partner when none was known), show read, as the server will
+ * answer once it is sent. A visit that is never sent (legacy, or made while
+ * unlinked) shows nothing read.
  */
 function showVisit(lines: BellLine[], kind: NotificationKind, visit: KeptVisit): BellLine[] {
-  const { at: visitedAt, partnerId } = visit;
+  const { at: visitedAt, partnerId, legacy } = visit;
   const visitedMs = Date.parse(visitedAt);
   const covers = (line: BellLine) =>
-    kind === 'partner_request' || (partnerId !== undefined && line.partnerId === partnerId);
+    kind === 'partner_request' ||
+    (!legacy && (partnerId === undefined || line.partnerId === partnerId));
   return lines.map((line) =>
     line.kind === kind && !line.isRead && Date.parse(line.latestAt) <= visitedMs && covers(line)
       ? { ...line, key: `visit:${visitedAt}:${line.key}`, isRead: true, readAt: visitedAt }
@@ -519,10 +536,10 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
 
   /**
    * Send every kept visit, each with its own moment, so notes that arrived
-   * after it stay unread, then every kept date tap. A visit made with another
-   * partner, or untagged, is dropped unsent, and one waiting for a partner
-   * answer stays kept (`keptVisitFate`). Resolves `false` when one failed (it
-   * stays kept).
+   * after it stay unread, then every kept date tap. Each visit goes with the
+   * partner it was made with, so the server reads nothing of a partner linked
+   * since; a legacy visit, or one made while unlinked, is dropped unsent
+   * (`keptVisitFate`). Resolves `false` when one failed (it stays kept).
    */
   const sendPendingReads = async (userId: string, isCurrent: () => boolean): Promise<boolean> => {
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
@@ -531,12 +548,12 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     for (const kind of Object.keys(pending.visits) as NotificationKind[]) {
       const visit = pending.visits[kind];
       if (!visit || !isCurrent()) continue;
-      const { partner, partnerKnown } = get();
-      const fate = keptVisitFate(kind, visit, partner?.id ?? null, partnerKnown);
-      if (fate === 'keep') continue;
-      if (fate === 'send') {
+      const fate = keptVisitFate(kind, visit);
+      if (fate.send) {
         try {
-          await markNotificationsRead(kind, visit.at);
+          await (fate.partnerId
+            ? markNotificationsRead(kind, visit.at, { partnerId: fate.partnerId })
+            : markNotificationsRead(kind, visit.at));
         } catch (error) {
           console.error('[Notifications] Could not send a kept visit:', error);
           return false;
@@ -665,12 +682,17 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
       // The visit's moment on a monotonic clock: an online mark sends how long
       // ago it was, never the wall clock, which may run behind the server's.
       const visitedMono = performance.now();
-      // The partner this visit is made with; none while no partner answer is
-      // known, and then it is kept untagged and never sent.
+      // The partner this visit is made with, should it be kept: the store's, or
+      // on a cold start before the partner copy has loaded, the saved copy's;
+      // with neither, none (sent without a partner, as before the tag).
+      const visit: KeptVisit = { at: visitedAt };
       const { partner, partnerKnown } = get();
-      const visit: KeptVisit = partnerKnown
-        ? { at: visitedAt, partnerId: partner?.id ?? null }
-        : { at: visitedAt };
+      if (partnerKnown) {
+        visit.partnerId = partner?.id ?? null;
+      } else {
+        const saved = await readSavedPartner(requestedBy);
+        if (saved) visit.partnerId = saved.status === 'linked' ? saved.partner.id : null;
+      }
 
       await serializeBell(async () => {
         if (!isCurrent()) return;

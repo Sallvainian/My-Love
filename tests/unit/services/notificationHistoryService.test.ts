@@ -253,6 +253,20 @@ describe('markNotificationsRead', () => {
     ]);
   });
 
+  it('sends the partner a kept visit was made with as p_partner_id', async () => {
+    rpc.mockResolvedValue({ data: 0, error: null });
+
+    await expect(
+      markNotificationsRead('love_note', '2026-11-29T10:00:00.000Z', { partnerId: 'PARTNER-0' })
+    ).resolves.toBe(0);
+
+    expect(rpc).toHaveBeenCalledWith('mark_notifications_read', {
+      p_kind: 'love_note',
+      p_seen_at: '2026-11-29T10:00:00.000Z',
+      p_partner_id: 'PARTNER-0',
+    });
+  });
+
   it('throws the error of a failed call', async () => {
     const failure = { message: 'boom', code: 'XX000' };
     rpc.mockResolvedValue({ data: null, error: failure });

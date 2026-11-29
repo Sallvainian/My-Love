@@ -118,25 +118,32 @@ export interface MarkReadOptions {
    * clock never decides. Wins over `seenAt`.
    */
   visitAgeMs?: number;
+  /**
+   * The partner the visit was made with: when it is not the caller's current
+   * partner (a re-link made elsewhere), the server marks nothing and answers 0.
+   */
+  partnerId?: string;
 }
 
 /**
  * Mark the account's unread items of `kind` from the current partner as read,
  * up to the server's now minus `options.visitAgeMs` when given, else up to
- * `seenAt` (an ISO time; the server clamps it to its own now), else up to now.
- * Returns how many items it marked. Throws when it fails.
+ * `seenAt` (an ISO time; the server clamps it to its own now), else up to now;
+ * nothing when `options.partnerId` is not the current partner. Returns how many
+ * items it marked. Throws when it fails.
  */
 export async function markNotificationsRead(
   kind: NotificationKind,
   seenAt?: string,
   options: MarkReadOptions = {}
 ): Promise<number> {
-  const { visitAgeMs } = options;
+  const { visitAgeMs, partnerId } = options;
   const { data, error } = await supabase
     .rpc('mark_notifications_read', {
       p_kind: kind,
       ...(seenAt ? { p_seen_at: seenAt } : {}),
       ...(visitAgeMs !== undefined ? { p_visit_age_ms: Math.max(0, Math.round(visitAgeMs)) } : {}),
+      ...(partnerId ? { p_partner_id: partnerId } : {}),
     })
     .abortSignal(requestTimeout());
   if (error) throw error;
