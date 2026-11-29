@@ -4628,6 +4628,7 @@ source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-f
 severity: low
 reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
 status: open
+progress: 2026-11-28 epic 9 retrospective (R7 d): no test asserts the 128px a box adds to a row (MessageList.tsx:243, :278), so a measured row height, or a change to the budget, has nothing to hold it.
 
 ### DW-573: Past questions opened from a reply's box while offline can jump to that day's row later, when the connection returns, even after the reader scrolled.
 origin: spec-deferred e8dfddf8e4db
@@ -4638,3 +4639,43 @@ reason: The target effect in PastQuestionsPage waits, rather than giving up, whi
 status: done 2026-11-28
 resolution: resolved by story 9.3
 resolution-undo: 200d35de95e19dcc9f84e0b12a1434576ff27ecf3d713319383fd50675d04d04 2026-11-28 7374617475733a206f70656e
+
+### DW-574: A text reply reads the reply bar after the partner lookup, a picture reply before any wait, so the two can send different questions
+origin: epic 9 retrospective, 2026-11-28
+location: src/stores/slices/notesSlice.ts:1437-1455 (text path: draft read at :1454, after `await lookupPartnerId()` at :1439), :1506-1510 (picture path); tests/unit/stores/notesSlice.reply.test.ts:367
+source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
+severity: low
+reason: When the partner is not yet loaded, the text path waits on lookupPartnerId() before it reads noteReplyDraft, so tapping X or starting another reply during that wait changes which question the text note carries; the picture path reads the draft before its first await. Plan 9.2's Boundaries say the picture path reads it "as the text path does", which is not so. The draft read, attach and clear are also written out twice, once per path (story 9.2 copied them on purpose). The only race test is the picture one. Narrow: the partner is almost always loaded. Reading the draft once at the top of sendNote, shared by both paths, with a text-path race test, removes both. Retrospective findings R1 and G2.
+status: open
+
+### DW-575: The reply bar survives a change of partner, so the next note names the old couple's day and is refused on every Retry
+origin: epic 9 retrospective, 2026-11-28
+location: src/stores/slices/dailyDaySlice.ts:443-449 (pair-change branch); src/stores/slices/authSlice.ts:190; src/stores/slices/notesSlice.ts:1634, :1759-1764, :1849
+source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
+severity: low
+reason: noteReplyDraft is cleared only by sign-out, a send and X. The pair-change watcher resets history, today's day and the streak, but not the draft nor partnerHistoryTarget. The next note carries the old couple's day, the insert policy refuses it (couple_day_in_pair), and Retry resends the same day each time; a refused picture reply even puts the bar back. Needs a relink while a reply bar is open, so rare. Clearing the draft and the scroll target in the pair-change branch fixes it. Retrospective finding R2.
+status: open
+
+### DW-576: The reply bar always says "Replying to today's question", even when its day is no longer today
+origin: epic 9 retrospective, 2026-11-28
+location: src/components/love-notes/NoteReplyBar.tsx:32
+source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
+severity: low
+reason: The draft stays until sent, X or sign-out (owner decision 2026-11-28, epic Notes), so a bar left open past midnight names the previous day as "today". Labelling the bar with formatReplyDay(draft.day) when the day is not the device's date fixes it. Retrospective finding R3.
+status: open
+
+### DW-577: The thread can jump while the reader scrolls back through older notes, when an older page's question boxes fill in. PLAUSIBLE, UNVERIFIED in a browser.
+origin: epic 9 retrospective, 2026-11-28
+location: src/stores/slices/notesSlice.ts:1289-1297 (fetchOlderNotes); src/components/love-notes/MessageList.tsx:488-492, :505-515
+source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
+severity: low
+reason: fetchOlderNotes puts an older page in, then fills its boxes afterwards (resolveReplyDays). Each box grows a row above the reader by 128px, and MessageList makes up for a filled-in box only when the reader is at the end. Found by reading; not seen in a browser. A browser run scrolling a seeded older page of replies would settle it (the retrospective's open question). Retrospective finding R4.
+status: open
+
+### DW-578: Three parts of the reply work have no test: an older page's boxes, the text-path draft race and the day delete
+origin: epic 9 retrospective, 2026-11-28
+location: src/stores/slices/notesSlice.ts:1297; tests/unit/stores/notesSlice.reply.test.ts; supabase/migrations/20261128140000_love_notes_reply_day.sql:28-30; supabase/tests/database/53_love_notes_partner_only.sql
+source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
+severity: low
+reason: (a) No unit test loads an older page holding a reply, so the resolveReplyDays call at notesSlice.ts:1297 could be deleted with every test green (notesSlice.reply.test.ts never calls fetchOlderNotes). (b) The text-path draft race in DW-574 has no test; the only race test is the picture one. (c) No pgTAP test deletes a day a note names, so `on delete set null` could become a cascade unnoticed (53_love_notes_partner_only.sql has no delete). One test story covers all three. Retrospective finding R7 (a)-(c); (d) is on DW-572.
+status: open
