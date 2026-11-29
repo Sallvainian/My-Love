@@ -7,7 +7,7 @@ covers: []
 after: []
 refined: false
 hitl: false
-risk: low
+risk: medium
 ---
 
 # A love note's push plays a sound
@@ -63,4 +63,5 @@ The choice per screen is made by the shell's native code, so it reaches the two 
 - How checked: requirement 1 by the sender's unit tests; requirements 2, 3 and 5 on the simulator (`sim push`, and `sim banner FILE --front`, which ends in `no banner` when the shell shows none); requirement 4 with `sim banner` from a backgrounded app. The simulator cannot hear a sound, so the build proves the sound in requirements 2 to 4 through what the shell asks iOS to present for each kind.
 - Decision: 2026-11-25 the owner kept love-note sound out of epic 8 and asked for this backlog story.
 - Decision: 2026-11-29 (owner) a love note's push plays the default sound everywhere: on the Love Notes screen with no banner; on any other screen of the app, and with the app closed or in the background, with the banner. Other push kinds keep what they do today, in the app and outside it. This answers the open question on Love Notes being on screen.
+- Risk: medium because the new native code decides how every push shows while the app is open, so a wrong build can put a banner or sound on every kind or drop the badge, and it reaches the phones only by a reinstall.
 - Decision: 2026-11-29 (owner) the shell is reinstalled on both phones by raising the build number, never by uninstalling.
