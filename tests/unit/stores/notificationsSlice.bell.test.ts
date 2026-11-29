@@ -251,17 +251,49 @@ describe('loadBellLines', () => {
 });
 
 describe('markBellKindRead, online', () => {
-  it('marks up to now, then re-reads the lines', async () => {
-    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
-    markNotificationsRead.mockResolvedValue(3);
-    fetchNotificationLines.mockResolvedValue([READ]);
+  it("marks up to the visit's moment, then re-reads the lines", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
+      useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+      markNotificationsRead.mockResolvedValue(3);
+      fetchNotificationLines.mockResolvedValue([READ]);
 
-    await state().markBellKindRead('love_note');
+      await state().markBellKindRead('love_note');
 
-    expect(markNotificationsRead).toHaveBeenCalledTimes(1);
-    expect(markNotificationsRead).toHaveBeenCalledWith('love_note');
-    expect(state().bellLines).toEqual([READ]);
-    expect(await savedLines()).toEqual([READ]);
+      expect(markNotificationsRead).toHaveBeenCalledTimes(1);
+      expect(markNotificationsRead).toHaveBeenCalledWith('love_note', '2026-11-29T10:00:00.000Z');
+      expect(state().bellLines).toEqual([READ]);
+      expect(await savedLines()).toEqual([READ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends the visit's moment, not the moment it runs, when the mark waits behind a read", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
+      useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+      const stuckRead = deferred<BellLine[]>();
+      fetchNotificationLines.mockReturnValueOnce(stuckRead.promise).mockResolvedValue([READ]);
+      markNotificationsRead.mockResolvedValue(3);
+
+      const loading = state().loadBellLines();
+      await vi.waitFor(() => expect(fetchNotificationLines).toHaveBeenCalledTimes(1));
+      // The visit happens while the read holds the bell's chain.
+      vi.setSystemTime(new Date('2026-11-29T10:00:05.000Z'));
+      const marking = state().markBellKindRead('love_note');
+      // The read answers a minute later; only then does the mark run.
+      vi.setSystemTime(new Date('2026-11-29T10:01:05.000Z'));
+      stuckRead.settle([UNREAD]);
+      await loading;
+      await marking;
+
+      expect(markNotificationsRead.mock.calls).toEqual([['love_note', '2026-11-29T10:00:05.000Z']]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not re-read when nothing was marked and nothing shows unread', async () => {
@@ -458,19 +490,26 @@ describe('an offline visit', () => {
   });
 
   it('is sent before a later online visit marks, so a note after the first stays unread', async () => {
-    setOnline(false);
-    await state().markBellKindRead('love_note');
-    const { love_note: visitedAt } = (await savedPending()) as { love_note: string };
-    setOnline(true);
-    markNotificationsRead.mockResolvedValue(0);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
+      setOnline(false);
+      await state().markBellKindRead('love_note');
+      const { love_note: visitedAt } = (await savedPending()) as { love_note: string };
+      setOnline(true);
+      markNotificationsRead.mockResolvedValue(0);
+      vi.setSystemTime(new Date('2026-11-29T10:05:00.000Z'));
 
-    await state().markBellKindRead('love_note');
+      await state().markBellKindRead('love_note');
 
-    expect(markNotificationsRead.mock.calls).toEqual([
-      ['love_note', visitedAt],
-      ['love_note'],
-    ]);
-    expect(await savedPending()).toBeNull();
+      expect(markNotificationsRead.mock.calls).toEqual([
+        ['love_note', visitedAt],
+        ['love_note', '2026-11-29T10:05:00.000Z'],
+      ]);
+      expect(await savedPending()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

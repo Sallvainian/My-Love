@@ -590,7 +590,10 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
             // An earlier visit kept offline is sent first, with its own moment.
             if (await sendPendingReads(requestedBy, isCurrent)) {
               if (!isCurrent()) return;
-              const marked = await markNotificationsRead(kind);
+              // Up to the visit's own moment, not the moment the call runs: a
+              // call queued behind another on the chain must leave the lines
+              // that arrived after the visit unread.
+              const marked = await markNotificationsRead(kind, visitedAt);
               if (!isCurrent()) return;
               const showsUnread = get().bellLines.some((l) => l.kind === kind && !l.isRead);
               if (marked > 0 || showsUnread) await readBellLines(requestedBy, isCurrent);
