@@ -7,7 +7,8 @@
 -- trigger), get_notification_lines (one New line per kind and partner, one Old
 -- line per read batch, only the current partner's), mark_notifications_read
 -- (respects p_seen_at, clamps it to now, separate batches, keeps unread items,
--- trims Old to the 50 newest batches), a history fault that never stops a note
+-- trims Old to the 50 newest batches; since 20261129070000 a visit's age,
+-- NOTIF-039 .. 041), a history fault that never stops a note
 -- (NOTIF-037, 038) and the cascade.
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files
@@ -20,7 +21,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(39);
+select plan(42);
 
 create or replace function tests.create_test_user(test_email text, test_name text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -96,9 +97,9 @@ select ok(
 
 select ok(
   has_function_privilege('authenticated', 'public.get_notification_lines()', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.mark_notifications_read(text, timestamptz)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.mark_notifications_read(text, timestamptz, integer, uuid)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.get_notification_lines()', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.mark_notifications_read(text, timestamptz)', 'EXECUTE'),
+  and not has_function_privilege('anon', 'public.mark_notifications_read(text, timestamptz, integer, uuid)', 'EXECUTE'),
   'NOTIF-007: both RPCs are executable by authenticated and not by anon'
 );
 
@@ -317,6 +318,40 @@ select is(
     where user_id = (select a_id from t_ids) and partner_id = (select c_id from t_ids)),
   2,
   'NOTIF-030: items of another pairing are neither shown nor trimmed'
+);
+
+-- ============================================
+-- A visit's age (20261129070000): marks up to now() minus the age
+-- ============================================
+reset role;
+select tests.clear_jwt();
+
+-- Photos from the partner 30 s and 2 s ago (server time), and one an hour ahead.
+insert into public.notifications (user_id, partner_id, kind, created_at)
+select a_id, b_id, 'photo', now() - interval '30 seconds' from t_ids
+union all select a_id, b_id, 'photo', now() - interval '2 seconds' from t_ids
+union all select a_id, b_id, 'photo', now() + interval '1 hour' from t_ids;
+
+select tests.authenticate_as((select a_id from t_ids));
+
+select is(
+  public.mark_notifications_read('photo', p_visit_age_ms => 10000),
+  1,
+  'NOTIF-039: a visit 10 s old reads the photo from 30 s ago and not the one from 2 s ago'
+);
+
+-- A device clock behind the server sends a p_seen_at before the newest
+-- photo; the age (0: the visit is now) wins, so the photo just arrived is read.
+select is(
+  public.mark_notifications_read('photo', now() - interval '1 day', 0),
+  1,
+  'NOTIF-040: an age of 0 reads up to now, whatever p_seen_at says'
+);
+
+select is(
+  public.mark_notifications_read('photo', p_visit_age_ms => -3600000),
+  0,
+  'NOTIF-041: a negative age never reads past now(): the photo an hour ahead stays unread'
 );
 
 -- ============================================

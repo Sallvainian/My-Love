@@ -111,7 +111,7 @@ select ok(
 select ok(
   has_function_privilege('authenticated', 'public.mark_notification_item_read(uuid)', 'EXECUTE')
   and has_function_privilege('authenticated', 'public.get_notification_lines()', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.mark_notifications_read(text, timestamptz)', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.mark_notifications_read(text, timestamptz, integer, uuid)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.mark_notification_item_read(uuid)', 'EXECUTE')
   and to_regprocedure('public.add_date_reminder_notifications(jsonb)') is null,
   'NOTIF-KIND-004: mark_notification_item_read is executable by authenticated and not by anon, and the device reminder RPC is gone (20261129030000)'

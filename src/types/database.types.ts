@@ -1363,7 +1363,12 @@ export type Database = {
         Returns: number
       }
       mark_notifications_read: {
-        Args: { p_kind: string; p_seen_at?: string }
+        Args: {
+          p_kind: string
+          p_partner_id?: string
+          p_seen_at?: string
+          p_visit_age_ms?: number
+        }
         Returns: number
       }
       plan_date_reminder_lines: {

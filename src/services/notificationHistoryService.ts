@@ -110,19 +110,33 @@ export async function fetchNotificationLines(): Promise<BellLine[]> {
   return lines;
 }
 
+/** What else bounds a mark (`markNotificationsRead`). */
+export interface MarkReadOptions {
+  /**
+   * How long ago the visit happened, in ms, measured with a monotonic clock:
+   * the server marks up to its own now minus this age, so the device's wall
+   * clock never decides. Wins over `seenAt`.
+   */
+  visitAgeMs?: number;
+}
+
 /**
  * Mark the account's unread items of `kind` from the current partner as read,
- * up to `seenAt` (an ISO time; the server clamps it to its own now), or up to
- * now when omitted. Returns how many items it marked. Throws when it fails.
+ * up to the server's now minus `options.visitAgeMs` when given, else up to
+ * `seenAt` (an ISO time; the server clamps it to its own now), else up to now.
+ * Returns how many items it marked. Throws when it fails.
  */
 export async function markNotificationsRead(
   kind: NotificationKind,
-  seenAt?: string
+  seenAt?: string,
+  options: MarkReadOptions = {}
 ): Promise<number> {
+  const { visitAgeMs } = options;
   const { data, error } = await supabase
     .rpc('mark_notifications_read', {
       p_kind: kind,
       ...(seenAt ? { p_seen_at: seenAt } : {}),
+      ...(visitAgeMs !== undefined ? { p_visit_age_ms: Math.max(0, Math.round(visitAgeMs)) } : {}),
     })
     .abortSignal(requestTimeout());
   if (error) throw error;

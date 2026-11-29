@@ -662,6 +662,9 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
       const isCurrent = () =>
         get().userId === requestedBy && get().authSessionVersion === requestedInSession;
       const visitedAt = new Date().toISOString();
+      // The visit's moment on a monotonic clock: an online mark sends how long
+      // ago it was, never the wall clock, which may run behind the server's.
+      const visitedMono = performance.now();
       // The partner this visit is made with; none while no partner answer is
       // known, and then it is kept untagged and never sent.
       const { partner, partnerKnown } = get();
@@ -680,8 +683,12 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
               if (!isCurrent()) return;
               // Up to the visit's own moment, not the moment the call runs: a
               // call queued behind another on the chain must leave the lines
-              // that arrived after the visit unread.
-              const marked = await markNotificationsRead(kind, visitedAt);
+              // that arrived after the visit unread. Sent as the visit's age,
+              // so the server marks up to its own now minus it; a device clock
+              // behind the server's never leaves the line just arrived unread.
+              const marked = await markNotificationsRead(kind, undefined, {
+                visitAgeMs: performance.now() - visitedMono,
+              });
               if (!isCurrent()) return;
               const showsUnread = get().bellLines.some((l) => l.kind === kind && !l.isRead);
               if (marked > 0 || showsUnread) await readBellLines(requestedBy, isCurrent);

@@ -241,6 +241,18 @@ describe('markNotificationsRead', () => {
     });
   });
 
+  it("sends the visit's age as p_visit_age_ms, in whole ms and never below 0, and no p_seen_at", async () => {
+    rpc.mockResolvedValue({ data: 1, error: null });
+
+    await markNotificationsRead('love_note', undefined, { visitAgeMs: 1234.6 });
+    await markNotificationsRead('love_note', undefined, { visitAgeMs: -3 });
+
+    expect(rpc.mock.calls).toEqual([
+      ['mark_notifications_read', { p_kind: 'love_note', p_visit_age_ms: 1235 }],
+      ['mark_notifications_read', { p_kind: 'love_note', p_visit_age_ms: 0 }],
+    ]);
+  });
+
   it('throws the error of a failed call', async () => {
     const failure = { message: 'boom', code: 'XX000' };
     rpc.mockResolvedValue({ data: null, error: failure });

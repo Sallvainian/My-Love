@@ -263,49 +263,41 @@ describe('loadBellLines', () => {
 });
 
 describe('markBellKindRead, online', () => {
-  it("marks up to the visit's moment, then re-reads the lines", async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
-      useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
-      markNotificationsRead.mockResolvedValue(3);
-      fetchNotificationLines.mockResolvedValue([READ]);
+  it("marks up to the visit's moment, sent as its age, then re-reads the lines", async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+    markNotificationsRead.mockResolvedValue(3);
+    fetchNotificationLines.mockResolvedValue([READ]);
 
-      await state().markBellKindRead('love_note');
+    await state().markBellKindRead('love_note');
 
-      expect(markNotificationsRead).toHaveBeenCalledTimes(1);
-      expect(markNotificationsRead).toHaveBeenCalledWith('love_note', '2026-11-29T10:00:00.000Z');
-      expect(state().bellLines).toEqual([READ]);
-      expect(await savedLines()).toEqual([READ]);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(markNotificationsRead).toHaveBeenCalledTimes(1);
+    // No wall-clock time: the server marks up to its own now minus the age.
+    expect(markNotificationsRead).toHaveBeenCalledWith('love_note', undefined, { visitAgeMs: 0 });
+    expect(state().bellLines).toEqual([READ]);
+    expect(await savedLines()).toEqual([READ]);
   });
 
-  it("sends the visit's moment, not the moment it runs, when the mark waits behind a read", async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
-      useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
-      const stuckRead = deferred<BellLine[]>();
-      fetchNotificationLines.mockReturnValueOnce(stuckRead.promise).mockResolvedValue([READ]);
-      markNotificationsRead.mockResolvedValue(3);
+  it("sends the visit's age when the mark waits behind a read, not the moment it runs", async () => {
+    let mono = 1_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => mono);
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+    const stuckRead = deferred<BellLine[]>();
+    fetchNotificationLines.mockReturnValueOnce(stuckRead.promise).mockResolvedValue([READ]);
+    markNotificationsRead.mockResolvedValue(3);
 
-      const loading = state().loadBellLines();
-      await vi.waitFor(() => expect(fetchNotificationLines).toHaveBeenCalledTimes(1));
-      // The visit happens while the read holds the bell's chain.
-      vi.setSystemTime(new Date('2026-11-29T10:00:05.000Z'));
-      const marking = state().markBellKindRead('love_note');
-      // The read answers a minute later; only then does the mark run.
-      vi.setSystemTime(new Date('2026-11-29T10:01:05.000Z'));
-      stuckRead.settle([UNREAD]);
-      await loading;
-      await marking;
+    const loading = state().loadBellLines();
+    await vi.waitFor(() => expect(fetchNotificationLines).toHaveBeenCalledTimes(1));
+    // The visit happens while the read holds the bell's chain.
+    mono = 5_000;
+    const marking = state().markBellKindRead('love_note');
+    // The read answers a minute later; only then does the mark run.
+    mono = 65_000;
+    stuckRead.settle([UNREAD]);
+    await loading;
+    await marking;
 
-      expect(markNotificationsRead.mock.calls).toEqual([['love_note', '2026-11-29T10:00:05.000Z']]);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(markNotificationsRead.mock.calls).toEqual([['love_note', undefined, { visitAgeMs: 60_000 }]]);
   });
 
   it('does not re-read when nothing was marked and nothing shows unread', async () => {
@@ -512,12 +504,14 @@ describe('an offline visit', () => {
       setOnline(true);
       markNotificationsRead.mockResolvedValue(0);
       vi.setSystemTime(new Date('2026-11-29T10:05:00.000Z'));
+      vi.spyOn(performance, 'now').mockReturnValue(1_000);
 
       await state().markBellKindRead('love_note');
 
+      // The kept visit with its own moment; the online one with its age.
       expect(markNotificationsRead.mock.calls).toEqual([
         ['love_note', visitedAt],
-        ['love_note', '2026-11-29T10:05:00.000Z'],
+        ['love_note', undefined, { visitAgeMs: 0 }],
       ]);
       expect(await savedPending()).toBeNull();
     } finally {
@@ -610,6 +604,74 @@ describe('a kept visit and the partner it was made with', () => {
 
     expect(markNotificationsRead.mock.calls).toEqual([['partner_request', visitedAt]]);
     expect(await savedPending()).toBeNull();
+  });
+});
+
+describe('an arrival mark when the device clock runs behind the server', () => {
+  // The real service over a mocked client, answering as mark_notifications_read
+  // (20261129070000) and get_notification_lines do, on a server clock 5 s
+  // ahead of the device's.
+  const SERVER_AHEAD_MS = 5_000;
+  const serverNow = () => Date.now() + SERVER_AHEAD_MS;
+  let note: { createdAt: number; readAt: number | null };
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<
+      typeof import('../../../src/services/notificationHistoryService')
+    >('../../../src/services/notificationHistoryService');
+    fetchNotificationLines.mockImplementation(actual.fetchNotificationLines);
+    markNotificationsRead.mockImplementation(actual.markNotificationsRead);
+
+    // The partner's note lands on the server now: after the device's "now".
+    note = { createdAt: serverNow(), readAt: null };
+    const answer = (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'mark_notifications_read') {
+        const now = serverNow();
+        const cutoff =
+          typeof args.p_visit_age_ms === 'number'
+            ? now - Math.max(args.p_visit_age_ms, 0)
+            : Math.min(typeof args.p_seen_at === 'string' ? Date.parse(args.p_seen_at) : now, now);
+        if (note.readAt !== null || note.createdAt > cutoff) return 0;
+        note.readAt = now;
+        return 1;
+      }
+      return [
+        {
+          line_key: `love_note:${PARTNER}`,
+          kind: 'love_note',
+          partner_id: PARTNER,
+          partner_name: 'Jessie',
+          item_count: 1,
+          latest_at: new Date(note.createdAt).toISOString(),
+          is_read: note.readAt !== null,
+          read_at: note.readAt === null ? null : new Date(note.readAt).toISOString(),
+          detail: null,
+        },
+      ];
+    };
+    rpc.mockImplementation((fn: string, args: Record<string, unknown> = {}) => {
+      const settle = () => Promise.resolve({ data: answer(fn, args), error: null });
+      return {
+        abortSignal: () => settle(),
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          settle().then(resolve, reject),
+      };
+    });
+  });
+
+  it('reads the line the person is looking at, which arrived after the device clock says it is', async () => {
+    await state().loadBellLines();
+    expect(state().bellLines).toMatchObject([{ kind: 'love_note', isRead: false }]);
+
+    // Love Notes is open: the arrival mark runs at once.
+    await state().markBellKindRead('love_note');
+
+    expect(note.readAt).not.toBeNull();
+    expect(state().bellLines).toMatchObject([{ kind: 'love_note', isRead: true }]);
+    expect(rpc).toHaveBeenCalledWith('mark_notifications_read', {
+      p_kind: 'love_note',
+      p_visit_age_ms: expect.any(Number),
+    });
   });
 });
 
