@@ -47,6 +47,12 @@ The dock's buttons have never shown that something new is waiting. After this st
    **Then** the dot stays as that device last showed it, never cleared or added by the failure
    **And** opening Love Notes offline clears the dot on that device at once
 
+10. **An offline opening counts at the time it happened** (owner 2026-11-29)
+    **Given** the person opened Love Notes with no connection and then left it, and the partner sent a note after that opening
+    **When** the device's connection comes back and the note arrives
+    **Then** the note is unread, so Love Notes carries the dot on every device, and the app icon's badge counts it
+    **And** the partner notes sent before that opening count as read on every device once the opening reaches the server
+
 6. **No partner, no dot** (owner 2026-11-29, decision 6)
    **Given** the account has no partner linked
    **When** any view is on screen
@@ -100,5 +106,6 @@ The dock's buttons have never shown that something new is waiting. After this st
 - Decision: 2026-11-29 (PO) split into three backlog stories, this one (Love Notes and the bell), 7 (Daily's dot) and 8 (the Daily flame), rather than an epic: the owner asked for stories, and the one piece of shared work, learning of a partner's pick outside Daily, belongs to story 7, which story 8 waits on.
 - Decision: 2026-11-29 (owner) the dock's dot is a small red dot; a device left open on Love Notes shows no dot, since the person is reading the notes there.
 - Open question: the website sits open on Home showing the dot, and the person reads the note in Love Notes on the phone. Does the website's dot go by itself, or stay until Love Notes is opened on the website? The owner's answer of 2026-11-29 ("the dot should be there until Love Notes is opened again") does not yet say on which device.
-- Open question: when Love Notes is opened offline, should the person's other devices clear their dot later? Today an offline opening is never sent to the server. Sending it on reconnect would stamp the reconnect time, so a partner note that arrived in between would count as read on every device and in the app icon's badge, which the Boundaries keep unchanged. The other choice: other devices clear only after an online opening.
+- Decision: 2026-11-29 (owner) a partner note sent after an offline opening of Love Notes is unread and shows the dot once the phone gets it; the opening counts at the moment it happened, not when the connection returned.
+- Code: an offline opening is never sent today, and `mark_love_notes_read()` stamps the server's clock at the moment it is called, so sending the opening later needs the time it happened, as a daily pick already carries its own `picked_at`.
 - Risk: low because a wrong build shows or misses a dot; no note is lost or sent wrongly.
