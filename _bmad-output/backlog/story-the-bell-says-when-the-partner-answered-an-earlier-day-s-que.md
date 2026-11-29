@@ -75,7 +75,8 @@ A partner can answer a question after the person's day has moved on: their clock
 - Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), and EXPERIENCE.md ("Update now" leaves the list once the update is applied) — the owner's history model above.
 - Assumption: the entry names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
 - Assumption: one entry per answered question, so two late answers give two entries.
-- Open question: which kinds of notification go in the list? Only a late answer, or also love notes (the owner's example), a partner's answer to today's question, and others; and does a love note's line come with the Love Notes dock dot or instead of it?
+- Decision: 2026-11-29 (owner) everything the person can get a notification for goes in the list; it is the one place to see them all. Today's push kinds: a love note, a photo, a partner request and its acceptance, a date added, the daily reminder, a nudge and both partners having answered, plus the 9:00 date reminders.
+- Open question: with every notification in the bell, do the dock's red dots (stories 4 and 7) stay, or go while the Daily flame (story 8) stays?
 - Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
 - Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
 - Open question: does each line show when it happened (for example "Mon 11:40 PM")?
