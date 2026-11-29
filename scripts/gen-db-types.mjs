@@ -10,7 +10,7 @@
 // Each step's exit status is checked, so a failed generation never truncates
 // the committed file. CI's Database Tests job runs this and fails when the
 // committed file differs, so generate with the CLI version pinned in
-// .github/actions/setup-supabase/action.yml.
+// .mise.toml.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 

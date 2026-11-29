@@ -47,6 +47,8 @@ if [ "$SKIP_LINT" = false ]; then
   # absent, since it is not in .mise.toml.
   if command -v deno >/dev/null 2>&1; then
     echo "Running Edge Function tests (deno)..."
+    deno test --no-lock supabase/functions/_shared/ \
+      || { echo "❌ Edge Function tests failed"; exit 1; }
     deno test --no-lock supabase/functions/upload-love-note-image/ \
       || { echo "❌ Edge Function tests failed"; exit 1; }
     deno test --no-lock supabase/functions/send-push/ \
