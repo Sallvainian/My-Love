@@ -14,10 +14,18 @@
  * sends it again). The date-reminder items are written by the server's
  * date-reminder-lines job (`write_date_reminder_lines`), never by a device.
  *
+ * Every call is bounded by `requestTimeout()`, as the account-data services
+ * are: the slice runs the bell's reads and marks on one chain, so a call left
+ * pending by a stalled socket would hold every later one. A call that runs out
+ * of time is aborted and throws like any other failure. Each is safe to repeat
+ * after a timeout that fired once the server had committed: the read changes
+ * nothing, and a mark only reads what is still unread.
+ *
  * @module services/notificationHistoryService
  */
 
 import { supabase } from '../api/supabaseClient';
+import { requestTimeout } from './accountDataError';
 
 /** The kinds of item the history holds. */
 export const NOTIFICATION_KINDS = [
@@ -80,7 +88,9 @@ export function isNotificationKind(value: unknown): value is NotificationKind {
  * Throws when the read fails.
  */
 export async function fetchNotificationLines(): Promise<BellLine[]> {
-  const { data, error } = await supabase.rpc('get_notification_lines');
+  const { data, error } = await supabase
+    .rpc('get_notification_lines')
+    .abortSignal(requestTimeout());
   if (error) throw error;
   const lines: BellLine[] = [];
   for (const row of data ?? []) {
@@ -109,10 +119,12 @@ export async function markNotificationsRead(
   kind: NotificationKind,
   seenAt?: string
 ): Promise<number> {
-  const { data, error } = await supabase.rpc('mark_notifications_read', {
-    p_kind: kind,
-    ...(seenAt ? { p_seen_at: seenAt } : {}),
-  });
+  const { data, error } = await supabase
+    .rpc('mark_notifications_read', {
+      p_kind: kind,
+      ...(seenAt ? { p_seen_at: seenAt } : {}),
+    })
+    .abortSignal(requestTimeout());
   if (error) throw error;
   return data ?? 0;
 }
@@ -123,9 +135,9 @@ export async function markNotificationsRead(
  * Throws when it fails.
  */
 export async function markNotificationItemRead(itemId: string): Promise<number> {
-  const { data, error } = await supabase.rpc('mark_notification_item_read', {
-    p_item_id: itemId,
-  });
+  const { data, error } = await supabase
+    .rpc('mark_notification_item_read', { p_item_id: itemId })
+    .abortSignal(requestTimeout());
   if (error) throw error;
   return data ?? 0;
 }

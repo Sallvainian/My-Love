@@ -3,17 +3,38 @@
  * 12.1 and 12.2): how `get_notification_lines` rows become `BellLine`s (an
  * unknown kind or a row with no key or partner dropped, a blank name or detail
  * read as none), and what `mark_notifications_read` and
- * `mark_notification_item_read` are sent.
- * The Supabase client is mocked.
+ * `mark_notification_item_read` are sent, and that every call is bounded by
+ * `requestTimeout()` and throws once it runs out of time. The Supabase client
+ * is mocked.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rpc = vi.hoisted(() => vi.fn());
+const abortSignal = vi.hoisted(() => vi.fn());
 
+// `rpc` answers the call's result, or a function of the call's signal (a
+// request that answers only when it is aborted, as `stalled` does).
 vi.mock('../../../src/api/supabaseClient', () => ({
-  supabase: { rpc: (...args: unknown[]) => rpc(...args) },
+  supabase: {
+    rpc: (...args: unknown[]) => {
+      const result = rpc(...args);
+      return {
+        abortSignal: (signal: AbortSignal) => {
+          abortSignal(signal);
+          return typeof result === 'function' ? result(signal) : result;
+        },
+        // Awaited with no signal: a stalled request then never answers.
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          (typeof result === 'function' ? new Promise(() => {}) : Promise.resolve(result)).then(
+            resolve,
+            reject
+          ),
+      };
+    },
+  },
 }));
 
+import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import {
   fetchNotificationLines,
   isDateKind,
@@ -41,6 +62,61 @@ function row(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   rpc.mockReset();
+  abortSignal.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/**
+ * A request whose server never answers: it settles only when its signal aborts,
+ * with the error postgrest-js resolves an aborted fetch to.
+ */
+const stalled = () => (signal: AbortSignal) =>
+  new Promise((resolve) => {
+    signal.addEventListener('abort', () =>
+      resolve({ data: null, error: { message: 'TimeoutError: signal timed out', code: '' } })
+    );
+  });
+
+const CALLS = [
+  ['fetchNotificationLines', () => fetchNotificationLines(), { data: [], error: null }],
+  ['markNotificationsRead', () => markNotificationsRead('love_note'), { data: 1, error: null }],
+  ['markNotificationItemRead', () => markNotificationItemRead('item-1'), { data: 1, error: null }],
+] as const;
+
+describe('request bounds', () => {
+  // The slice runs every bell call on one chain, so a call left pending by a
+  // stalled socket would hold every later read and mark.
+  it.each(CALLS)('%s carries a timeout signal', async (_name, call, answer) => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    rpc.mockResolvedValue(answer);
+
+    await call();
+
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+    expect(abortSignal).toHaveBeenCalledExactlyOnceWith(timeout.mock.results[0].value);
+  });
+
+  it.each(CALLS)('%s throws once its time runs out, as a failed call does', async (_name, call) => {
+    const timeouts: AbortController[] = [];
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      timeouts.push(controller);
+      return controller.signal;
+    });
+    rpc.mockReturnValue(stalled());
+
+    const failure = (call() as Promise<unknown>).then(
+      () => 'answered',
+      (error: unknown) => error
+    );
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1));
+    timeouts[0].abort(new DOMException('signal timed out', 'TimeoutError'));
+
+    await expect(failure).resolves.toEqual({ message: 'TimeoutError: signal timed out', code: '' });
+  });
 });
 
 describe('fetchNotificationLines', () => {

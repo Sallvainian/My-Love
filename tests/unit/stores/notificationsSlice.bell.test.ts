@@ -4,7 +4,9 @@
  * online and offline, `markBellLineRead` for a date line, the kept visit and
  * kept date taps (`bell-pending-reads`) sent first, a copy saved before story
  * 12.2, the partner rule, the identity re-check, and sign-out. Real local copies in fake-indexeddb, the
- * Supabase client and the history service mocked.
+ * Supabase client and the history service mocked; the time-limit tests run the
+ * real service over the mocked client, so a call that runs out of time takes
+ * the slice's failure path and the bell's chain moves on.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
@@ -12,9 +14,16 @@ import 'fake-indexeddb/auto';
 const fetchNotificationLines = vi.hoisted(() => vi.fn());
 const markNotificationsRead = vi.hoisted(() => vi.fn());
 const markNotificationItemRead = vi.hoisted(() => vi.fn());
+const rpc = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../src/api/supabaseClient', () => ({
-  supabase: { from: vi.fn(), auth: {}, channel: vi.fn(), removeChannel: vi.fn() },
+  supabase: {
+    from: vi.fn(),
+    auth: {},
+    channel: vi.fn(),
+    removeChannel: vi.fn(),
+    rpc: (...args: unknown[]) => rpc(...args),
+  },
   getPartnerId: vi.fn(),
   lookupPartnerId: vi.fn(),
   isSeedFallbackName: () => false,
@@ -718,5 +727,139 @@ describe('bellLinesForPartner: partner requests', () => {
   it('shows a partner request whoever sent it, linked or unlinked', () => {
     expect(bellLinesForPartner(lines, PARTNER, true)).toEqual([UNREAD, REQUEST]);
     expect(bellLinesForPartner(lines, null, true)).toEqual([REQUEST]);
+  });
+});
+
+describe('a bell call that runs out of time', () => {
+  /** One RPC as the real service sends it; it settles only when its signal aborts, or with `answer`. */
+  interface Call {
+    fn: string;
+    signal: AbortSignal | null;
+  }
+
+  let calls: Call[];
+  let timeouts: AbortController[];
+  let answers: Record<string, unknown>;
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<
+      typeof import('../../../src/services/notificationHistoryService')
+    >('../../../src/services/notificationHistoryService');
+    fetchNotificationLines.mockImplementation(actual.fetchNotificationLines);
+    markNotificationsRead.mockImplementation(actual.markNotificationsRead);
+    markNotificationItemRead.mockImplementation(actual.markNotificationItemRead);
+
+    calls = [];
+    timeouts = [];
+    answers = {};
+    // requestTimeout()'s signal, fired by the test instead of after 30 s.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const controller = new AbortController();
+      timeouts.push(controller);
+      return controller.signal;
+    });
+    // A call with no answer set never answers: only its abort settles it, with
+    // the error postgrest-js resolves an aborted fetch to. A call sent with no
+    // signal would wait for ever.
+    rpc.mockImplementation((fn: string) => {
+      const call: Call = { fn, signal: null };
+      calls.push(call);
+      const settle = () =>
+        new Promise((resolve) => {
+          if (fn in answers) return resolve({ data: answers[fn], error: null });
+          call.signal?.addEventListener('abort', () =>
+            resolve({ data: null, error: { message: 'TimeoutError: signal timed out', code: '' } })
+          );
+        });
+      return {
+        abortSignal: (signal: AbortSignal) => {
+          call.signal = signal;
+          return settle();
+        },
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          settle().then(resolve, reject),
+      };
+    });
+  });
+
+  const timeOut = (index: number) =>
+    timeouts[index].abort(new DOMException('signal timed out', 'TimeoutError'));
+
+  it('fails a stuck read, keeps what is shown, and lets the mark queued behind it run', async () => {
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+
+    const loading = state().loadBellLines();
+    const marking = state().markBellKindRead('love_note');
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1));
+    // The mark waits on the bell's chain behind the stuck read.
+    expect(calls.map((call) => call.fn)).toEqual(['get_notification_lines']);
+
+    timeOut(0);
+    await loading;
+
+    expect(state().bellLines).toEqual([UNREAD]);
+    expect(await savedLines()).toEqual([UNREAD]);
+    expect(console.error).toHaveBeenCalledWith(
+      '[Notifications] Failed to load the bell lines:',
+      expect.objectContaining({ message: 'TimeoutError: signal timed out' })
+    );
+
+    // The mark now goes out; its own time runs out too, so the visit is kept to resend.
+    await vi.waitFor(() =>
+      expect(calls.map((call) => call.fn)).toEqual(['get_notification_lines', 'mark_notifications_read'])
+    );
+    timeOut(1);
+    await marking;
+
+    expect(console.error).toHaveBeenCalledWith(
+      '[Notifications] Could not mark the bell lines read:',
+      expect.objectContaining({ message: 'TimeoutError: signal timed out' })
+    );
+    expect(await savedPending()).toEqual({ love_note: expect.any(String) });
+    expect(state().bellLines).toEqual([UNREAD]);
+  });
+
+  it('runs the next read at once after a timed-out mark, and sends the kept visit with it', async () => {
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+
+    const marking = state().markBellKindRead('love_note');
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1));
+    timeOut(0);
+    await marking;
+    const kept = (await savedPending()) as Record<string, string>;
+    expect(kept).toEqual({ love_note: expect.any(String) });
+
+    answers = { mark_notifications_read: 3, get_notification_lines: [] };
+    await state().loadBellLines();
+
+    expect(calls.map((call) => call.fn)).toEqual([
+      'mark_notifications_read',
+      'mark_notifications_read',
+      'get_notification_lines',
+    ]);
+    expect(rpc).toHaveBeenLastCalledWith('get_notification_lines');
+    expect(rpc).toHaveBeenNthCalledWith(2, 'mark_notifications_read', {
+      p_kind: 'love_note',
+      p_seen_at: kept.love_note,
+    });
+    expect(await savedPending()).toBeNull();
+    expect(state().bellLines).toEqual([]);
+  });
+
+  it('keeps a tapped date line to resend when its mark runs out of time', async () => {
+    const dateLine = line({ key: 'item-e1', kind: 'event', count: 1, detail: 'Paris trip' });
+    useAppStore.setState({ bellLines: [dateLine], bellLinesLoaded: true });
+
+    const marking = state().markBellLineRead(dateLine);
+    await vi.waitFor(() => expect(timeouts).toHaveLength(1));
+    expect(calls.map((call) => call.fn)).toEqual(['mark_notification_item_read']);
+    timeOut(0);
+    await marking;
+
+    expect(await savedPending()).toEqual({ items: ['item-e1'] });
+    expect(state().bellLines).toEqual([
+      expect.objectContaining({ key: 'item-e1', isRead: true }),
+    ]);
   });
 });
