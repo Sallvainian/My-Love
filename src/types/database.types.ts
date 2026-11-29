@@ -455,6 +455,46 @@ export type Database = {
           },
         ]
       }
+      date_reminder_lines_written: {
+        Row: {
+          line_text: string
+          local_day: string
+          partner_id: string
+          user_id: string
+          written_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          line_text: string
+          local_day: string
+          partner_id: string
+          user_id: string
+          written_at?: string
+        }
+        Update: {
+          line_text?: string
+          local_day?: string
+          partner_id?: string
+          user_id?: string
+          written_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "date_reminder_lines_written_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "date_reminder_lines_written_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
           created_at: string
