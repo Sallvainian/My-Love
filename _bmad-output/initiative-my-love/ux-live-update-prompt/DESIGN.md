@@ -150,7 +150,7 @@ components:
     placement: centred at the top of the list, '{spacing.1}' apart
   notification-line:
     tile: '{spacing.tile-size}, {colors.tint}, {rounded.tile}'
-    glyph: lucide Heart, 18px, '{colors.accent}'
+    glyph: lucide glyph per kind (Heart for a love note), 18px, '{colors.accent}'
     text: '{typography.line-text}'
     textColor: '{colors.ink}'
     dot: '{spacing.dot}, {colors.danger}, at the right'
@@ -245,7 +245,7 @@ All Inter, sized as the kit's existing toast, row and dialog text already are.
 - **Bell dot.** A 10px danger circle at the glyph's top-right corner, inside the 44px hit area, with a 2px glass ring. It shows while an update waits (native shell) or any line is unread.
 - **Notifications drop-down** (frame 3). The kit card with the line border and float shadow, the New and Old tabs centred at the top (the selected one on a tint fill in accent text, the other muted with no fill, each at least 44px tall), then the active tab's entries and lines. Empty (frame 4): "No new notifications" or "No earlier notifications" centred in muted, in a 44px-high row. It always opens on New.
 - **Notification entry ("Update now").** A 36px tint tile holding the accent RefreshCw glyph at 18px, then the title in ink at 15/600 and one muted line under it at 13/400. Pressed: the kit's tint highlight at `{rounded.tile}` behind the whole entry. No chevron, no time stamp, no unread mark. First in New, native shell only.
-- **Notification line.** A 36px tint tile holding the accent Heart glyph at 18px, then "{partner} sent you a love note" in ink at 15px (semibold unread, regular read). An unread line has a 10px danger dot at its right, with no ring; a read line has none. Pressed: the same tint highlight. No chevron and no time stamp.
+- **Notification line.** A 36px tint tile holding the accent lucide glyph of its kind at 18px (Heart for a love note; every other kind has its own glyph), then the kind's own sentence ("{partner} sent you a love note" for a love note; the list is in EXPERIENCE.md, "Other kinds of entries") in ink at 15px (semibold unread, regular read). An unread line has a 10px danger dot at its right, with no ring; a read line has none. Pressed: the same tint highlight. No chevron and no time stamp.
 - **Update confirm dialog** (frame 5). The kit dialog: "Update now?" as the title, "You may lose what you're doing." as the muted body, then No (`SECONDARY_BUTTON`) and Yes (`DESTRUCTIVE_BUTTON`). While Yes is restarting the app, both pills sit at the kit's disabled 50% opacity.
 
 ## Do's and Don'ts

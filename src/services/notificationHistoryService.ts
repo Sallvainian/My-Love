@@ -2,27 +2,48 @@
  * Notification History Service — the bell's per-account history on the server
  * (`public.notifications`, grouped into lines by `get_notification_lines()`).
  *
- * One item is one thing the account received; today the only kind is a
- * partner's love note. The server groups them: the current partner's unread
- * items of a kind are one New line (a count and the latest time), and each read
- * call's items are one Old line, the newest 50 kept. A line is never computed
- * on the device.
+ * One item is one thing the account received (story 12.2 added every kind but
+ * the love note). The server groups them: a partner's unread love notes (and
+ * photos) are one New line (a count and the latest time) and each read call's
+ * items one Old line; every other kind is one line per item. The newest 50 Old
+ * lines are kept. A line is never computed on the device.
  *
  * `fetchNotificationLines` THROWS on a failed read, so the caller keeps what it
- * shows. `markNotificationsRead` THROWS too; its caller decides what a failure
- * means (the slice keeps the visit and sends it again).
+ * shows. `markNotificationsRead`, `markNotificationItemRead` and
+ * `addDateReminderNotifications` THROW too; their caller decides what a failure
+ * means (the slice keeps a visit or a tap and sends it again).
  *
  * @module services/notificationHistoryService
  */
 
 import { supabase } from '../api/supabaseClient';
 
-/** The kinds of item the history holds. Story 12.2 adds the rest. */
-export type NotificationKind = 'love_note';
+/** The kinds of item the history holds. */
+export const NOTIFICATION_KINDS = [
+  'love_note',
+  'photo',
+  'partner_request',
+  'partner_accept',
+  'event',
+  'anniversary',
+  'date_reminder',
+  'daily_nudge',
+  'daily_both_answered',
+] as const;
+
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+/** The kinds a tap reads on their own (never a visit): a date added, a date reminder. */
+export function isDateKind(kind: NotificationKind): boolean {
+  return kind === 'event' || kind === 'anniversary' || kind === 'date_reminder';
+}
 
 /** One line of the bell's list, as the server grouped it. */
 export interface BellLine {
-  /** Stable per line: `kind:partnerId` while unread, the read batch's id once read. */
+  /**
+   * Stable per line: for a grouped kind `kind:partnerId` while unread and the
+   * read batch's id once read; for every other kind the item's id.
+   */
   key: string;
   kind: NotificationKind;
   /** Who it came from. A copy saved for one partner is hidden once another is known. */
@@ -36,11 +57,17 @@ export interface BellLine {
   isRead: boolean;
   /** When the line was read (ISO); `null` while unread. */
   readAt: string | null;
+  /**
+   * What the line says beyond the partner: an event's or anniversary's title,
+   * a date reminder's text, or the weekday of an earlier question; `null`
+   * otherwise (and for a copy saved before story 12.2).
+   */
+  detail: string | null;
 }
 
 /** Whether `value` is a kind this build knows: the one list every check uses. */
 export function isNotificationKind(value: unknown): value is NotificationKind {
-  return value === 'love_note';
+  return typeof value === 'string' && (NOTIFICATION_KINDS as readonly string[]).includes(value);
 }
 
 /**
@@ -63,6 +90,7 @@ export async function fetchNotificationLines(): Promise<BellLine[]> {
       latestAt: row.latest_at,
       isRead: row.is_read,
       readAt: row.read_at,
+      detail: row.detail?.trim() ? row.detail : null,
     });
   }
   return lines;
@@ -80,6 +108,39 @@ export async function markNotificationsRead(
   const { data, error } = await supabase.rpc('mark_notifications_read', {
     p_kind: kind,
     ...(seenAt ? { p_seen_at: seenAt } : {}),
+  });
+  if (error) throw error;
+  return data ?? 0;
+}
+
+/**
+ * Read one date line (`kind` event, anniversary or date_reminder) on its own,
+ * by its item id (the line's key). Returns how many items it marked (0 or 1).
+ * Throws when it fails.
+ */
+export async function markNotificationItemRead(itemId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('mark_notification_item_read', {
+    p_item_id: itemId,
+  });
+  if (error) throw error;
+  return data ?? 0;
+}
+
+/** One date reminder that fell due: its text and the moment it fired. */
+export interface DateReminderItem {
+  text: string;
+  /** When it fell due (ISO). */
+  dueAt: string;
+}
+
+/**
+ * Store the date reminders that fell due on this device, one history row each
+ * (the same text and moment from another device adds nothing). Returns how
+ * many rows it inserted. Throws when it fails.
+ */
+export async function addDateReminderNotifications(items: DateReminderItem[]): Promise<number> {
+  const { data, error } = await supabase.rpc('add_date_reminder_notifications', {
+    p_items: items.map((item) => ({ text: item.text, due_at: item.dueAt })),
   });
   if (error) throw error;
   return data ?? 0;

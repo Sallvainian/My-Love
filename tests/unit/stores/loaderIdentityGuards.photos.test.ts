@@ -48,8 +48,12 @@ vi.mock('../../../src/api/supabaseClient', () => ({
   lookupPartnerId: vi.fn(),
 }));
 
+const announceNotificationsChanged = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/api/moodSyncService', () => ({
-  moodSyncService: { fetchMoods: () => fetchMoods() },
+  moodSyncService: {
+    fetchMoods: () => fetchMoods(),
+    announceNotificationsChanged: (...args: unknown[]) => announceNotificationsChanged(...args),
+  },
 }));
 
 vi.mock('../../../src/api/partnerService', () => ({
@@ -398,6 +402,34 @@ describe('loader identity guards', () => {
 
       upload.settle(aPhoto());
       await inFlight;
+    });
+
+    it("pokes the partner's open app to read the photo's bell line, once the upload is confirmed", async () => {
+      useAppStore.setState({ partner: { id: 'USER-B-ID' } as never });
+      uploadPhotoService.mockResolvedValue(aPhoto());
+
+      await expect(useAppStore.getState().uploadPhoto(uploadInput())).resolves.toEqual({
+        success: true,
+      });
+
+      expect(announceNotificationsChanged).toHaveBeenCalledTimes(1);
+      expect(announceNotificationsChanged).toHaveBeenCalledWith('USER-B-ID');
+    });
+
+    it('pokes nobody for a failed upload, or one that finishes under another account', async () => {
+      useAppStore.setState({ partner: { id: 'USER-B-ID' } as never });
+      uploadPhotoService.mockRejectedValueOnce(new Error('boom'));
+      await useAppStore.getState().uploadPhoto(uploadInput());
+      expect(announceNotificationsChanged).not.toHaveBeenCalled();
+
+      const upload = deferred<unknown>();
+      uploadPhotoService.mockReturnValue(upload.promise);
+      const inFlight = useAppStore.getState().uploadPhoto(uploadInput());
+      switchToUserC({ photos: [cPhoto()] });
+      upload.settle(aPhoto());
+      await inFlight;
+
+      expect(announceNotificationsChanged).not.toHaveBeenCalled();
     });
 
     it("does not raise the post-upload storage warning against the new account", async () => {

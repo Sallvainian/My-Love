@@ -4702,7 +4702,9 @@ location: supabase/migrations/20261129000000_notification_history.sql:49-62
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
 reason: Both foreign keys cascade (`love_note_id` to love_notes, `partner_id` to auth.users), and the only indexes lead with `user_id` (`notifications_one_per_note (user_id, kind, love_note_id)`, `notifications_user_read_idx (user_id, read_at)`). Each love-note delete and each account delete therefore scans `notifications`. With two accounts the cost is nil today; Supabase's unindexed-foreign-key advisor will list both. Fix: a forward migration adding `(love_note_id)` and `(partner_id)` indexes.
-status: open
+status: done 2026-11-29
+resolution: resolved by story 12.2
+resolution-undo: ff3f1d924521fe08d5407cd2145cc5d940526527471f86bf266a02ab04a10fcc 2026-11-29 7374617475733a206f70656e
 
 ### DW-582: Bell items from an earlier partner are never read, trimmed or deleted, so every re-pairing leaves rows nothing shows or removes.
 origin: spec-deferred 5923aab35146
@@ -4726,4 +4728,20 @@ location: src/stores/slices/notificationsSlice.ts (bellLinesForPartner); src/com
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
 reason: `bellLinesForPartner` returns the account's saved lines unfiltered while `partnerKnown` is false. The `bell-lines` copy is keyed by account and replaced by each server answer (which holds only the current partner's lines, or none when unlinked), so it holds an earlier partner's lines only when the unlink or re-link happened on another device and this device has not read since. Starting this device offline then shows those lines until the partner is known. Story R11 reads strictly as "only lines for the current partner". Rare: needs a pairing change on another device and an offline start here.
+status: open
+
+### DW-585: A day on which no device opens the app gets no date-reminder line.
+origin: spec-deferred b37d91575a86
+location: src/services/bellDateReminders.ts (dueDateReminders); supabase/migrations/20261129010000_notification_kinds.sql (add_date_reminder_notifications)
+source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
+severity: low
+reason: Date reminders are planned on the devices, so the history gets a row only when some device is open at or after 9:00 and sends it (`sendDueDateReminders`: the launch refresh, a return to visible, `online`, and the 9:00 timer). The window is the device's local day (midnight up to now), so a reminder whose day passes with no device open is never written, and the next day's start does not look back. This is the design's choice (design notes: "a day on which no device opens the app gets no line"), recorded as a residual risk. A fix would send the last N days' due reminders and let the server's two-day window and unique index drop the repeats.
+status: open
+
+### DW-586: Devices in different time zones write one date reminder twice, because the dedupe key includes the due instant.
+origin: spec-deferred bb951a7370e6
+location: supabase/migrations/20261129010000_notification_kinds.sql (notifications_one_date_reminder, add_date_reminder_notifications)
+source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
+severity: low
+reason: `add_date_reminder_notifications` stores one row per (user, text, due time) through a partial unique index. Two devices of the same person whose local 9:00 is a different instant (a phone and a laptop in different zones, or one with a wrong zone) send the same text with different due times, so the history shows the reminder twice. Same-zone devices (the normal case) send identical instants and collapse to one row. A fix would key on the text and the local calendar day the device planned for, sent with the reminder.
 status: open

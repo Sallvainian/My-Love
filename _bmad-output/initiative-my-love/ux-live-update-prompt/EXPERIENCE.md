@@ -19,7 +19,7 @@ The live-update pieces (the toasts, the confirm dialog and the "Update now" entr
 | Surface | Reached from | Purpose |
 |---|---|---|
 | Update toast | Shown by the update check, on any view, Settings included | Says an update is downloading, then that it is ready |
-| Notifications drop-down | The bell at the header's top-left, on every surface | A history with New and Old tabs: New holds "Update now" (native shell only) and the unread lines, Old the read ones. Today the only kind of line is a partner's love note |
+| Notifications drop-down | The bell at the header's top-left, on every surface | A history with New and Old tabs: New holds "Update now" (native shell only) and the unread lines, Old the read ones. A line is a partner's love note or one of the other kinds below |
 | Update confirm dialog | A tap on the ready toast or on the "Update now" entry | Asks before restarting |
 
 The drop-down is a general notifications list: the live update is an entry only the native shell has, and a partner's love note is the first line of the history (epic 12, story 12.1). It is an overlay over the current view, not a view. Nothing is registered in `ViewType`, `pathMap`, the `App.tsx` URL ternaries, the render chain or `DESTINATIONS`. Settings has no app header, so the bell isn't shown there, while the toast still is (native shell).
@@ -75,6 +75,29 @@ The Drop-down column below shows New with no unread line; an unread line adds it
 | Applied (Yes, or background and reopen) | None | None | `No new notifications` |
 | Offline at launch | The check fails quietly, as in the fail row | None | `No new notifications` |
 | Website / Home Screen web app | None | Bell; its dot only for an unread line | Bell's drop-down, never "Update now" |
+
+## Other kinds of entries
+
+Story 12.2 adds every other notification the person can get, each worded after its push, arriving without a reload and shown whatever the person's push switches say (a line and a push are separate). Each has its own icon on the tint tile, is at least 44px tall and carries the same red dot while unread. Only the love note and the photo group; every other kind is one line per item, in New and in Old, and Old keeps the newest 50 lines counted that way.
+
+| Kind | Line | A tap opens | Read by |
+|---|---|---|---|
+| Love note | `{partner} sent you a love note` / `… {n} love notes` | Love Notes | A visit to Love Notes, or a tap |
+| Photo | `{partner} added a photo` / `{partner} added {n} photos` (unread photos join one line, as love notes do; a read batch is one Old line) | Photos | A visit to Photos, or a tap |
+| Partner request | `{name} sent you a partner request` (`Someone` with no name) | Partner | A visit to Partner, or a tap |
+| Request accepted | `{partner} accepted your partner request` | Partner | A visit to Partner, or a tap |
+| Event added | `{partner} added an event: {title}` | Home | A tap on that line only |
+| Anniversary added | `{partner} added an anniversary: {title}` | Home | A tap on that line only |
+| Date reminder | The reminder's own text (`In a week: {name}`, `Tomorrow: {name}`, `Today: {name}`), from 9:00 on the person's clock | Home | A tap on that line only |
+| Nudge | `{partner} nudged you` | Daily | A visit to Daily, or a tap |
+| Both answered | `You both answered today's question`, or `You both answered {Weekday}'s question` when the question's date was before the person's current date when the line was added | Daily | A visit to Daily, or a tap |
+
+- **A visit reads its kinds.** Opening Photos reads the photo line, Partner reads both partner kinds, Daily reads both daily kinds, by any route (the dock, a push, the bell). It reads while the view is current and the page visible: on entering, on a return to visible, on coming back online, and when a new unread line of those kinds arrives. A read made offline counts at the moment it happened. Lines of other kinds stay unread.
+- **Date lines are read by a tap only.** An event, an anniversary and a date reminder are never read by opening Home, since the app starts there. A tap reads that one line, closes the list and opens Home; offline, the line shows read at once and the read is sent later.
+- **Only a partner request shows with no partner.** An account with no partner sees only partner-request lines, and a visit to Partner reads them. Every other kind shows only for the current partner.
+- **Date reminders on every device.** Each device, the website too, writes the reminders that fell due today at 9:00 (the same text as the local notification), once the app is open at or after 9:00; every device writes the same line, so the history holds it once. A reminder that never fired, or a day on which no device opened the app, gets no line.
+- **A long line wraps.** A line wider than the room, such as an event with a long title, wraps onto a second line and shows whole; no line is cut short.
+- **No line for** a mood, a Poke, a Kiss or a Fart, the 8 PM daily reminder, the pinned Daily line (story 12.3) or a late answer (story 12.4).
 
 ## Interaction Primitives
 
@@ -134,6 +157,6 @@ The drop-down follows the bell: its left edge sits at the header's left inset pl
 
 ## Out of scope and follow-ups
 
-- **Other kinds of lines.** Only a partner's love note exists besides "Update now" (epic 12 story 12.1). Photos, partner requests, dates, nudges, both-answered, the pinned Daily line and the late answer are stories 12.2 to 12.4. A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
+- **More lines.** The pinned Daily line and the late answer are stories 12.3 and 12.4. A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
 - **Ticket edits.** R9 and R10 and the "registers as a new view" Note describe a page. They need rewording to the drop-down (`bmad-agent-po`).
 - Safari and the Home Screen web app's own update are bug 2 (`bug-website-reloads-mid-use-on-update.md`).

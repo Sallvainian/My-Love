@@ -2,8 +2,10 @@
  * NotificationsBell: the header bell on every surface, its dot while an update
  * is ready (native shell) or any line is unread, and the Notifications
  * drop-down: New and Old tabs, "Update now" (native shell only) and the lines.
- * The update status comes from a stub of nativeUpdates' store, driven per test;
- * the lines come from the real store.
+ * Story 12.2's kinds: each kind's sentence (and its fallbacks), its tile, where
+ * a tap opens, and that a date line is read on its own. The update status comes
+ * from a stub of nativeUpdates' store, driven per test; the lines come from the
+ * real store.
  */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -87,6 +89,7 @@ function setVisibility(state: DocumentVisibilityState) {
 }
 
 const markBellKindRead = vi.fn(() => Promise.resolve());
+const markBellLineRead = vi.fn(() => Promise.resolve());
 const setView = vi.fn();
 
 const PARTNER = 'partner-1';
@@ -101,6 +104,7 @@ function bellLine(overrides: Partial<BellLine> = {}): BellLine {
     latestAt: '2026-11-29T10:00:00.000Z',
     isRead: false,
     readAt: null,
+    detail: null,
     ...overrides,
   };
 }
@@ -114,12 +118,14 @@ beforeEach(() => {
   store.openUpdateConfirm.mockClear();
   isNativePlatform.mockReturnValue(true);
   markBellKindRead.mockClear();
+  markBellLineRead.mockClear();
   setView.mockClear();
   useAppStore.setState({
     bellLines: [],
     partner: null,
     partnerKnown: false,
     markBellKindRead,
+    markBellLineRead,
     setView,
   });
 });
@@ -453,5 +459,129 @@ describe('NotificationsBell', () => {
     expect(window.history.length).toBe(length);
     pushState.mockRestore();
     replaceState.mockRestore();
+  });
+});
+
+describe('NotificationsBell: every kind of line (story 12.2)', () => {
+  const kindLine = (overrides: Partial<BellLine>) =>
+    bellLine({ key: `item-${overrides.kind}`, count: 1, ...overrides });
+
+  async function openWith(lines: BellLine[]) {
+    showLines(lines);
+    renderBell();
+    await userEvent.click(bell());
+  }
+
+  const lineTexts = () => screen.getAllByTestId('notification-line').map((el) => el.textContent);
+
+  it.each([
+    [{ kind: 'photo', count: 1 }, 'Jessie added a photo'],
+    [{ kind: 'photo', count: 4 }, 'Jessie added 4 photos'],
+    [{ kind: 'partner_request', partnerName: 'Casey' }, 'Casey sent you a partner request'],
+    [{ kind: 'partner_request', partnerName: null }, 'Someone sent you a partner request'],
+    [{ kind: 'partner_accept' }, 'Jessie accepted your partner request'],
+    [{ kind: 'partner_accept', partnerName: null }, 'Your partner accepted your partner request'],
+    [{ kind: 'event', detail: 'Paris trip' }, 'Jessie added an event: Paris trip'],
+    [{ kind: 'anniversary', detail: 'First kiss' }, 'Jessie added an anniversary: First kiss'],
+    [{ kind: 'date_reminder', detail: 'Tomorrow: Paris trip' }, 'Tomorrow: Paris trip'],
+    [{ kind: 'daily_nudge' }, 'Jessie nudged you'],
+    [{ kind: 'daily_both_answered' }, "You both answered today's question"],
+    [{ kind: 'daily_both_answered', detail: 'Monday' }, "You both answered Monday's question"],
+  ] as const)('words %j as "%s"', async (overrides, text) => {
+    await openWith([kindLine(overrides as Partial<BellLine>)]);
+
+    expect(lineTexts()).toEqual([text]);
+    expect(text).not.toContain('!');
+  });
+
+  it('gives each kind its own tile icon and a 44px line', async () => {
+    const kinds = [
+      'love_note',
+      'photo',
+      'partner_request',
+      'partner_accept',
+      'event',
+      'anniversary',
+      'date_reminder',
+      'daily_nudge',
+      'daily_both_answered',
+    ] as const;
+    await openWith(kinds.map((kind) => kindLine({ kind, detail: 'x' })));
+
+    const rows = screen.getAllByTestId('notification-line');
+    expect(rows).toHaveLength(9);
+    const icons = rows.map((row) => row.querySelector('svg')?.getAttribute('class'));
+    expect(new Set(icons.map((c) => c?.match(/lucide-[a-z-]+/)?.[0])).size).toBe(9);
+    rows.forEach((row) => expect(row).toHaveClass('min-h-11'));
+  });
+
+  it('lets a long title wrap and show whole', async () => {
+    const title = 'A trip to see the lighthouse at the very end of the longest peninsula'.repeat(2);
+    await openWith([kindLine({ kind: 'event', detail: title })]);
+
+    const text = screen.getByText(`Jessie added an event: ${title}`);
+    expect(text).toHaveClass('min-w-0', 'flex-1', 'wrap-break-word');
+    expect(text.className).not.toMatch(/truncate|whitespace-nowrap|overflow-hidden/);
+  });
+
+  it.each([
+    ['photo', 'photos'],
+    ['partner_request', 'partner'],
+    ['partner_accept', 'partner'],
+    ['daily_nudge', 'daily'],
+    ['daily_both_answered', 'daily'],
+  ] as const)('a tap on a %s line reads its kind and opens %s', async (kind, view) => {
+    await openWith([kindLine({ kind })]);
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(list()).not.toBeInTheDocument();
+    expect(markBellKindRead).toHaveBeenCalledWith(kind);
+    expect(markBellLineRead).not.toHaveBeenCalled();
+    expect(setView).toHaveBeenCalledWith(view);
+  });
+
+  it.each(['event', 'anniversary', 'date_reminder'] as const)(
+    'a tap on a %s line reads that one line and opens Home',
+    async (kind) => {
+      const tapped = kindLine({ kind, detail: 'Paris trip' });
+      await openWith([tapped, kindLine({ kind: 'event', key: 'other', detail: 'Other' })]);
+
+      await userEvent.click(screen.getAllByTestId('notification-line')[0]);
+
+      expect(markBellLineRead).toHaveBeenCalledTimes(1);
+      expect(markBellLineRead).toHaveBeenCalledWith(tapped);
+      expect(markBellKindRead).not.toHaveBeenCalled();
+      expect(setView).toHaveBeenCalledWith('home');
+    }
+  );
+
+  it('shows a partner request while unlinked, and hides the other kinds then', async () => {
+    useAppStore.setState({ partnerKnown: true, partner: null });
+    await openWith([
+      kindLine({ kind: 'partner_request', partnerId: 'STRANGER', partnerName: 'Casey' }),
+      kindLine({ kind: 'photo' }),
+    ]);
+
+    expect(lineTexts()).toEqual(['Casey sent you a partner request']);
+    expect(screen.getByTestId('nav-notifications-dot')).toBeInTheDocument();
+  });
+
+  it('lists every unread line of a single-item kind apart, and each read one in Old', async () => {
+    await openWith([
+      kindLine({ kind: 'daily_nudge', key: 'n1', latestAt: '2026-11-29T10:00:00.000Z' }),
+      kindLine({ kind: 'daily_nudge', key: 'n2', latestAt: '2026-11-29T11:00:00.000Z' }),
+      kindLine({
+        kind: 'event',
+        key: 'e1',
+        detail: 'Paris trip',
+        isRead: true,
+        readAt: '2026-11-29T12:00:00.000Z',
+      }),
+    ]);
+
+    expect(lineTexts()).toEqual(['Jessie nudged you', 'Jessie nudged you']);
+    await userEvent.click(screen.getByTestId('notifications-tab-old'));
+    expect(lineTexts()).toEqual(['Jessie added an event: Paris trip']);
   });
 });

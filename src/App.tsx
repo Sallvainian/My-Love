@@ -42,6 +42,8 @@ import {
 } from './services/pushNotifications';
 import { clearSignOutNotice } from './services/signOutNotice';
 import { useBellListener } from './hooks/useBellListener';
+import { useBellVisitReads } from './hooks/useBellVisitReads';
+import { startBellDateReminders } from './services/bellDateReminders';
 import { useDatesChangedListener } from './hooks/useDatesChangedListener';
 import { usePartnerLinkListener } from './hooks/usePartnerLinkListener';
 import { MESSAGE_DATA_COPY_KIND } from './stores/slices/messagesSlice';
@@ -497,6 +499,10 @@ function App() {
     const owner = { userId: authUserId, authSessionVersion };
     const refreshed = refreshLocalCopies();
     void scheduleDateRemindersAtLaunch(owner, refreshed);
+    // The bell's date-reminder lines (story 12.2): every device, the website
+    // too, writes the reminders that fell due today once the refresh has
+    // settled, then on a return, `online` and at each local 9:00.
+    return startBellDateReminders(owner, refreshed);
   }, [authUserId, authSessionVersion]);
 
   // The native shell asks for notification permission once and registers this
@@ -556,6 +562,7 @@ function App() {
   usePartnerLinkListener();
   useDatesChangedListener();
   useBellListener();
+  useBellVisitReads();
 
   // Story 6.4: Task 2 - Network state detection with auto-sync on reconnect (AC #2)
   useEffect(() => {

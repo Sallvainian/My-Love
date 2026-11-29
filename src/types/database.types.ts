@@ -707,33 +707,39 @@ export type Database = {
       notifications: {
         Row: {
           created_at: string
+          detail: string | null
           id: string
           kind: string
           love_note_id: string | null
           partner_id: string
           read_at: string | null
           read_batch: string | null
+          source_id: string | null
           user_id: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
+          detail?: string | null
           id?: string
           kind: string
           love_note_id?: string | null
           partner_id: string
           read_at?: string | null
           read_batch?: string | null
+          source_id?: string | null
           user_id: string
         }
         Update: {
           created_at?: string
+          detail?: string | null
           id?: string
           kind?: string
           love_note_id?: string | null
           partner_id?: string
           read_at?: string | null
           read_batch?: string | null
+          source_id?: string | null
           user_id?: string
         }
         Relationships: [
@@ -1212,6 +1218,10 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
+      add_date_reminder_notifications: {
+        Args: { p_items: Json }
+        Returns: number
+      }
       assign_couple_day: {
         Args: { day: string; user_a: string; user_b: string }
         Returns: {
@@ -1297,6 +1307,7 @@ export type Database = {
       get_notification_lines: {
         Args: Record<PropertyKey, never>
         Returns: {
+          detail: string
           is_read: boolean
           item_count: number
           kind: string
@@ -1310,6 +1321,10 @@ export type Database = {
       mark_love_notes_read: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      mark_notification_item_read: {
+        Args: { p_item_id: string }
+        Returns: number
       }
       mark_notifications_read: {
         Args: { p_kind: string; p_seen_at?: string }
@@ -1377,6 +1392,10 @@ export type Database = {
       submit_written_question: {
         Args: { day_id: string; that_text: string; this_text: string }
         Returns: Json
+      }
+      trim_notification_history: {
+        Args: { p_partner: string; p_user: string }
+        Returns: undefined
       }
       unread_love_note_count: { Args: { p_user_id: string }; Returns: number }
       unregister_all_push_devices: {

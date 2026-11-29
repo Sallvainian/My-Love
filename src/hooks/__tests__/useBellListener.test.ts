@@ -1,15 +1,25 @@
 /**
  * useBellListener: while the account is signed in, online and linked, one
  * subscriber on the shared mood channel waits for the partner's
- * notifications-changed poke and re-reads the bell's lines. It holds nothing
- * signed out, offline or unlinked, re-reads on every join (the first and each
- * Realtime re-join), and lets go on unmount.
+ * notifications-changed poke (and, from story 12.2, `dates_changed`,
+ * `daily_pick` and `daily_nudge`) and re-reads the bell's lines. It holds
+ * nothing signed out, offline or unlinked, re-reads on every join (the first
+ * and each Realtime re-join), and lets go on unmount. A foreground push and a
+ * 30 second visible-only timer re-read whenever signed in, linked or not.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 vi.mock('../../api/moodSyncService', () => ({
   moodSyncService: { subscribePartnerEvents: vi.fn() },
+}));
+
+const foregroundPushHandlers = new Set<() => void>();
+vi.mock('../../services/pushNotifications', () => ({
+  onForegroundPush: (handler: () => void) => {
+    foregroundPushHandlers.add(handler);
+    return () => foregroundPushHandlers.delete(handler);
+  },
 }));
 
 const state = {
@@ -28,7 +38,7 @@ vi.mock('../../stores/useAppStore', () => {
 
 import { moodSyncService } from '../../api/moodSyncService';
 import { RETRY_CONFIG } from '../../api/realtimeRetry';
-import { useBellListener } from '../useBellListener';
+import { BELL_REREAD_INTERVAL_MS, useBellListener } from '../useBellListener';
 
 const subscribe = vi.mocked(moodSyncService.subscribePartnerEvents);
 
@@ -58,14 +68,28 @@ describe('useBellListener', () => {
     expect(state.loadBellLines).toHaveBeenCalledTimes(1);
   });
 
-  it('registers no handler for the other events', async () => {
+  it.each([
+    ['dates_changed', { event: 'dates_changed' }],
+    ['daily_pick', { event: 'daily_pick', day_id: 'DAY-1' }],
+    ['daily_nudge', { event: 'daily_nudge', day_id: 'DAY-1' }],
+  ] as const)('re-reads on the partner\'s %s, each of which comes with a line', async (name, event) => {
+    renderHook(() => useBellListener());
+    await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+    const handler = subscribe.mock.calls[0][0][name] as (e: unknown) => void;
+    expect(handler).toBeTypeOf('function');
+
+    act(() => handler(event));
+
+    expect(state.loadBellLines).toHaveBeenCalledTimes(1);
+  });
+
+  it('registers no handler for a mood or a partner link, which add no line', async () => {
     renderHook(() => useBellListener());
     await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
 
     const handlers = subscribe.mock.calls[0][0];
-    expect(handlers.dates_changed).toBeUndefined();
-    expect(handlers.daily_nudge).toBeUndefined();
     expect(handlers.new_mood).toBeUndefined();
+    expect(handlers.partner_linked).toBeUndefined();
   });
 
   it.each([
@@ -183,6 +207,58 @@ describe('useBellListener: what the poke cannot reach', () => {
 
     hook.unmount();
     now.mockRestore();
+  });
+
+  it('re-reads on a push that arrives in front, linked or not, and not when signed out', async () => {
+    Object.assign(state, { partner: null });
+    const unlinked = renderHook(() => useBellListener());
+    await act(async () => {});
+    expect(foregroundPushHandlers.size).toBe(1);
+
+    act(() => foregroundPushHandlers.forEach((handler) => handler()));
+    expect(state.loadBellLines).toHaveBeenCalledTimes(1);
+
+    unlinked.unmount();
+    expect(foregroundPushHandlers.size).toBe(0);
+
+    Object.assign(state, { userId: null });
+    const signedOut = renderHook(() => useBellListener());
+    await act(async () => {});
+    expect(foregroundPushHandlers.size).toBe(0);
+    signedOut.unmount();
+  });
+
+  it('re-reads every 30 seconds while the page is visible, linked or not, and not while hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      Object.assign(state, { partner: null });
+      const hook = renderHook(() => useBellListener());
+      await act(async () => {});
+
+      act(() => vi.advanceTimersByTime(BELL_REREAD_INTERVAL_MS));
+      expect(state.loadBellLines).toHaveBeenCalledTimes(1);
+
+      visibility = 'hidden';
+      act(() => vi.advanceTimersByTime(BELL_REREAD_INTERVAL_MS * 2));
+      expect(state.loadBellLines).toHaveBeenCalledTimes(1);
+
+      visibility = 'visible';
+      act(() => vi.advanceTimersByTime(BELL_REREAD_INTERVAL_MS));
+      expect(state.loadBellLines).toHaveBeenCalledTimes(2);
+
+      hook.unmount();
+      act(() => vi.advanceTimersByTime(BELL_REREAD_INTERVAL_MS));
+      expect(state.loadBellLines).toHaveBeenCalledTimes(2);
+
+      vi.clearAllMocks();
+      Object.assign(state, { userId: null });
+      const signedOut = renderHook(() => useBellListener());
+      act(() => vi.advanceTimersByTime(BELL_REREAD_INTERVAL_MS * 2));
+      expect(state.loadBellLines).not.toHaveBeenCalled();
+      signedOut.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('re-reads on a return to the front when not linked too, and not when signed out', async () => {

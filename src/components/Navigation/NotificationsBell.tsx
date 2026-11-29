@@ -7,13 +7,21 @@
  * (epic 12) with New and Old tabs, opening on New: New holds "Update now" while
  * a live update is ready (the native shell only, never the website, never Old)
  * and then the unread lines; Old holds the read ones. A line names the partner
- * ("{partner} sent you a love note"); a tap on it closes the list, reads that
- * kind (`markBellKindRead`) and opens where it came from (`setView('notes')`).
- * Opening the list or switching tabs reads nothing.
+ * ("{partner} sent you a love note", "{partner} added a photo", "{name} sent
+ * you a partner request", "{partner} added an event: {title}", a date
+ * reminder's own text, "{partner} nudged you", "You both answered today's
+ * question"); every kind has its icon, its sentence and the place a tap opens
+ * (`LINE_TARGET`: love note Love Notes, photo Photos, the partner kinds Partner,
+ * the date kinds Home, the daily kinds Daily). A tap closes the list and opens
+ * that place; it reads the line's kind (`markBellKindRead`), except a date line
+ * (an event, an anniversary, a date reminder), where it reads that one line
+ * (`markBellLineRead`) because opening Home never reads one. Opening the list
+ * or switching tabs reads nothing.
  *
  * The bell carries a red dot while an update is ready or any line is unread, and
  * an unread line carries one too. Only the current partner's lines show
- * (`bellLinesForPartner`). The list is as wide as its longest line, at least
+ * (`bellLinesForPartner`), except a partner request, which shows whoever sent it
+ * and while no partner is linked. The list is as wide as its longest line, at least
  * `min(320px, the room)` and at most the room between the dock sides and two
  * gutters, so a line shows whole and wraps only past the screen.
  *
@@ -25,12 +33,29 @@
  * when the app goes to the background.
  */
 import { AnimatePresence, m as motion, useReducedMotion } from 'motion/react';
-import { Bell, Heart, RefreshCw } from 'lucide-react';
+import {
+  Bell,
+  BellRing,
+  CalendarHeart,
+  CalendarPlus,
+  CircleCheck,
+  HandHeart,
+  Heart,
+  Image as ImageIcon,
+  RefreshCw,
+  UserCheck,
+  UserPlus,
+  type LucideIcon,
+} from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { getUpdateStatus, openUpdateConfirm, subscribeUpdateStatus } from '../../services/nativeUpdates';
-import type { BellLine } from '../../services/notificationHistoryService';
+import {
+  type BellLine,
+  type NotificationKind,
+  isDateKind,
+} from '../../services/notificationHistoryService';
 import type { ViewType } from '../../stores/slices/navigationSlice';
 import { bellLinesForPartner } from '../../stores/slices/notificationsSlice';
 import { useAppStore } from '../../stores/useAppStore';
@@ -41,12 +66,64 @@ type BellTab = 'new' | 'old';
 /** The room for the list between the dock's sides and two 16px gutters. */
 const LIST_ROOM = 'calc(100vw - var(--dock-left) - var(--dock-right) - 32px)';
 
-/** The line's sentence: names the partner, counts the notes, no exclamation mark. */
+/** Where a tap on a line of each kind opens. */
+const LINE_TARGET: Record<NotificationKind, ViewType> = {
+  love_note: 'notes',
+  photo: 'photos',
+  partner_request: 'partner',
+  partner_accept: 'partner',
+  event: 'home',
+  anniversary: 'home',
+  date_reminder: 'home',
+  daily_nudge: 'daily',
+  daily_both_answered: 'daily',
+};
+
+/** The icon on each kind's tile. */
+const LINE_ICON: Record<NotificationKind, LucideIcon> = {
+  love_note: Heart,
+  photo: ImageIcon,
+  partner_request: UserPlus,
+  partner_accept: UserCheck,
+  event: CalendarPlus,
+  anniversary: CalendarHeart,
+  date_reminder: BellRing,
+  daily_nudge: HandHeart,
+  daily_both_answered: CircleCheck,
+};
+
+/**
+ * The line's sentence, worded after its push: names the partner, counts what
+ * is counted, no exclamation mark. `fallbackName` is "Your partner".
+ */
 function lineText(line: BellLine, fallbackName: string): string {
   const name = line.partnerName?.trim() || fallbackName;
-  return line.count === 1
-    ? `${name} sent you a love note`
-    : `${name} sent you ${line.count} love notes`;
+  const detail = line.detail?.trim() || null;
+  switch (line.kind) {
+    case 'love_note':
+      return line.count === 1
+        ? `${name} sent you a love note`
+        : `${name} sent you ${line.count} love notes`;
+    case 'photo':
+      return line.count === 1 ? `${name} added a photo` : `${name} added ${line.count} photos`;
+    case 'partner_request':
+      // The asker is not a partner yet, so a missing name reads "Someone".
+      return `${line.partnerName?.trim() || 'Someone'} sent you a partner request`;
+    case 'partner_accept':
+      return `${name} accepted your partner request`;
+    case 'event':
+      return detail ? `${name} added an event: ${detail}` : `${name} added an event`;
+    case 'anniversary':
+      return detail ? `${name} added an anniversary: ${detail}` : `${name} added an anniversary`;
+    case 'date_reminder':
+      return detail ?? 'A date is coming up';
+    case 'daily_nudge':
+      return `${name} nudged you`;
+    case 'daily_both_answered':
+      return detail
+        ? `You both answered ${detail}'s question`
+        : "You both answered today's question";
+  }
 }
 
 const ROW =
@@ -72,6 +149,7 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
   const partner = useAppStore((state) => state.partner);
   const partnerKnown = useAppStore((state) => state.partnerKnown);
   const markBellKindRead = useAppStore((state) => state.markBellKindRead);
+  const markBellLineRead = useAppStore((state) => state.markBellLineRead);
   const setView = useAppStore((state) => state.setView);
 
   const { unreadLines, readLines } = useMemo(() => {
@@ -110,12 +188,18 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
     openUpdateConfirm();
   };
 
-  // Reads the line's kind and opens the place it came from. The kind's lines
-  // turn read once the server has answered; a failure leaves them unread.
+  // Reads the line and opens the place it came from. A date line is read on its
+  // own, since opening Home reads none; every other kind reads with its kind
+  // (the place's own visit reads it too). The lines turn read once the server
+  // has answered; a failure leaves them unread.
   const handleLineTap = (line: BellLine) => {
     setOpen(false);
-    void markBellKindRead(line.kind);
-    setView('notes');
+    if (isDateKind(line.kind)) {
+      void markBellLineRead(line);
+    } else {
+      void markBellKindRead(line.kind);
+    }
+    setView(LINE_TARGET[line.kind]);
   };
 
   const toggle = () => {
@@ -123,33 +207,36 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
     setOpen((wasOpen) => !wasOpen);
   };
 
-  const renderLine = (line: BellLine) => (
-    <button
-      key={line.key}
-      type="button"
-      onClick={() => handleLineTap(line)}
-      className={ROW}
-      data-testid="notification-line"
-      data-kind={line.kind}
-      data-unread={line.isRead ? 'false' : 'true'}
-    >
-      <span className={GROUP_TILE} aria-hidden="true">
-        <Heart className="h-4.5 w-4.5" />
-      </span>
-      <span
-        className={`min-w-0 flex-1 text-[15px] text-ink ${line.isRead ? 'font-normal' : 'font-semibold'}`}
+  const renderLine = (line: BellLine) => {
+    const Icon = LINE_ICON[line.kind];
+    return (
+      <button
+        key={line.key}
+        type="button"
+        onClick={() => handleLineTap(line)}
+        className={ROW}
+        data-testid="notification-line"
+        data-kind={line.kind}
+        data-unread={line.isRead ? 'false' : 'true'}
       >
-        {lineText(line, partnerFallbackName)}
-      </span>
-      {!line.isRead && (
+        <span className={GROUP_TILE} aria-hidden="true">
+          <Icon className="h-4.5 w-4.5" />
+        </span>
         <span
-          className="h-2.5 w-2.5 shrink-0 rounded-full bg-danger"
-          data-testid="notification-line-dot"
-          aria-hidden="true"
-        />
-      )}
-    </button>
-  );
+          className={`min-w-0 flex-1 text-[15px] wrap-break-word text-ink ${line.isRead ? 'font-normal' : 'font-semibold'}`}
+        >
+          {lineText(line, partnerFallbackName)}
+        </span>
+        {!line.isRead && (
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full bg-danger"
+            data-testid="notification-line-dot"
+            aria-hidden="true"
+          />
+        )}
+      </button>
+    );
+  };
 
   const tabClass = (value: BellTab) =>
     `min-h-11 rounded-full px-4 text-sm font-semibold transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${

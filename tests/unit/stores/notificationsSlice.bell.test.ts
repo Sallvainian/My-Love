@@ -1,8 +1,9 @@
 /**
- * The bell's history in `notificationsSlice` (epic 12, story 12.1): `bellLines`
- * from the `bell-lines` local copy and the server, `markBellKindRead` online and
- * offline, the kept visit (`bell-pending-reads`) sent first with its own moment,
- * the identity re-check, and sign-out. Real local copies in fake-indexeddb, the
+ * The bell's history in `notificationsSlice` (epic 12, stories 12.1 and 12.2):
+ * `bellLines` from the `bell-lines` local copy and the server, `markBellKindRead`
+ * online and offline, `markBellLineRead` for a date line, the kept visit and
+ * kept date taps (`bell-pending-reads`) sent first, a copy saved before story
+ * 12.2, the partner rule, the identity re-check, and sign-out. Real local copies in fake-indexeddb, the
  * Supabase client and the history service mocked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,7 @@ import 'fake-indexeddb/auto';
 
 const fetchNotificationLines = vi.hoisted(() => vi.fn());
 const markNotificationsRead = vi.hoisted(() => vi.fn());
+const markNotificationItemRead = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: { from: vi.fn(), auth: {}, channel: vi.fn(), removeChannel: vi.fn() },
@@ -39,6 +41,7 @@ vi.mock('../../../src/services/notificationHistoryService', async (importOrigina
   ...(await importOriginal<typeof import('../../../src/services/notificationHistoryService')>()),
   fetchNotificationLines: (...args: unknown[]) => fetchNotificationLines(...args),
   markNotificationsRead: (...args: unknown[]) => markNotificationsRead(...args),
+  markNotificationItemRead: (...args: unknown[]) => markNotificationItemRead(...args),
 }));
 
 import { openMyLoveDB } from '../../../src/services/dbSchema';
@@ -76,6 +79,7 @@ function line(overrides: Partial<BellLine> = {}): BellLine {
     latestAt: '2026-11-01T10:00:00.000Z',
     isRead: false,
     readAt: null,
+    detail: null,
     ...overrides,
   };
 }
@@ -492,5 +496,227 @@ describe('bellLinesForPartner', () => {
 
   it('shows none once the account is known to be unlinked', () => {
     expect(bellLinesForPartner(lines, null, true)).toEqual([]);
+  });
+});
+
+const EVENT = line({
+  key: 'item-event-1',
+  kind: 'event',
+  count: 1,
+  detail: 'Paris trip',
+  latestAt: '2026-11-29T09:00:00.000Z',
+});
+const REMINDER = line({
+  key: 'item-reminder-1',
+  kind: 'date_reminder',
+  count: 1,
+  detail: 'Tomorrow: Paris trip',
+  latestAt: '2026-11-29T09:30:00.000Z',
+});
+const REQUEST = line({
+  key: 'item-request-1',
+  kind: 'partner_request',
+  partnerId: 'STRANGER',
+  partnerName: 'Casey',
+  count: 1,
+});
+
+describe('a copy saved before story 12.2', () => {
+  it('reads a line with no detail as detail null, and drops a line of a kind it does not know', async () => {
+    const { detail: _detail, ...old } = UNREAD;
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [old, { ...old, key: 'x', kind: 'future_kind' }]);
+    setOnline(false);
+
+    await state().loadBellLines();
+
+    expect(state().bellLines).toEqual([UNREAD]);
+    expect(state().bellLinesLoaded).toBe(true);
+  });
+
+  it('reads a kept visit saved as { love_note: ISO } as one visit and no kept taps', async () => {
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+    await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, { love_note: '2026-11-29T12:00:00.000Z' });
+    markNotificationsRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([READ]);
+
+    await state().loadBellLines();
+
+    expect(markNotificationsRead).toHaveBeenCalledWith('love_note', '2026-11-29T12:00:00.000Z');
+    expect(markNotificationItemRead).not.toHaveBeenCalled();
+    expect(await savedPending()).toBeNull();
+  });
+});
+
+describe('markBellLineRead', () => {
+  it('reads one date line on the server, then re-reads', async () => {
+    useAppStore.setState({ bellLines: [EVENT, REMINDER], bellLinesLoaded: true });
+    markNotificationItemRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([
+      { ...EVENT, isRead: true, readAt: '2026-11-29T10:00:00.000Z' },
+      REMINDER,
+    ]);
+
+    await state().markBellLineRead(EVENT);
+
+    expect(markNotificationItemRead).toHaveBeenCalledTimes(1);
+    expect(markNotificationItemRead).toHaveBeenCalledWith('item-event-1');
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(state().bellLines.map((l) => [l.key, l.isRead])).toEqual([
+      ['item-event-1', true],
+      ['item-reminder-1', false],
+    ]);
+  });
+
+  it('does nothing for a line already read, a line of another kind, or when signed out', async () => {
+    await state().markBellLineRead({ ...EVENT, isRead: true, readAt: '2026-11-29T10:00:00.000Z' });
+    await state().markBellLineRead(UNREAD);
+    await state().markBellLineRead(REQUEST);
+    state().clearAuth();
+    await state().markBellLineRead(EVENT);
+
+    expect(markNotificationItemRead).not.toHaveBeenCalled();
+  });
+
+  it('keeps the item and shows the line read when offline, leaving the saved copy as it was', async () => {
+    useAppStore.setState({ bellLines: [EVENT, REMINDER], bellLinesLoaded: true });
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [EVENT, REMINDER]);
+    setOnline(false);
+
+    await state().markBellLineRead(EVENT);
+
+    expect(markNotificationItemRead).not.toHaveBeenCalled();
+    expect(state().bellLines[0]).toMatchObject({ key: 'item-event-1', isRead: true });
+    expect(state().bellLines[1]).toMatchObject({ key: 'item-reminder-1', isRead: false });
+    expect(await savedPending()).toEqual({ items: ['item-event-1'] });
+    expect(await savedLines()).toEqual([EVENT, REMINDER]);
+  });
+
+  it('keeps the item and shows the line read when the call fails, and logs', async () => {
+    useAppStore.setState({ bellLines: [EVENT], bellLinesLoaded: true });
+    markNotificationItemRead.mockRejectedValue(new Error('boom'));
+
+    await state().markBellLineRead(EVENT);
+
+    expect(console.error).toHaveBeenCalledWith(
+      '[Notifications] Could not mark the bell line read:',
+      expect.any(Error)
+    );
+    expect(state().bellLines[0]).toMatchObject({ isRead: true });
+    expect(await savedPending()).toEqual({ items: ['item-event-1'] });
+  });
+
+  it('keeps each tapped item once, beside a kept visit', async () => {
+    useAppStore.setState({ bellLines: [EVENT, REMINDER], bellLinesLoaded: true });
+    setOnline(false);
+
+    await state().markBellKindRead('photo');
+    await state().markBellLineRead(EVENT);
+    await state().markBellLineRead(EVENT);
+    await state().markBellLineRead(REMINDER);
+
+    expect(await savedPending()).toEqual({
+      photo: expect.any(String),
+      items: ['item-event-1', 'item-reminder-1'],
+    });
+  });
+
+  it('shows the kept items read at a later load, online or off, and sends them first', async () => {
+    await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, { items: ['item-event-1'] });
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [EVENT, REMINDER]);
+    setOnline(false);
+
+    await state().loadBellLines();
+    expect(state().bellLines.map((l) => [l.key, l.isRead])).toEqual([
+      ['item-event-1', true],
+      ['item-reminder-1', false],
+    ]);
+
+    setOnline(true);
+    markNotificationItemRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([
+      { ...EVENT, isRead: true, readAt: '2026-11-29T10:00:00.000Z' },
+      REMINDER,
+    ]);
+    await state().loadBellLines();
+
+    expect(markNotificationItemRead).toHaveBeenCalledWith('item-event-1');
+    expect(fetchNotificationLines).toHaveBeenCalledTimes(1);
+    expect(markNotificationItemRead.mock.invocationCallOrder[0]).toBeLessThan(
+      fetchNotificationLines.mock.invocationCallOrder[0]
+    );
+    expect(await savedPending()).toBeNull();
+  });
+
+  it('keeps a kept item when sending it fails, and still reads the lines', async () => {
+    await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, {
+      photo: '2026-11-29T10:00:00.000Z',
+      items: ['item-event-1'],
+    });
+    markNotificationsRead.mockResolvedValue(1);
+    markNotificationItemRead.mockRejectedValue(new Error('boom'));
+    fetchNotificationLines.mockResolvedValue([EVENT]);
+
+    await state().loadBellLines();
+
+    // The visit was sent and forgotten; the tap stays.
+    expect(await savedPending()).toEqual({ items: ['item-event-1'] });
+    expect(console.error).toHaveBeenCalledWith(
+      '[Notifications] Could not send a kept tap:',
+      expect.any(Error)
+    );
+    expect(state().bellLines[0]).toMatchObject({ isRead: true });
+  });
+
+  it('never marks for the next account when the session changes while the kept reads are looked up', async () => {
+    const gate = holdNextCopyRead();
+
+    const marking = state().markBellLineRead(EVENT);
+    await vi.waitFor(() => expect(readLocalCopyStatus).toHaveBeenCalled());
+    state().clearAuth();
+    state().setAuthUser(B);
+    gate.settle();
+    await marking;
+
+    expect(markNotificationItemRead).not.toHaveBeenCalled();
+    expect(await savedPending(B)).toBeNull();
+  });
+});
+
+describe('markBellKindRead for the other kinds', () => {
+  it('reads a visit to Photos (the photo kind) and shows its line read offline', async () => {
+    const photo = line({ key: `photo:${PARTNER}`, kind: 'photo', count: 2 });
+    useAppStore.setState({ bellLines: [photo, UNREAD], bellLinesLoaded: true });
+    setOnline(false);
+
+    await state().markBellKindRead('photo');
+
+    expect(state().bellLines[0]).toMatchObject({ kind: 'photo', isRead: true });
+    expect(state().bellLines[1]).toMatchObject({ kind: 'love_note', isRead: false });
+    expect(await savedPending()).toEqual({ photo: expect.any(String) });
+  });
+
+  it("reads a single-item kind's lines, each of them, with the visit", async () => {
+    const nudge = line({ key: 'item-n1', kind: 'daily_nudge', count: 1 });
+    const answered = line({ key: 'item-b1', kind: 'daily_both_answered', count: 1 });
+    useAppStore.setState({ bellLines: [nudge, answered, EVENT], bellLinesLoaded: true });
+    setOnline(false);
+
+    await state().markBellKindRead('daily_nudge');
+    await state().markBellKindRead('daily_both_answered');
+
+    expect(state().bellLines.map((l) => [l.kind, l.isRead])).toEqual([
+      ['daily_nudge', true],
+      ['daily_both_answered', true],
+      ['event', false],
+    ]);
+  });
+});
+
+describe('bellLinesForPartner: partner requests', () => {
+  const lines = [UNREAD, REQUEST, line({ key: 'old', partnerId: OLD_PARTNER })];
+
+  it('shows a partner request whoever sent it, linked or unlinked', () => {
+    expect(bellLinesForPartner(lines, PARTNER, true)).toEqual([UNREAD, REQUEST]);
+    expect(bellLinesForPartner(lines, null, true)).toEqual([REQUEST]);
   });
 });

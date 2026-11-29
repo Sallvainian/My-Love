@@ -21,12 +21,18 @@
  * on the partner's `notifications_changed` poke. A visit to the place a kind
  * points to reads that kind (`markBellKindRead`): online it asks the server and
  * re-reads; offline, or when the call fails, it keeps the moment of the visit
- * in the `bell-pending-reads` copy (`{ love_note?: ISO }`, the latest wins) and
- * the refresher sends it first on the next read, so notes that arrived after
- * the visit stay unread. Until it is sent, every set of lines shown (the saved
- * copy's or the server's) shows the lines it covers read; the copy itself
- * holds server answers only. Read state, not unsent content: a sign-out may
- * drop it. Both fields go in `signedOutState()`.
+ * in the `bell-pending-reads` copy (`{ [kind]?: ISO, items?: string[] }`, the
+ * latest visit of a kind wins) and the refresher sends it first on the next
+ * read, so notes that arrived after the visit stay unread. Until it is sent,
+ * every set of lines shown (the saved copy's or the server's) shows the lines
+ * it covers read; the copy itself holds server answers only. Read state, not
+ * unsent content: a sign-out may drop it. Both fields go in `signedOutState()`.
+ *
+ * Story 12.2 added every other kind. Photos, partner kinds and daily kinds are
+ * read by a visit (`markBellKindRead`, called by `useBellVisitReads` and the
+ * bell's tap). A date line (an event, an anniversary, a date reminder) is read
+ * by a tap on that one line only (`markBellLineRead`), whose item id is kept in
+ * the pending copy's `items` while offline or while the call fails.
  */
 
 import { requireOnline } from '../../services/accountDataError';
@@ -43,7 +49,9 @@ import {
   type BellLine,
   type NotificationKind,
   fetchNotificationLines,
+  isDateKind,
   isNotificationKind,
+  markNotificationItemRead,
   markNotificationsRead,
 } from '../../services/notificationHistoryService';
 import {
@@ -104,6 +112,14 @@ export interface NotificationsSlice {
    * shows the kept visit until it is sent. Never throws.
    */
   markBellKindRead: (kind: NotificationKind) => Promise<void>;
+  /**
+   * The person tapped a date line (an event, an anniversary or a date
+   * reminder): read that one line. Online it asks the server and re-reads.
+   * Offline, or when the call fails, it keeps the item's id to send later and
+   * shows the line read at once. Nothing for a line already read or of another
+   * kind. Never throws.
+   */
+  markBellLineRead: (line: BellLine) => Promise<void>;
 }
 
 /** Local-copy kind for the bell's lines (the whole `BellLine[]`). */
@@ -112,7 +128,14 @@ export const BELL_LINES_COPY_KIND = 'bell-lines';
 /** Local-copy kind for visits not yet sent: `{ [kind]: ISO time of the visit }`. */
 export const BELL_PENDING_READS_COPY_KIND = 'bell-pending-reads';
 
-type PendingReads = Partial<Record<NotificationKind, string>>;
+/** Visits not yet sent (a time per kind) and tapped date items not yet sent. */
+interface PendingReads {
+  visits: Partial<Record<NotificationKind, string>>;
+  items: string[];
+}
+
+/** The key that holds the tapped items in the saved pending-reads copy; no kind is named so. */
+const PENDING_ITEMS_KEY = 'items';
 
 function isBellLine(value: unknown): value is BellLine {
   if (typeof value !== 'object' || value === null) return false;
@@ -125,26 +148,63 @@ function isBellLine(value: unknown): value is BellLine {
     typeof line.count === 'number' &&
     typeof line.latestAt === 'string' &&
     typeof line.isRead === 'boolean' &&
-    (line.readAt === null || typeof line.readAt === 'string')
+    (line.readAt === null || typeof line.readAt === 'string') &&
+    // A copy saved before story 12.2 has no `detail`; it reads as null.
+    (line.detail === null || typeof line.detail === 'string')
   );
 }
 
-/** A saved bell-lines copy: an array of well-formed lines, otherwise `null`. */
+/**
+ * A saved bell-lines copy: an array of well-formed lines, otherwise `null`. A
+ * line of a kind this build does not know is dropped (a newer build saved it),
+ * and a line saved before story 12.2 gets `detail: null`.
+ */
 function parseSavedBellLines(value: unknown): BellLine[] | null {
   if (!Array.isArray(value)) return null;
-  return value.every(isBellLine) ? (value as BellLine[]) : null;
+  const lines: BellLine[] = [];
+  for (const entry of value) {
+    if (typeof entry === 'object' && entry !== null) {
+      const record = entry as Record<string, unknown>;
+      if (typeof record.kind === 'string' && !isNotificationKind(record.kind)) continue;
+      const line = { ...record, detail: record.detail ?? null };
+      if (!isBellLine(line)) return null;
+      lines.push(line);
+    } else {
+      return null;
+    }
+  }
+  return lines;
 }
 
-/** A saved pending-reads copy: only known kinds with a parseable time are kept. */
+/**
+ * A saved pending-reads copy: only known kinds with a parseable time are kept
+ * as visits, and `items` keeps its string ids.
+ */
 function parsePendingReads(value: unknown): PendingReads {
-  if (typeof value !== 'object' || value === null) return {};
-  const pending: PendingReads = {};
-  for (const [kind, at] of Object.entries(value as Record<string, unknown>)) {
-    if (isNotificationKind(kind) && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
-      pending[kind] = at;
+  const pending: PendingReads = { visits: {}, items: [] };
+  if (typeof value !== 'object' || value === null) return pending;
+  for (const [key, at] of Object.entries(value as Record<string, unknown>)) {
+    if (key === PENDING_ITEMS_KEY) {
+      if (Array.isArray(at)) {
+        pending.items = at.filter((id): id is string => typeof id === 'string' && id !== '');
+      }
+    } else if (isNotificationKind(key) && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
+      pending.visits[key] = at;
     }
   }
   return pending;
+}
+
+/** The copy's saved shape: the visits' times, and `items` only while some are kept. */
+function serializePendingReads(pending: PendingReads): Record<string, unknown> {
+  return {
+    ...pending.visits,
+    ...(pending.items.length > 0 ? { [PENDING_ITEMS_KEY]: pending.items } : {}),
+  };
+}
+
+function isPendingEmpty(pending: PendingReads): boolean {
+  return Object.keys(pending.visits).length === 0 && pending.items.length === 0;
 }
 
 /**
@@ -160,6 +220,19 @@ function showVisit(lines: BellLine[], kind: NotificationKind, visitedAt: string)
   );
 }
 
+/**
+ * The lines as the kept taps leave them: each unread line whose item id was
+ * tapped shows read (at the moment it is shown, so it heads Old).
+ */
+function showItems(lines: BellLine[], itemIds: readonly string[]): BellLine[] {
+  if (itemIds.length === 0) return lines;
+  const ids = new Set(itemIds);
+  const readAt = new Date().toISOString();
+  return lines.map((line) =>
+    !line.isRead && isDateKind(line.kind) && ids.has(line.key) ? { ...line, isRead: true, readAt } : line
+  );
+}
+
 /** The saved bell-lines copy for `userId`, or `null` (absent, failed or malformed). */
 export async function readSavedBellLines(userId: string): Promise<BellLine[] | null> {
   return parseSavedBellLines(await readLocalCopy<unknown>(userId, BELL_LINES_COPY_KIND));
@@ -167,8 +240,9 @@ export async function readSavedBellLines(userId: string): Promise<BellLine[] | n
 
 /**
  * The bell's lines for one partner: a line saved for another partner is hidden
- * once the partner is known (a loaded answer, linked or not). While nothing has
- * answered, the account's own saved lines show.
+ * once the partner is known (a loaded answer, linked or not), except a partner
+ * request, which shows whoever sent it and while unlinked. While nothing has
+ * answered, the account's own saved lines show. The server applies the same rule.
  */
 export function bellLinesForPartner(
   lines: readonly BellLine[],
@@ -176,7 +250,9 @@ export function bellLinesForPartner(
   partnerKnown: boolean
 ): BellLine[] {
   if (!partnerKnown) return [...lines];
-  return partnerId ? lines.filter((line) => line.partnerId === partnerId) : [];
+  return lines.filter(
+    (line) => line.kind === 'partner_request' || (partnerId !== null && line.partnerId === partnerId)
+  );
 }
 
 /** Local-copy kind for the account's push switches (the whole `PushPreferences` row). */
@@ -256,15 +332,29 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     }
   };
 
-  /** The lines as shown: every visit still kept (not yet sent) applied to them. */
+  /** The lines as shown: every visit and tapped item still kept (not yet sent) applied to them. */
   const withKeptVisits = async (userId: string, lines: BellLine[]): Promise<BellLine[]> => {
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
     if (read.status !== 'found') return lines;
     const pending = parsePendingReads(read.value);
-    return (Object.keys(pending) as NotificationKind[]).reduce(
-      (shown, kind) => showVisit(shown, kind, pending[kind]!),
+    const visited = (Object.keys(pending.visits) as NotificationKind[]).reduce(
+      (shown, kind) => showVisit(shown, kind, pending.visits[kind]!),
       lines
     );
+    return showItems(visited, pending.items);
+  };
+
+  /** Write the pending reads back, or delete the copy once nothing is kept. A failed write is logged. */
+  const writePendingReads = async (userId: string, pending: PendingReads, failure: string) => {
+    try {
+      if (isPendingEmpty(pending)) {
+        await deleteLocalCopy(userId, BELL_PENDING_READS_COPY_KIND);
+      } else {
+        await writeLocalCopy(userId, BELL_PENDING_READS_COPY_KIND, serializePendingReads(pending));
+      }
+    } catch (error) {
+      console.error(failure, error);
+    }
   };
 
   /**
@@ -293,12 +383,41 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
     // A failed read must not overwrite a visit already kept.
     if (read.status === 'failed' || !isCurrent()) return;
-    const pending = read.status === 'found' ? parsePendingReads(read.value) : {};
-    try {
-      await writeLocalCopy(userId, BELL_PENDING_READS_COPY_KIND, { ...pending, [kind]: visitedAt });
-    } catch (error) {
-      console.error('[Notifications] Failed to keep the visit for later:', error);
-    }
+    const pending =
+      read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
+    await writePendingReads(
+      userId,
+      { ...pending, visits: { ...pending.visits, [kind]: visitedAt } },
+      '[Notifications] Failed to keep the visit for later:'
+    );
+  };
+
+  /** Keep a tapped date item's id until the server has read it. */
+  const savePendingItem = async (userId: string, isCurrent: () => boolean, itemId: string) => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    // A failed read must not overwrite what is already kept.
+    if (read.status === 'failed' || !isCurrent()) return;
+    const pending =
+      read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
+    if (pending.items.includes(itemId)) return;
+    await writePendingReads(
+      userId,
+      { ...pending, items: [...pending.items, itemId] },
+      '[Notifications] Failed to keep the tap for later:'
+    );
+  };
+
+  /** Forget a kept item once it was sent. */
+  const clearPendingItem = async (userId: string, isCurrent: () => boolean, itemId: string) => {
+    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+    if (read.status !== 'found' || !isCurrent()) return;
+    const pending = parsePendingReads(read.value);
+    if (!pending.items.includes(itemId)) return;
+    await writePendingReads(
+      userId,
+      { ...pending, items: pending.items.filter((id) => id !== itemId) },
+      '[Notifications] Failed to clear the kept tap:'
+    );
   };
 
   /** Forget a kept visit once it was sent, unless a later visit replaced it. */
@@ -311,30 +430,27 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
     if (read.status !== 'found' || !isCurrent()) return;
     const pending = parsePendingReads(read.value);
-    if (pending[kind] !== sentAt) return;
-    // Only this kind goes; the other kinds' kept visits are written back.
-    const { [kind]: _sent, ...rest } = pending;
-    try {
-      if (Object.keys(rest).length === 0) {
-        await deleteLocalCopy(userId, BELL_PENDING_READS_COPY_KIND);
-      } else {
-        await writeLocalCopy(userId, BELL_PENDING_READS_COPY_KIND, rest);
-      }
-    } catch (error) {
-      console.error('[Notifications] Failed to clear the kept visit:', error);
-    }
+    if (pending.visits[kind] !== sentAt) return;
+    // Only this kind goes; the other kinds' kept visits and the kept items are written back.
+    const { [kind]: _sent, ...rest } = pending.visits;
+    await writePendingReads(
+      userId,
+      { ...pending, visits: rest },
+      '[Notifications] Failed to clear the kept visit:'
+    );
   };
 
   /**
    * Send every kept visit, each with its own moment, so notes that arrived
-   * after it stay unread. Resolves `false` when one failed (it stays kept).
+   * after it stay unread, then every kept date tap. Resolves `false` when one
+   * failed (it stays kept).
    */
   const sendPendingReads = async (userId: string, isCurrent: () => boolean): Promise<boolean> => {
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
     if (read.status !== 'found') return true;
     const pending = parsePendingReads(read.value);
-    for (const kind of Object.keys(pending) as NotificationKind[]) {
-      const at = pending[kind];
+    for (const kind of Object.keys(pending.visits) as NotificationKind[]) {
+      const at = pending.visits[kind];
       if (!at || !isCurrent()) continue;
       try {
         await markNotificationsRead(kind, at);
@@ -343,6 +459,16 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         return false;
       }
       await clearPendingRead(userId, isCurrent, kind, at);
+    }
+    for (const itemId of pending.items) {
+      if (!isCurrent()) continue;
+      try {
+        await markNotificationItemRead(itemId);
+      } catch (error) {
+        console.error('[Notifications] Could not send a kept tap:', error);
+        return false;
+      }
+      await clearPendingItem(userId, isCurrent, itemId);
     }
     return true;
   };
@@ -486,6 +612,42 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         // copy is never written from here: it holds server answers only.
         if (!get().bellLinesLoaded) return;
         set({ bellLines: showVisit(get().bellLines, kind, visitedAt) });
+      });
+    },
+
+    markBellLineRead: async (line) => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      if (line.isRead || !isDateKind(line.kind)) return;
+      const isCurrent = () =>
+        get().userId === requestedBy && get().authSessionVersion === requestedInSession;
+
+      await serializeBell(async () => {
+        if (!isCurrent()) return;
+        const online = isOnline();
+
+        if (online) {
+          try {
+            // Anything kept while offline goes first.
+            if (await sendPendingReads(requestedBy, isCurrent)) {
+              if (!isCurrent()) return;
+              await markNotificationItemRead(line.key);
+              if (!isCurrent()) return;
+              await readBellLines(requestedBy, isCurrent);
+              return;
+            }
+          } catch (error) {
+            // The tap is kept below and sent with the next read.
+            console.error('[Notifications] Could not mark the bell line read:', error);
+          }
+        }
+
+        // No connection, or the call failed: keep the item to send later and
+        // show the line read now. The copy is never written with it: it holds
+        // server answers only.
+        await savePendingItem(requestedBy, isCurrent, line.key);
+        if (!isCurrent() || !get().bellLinesLoaded) return;
+        set({ bellLines: showItems(get().bellLines, [line.key]) });
       });
     },
   };

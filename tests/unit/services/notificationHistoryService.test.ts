@@ -1,8 +1,10 @@
 /**
- * The bell's RPC layer (src/services/notificationHistoryService.ts, story
- * 12.1): how `get_notification_lines` rows become `BellLine`s (an unknown kind
- * or a row with no key or partner dropped, a blank name read as none), and what
- * `mark_notifications_read` is sent. The Supabase client is mocked.
+ * The bell's RPC layer (src/services/notificationHistoryService.ts, stories
+ * 12.1 and 12.2): how `get_notification_lines` rows become `BellLine`s (an
+ * unknown kind or a row with no key or partner dropped, a blank name or detail
+ * read as none), and what `mark_notifications_read`,
+ * `mark_notification_item_read` and `add_date_reminder_notifications` are sent.
+ * The Supabase client is mocked.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,8 +15,11 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 }));
 
 import {
+  addDateReminderNotifications,
   fetchNotificationLines,
+  isDateKind,
   isNotificationKind,
+  markNotificationItemRead,
   markNotificationsRead,
 } from '../../../src/services/notificationHistoryService';
 
@@ -30,6 +35,7 @@ function row(overrides: Record<string, unknown> = {}) {
     latest_at: '2026-11-01T10:00:00+00:00',
     is_read: false,
     read_at: null,
+    detail: null,
     ...overrides,
   };
 }
@@ -58,6 +64,7 @@ describe('fetchNotificationLines', () => {
         latestAt: '2026-11-01T10:00:00+00:00',
         isRead: false,
         readAt: null,
+        detail: null,
       },
       {
         key: 'batch-1',
@@ -68,6 +75,7 @@ describe('fetchNotificationLines', () => {
         latestAt: '2026-11-01T10:00:00+00:00',
         isRead: true,
         readAt: '2026-11-01T11:00:00+00:00',
+        detail: null,
       },
     ]);
     expect(rpc).toHaveBeenCalledWith('get_notification_lines');
@@ -83,6 +91,28 @@ describe('fetchNotificationLines', () => {
 
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ kind: 'love_note', key: `love_note:${PARTNER}` });
+  });
+
+  it('maps the other kinds and carries a date line\'s detail', async () => {
+    rpc.mockResolvedValue({
+      data: [
+        row({ line_key: 'item-1', kind: 'event', item_count: 1, detail: 'Paris trip' }),
+        row({ line_key: 'item-2', kind: 'partner_request', partner_name: null }),
+        row({ line_key: 'item-3', kind: 'daily_both_answered', detail: '  ' }),
+        row({ line_key: 'item-4', kind: 'photo', item_count: 3 }),
+      ],
+      error: null,
+    });
+
+    const lines = await fetchNotificationLines();
+
+    expect(lines.map((line) => [line.kind, line.detail])).toEqual([
+      ['event', 'Paris trip'],
+      ['partner_request', null],
+      ['daily_both_answered', null],
+      ['photo', null],
+    ]);
+    expect(lines[3].count).toBe(3);
   });
 
   it('reads a blank or missing partner name as none', async () => {
@@ -133,10 +163,73 @@ describe('markNotificationsRead', () => {
   });
 });
 
+describe('markNotificationItemRead', () => {
+  it('sends the item id and answers the count', async () => {
+    rpc.mockResolvedValue({ data: 1, error: null });
+
+    await expect(markNotificationItemRead('item-1')).resolves.toBe(1);
+    expect(rpc).toHaveBeenCalledWith('mark_notification_item_read', { p_item_id: 'item-1' });
+  });
+
+  it('throws the error of a failed call', async () => {
+    const failure = { message: 'boom', code: 'XX000' };
+    rpc.mockResolvedValue({ data: null, error: failure });
+
+    await expect(markNotificationItemRead('item-1')).rejects.toBe(failure);
+  });
+});
+
+describe('addDateReminderNotifications', () => {
+  it('sends each reminder as text and due_at, and answers how many rows it added', async () => {
+    rpc.mockResolvedValue({ data: 2, error: null });
+
+    await expect(
+      addDateReminderNotifications([
+        { text: 'Tomorrow: Paris trip', dueAt: '2026-11-29T14:00:00.000Z' },
+        { text: 'In a week: Our anniversary', dueAt: '2026-11-29T14:00:00.000Z' },
+      ])
+    ).resolves.toBe(2);
+    expect(rpc).toHaveBeenCalledWith('add_date_reminder_notifications', {
+      p_items: [
+        { text: 'Tomorrow: Paris trip', due_at: '2026-11-29T14:00:00.000Z' },
+        { text: 'In a week: Our anniversary', due_at: '2026-11-29T14:00:00.000Z' },
+      ],
+    });
+  });
+
+  it('throws the error of a failed call', async () => {
+    const failure = { message: 'boom', code: 'XX000' };
+    rpc.mockResolvedValue({ data: null, error: failure });
+
+    await expect(addDateReminderNotifications([])).rejects.toBe(failure);
+  });
+});
+
 describe('isNotificationKind', () => {
-  it('knows love_note only', () => {
-    expect(isNotificationKind('love_note')).toBe(true);
+  it('knows the nine kinds', () => {
+    for (const kind of [
+      'love_note',
+      'photo',
+      'partner_request',
+      'partner_accept',
+      'event',
+      'anniversary',
+      'date_reminder',
+      'daily_nudge',
+      'daily_both_answered',
+    ]) {
+      expect(isNotificationKind(kind)).toBe(true);
+    }
     expect(isNotificationKind('date')).toBe(false);
+    expect(isNotificationKind('mood')).toBe(false);
     expect(isNotificationKind(undefined)).toBe(false);
+  });
+
+  it('treats events, anniversaries and reminders as date kinds', () => {
+    expect(isDateKind('event')).toBe(true);
+    expect(isDateKind('anniversary')).toBe(true);
+    expect(isDateKind('date_reminder')).toBe(true);
+    expect(isDateKind('daily_nudge')).toBe(false);
+    expect(isDateKind('partner_request')).toBe(false);
   });
 });
