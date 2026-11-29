@@ -22,7 +22,7 @@ vi.mock('../../../src/utils/logger', () => ({
 
 const reset = () => {
   window.history.replaceState(null, '', '/');
-  useAppStore.setState({ currentView: 'home', partnerPath: '' });
+  useAppStore.setState({ currentView: 'home', partnerPath: '', partnerHistoryTarget: null });
 };
 
 describe('Partner routes', () => {
@@ -92,6 +92,82 @@ describe('navigationSlice Partner page', () => {
       await vi.waitFor(() => expect(window.location.pathname).toBe('/partner'));
 
       expect(window.history.state).toMatchObject({ view: 'partner', inApp: true });
+    });
+  });
+
+  describe('openPartnerPage with a scroll target', () => {
+    const target = { dayId: 'day-1', day: '2026-11-05' };
+
+    it('stores the target and still pushes exactly one entry', () => {
+      useAppStore.getState().setView('notes');
+      const before = window.history.length;
+
+      useAppStore.getState().openPartnerPage('history', { scrollToDay: target });
+
+      expect(window.history.length).toBe(before + 1);
+      expect(window.history.state).toEqual({
+        view: 'partner',
+        partnerPath: 'history',
+        inApp: true,
+        depth: 2,
+      });
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual(target);
+    });
+
+    it('opening without a target clears an earlier one', () => {
+      useAppStore.setState({ partnerHistoryTarget: target });
+
+      useAppStore.getState().openPartnerPage('history');
+
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+    });
+
+    it('clearPartnerHistoryTarget empties it', () => {
+      useAppStore.setState({ partnerHistoryTarget: target });
+
+      useAppStore.getState().clearPartnerHistoryTarget();
+
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+    });
+
+    it('showPartnerPage (a history restore) clears it', () => {
+      useAppStore.setState({ partnerHistoryTarget: target });
+
+      useAppStore.getState().showPartnerPage('history');
+
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+    });
+
+    it('a view the person picks clears it, a history restore leaves it', () => {
+      useAppStore.setState({ currentView: 'partner', partnerPath: 'history', partnerHistoryTarget: target });
+      useAppStore.getState().setView('partner', true);
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual(target);
+
+      useAppStore.getState().setView('partner');
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+    });
+  });
+
+  describe('openViewAbove', () => {
+    it('pushes exactly one entry for the view at the next depth, without walking down', () => {
+      useAppStore.getState().setView('notes');
+      const before = window.history.length;
+
+      useAppStore.getState().openViewAbove('daily');
+
+      expect(window.history.length).toBe(before + 1);
+      expect(window.location.pathname).toBe('/daily');
+      expect(window.history.state).toEqual({ view: 'daily', inApp: true, depth: 2 });
+      expect(useAppStore.getState().currentView).toBe('daily');
+      expect(useAppStore.getState().partnerPath).toBe('');
+    });
+
+    it('goes back to the page it was opened from', async () => {
+      useAppStore.getState().setView('notes');
+      useAppStore.getState().openViewAbove('daily');
+
+      window.history.back();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/notes'));
     });
   });
 

@@ -356,7 +356,13 @@ function LoveNoteMessageComponent({
 
         {/* The question a reply answers: above the bubble, on its side. A note
             whose day is unread or gone shows none. */}
-        {message.replyDay && <NoteReplyBox replyDay={message.replyDay} partnerName={partnerName} />}
+        {message.replyDay && (
+          <NoteReplyBox
+            replyDay={message.replyDay}
+            partnerName={partnerName}
+            dayId={message.couple_day_id}
+          />
+        )}
 
         {/* Message bubble */}
         {/* Edges are outlines, not borders or rings: an outline adds no

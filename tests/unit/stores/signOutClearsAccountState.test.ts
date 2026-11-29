@@ -106,6 +106,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   pushPreferences: null,
   pushPreferencesLoadFailed: false,
   settingsPushedPath: null,
+  partnerHistoryTarget: null,
   remindersOff: null,
   dailyDay: null,
   dailyDayLoading: false,
@@ -236,6 +237,9 @@ function seedSignedInSession(): void {
       myChoice: 'this',
       partnerChoice: 'that',
     },
+
+    // A scroll target names the previous couple's day.
+    partnerHistoryTarget: { dayId: 'day-1', day: '2026-11-05' },
 
     photos: [{ id: 'photo-1', caption: SECRETS.photoCaption }],
     photosLoaded: true,

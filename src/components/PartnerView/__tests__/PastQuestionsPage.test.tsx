@@ -5,7 +5,7 @@
  * the back arrow (one entry back when the app created it, a replace to
  * `/partner` on a fresh load).
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,8 +14,15 @@ import {
   revealSnapshot,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
 
+// The page watches the store for its first read settling: tests drive the listeners.
+const listeners = new Set<(state: object, previous: object) => void>();
 vi.mock('../../../stores/useAppStore', () => ({
-  useAppStore: (selector: (s: typeof state) => unknown) => selector(state),
+  useAppStore: Object.assign((selector: (s: typeof state) => unknown) => selector(state), {
+    subscribe: (listener: (state: object, previous: object) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  }),
 }));
 
 import { PastQuestionsPage } from '../PastQuestionsPage';
@@ -31,6 +38,8 @@ const state = {
   dailyHistoryLoadingMore: false,
   dailyHistoryErrorMore: false,
   syncStatus: { isOnline: true },
+  partnerHistoryTarget: null as { dayId: string; day: string } | null,
+  clearPartnerHistoryTarget: vi.fn(),
 };
 
 const day = (
@@ -40,6 +49,9 @@ const day = (
   date = '2026-11-04',
   question = { this: `${id} this`, that: `${id} that` }
 ) => ({ ...revealSnapshot(mine, theirs), day_id: id, day: date, question });
+
+const scrollIntoView = vi.fn();
+Element.prototype.scrollIntoView = scrollIntoView;
 
 // Captured so a test can say what the observer sees.
 let observers: Array<{
@@ -66,6 +78,14 @@ class FakeObserver {
     return [];
   }
 }
+
+/** A first-page read of the history finishes: `dailyHistoryLoading` goes from true to false. */
+const settleFirstRead = () =>
+  act(() => {
+    for (const listener of listeners) {
+      listener({ dailyHistoryLoading: false }, { dailyHistoryLoading: true });
+    }
+  });
 
 const intersect = (isIntersecting: boolean) =>
   observers[observers.length - 1].callback(
@@ -100,6 +120,10 @@ describe('PastQuestionsPage', () => {
     state.dailyHistoryLoadingMore = false;
     state.dailyHistoryErrorMore = false;
     state.syncStatus = { isOnline: true };
+    state.partnerHistoryTarget = null;
+    state.clearPartnerHistoryTarget = vi.fn();
+    listeners.clear();
+    scrollIntoView.mockClear();
     vi.stubGlobal('IntersectionObserver', FakeObserver);
     window.history.replaceState(null, '', '/partner/history');
   });
@@ -560,6 +584,245 @@ describe('PastQuestionsPage', () => {
       expect(window.history.length).toBe(length);
       expect(state.showPartnerPage).toHaveBeenCalledWith('');
       back.mockRestore();
+    });
+  });
+
+  describe('scroll target', () => {
+    const TARGET = { dayId: 'd2', day: '2026-11-02' };
+    const list = () => [
+      day('d3', 'this', 'this', '2026-11-03'),
+      day('d2', 'this', 'that', '2026-11-02'),
+      day('d1', 'this', 'this', '2026-11-01'),
+    ];
+
+    it('tags each row with its day id', () => {
+      renderPage({ history: list() });
+
+      expect(screen.getAllByTestId('partner-history-row').map((row) => row.dataset.dayId)).toEqual([
+        'd3',
+        'd2',
+        'd1',
+      ]);
+    });
+
+    it('does nothing without a target', () => {
+      renderPage({ history: list() });
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('scrolls the row in the list to the middle and clears the target', () => {
+      state.partnerHistoryTarget = TARGET;
+      renderPage({ history: list() });
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(
+        screen.getAllByTestId('partner-history-row')[1]
+      );
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('loads older days until the row is there, then scrolls to it', () => {
+      state.partnerHistoryTarget = TARGET;
+      const { rerender } = renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      settleFirstRead();
+
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+
+      rerender(
+        <PastQuestionsPage partnerName="Jessie" history={list()} streak={coupleStreak()} />
+      );
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again when a page landed and the row is still not there', () => {
+      state.partnerHistoryTarget = TARGET;
+      const { rerender } = renderPage({ history: [day('d5', 'this', 'this', '2026-11-05')] });
+      settleFirstRead();
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <PastQuestionsPage
+          partnerName="Jessie"
+          history={[day('d5', 'this', 'this', '2026-11-05'), day('d4', 'this', 'this', '2026-11-04')]}
+          streak={coupleStreak()}
+        />
+      );
+
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(2);
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+    });
+
+    it('gives up at the end of the list, without scrolling or paging', () => {
+      state.partnerHistoryTarget = { dayId: 'gone', day: '2026-10-01' };
+      state.dailyHistoryEnd = true;
+      renderPage({ history: list() });
+      settleFirstRead();
+
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('gives up when the oldest loaded day is already older than the target day', () => {
+      state.partnerHistoryTarget = { dayId: 'never-shown', day: '2026-11-02' };
+      renderPage({
+        history: [day('d3', 'this', 'this', '2026-11-03'), day('d1', 'this', 'this', '2026-11-01')],
+      });
+      settleFirstRead();
+
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('gives up when a read failed other than by the offline refusal', () => {
+      state.partnerHistoryTarget = TARGET;
+      state.dailyHistoryError = 'Could not load your past questions.';
+      state.dailyHistoryErrorMore = true;
+      renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      settleFirstRead();
+
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('waits while the history is null, then scrolls when the copy fills it', () => {
+      state.partnerHistoryTarget = TARGET;
+      state.dailyHistoryError = 'You are offline. Past questions needs a connection to load.';
+      state.dailyHistoryErrorOffline = true;
+      const { rerender } = renderPage({ history: null });
+
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+
+      state.dailyHistoryEnd = true;
+      rerender(
+        <PastQuestionsPage partnerName="Jessie" history={list()} streak={coupleStreak()} />
+      );
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits through an offline refusal, then scrolls once the saved older rows and the end arrive', () => {
+      state.partnerHistoryTarget = TARGET;
+      state.dailyHistoryError = 'You are offline. Past questions needs a connection to load.';
+      state.dailyHistoryErrorOffline = true;
+      state.dailyHistoryErrorMore = true;
+      state.syncStatus = { isOnline: false };
+      const { rerender } = renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      settleFirstRead();
+
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      state.dailyHistoryEnd = true;
+      rerender(
+        <PastQuestionsPage partnerName="Jessie" history={list()} streak={coupleStreak()} />
+      );
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the history is still null (no saved day)', null],
+      ['the saved rows do not reach the day', [day('d3', 'this', 'this', '2026-11-03')]],
+    ])('gives up a target still waiting offline when the device comes back online: %s', (_, history) => {
+      state.partnerHistoryTarget = TARGET;
+      state.dailyHistoryError = 'You are offline. Past questions needs a connection to load.';
+      state.dailyHistoryErrorOffline = true;
+      state.syncStatus = { isOnline: false };
+      const { rerender } = renderPage({ history });
+      settleFirstRead();
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+
+      state.syncStatus = { isOnline: true };
+      rerender(<PastQuestionsPage partnerName="Jessie" history={history} streak={coupleStreak()} />);
+
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('keeps a target while the device stays online', () => {
+      state.partnerHistoryTarget = TARGET;
+      const { rerender } = renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      rerender(
+        <PastQuestionsPage
+          partnerName="Jessie"
+          history={[day('d3', 'this', 'this', '2026-11-03')]}
+          streak={coupleStreak()}
+        />
+      );
+
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+    });
+
+    it('judges nothing from a list left over from the last visit until the first read settles', () => {
+      state.partnerHistoryTarget = TARGET;
+      // Stale: its oldest day is older than the target, and the end is set.
+      state.dailyHistoryEnd = true;
+      const stale = [day('d3', 'this', 'this', '2026-11-03'), day('d1', 'this', 'this', '2026-11-01')];
+      const { rerender } = renderPage({ history: stale });
+
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      // The read finishes with a current list that does not reach the day yet.
+      state.dailyHistoryEnd = false;
+      rerender(
+        <PastQuestionsPage
+          partnerName="Jessie"
+          history={[day('d5', 'this', 'this', '2026-11-05')]}
+          streak={coupleStreak()}
+        />
+      );
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+      settleFirstRead();
+
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(1);
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
+    });
+
+    it('scrolls to a row in the list before the first read settles', () => {
+      state.partnerHistoryTarget = TARGET;
+      renderPage({ history: list() });
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not page while a first-page or a "more" read is in flight', () => {
+      state.partnerHistoryTarget = TARGET;
+      state.dailyHistoryLoading = true;
+      const { rerender } = renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+
+      state.dailyHistoryLoading = false;
+      state.dailyHistoryLoadingMore = true;
+      rerender(
+        <PastQuestionsPage
+          partnerName="Jessie"
+          history={[day('d3', 'this', 'this', '2026-11-03')]}
+          streak={coupleStreak()}
+        />
+      );
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+      expect(state.clearPartnerHistoryTarget).not.toHaveBeenCalled();
     });
   });
 });

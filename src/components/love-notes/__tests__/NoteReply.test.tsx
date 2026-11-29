@@ -6,10 +6,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote, NoteReplyDay, NoteReplyDraft } from '../../../types/models';
 import { LoveNoteMessage } from '../LoveNoteMessage';
 import { NoteReplyBar } from '../NoteReplyBar';
+import { useAppStore } from '../../../stores/useAppStore';
+import { formatDateISO } from '../../../utils/dateUtils';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -77,10 +79,10 @@ describe('the question box on a note', () => {
     expect(screen.getByTestId('note-reply-box-partner')).toHaveTextContent('Jessie: Tea');
   });
 
-  it('is not a control: no link or button inside it', () => {
+  it('is not a control without a day id: no link or button inside it', () => {
     render(
       <LoveNoteMessage
-        message={{ ...NOTE, couple_day_id: 'day-1', replyDay: REPLY_DAY }}
+        message={{ ...NOTE, replyDay: REPLY_DAY }}
         isOwnMessage={false}
         senderName="Jessie"
         partnerName="Jessie"
@@ -88,7 +90,112 @@ describe('the question box on a note', () => {
     );
 
     const box = screen.getByTestId('note-reply-box');
+    expect(box.tagName).not.toBe('BUTTON');
     expect(box.querySelector('a, button, [role="button"]')).toBeNull();
+  });
+
+  describe('tapped', () => {
+    beforeEach(() => {
+      window.history.replaceState(null, '', '/notes');
+      useAppStore.setState({ currentView: 'notes', partnerPath: '', partnerHistoryTarget: null });
+    });
+    afterEach(() => {
+      window.history.replaceState(null, '', '/');
+      useAppStore.setState({ currentView: 'home', partnerPath: '', partnerHistoryTarget: null });
+    });
+
+    it('is a button with the day id, named by the date, keeping its test id', () => {
+      render(
+        <LoveNoteMessage
+          message={{ ...NOTE, couple_day_id: 'day-1', replyDay: REPLY_DAY }}
+          isOwnMessage={false}
+          senderName="Jessie"
+          partnerName="Jessie"
+        />
+      );
+
+      const box = screen.getByTestId('note-reply-box');
+      expect(box.tagName).toBe('BUTTON');
+      expect(box).toHaveAttribute('type', 'button');
+      expect(box).toHaveAccessibleName('Open the daily question of Nov 5');
+    });
+
+    it("opens Daily on top of Love Notes when the day is the device's date", async () => {
+      const user = userEvent.setup();
+      const today = { ...REPLY_DAY, day: formatDateISO(new Date()) };
+      const before = window.history.length;
+      render(
+        <LoveNoteMessage
+          message={{ ...NOTE, couple_day_id: 'day-1', replyDay: today }}
+          isOwnMessage={true}
+          senderName="You"
+          partnerName="Jessie"
+        />
+      );
+
+      await user.click(screen.getByTestId('note-reply-box'));
+
+      expect(window.history.length).toBe(before + 1);
+      expect(window.location.pathname).toBe('/daily');
+      expect(window.history.state).toMatchObject({ view: 'daily', inApp: true, depth: 1 });
+      expect(useAppStore.getState().currentView).toBe('daily');
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+    });
+
+    it('opens Past questions with the day as the scroll target for an earlier day', async () => {
+      const user = userEvent.setup();
+      const before = window.history.length;
+      render(
+        <LoveNoteMessage
+          message={{ ...NOTE, couple_day_id: 'day-1', replyDay: REPLY_DAY }}
+          isOwnMessage={false}
+          senderName="Jessie"
+          partnerName="Jessie"
+        />
+      );
+
+      await user.click(screen.getByTestId('note-reply-box'));
+
+      expect(window.history.length).toBe(before + 1);
+      expect(window.location.pathname).toBe('/partner/history');
+      expect(window.history.state).toMatchObject({ inApp: true, depth: 1 });
+      expect(useAppStore.getState().currentView).toBe('partner');
+      expect(useAppStore.getState().partnerPath).toBe('history');
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual({
+        dayId: 'day-1',
+        day: '2026-11-05',
+      });
+    });
+
+    it('on a picture reply, the box opens the day and the picture still opens the viewer', async () => {
+      const user = userEvent.setup();
+      render(
+        <LoveNoteMessage
+          message={{
+            ...NOTE,
+            content: '',
+            imagePreviewUrl: 'blob:http://localhost/preview-1',
+            couple_day_id: 'day-1',
+            replyDay: REPLY_DAY,
+          }}
+          isOwnMessage={true}
+          senderName="You"
+          partnerName="Jessie"
+        />
+      );
+
+      await user.click(await screen.findByRole('button', { name: /view full size/i }));
+      expect(screen.getByTestId('fullscreen-image-viewer')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/notes');
+      expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
+
+      await user.click(screen.getByTestId('note-reply-box'));
+      expect(window.location.pathname).toBe('/partner/history');
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual({
+        dayId: 'day-1',
+        day: '2026-11-05',
+      });
+    });
   });
 
   it('sits above the bubble, with the note text in the bubble', () => {

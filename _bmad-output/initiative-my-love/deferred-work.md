@@ -4628,3 +4628,13 @@ source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-f
 severity: low
 reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
 status: open
+
+### DW-573: Past questions opened from a reply's box while offline can jump to that day's row later, when the connection returns, even after the reader scrolled.
+origin: spec-deferred e8dfddf8e4db
+location: src/components/PartnerView/PastQuestionsPage.tsx
+source_spec: `tickets/epic-reply-in-love-notes/tickets/story-tapping-a-reply-s-question-opens-that-day-s-reveal-plan.md`
+severity: low
+reason: The target effect in PastQuestionsPage waits, rather than giving up, while an offline refusal is set and the list has not ended (review patch for Requirement 4). When the copy has no older row, nothing sets dailyHistoryEnd, so the target stays pending; when the device comes back online on the page, PartnerView re-reads, the error clears, the effect pages on and scrolls to the row however far the reader has scrolled since. UNVERIFIED in a browser; found by reading the effect. Clearing the target on the reader's own scroll, or giving up when the offline wait ends without the row, would remove it.
+status: done 2026-11-28
+resolution: resolved by story 9.3
+resolution-undo: 200d35de95e19dcc9f84e0b12a1434576ff27ecf3d713319383fd50675d04d04 2026-11-28 7374617475733a206f70656e

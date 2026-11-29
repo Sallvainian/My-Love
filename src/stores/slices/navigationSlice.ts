@@ -9,6 +9,13 @@
  *   view stays `partner`, so the dock keeps Partner lit. `setView` resets it
  *   like `settingsPath`; `openPartnerPage` pushes one entry, `showPartnerPage`
  *   restores one without touching history
+ * - The day the Past questions page should scroll to (`partnerHistoryTarget`),
+ *   set by `openPartnerPage` when a reply's question box opens the page and
+ *   cleared when the page reaches or gives up on it, by `showPartnerPage`
+ *   (a history restore or reload opens the page at its top) and by `setView`
+ * - `openViewAbove`: pushes a view on top of the current entry instead of
+ *   walking down to Home as `setView` does, so Back returns to where it was
+ *   opened (a reply's question box opens Daily this way)
  * - Whether that page was opened from Home (`settingsFromHome`), a date card or
  *   Home's Add button: the entry carries `from: 'home'` in `history.state`, which
  *   survives a reload, and the flag mirrors it so the dock keeps Home lit
@@ -155,6 +162,12 @@ function stackOnFirstEntry(view: ViewType): void {
   }
 }
 
+/** The day a Partner page should scroll to: its `day_id` and its `YYYY-MM-DD` date. */
+export interface PartnerHistoryTarget {
+  dayId: string;
+  day: string;
+}
+
 export interface NavigationSlice {
   // State
   currentView: ViewType;
@@ -177,6 +190,11 @@ export interface NavigationSlice {
   settingsPushedPath: string | null;
   /** The open Partner page, relative to `/partner` (`''` is the Partner view, `'history'` its Past questions page). */
   partnerPath: string;
+  /**
+   * The day the Past questions page scrolls to once it is on screen, or `null`.
+   * Not persisted and not in the URL: a reload opens the page at its top.
+   */
+  partnerHistoryTarget: PartnerHistoryTarget | null;
 
   // Actions
   setView: (view: ViewType, skipHistory?: boolean) => void;
@@ -191,10 +209,20 @@ export interface NavigationSlice {
    * redirects), taking `settingsFromHome` from the current entry.
    */
   showSettingsPage: (path: string) => void;
-  /** Push a Partner page: one history entry, marked as created by the app. */
-  openPartnerPage: (path: string) => void;
-  /** Show a Partner page without touching history (popstate, reload, redirects). */
+  /**
+   * Push a Partner page: one history entry, marked as created by the app.
+   * `scrollToDay` names the day the page scrolls to; left out, it opens at its top.
+   */
+  openPartnerPage: (path: string, options?: { scrollToDay?: PartnerHistoryTarget }) => void;
+  /** Show a Partner page without touching history (popstate, reload, redirects). Clears the scroll target. */
   showPartnerPage: (path: string) => void;
+  /** The Past questions page reached or gave up on its scroll target. */
+  clearPartnerHistoryTarget: () => void;
+  /**
+   * Push a view on top of the current entry (one entry, `inApp`, `depth + 1`)
+   * without walking down to Home, so Back returns to the page it was opened from.
+   */
+  openViewAbove: (view: ViewType) => void;
   navigateHome: () => void;
   navigatePhotos: () => void;
   navigateMood: () => void;
@@ -209,6 +237,7 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
   settingsFromHome: false,
   settingsPushedPath: null,
   partnerPath: '',
+  partnerHistoryTarget: null,
 
   // Actions
   setView: (view: ViewType, skipHistory = false) => {
@@ -218,7 +247,13 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
     set(
       skipHistory
         ? { currentView: view }
-        : { currentView: view, settingsPath: '', settingsFromHome: false, partnerPath: '' }
+        : {
+            currentView: view,
+            settingsPath: '',
+            settingsFromHome: false,
+            partnerPath: '',
+            partnerHistoryTarget: null,
+          }
     );
 
     // Update browser URL if not skipping history (prevents loops during popstate)
@@ -316,8 +351,12 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
     });
   },
 
-  openPartnerPage: (path: string) => {
-    set({ currentView: 'partner', partnerPath: path });
+  openPartnerPage: (path: string, options?: { scrollToDay?: PartnerHistoryTarget }) => {
+    set({
+      currentView: 'partner',
+      partnerPath: path,
+      partnerHistoryTarget: options?.scrollToDay ?? null,
+    });
     const fullPath = withBasePath(path ? `${PARTNER_ROUTE}/${path}` : PARTNER_ROUTE);
     window.history.pushState(
       { view: 'partner', partnerPath: path, inApp: true, depth: historyDepth() + 1 },
@@ -328,7 +367,24 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
   },
 
   showPartnerPage: (path: string) => {
-    set({ partnerPath: path });
+    set({ partnerPath: path, partnerHistoryTarget: null });
+  },
+
+  clearPartnerHistoryTarget: () => {
+    if (get().partnerHistoryTarget !== null) set({ partnerHistoryTarget: null });
+  },
+
+  openViewAbove: (view: ViewType) => {
+    set({
+      currentView: view,
+      settingsPath: '',
+      settingsFromHome: false,
+      partnerPath: '',
+      partnerHistoryTarget: null,
+    });
+    const fullPath = withBasePath(pathMap[view]);
+    window.history.pushState({ view, inApp: true, depth: historyDepth() + 1 }, '', fullPath);
+    logger.info(`[AppStore] View opened above the current page: '${view}', URL: ${fullPath}`);
   },
 
   // Convenience actions
