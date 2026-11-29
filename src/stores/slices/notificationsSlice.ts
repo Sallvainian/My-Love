@@ -59,6 +59,7 @@ import {
   type PushPreferences,
   pushPreferencesService,
 } from '../../services/pushPreferencesService';
+import { BELL_PENDING_READS_LOCK, withWaitingLock } from '../../services/syncLock';
 import type { AppStateCreator } from '../types';
 import { isOnline } from '../../api/errorHandlers';
 
@@ -375,72 +376,81 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     }
   };
 
+  // Each update of the kept reads below is a read-modify-write of one copy
+  // that every open tab shares, so it runs under BELL_PENDING_READS_LOCK
+  // (waiting, across tabs): a visit or tap kept in one tab is never lost to
+  // another tab's write of what it read before.
+
   /** Keep the moment of a visit until a mark succeeds; the latest visit wins. */
-  const savePendingRead = async (
+  const savePendingRead = (
     userId: string,
     isCurrent: () => boolean,
     kind: NotificationKind,
     visitedAt: string
-  ) => {
-    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
-    // A failed read must not overwrite a visit already kept.
-    if (read.status === 'failed' || !isCurrent()) return;
-    const pending =
-      read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
-    await writePendingReads(
-      userId,
-      { ...pending, visits: { ...pending.visits, [kind]: visitedAt } },
-      '[Notifications] Failed to keep the visit for later:'
-    );
-  };
+  ) =>
+    withWaitingLock(BELL_PENDING_READS_LOCK, async () => {
+      const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+      // A failed read must not overwrite a visit already kept.
+      if (read.status === 'failed' || !isCurrent()) return;
+      const pending =
+        read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
+      await writePendingReads(
+        userId,
+        { ...pending, visits: { ...pending.visits, [kind]: visitedAt } },
+        '[Notifications] Failed to keep the visit for later:'
+      );
+    });
 
   /** Keep a tapped date item's id until the server has read it. */
-  const savePendingItem = async (userId: string, isCurrent: () => boolean, itemId: string) => {
-    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
-    // A failed read must not overwrite what is already kept.
-    if (read.status === 'failed' || !isCurrent()) return;
-    const pending =
-      read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
-    if (pending.items.includes(itemId)) return;
-    await writePendingReads(
-      userId,
-      { ...pending, items: [...pending.items, itemId] },
-      '[Notifications] Failed to keep the tap for later:'
-    );
-  };
+  const savePendingItem = (userId: string, isCurrent: () => boolean, itemId: string) =>
+    withWaitingLock(BELL_PENDING_READS_LOCK, async () => {
+      const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+      // A failed read must not overwrite what is already kept.
+      if (read.status === 'failed' || !isCurrent()) return;
+      const pending =
+        read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
+      if (pending.items.includes(itemId)) return;
+      await writePendingReads(
+        userId,
+        { ...pending, items: [...pending.items, itemId] },
+        '[Notifications] Failed to keep the tap for later:'
+      );
+    });
 
   /** Forget a kept item once it was sent. */
-  const clearPendingItem = async (userId: string, isCurrent: () => boolean, itemId: string) => {
-    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
-    if (read.status !== 'found' || !isCurrent()) return;
-    const pending = parsePendingReads(read.value);
-    if (!pending.items.includes(itemId)) return;
-    await writePendingReads(
-      userId,
-      { ...pending, items: pending.items.filter((id) => id !== itemId) },
-      '[Notifications] Failed to clear the kept tap:'
-    );
-  };
+  const clearPendingItem = (userId: string, isCurrent: () => boolean, itemId: string) =>
+    withWaitingLock(BELL_PENDING_READS_LOCK, async () => {
+      const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+      if (read.status !== 'found' || !isCurrent()) return;
+      const pending = parsePendingReads(read.value);
+      if (!pending.items.includes(itemId)) return;
+      await writePendingReads(
+        userId,
+        { ...pending, items: pending.items.filter((id) => id !== itemId) },
+        '[Notifications] Failed to clear the kept tap:'
+      );
+    });
 
   /** Forget a kept visit once it was sent, unless a later visit replaced it. */
-  const clearPendingRead = async (
+  const clearPendingRead = (
     userId: string,
     isCurrent: () => boolean,
     kind: NotificationKind,
     sentAt: string
-  ) => {
-    const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
-    if (read.status !== 'found' || !isCurrent()) return;
-    const pending = parsePendingReads(read.value);
-    if (pending.visits[kind] !== sentAt) return;
-    // Only this kind goes; the other kinds' kept visits and the kept items are written back.
-    const { [kind]: _sent, ...rest } = pending.visits;
-    await writePendingReads(
-      userId,
-      { ...pending, visits: rest },
-      '[Notifications] Failed to clear the kept visit:'
-    );
-  };
+  ) =>
+    withWaitingLock(BELL_PENDING_READS_LOCK, async () => {
+      const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
+      if (read.status !== 'found' || !isCurrent()) return;
+      const pending = parsePendingReads(read.value);
+      if (pending.visits[kind] !== sentAt) return;
+      // Only this kind goes; the other kinds' kept visits and the kept items are written back.
+      const { [kind]: _sent, ...rest } = pending.visits;
+      await writePendingReads(
+        userId,
+        { ...pending, visits: rest },
+        '[Notifications] Failed to clear the kept visit:'
+      );
+    });
 
   /**
    * Send every kept visit, each with its own moment, so notes that arrived
