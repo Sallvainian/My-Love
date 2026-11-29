@@ -7,7 +7,7 @@ paradigm: 'immutable facts with server-side projections, over the existing Supab
 scope: 'The daily this-or-that question slice of initiative-my-love: epics 6 Daily Question, 7 Streak and Partner Page, 8 Daily Pushes and Nudge, 9 Reply in Love Notes, 10 Remove Moods and Poke/Kiss/Fart'
 status: final
 created: '2026-11-05'
-updated: '2026-11-27'
+updated: '2026-11-28'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, C1, C2, C3, C4]
 sources: ['_bmad-output/initiative-my-love/initiative-my-love.md', '_bmad-output/initiative-my-love/brainstorm-mood-partner-reasons-to-open/brainstorm-mood-partner-reasons-to-open.md', 'AGENTS.md', 'https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh (notifications screen)', '_bmad-output/initiative-my-love/tickets/epic-streak-and-partner-page/epic-streak-and-partner-page-retrospective.md', '_bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/epic-daily-pushes-and-nudge.md', '_bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/push-copy.md']
 ---
@@ -187,7 +187,7 @@ Arrows point the only way a dependency may run. Views never call the API directl
 
 - **Binds:** R10; epic 9
 - **Prevents:** a reply copying question text that drifts from the day, and a reply naming another couple's day
-- **Rule:** `love_notes.couple_day_id uuid null references couple_days(id) on delete set null`. The pair check is added with `alter policy "Users can insert their own messages"`, never as a second permissive policy, which would be OR-ed away. The check calls a definer helper, `couple_day_in_pair(couple_day_id, from_user_id, to_user_id)`, listed in FN-GRANT-008, and never selects `couple_days` directly. The same migration recreates `love_notes_visible`, whose `select n.*` fixed its columns. A queued note carries the day id, and a refused one is marked failed, as `note-queue` already does. The attachment is read through `get_daily_day_by_id`. The `love-notes` copy stores the joined text for offline use, and `send-push` joins the day only within the note's pair.
+- **Rule:** `love_notes.couple_day_id uuid null references couple_days(id) on delete set null`. The pair check is added with `alter policy "love_notes_sender_to_partner_insert"` (the partner-only insert policy that replaced "Users can insert their own messages" on 2026-11-28), never as a second permissive policy, which would be OR-ed away. The check calls a definer helper, `couple_day_in_pair(couple_day_id, from_user_id, to_user_id)`, listed in FN-GRANT-008, and never selects `couple_days` directly. The same migration recreates `love_notes_visible`, whose `select n.*` fixed its columns. A queued note carries the day id, and a refused one is marked failed, as `note-queue` already does. The attachment is read through `get_daily_day_by_id`. The `love-notes` copy stores the joined text for offline use, and `send-push` joins the day only within the note's pair.
 
 ### AD-15: Two tiers of functions, no direct writes
 
