@@ -77,9 +77,9 @@ A partner can answer a question after the person's day has moved on: their clock
 - Decision: 2026-11-29 (owner) the 8 PM reminder adds no history line of its own; the pinned line already says the same.
 - Decision: 2026-11-29 (owner) opening Love Notes from the dock clears the red dot on every unread love-note line in the bell; the lines stay.
 - Decision: 2026-11-29 (owner) the same holds for every kind: opening the place a notification points to, by any route, clears that kind's dots (Photos for a photo line, Home for a date added, and so on); the pinned Daily line still goes only when the question is answered.
-- Unknown: this story now covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be re-sliced once Sally has designed the list.
+- Decision: 2026-11-29 (owner) no separate UX design: whoever plans the story that builds the list designs its look (the unread dot on a line, the pinned Daily line, whether lines show a time, the empty list) to match the rest of the app as closely as it can, starting from ux-live-update-prompt/DESIGN.md and ux-settings-page/DESIGN.md.
+- Unknown: this story covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be split into smaller stories before it is built.
 - Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
 - Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
-- Open question: does each line show when it happened (for example "Mon 11:40 PM")?
 - Open question: does tapping a line on the phone mark it read on the website too, once the website's page is refreshed, as the dots do?
 - Risk: medium because it brings the bell to the website's header and adds a shared notice; a wrong build could miss a late answer or keep a notice that never clears.

@@ -5,7 +5,7 @@ title: "The dock's Daily flame shows the streak's state, and a blue flame replac
 parent:
 covers: []
 after: []
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -31,14 +31,15 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
    **And** it stays blue until both answer a question again, when it turns orange
 
 3. **As today otherwise, and with no streak or no partner** (owner 2026-11-29, decisions 4 and 6)
-   **Given** today is not done and the streak is not frozen (0 days held with no missed date included), or no partner is linked
+   **Given** today is not done and no date has been missed since the last done date (a couple with 0 days held and nothing missed included), or no partner is linked
    **When** any view is on screen
    **Then** the Daily button's flame is drawn as it is today, unselected and selected
 
-4. **It turns orange without a reload** (owner 2026-11-29, decision 4)
+4. **It turns orange without a reload** (owner 2026-11-29, decision 4; architecture AD-11)
    **Given** the person answered first and is on another view
    **When** the partner answers
-   **Then** the flame turns orange without a reload, and is orange when the app starts or comes back to the front
+   **Then** the partner's answer signal makes the app re-read the streak as well as the day, and the flame turns orange without a reload
+   **And** it is orange when the app starts or comes back to the front
 
 5. **It follows the new day** (owner 2026-11-29, decision 4)
    **Given** the flame is orange
@@ -71,6 +72,7 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 
 - architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md, AD-7 (the streak, `today_state`), AD-11 (live signals), AD-13 (the saved streak copy)
 - epic — _bmad-output/initiative-my-love/tickets/epic-streak-and-partner-page/epic-streak-and-partner-page.md, R3 and R5 (see the Source conflict below)
+- design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh, the epic's owner-approved mock-up: the streak chip, the week strip and the Partner card in their orange, grey and blue looks; the filled flames use the same fire and cold colours
 
 ## Notes
 
