@@ -142,8 +142,8 @@ describe('two tabs keeping reads in the one copy', () => {
     await Promise.all([first, second]);
 
     expect(await savedPending()).toEqual({
-      love_note: expect.any(String),
-      photo: expect.any(String),
+      love_note: { at: expect.any(String), partner_id: PARTNER },
+      photo: { at: expect.any(String), partner_id: PARTNER },
     });
   });
 });

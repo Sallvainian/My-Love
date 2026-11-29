@@ -21,9 +21,12 @@
  * on the partner's `notifications_changed` poke. A visit to the place a kind
  * points to reads that kind (`markBellKindRead`): online it asks the server and
  * re-reads; offline, or when the call fails, it keeps the moment of the visit
- * in the `bell-pending-reads` copy (`{ [kind]?: ISO, items?: string[] }`, the
- * latest visit of a kind wins) and the refresher sends it first on the next
- * read, so notes that arrived after the visit stay unread. Until it is sent,
+ * in the `bell-pending-reads` copy (`{ [kind]?: { at: ISO, partner_id }, items?:
+ * string[] }`, the latest visit of a kind wins) and the refresher sends it first
+ * on the next read, so notes that arrived after the visit stay unread. A kept
+ * visit is tagged with the partner it was made with and is sent only while that
+ * is still the partner (`keptVisitFate`), so after a re-link it never reads the
+ * new partner's lines. Until it is sent,
  * every set of lines shown (the saved copy's or the server's) shows the lines
  * it covers read; the copy itself holds server answers only. Read state, not
  * unsent content: a sign-out may drop it. Both fields go in `signedOutState()`.
@@ -127,14 +130,26 @@ export interface NotificationsSlice {
 export const BELL_LINES_COPY_KIND = 'bell-lines';
 
 /**
- * Local-copy kind for reads not yet sent: `{ [kind]?: ISO time of the visit,
- * items?: tapped date items' ids }`.
+ * Local-copy kind for reads not yet sent: `{ [kind]?: { at: ISO time of the
+ * visit, partner_id: the partner it was made with, null unlinked }, items?:
+ * tapped date items' ids }`. A copy saved before the partner tag holds a
+ * kind's time alone (`{ [kind]?: ISO }`).
  */
 export const BELL_PENDING_READS_COPY_KIND = 'bell-pending-reads';
 
-/** Visits not yet sent (a time per kind) and tapped date items not yet sent. */
+/**
+ * A visit not yet sent: its moment, and the partner it was made with (`null`
+ * while unlinked). `partnerId` is absent for a visit saved before the tag, or
+ * made before any partner answer was known: whose lines it covered is unknown.
+ */
+interface KeptVisit {
+  at: string;
+  partnerId?: string | null;
+}
+
+/** Visits not yet sent (one per kind) and tapped date items not yet sent. */
 interface PendingReads {
-  visits: Partial<Record<NotificationKind, string>>;
+  visits: Partial<Record<NotificationKind, KeptVisit>>;
   items: string[];
 }
 
@@ -191,19 +206,64 @@ function parsePendingReads(value: unknown): PendingReads {
       if (Array.isArray(at)) {
         pending.items = at.filter((id): id is string => typeof id === 'string' && id !== '');
       }
-    } else if (isNotificationKind(key) && typeof at === 'string' && !Number.isNaN(Date.parse(at))) {
-      pending.visits[key] = at;
+    } else if (isNotificationKind(key)) {
+      const visit = parseKeptVisit(at);
+      if (visit) pending.visits[key] = visit;
     }
   }
   return pending;
 }
 
-/** The copy's saved shape: the visits' times, and `items` only while some are kept. */
+const isTime = (value: unknown): value is string =>
+  typeof value === 'string' && !Number.isNaN(Date.parse(value));
+
+/** A saved visit: `{ at, partner_id }`, or a time alone (saved before the tag, untagged). */
+function parseKeptVisit(value: unknown): KeptVisit | null {
+  if (typeof value === 'string') return isTime(value) ? { at: value } : null;
+  if (typeof value !== 'object' || value === null) return null;
+  const { at, partner_id: partnerId } = value as Record<string, unknown>;
+  if (!isTime(at) || (partnerId !== null && typeof partnerId !== 'string')) return null;
+  return { at, partnerId };
+}
+
+/**
+ * The copy's saved shape: each visit as `{ at, partner_id }` (an untagged one as
+ * its time alone, so it stays untagged), and `items` only while some are kept.
+ */
 function serializePendingReads(pending: PendingReads): Record<string, unknown> {
+  const visits = Object.fromEntries(
+    Object.entries(pending.visits).map(([kind, visit]) => [
+      kind,
+      visit.partnerId === undefined ? visit.at : { at: visit.at, partner_id: visit.partnerId },
+    ])
+  );
   return {
-    ...pending.visits,
+    ...visits,
     ...(pending.items.length > 0 ? { [PENDING_ITEMS_KEY]: pending.items } : {}),
   };
+}
+
+/**
+ * What to do with a kept visit of `kind`, given the partner now: send it,
+ * drop it unsent, or keep it for later. A partner request is read whoever sent
+ * it, linked or not (as the server and `bellLinesForPartner` treat it), so it
+ * is always sent. Any other kind is sent only while the partner it was made
+ * with is still the partner; once the partner is known to be another (or none),
+ * it is dropped, so it never reads a new partner's lines. An untagged visit is
+ * dropped: whose lines it covered is unknown, and the safe reading is to leave
+ * them unread, read by the next visit. While no partner answer is known it is
+ * kept, neither sent nor dropped.
+ */
+function keptVisitFate(
+  kind: NotificationKind,
+  visit: KeptVisit,
+  partnerId: string | null,
+  partnerKnown: boolean
+): 'send' | 'drop' | 'keep' {
+  if (kind === 'partner_request') return 'send';
+  if (visit.partnerId === undefined) return 'drop';
+  if (!partnerKnown) return 'keep';
+  return visit.partnerId === partnerId ? 'send' : 'drop';
 }
 
 function isPendingEmpty(pending: PendingReads): boolean {
@@ -211,13 +271,18 @@ function isPendingEmpty(pending: PendingReads): boolean {
 }
 
 /**
- * The lines as a visit at `visitedAt` leaves them: the kind's unread lines no
- * newer than the visit show read, as the server will answer once it is sent.
+ * The lines as a kept visit leaves them: the kind's unread lines no newer than
+ * the visit, of the partner it was made with (any sender for a partner
+ * request), show read, as the server will answer once it is sent. An untagged
+ * visit, never sent, shows nothing read.
  */
-function showVisit(lines: BellLine[], kind: NotificationKind, visitedAt: string): BellLine[] {
+function showVisit(lines: BellLine[], kind: NotificationKind, visit: KeptVisit): BellLine[] {
+  const { at: visitedAt, partnerId } = visit;
   const visitedMs = Date.parse(visitedAt);
+  const covers = (line: BellLine) =>
+    kind === 'partner_request' || (partnerId !== undefined && line.partnerId === partnerId);
   return lines.map((line) =>
-    line.kind === kind && !line.isRead && Date.parse(line.latestAt) <= visitedMs
+    line.kind === kind && !line.isRead && Date.parse(line.latestAt) <= visitedMs && covers(line)
       ? { ...line, key: `visit:${visitedAt}:${line.key}`, isRead: true, readAt: visitedAt }
       : line
   );
@@ -386,7 +451,7 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
     userId: string,
     isCurrent: () => boolean,
     kind: NotificationKind,
-    visitedAt: string
+    visit: KeptVisit
   ) =>
     withWaitingLock(BELL_PENDING_READS_LOCK, async () => {
       const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
@@ -396,7 +461,7 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         read.status === 'found' ? parsePendingReads(read.value) : parsePendingReads(null);
       await writePendingReads(
         userId,
-        { ...pending, visits: { ...pending.visits, [kind]: visitedAt } },
+        { ...pending, visits: { ...pending.visits, [kind]: visit } },
         '[Notifications] Failed to keep the visit for later:'
       );
     });
@@ -442,7 +507,7 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
       const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
       if (read.status !== 'found' || !isCurrent()) return;
       const pending = parsePendingReads(read.value);
-      if (pending.visits[kind] !== sentAt) return;
+      if (pending.visits[kind]?.at !== sentAt) return;
       // Only this kind goes; the other kinds' kept visits and the kept items are written back.
       const { [kind]: _sent, ...rest } = pending.visits;
       await writePendingReads(
@@ -454,23 +519,30 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
 
   /**
    * Send every kept visit, each with its own moment, so notes that arrived
-   * after it stay unread, then every kept date tap. Resolves `false` when one
-   * failed (it stays kept).
+   * after it stay unread, then every kept date tap. A visit made with another
+   * partner, or untagged, is dropped unsent, and one waiting for a partner
+   * answer stays kept (`keptVisitFate`). Resolves `false` when one failed (it
+   * stays kept).
    */
   const sendPendingReads = async (userId: string, isCurrent: () => boolean): Promise<boolean> => {
     const read = await readLocalCopyStatus<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
     if (read.status !== 'found') return true;
     const pending = parsePendingReads(read.value);
     for (const kind of Object.keys(pending.visits) as NotificationKind[]) {
-      const at = pending.visits[kind];
-      if (!at || !isCurrent()) continue;
-      try {
-        await markNotificationsRead(kind, at);
-      } catch (error) {
-        console.error('[Notifications] Could not send a kept visit:', error);
-        return false;
+      const visit = pending.visits[kind];
+      if (!visit || !isCurrent()) continue;
+      const { partner, partnerKnown } = get();
+      const fate = keptVisitFate(kind, visit, partner?.id ?? null, partnerKnown);
+      if (fate === 'keep') continue;
+      if (fate === 'send') {
+        try {
+          await markNotificationsRead(kind, visit.at);
+        } catch (error) {
+          console.error('[Notifications] Could not send a kept visit:', error);
+          return false;
+        }
       }
-      await clearPendingRead(userId, isCurrent, kind, at);
+      await clearPendingRead(userId, isCurrent, kind, visit.at);
     }
     for (const itemId of pending.items) {
       if (!isCurrent()) continue;
@@ -590,6 +662,12 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
       const isCurrent = () =>
         get().userId === requestedBy && get().authSessionVersion === requestedInSession;
       const visitedAt = new Date().toISOString();
+      // The partner this visit is made with; none while no partner answer is
+      // known, and then it is kept untagged and never sent.
+      const { partner, partnerKnown } = get();
+      const visit: KeptVisit = partnerKnown
+        ? { at: visitedAt, partnerId: partner?.id ?? null }
+        : { at: visitedAt };
 
       await serializeBell(async () => {
         if (!isCurrent()) return;
@@ -617,7 +695,7 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
 
         // No connection, or the call failed: the visit counts at the moment it
         // happened, whenever it is sent.
-        await savePendingRead(requestedBy, isCurrent, kind, visitedAt);
+        await savePendingRead(requestedBy, isCurrent, kind, visit);
         if (online || !isCurrent()) return;
 
         // Offline, nothing will tell the screen: the lines this visit covers
@@ -626,7 +704,7 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         // loaded nothing is shown here; the load applies the kept visit. The
         // copy is never written from here: it holds server answers only.
         if (!get().bellLinesLoaded) return;
-        set({ bellLines: showVisit(get().bellLines, kind, visitedAt) });
+        set({ bellLines: showVisit(get().bellLines, kind, visit) });
       });
     },
 

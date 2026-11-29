@@ -119,6 +119,17 @@ const savedLines = (userId: string = A) => readLocalCopy<unknown>(userId, BELL_L
 const savedPending = (userId: string = A) =>
   readLocalCopy<unknown>(userId, BELL_PENDING_READS_COPY_KIND);
 
+/** A visit as the pending-reads copy keeps it: its moment, tagged with the partner it was made with. */
+const kept = (at: unknown, partnerId: string | null = PARTNER) => ({ at, partner_id: partnerId });
+type KeptCopy = Record<string, { at: string; partner_id: string | null }>;
+
+/** Link the signed-in account to `id`, as a loaded partner answer does. */
+const linkTo = (id: string) =>
+  useAppStore.setState({
+    partner: { id, email: 'p@example.com', displayName: 'Jessie', linkedSince: null, birthday: null },
+    partnerKnown: true,
+  });
+
 /** Hold the next local-copy status read open until the returned gate settles. */
 function holdNextCopyRead() {
   const gate = deferred<void>();
@@ -138,6 +149,7 @@ beforeEach(async () => {
   setOnline(true);
   state().clearAuth();
   state().setAuthUser(A);
+  linkTo(PARTNER);
   await clearCopies();
 });
 
@@ -325,7 +337,7 @@ describe('markBellKindRead, online', () => {
       '[Notifications] Could not mark the bell lines read:',
       expect.any(Error)
     );
-    expect(await savedPending()).toEqual({ love_note: expect.any(String) });
+    expect(await savedPending()).toEqual({ love_note: kept(expect.any(String)) });
   });
 
   it('does nothing when signed out', async () => {
@@ -363,7 +375,7 @@ describe('markBellKindRead, online', () => {
       await state().markBellKindRead('love_note');
 
       expect(markNotificationsRead.mock.calls).toEqual([['love_note', '2026-11-29T10:00:00.000Z']]);
-      expect(await savedPending()).toEqual({ love_note: '2026-11-29T10:05:00.000Z' });
+      expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:05:00.000Z') });
       expect(console.error).toHaveBeenCalledWith(
         '[Notifications] Could not send a kept visit:',
         expect.any(Error)
@@ -384,10 +396,11 @@ describe('an offline visit', () => {
     await state().markBellKindRead('love_note');
 
     expect(markNotificationsRead).not.toHaveBeenCalled();
-    const pending = (await savedPending()) as { love_note: string };
-    expect(Date.parse(pending.love_note)).toBeGreaterThanOrEqual(before);
+    const pending = (await savedPending()) as KeptCopy;
+    expect(pending.love_note.partner_id).toBe(PARTNER);
+    expect(Date.parse(pending.love_note.at)).toBeGreaterThanOrEqual(before);
     expect(state().bellLines).toHaveLength(1);
-    expect(state().bellLines[0]).toMatchObject({ isRead: true, readAt: pending.love_note });
+    expect(state().bellLines[0]).toMatchObject({ isRead: true, readAt: pending.love_note.at });
     expect(await savedLines()).toEqual([UNREAD]);
   });
 
@@ -399,14 +412,14 @@ describe('an offline visit', () => {
 
     expect(state().bellLines).toEqual([]);
     expect(await savedLines()).toEqual([UNREAD]);
-    expect(await savedPending()).toEqual({ love_note: expect.any(String) });
+    expect(await savedPending()).toEqual({ love_note: kept(expect.any(String)) });
   });
 
   it('shows read on the saved copy at a later offline load, and leaves the copy as it was', async () => {
     await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD, READ]);
     setOnline(false);
     await state().markBellKindRead('love_note');
-    const { love_note: visitedAt } = (await savedPending()) as { love_note: string };
+    const { at: visitedAt } = ((await savedPending()) as KeptCopy).love_note;
 
     await state().loadBellLines();
 
@@ -438,7 +451,7 @@ describe('an offline visit', () => {
     const calls: string[] = [];
     setOnline(false);
     await state().markBellKindRead('love_note');
-    const { love_note: visitedAt } = (await savedPending()) as { love_note: string };
+    const { at: visitedAt } = ((await savedPending()) as KeptCopy).love_note;
     setOnline(true);
     markNotificationsRead.mockImplementation(async (_kind: string, at?: string) => {
       calls.push(`mark:${at}`);
@@ -459,16 +472,16 @@ describe('an offline visit', () => {
   it('stays kept when sending fails, and the read still goes ahead, showing the visit', async () => {
     setOnline(false);
     await state().markBellKindRead('love_note');
-    const kept = (await savedPending()) as { love_note: string };
+    const saved = (await savedPending()) as KeptCopy;
     setOnline(true);
     markNotificationsRead.mockRejectedValue(new Error('boom'));
     fetchNotificationLines.mockResolvedValue([UNREAD]);
 
     await state().loadBellLines();
 
-    expect(await savedPending()).toEqual(kept);
+    expect(await savedPending()).toEqual(saved);
     expect(state().bellLines).toHaveLength(1);
-    expect(state().bellLines[0]).toMatchObject({ isRead: true, readAt: kept.love_note, count: 3 });
+    expect(state().bellLines[0]).toMatchObject({ isRead: true, readAt: saved.love_note.at, count: 3 });
     expect(await savedLines()).toEqual([UNREAD]);
   });
 
@@ -479,11 +492,11 @@ describe('an offline visit', () => {
       setOnline(false);
       vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
       await state().markBellKindRead('love_note');
-      expect(await savedPending()).toEqual({ love_note: '2026-11-29T10:00:00.000Z' });
+      expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:00:00.000Z') });
 
       vi.setSystemTime(new Date('2026-11-29T10:05:00.000Z'));
       await state().markBellKindRead('love_note');
-      expect(await savedPending()).toEqual({ love_note: '2026-11-29T10:05:00.000Z' });
+      expect(await savedPending()).toEqual({ love_note: kept('2026-11-29T10:05:00.000Z') });
     } finally {
       vi.useRealTimers();
     }
@@ -495,7 +508,7 @@ describe('an offline visit', () => {
       vi.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
       setOnline(false);
       await state().markBellKindRead('love_note');
-      const { love_note: visitedAt } = (await savedPending()) as { love_note: string };
+      const { at: visitedAt } = ((await savedPending()) as KeptCopy).love_note;
       setOnline(true);
       markNotificationsRead.mockResolvedValue(0);
       vi.setSystemTime(new Date('2026-11-29T10:05:00.000Z'));
@@ -510,6 +523,93 @@ describe('an offline visit', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a kept visit and the partner it was made with', () => {
+  it('is dropped unsent once the account is linked to another partner', async () => {
+    linkTo(OLD_PARTNER);
+    setOnline(false);
+    await state().markBellKindRead('love_note');
+
+    linkTo(PARTNER);
+    setOnline(true);
+    fetchNotificationLines.mockResolvedValue([UNREAD]);
+    await state().loadBellLines();
+
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(await savedPending()).toBeNull();
+    expect(state().bellLines).toEqual([UNREAD]);
+  });
+
+  it('is dropped unsent once the account is known to be unlinked', async () => {
+    setOnline(false);
+    await state().markBellKindRead('love_note');
+    useAppStore.setState({ partner: null, partnerKnown: true });
+
+    setOnline(true);
+    fetchNotificationLines.mockResolvedValue([]);
+    await state().loadBellLines();
+
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(await savedPending()).toBeNull();
+  });
+
+  it('stays kept, unsent, while no partner answer is known, and is sent once it is the same partner', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const visitedAt = '2026-11-29T10:00:00.000Z';
+      vi.setSystemTime(new Date(visitedAt));
+      setOnline(false);
+      await state().markBellKindRead('love_note');
+      useAppStore.setState({ partner: null, partnerKnown: false });
+
+      setOnline(true);
+      markNotificationsRead.mockResolvedValue(1);
+      fetchNotificationLines.mockResolvedValue([READ]);
+      await state().loadBellLines();
+
+      expect(markNotificationsRead).not.toHaveBeenCalled();
+      expect(await savedPending()).toEqual({ love_note: kept(visitedAt) });
+
+      linkTo(PARTNER);
+      await state().loadBellLines();
+
+      expect(markNotificationsRead.mock.calls).toEqual([['love_note', visitedAt]]);
+      expect(await savedPending()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows read offline only the lines of the partner it was made with", async () => {
+    const oldLine = line({ key: `love_note:${OLD_PARTNER}`, partnerId: OLD_PARTNER });
+    useAppStore.setState({ bellLines: [UNREAD, oldLine], bellLinesLoaded: true });
+    linkTo(OLD_PARTNER);
+    setOnline(false);
+
+    await state().markBellKindRead('love_note');
+
+    expect(state().bellLines.map((l) => [l.partnerId, l.isRead])).toEqual([
+      [PARTNER, false],
+      [OLD_PARTNER, true],
+    ]);
+  });
+
+  it('sends a partner-request visit kept while unlinked after the account is linked', async () => {
+    useAppStore.setState({ partner: null, partnerKnown: true });
+    setOnline(false);
+    await state().markBellKindRead('partner_request');
+    const { at: visitedAt } = ((await savedPending()) as KeptCopy).partner_request;
+
+    linkTo(PARTNER);
+    setOnline(true);
+    markNotificationsRead.mockResolvedValue(1);
+    fetchNotificationLines.mockResolvedValue([]);
+    await state().loadBellLines();
+
+    expect(markNotificationsRead.mock.calls).toEqual([['partner_request', visitedAt]]);
+    expect(await savedPending()).toBeNull();
   });
 });
 
@@ -581,17 +681,18 @@ describe('a copy saved before story 12.2', () => {
     expect(state().bellLinesLoaded).toBe(true);
   });
 
-  it('reads a kept visit saved as { love_note: ISO } as one visit and no kept taps', async () => {
+  it('drops a kept visit saved as { love_note: ISO } (no partner tag) unsent, and reads no kept taps', async () => {
     useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
     await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, { love_note: '2026-11-29T12:00:00.000Z' });
-    markNotificationsRead.mockResolvedValue(1);
-    fetchNotificationLines.mockResolvedValue([READ]);
+    fetchNotificationLines.mockResolvedValue([UNREAD]);
 
     await state().loadBellLines();
 
-    expect(markNotificationsRead).toHaveBeenCalledWith('love_note', '2026-11-29T12:00:00.000Z');
+    // Whose lines it covered is unknown, so it is never sent: they stay unread.
+    expect(markNotificationsRead).not.toHaveBeenCalled();
     expect(markNotificationItemRead).not.toHaveBeenCalled();
     expect(await savedPending()).toBeNull();
+    expect(state().bellLines).toEqual([UNREAD]);
   });
 });
 
@@ -663,7 +764,7 @@ describe('markBellLineRead', () => {
     await state().markBellLineRead(REMINDER);
 
     expect(await savedPending()).toEqual({
-      photo: expect.any(String),
+      photo: kept(expect.any(String)),
       items: ['item-event-1', 'item-reminder-1'],
     });
   });
@@ -697,7 +798,7 @@ describe('markBellLineRead', () => {
 
   it('keeps a kept item when sending it fails, and still reads the lines', async () => {
     await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, {
-      photo: '2026-11-29T10:00:00.000Z',
+      photo: kept('2026-11-29T10:00:00.000Z'),
       items: ['item-event-1'],
     });
     markNotificationsRead.mockResolvedValue(1);
@@ -740,7 +841,7 @@ describe('markBellKindRead for the other kinds', () => {
 
     expect(state().bellLines[0]).toMatchObject({ kind: 'photo', isRead: true });
     expect(state().bellLines[1]).toMatchObject({ kind: 'love_note', isRead: false });
-    expect(await savedPending()).toEqual({ photo: expect.any(String) });
+    expect(await savedPending()).toEqual({ photo: kept(expect.any(String)) });
   });
 
   it("reads a single-item kind's lines, each of them, with the visit", async () => {
@@ -855,7 +956,7 @@ describe('a bell call that runs out of time', () => {
       '[Notifications] Could not mark the bell lines read:',
       expect.objectContaining({ message: 'TimeoutError: signal timed out' })
     );
-    expect(await savedPending()).toEqual({ love_note: expect.any(String) });
+    expect(await savedPending()).toEqual({ love_note: kept(expect.any(String)) });
     expect(state().bellLines).toEqual([UNREAD]);
   });
 
@@ -866,8 +967,8 @@ describe('a bell call that runs out of time', () => {
     await vi.waitFor(() => expect(timeouts).toHaveLength(1));
     timeOut(0);
     await marking;
-    const kept = (await savedPending()) as Record<string, string>;
-    expect(kept).toEqual({ love_note: expect.any(String) });
+    const saved = (await savedPending()) as KeptCopy;
+    expect(saved).toEqual({ love_note: kept(expect.any(String)) });
 
     answers = { mark_notifications_read: 3, get_notification_lines: [] };
     await state().loadBellLines();
@@ -880,7 +981,7 @@ describe('a bell call that runs out of time', () => {
     expect(rpc).toHaveBeenLastCalledWith('get_notification_lines');
     expect(rpc).toHaveBeenNthCalledWith(2, 'mark_notifications_read', {
       p_kind: 'love_note',
-      p_seen_at: kept.love_note,
+      p_seen_at: saved.love_note.at,
     });
     expect(await savedPending()).toBeNull();
     expect(state().bellLines).toEqual([]);
