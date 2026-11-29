@@ -10,7 +10,7 @@
  * so a content collision or a mis-resolved identity deletes nothing of another
  * worker's — the same shape as the teardown in `love-notes-realtime.spec.ts`.
  */
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { TypedSupabaseClient } from '../factories';
 import { expect } from '../merged-fixtures';
@@ -18,6 +18,9 @@ import { resolveOwnPair } from './events';
 
 /** The upload Edge Function a note's picture goes to, as a `page.route` glob. */
 export const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
+
+/** The Storage bucket a note's picture is kept in. */
+export const LOVE_NOTE_IMAGES_BUCKET = 'love-notes-images';
 
 /** A 2x2 opaque PNG: valid for the upload validators and decodable. */
 export const PNG_BYTES = Buffer.from(
@@ -32,6 +35,55 @@ export const PNG_FILE = { name: 'picture.png', mimeType: 'image/png', buffer: PN
 export async function attachPicture(page: Page): Promise<void> {
   await page.getByTestId('message-input-file').setInputFiles(PNG_FILE);
   await expect(page.getByAltText('Selected image preview')).toBeVisible();
+}
+
+/**
+ * Answer the upload function as it answers a stored picture: the request body
+ * goes into the bucket at `path` through the service client.
+ */
+export async function fakeUpload(page: Page, supabaseAdmin: TypedSupabaseClient, path: string) {
+  // playwright-utils deviation: the route must be installed before the send that calls the function and store the body it receives; interceptNetworkCall registers its route inside a test.step the caller cannot await, and cannot act on the body.
+  await page.route(UPLOAD_FUNCTION, async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataBuffer() ?? Buffer.alloc(0);
+    const { error } = await supabaseAdmin.storage
+      .from(LOVE_NOTE_IMAGES_BUCKET)
+      .upload(path, body, { contentType: 'image/jpeg', upsert: true });
+    if (error) throw error;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify({
+        success: true,
+        storagePath: path,
+        size: body.length,
+        mimeType: 'image/jpeg',
+      }),
+    });
+  });
+}
+
+/** The `love_notes` rows that point at `path`. */
+export async function notesAtPath(supabaseAdmin: TypedSupabaseClient, path: string) {
+  const { data, error } = await supabaseAdmin
+    .from('love_notes')
+    .select('id, from_user_id, to_user_id, content, image_url, couple_day_id')
+    .eq('image_url', path);
+  expect(error).toBeNull();
+  return data ?? [];
+}
+
+/**
+ * Delete the note that points at `path` and the Storage object there; both are
+ * already gone when the app discarded the object.
+ */
+export async function deleteNoteAndObject(supabaseAdmin: TypedSupabaseClient, path: string) {
+  const { error } = await supabaseAdmin.from('love_notes').delete().eq('image_url', path);
+  if (error) throw error;
+  // Already gone when the app discarded it: remove() answers without error.
+  const removed = await supabaseAdmin.storage.from(LOVE_NOTE_IMAGES_BUCKET).remove([path]);
+  if (removed.error) throw removed.error;
 }
 
 /**

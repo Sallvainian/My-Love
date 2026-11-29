@@ -72,16 +72,17 @@
  *   `LoveNoteMessage` through `services/imageCache.ts`. A confirmed
  *   `removeNote` deletes that note's cached image.
  * - A reply to a daily question: the reveal on Daily starts a draft
- *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above the
- *   composer until a text note is sent, X stops it, or the account signs out. It
- *   is not persisted. The text note sent with it stores only the day's id
- *   (`couple_day_id`, AD-14); the queue row also keeps the day's content
- *   (`replyDay`) so the box shows while the note waits. A note naming a day
- *   shows a question box read through `get_daily_day_by_id` (AD-16), from the
- *   reader's side, kept in the `love-notes` copy for offline. A day the server
- *   no longer gives the reader makes the note an ordinary one; a failed read
- *   leaves it unresolved until the next successful load. A note with a picture
- *   never carries a day.
+ *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above
+ *   the composer until a note is sent (text or picture), X stops it, or the
+ *   account signs out. It is not persisted. The note sent with it stores only
+ *   the day's id (`couple_day_id`, AD-14); the queue row also keeps the day's
+ *   content (`replyDay`) so the box shows while the note waits. A note naming a
+ *   day shows a question box read through `get_daily_day_by_id` (AD-16), from
+ *   the reader's side, kept in the `love-notes` copy for offline. A day the
+ *   server no longer gives the reader makes the note an ordinary one; a failed
+ *   read leaves it unresolved until the next successful load. A note with a
+ *   picture takes the day too (it needs a connection, so it is never queued):
+ *   the failed note keeps `couple_day_id` and `replyDay` for Retry.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
@@ -1449,7 +1450,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
           const createdAt = nextQueuedAt();
           // The reply bar's day goes with this text note, to the queue row and
-          // the note shown. A picture note never takes it (it returns below).
+          // the note shown. A picture note takes it below, on its own path.
           const draft = get().noteReplyDraft;
           const replyDay = draft ? replyDayFromDraft(draft) : null;
           try {
@@ -1502,6 +1503,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
 
+        // The reply bar's day goes with this picture note too. Read once, before
+        // the first await, so what is sent is what was showing when Send was tapped.
+        const draft = get().noteReplyDraft;
+        const replyDay = draft ? replyDayFromDraft(draft) : null;
+        const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
+
         const partnerId = await getPartnerId();
         if (!partnerId) {
           throw new Error('Partner not configured');
@@ -1535,11 +1542,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           sending: true,
           imageUploading: true,
           imagePreviewUrl,
+          ...reply,
         };
 
-        // Optimistic update - add note immediately
+        // Optimistic update - add note immediately. Sent: the bar is done,
+        // unless the person already replaced it.
         set((state) => ({
           notes: [...state.notes, optimisticNote],
+          ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
           sentMessageTimestamps: [...recentTimestamps, now],
         }));
 
@@ -1601,6 +1611,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           content,
           image_url: storagePath,
           idempotency_key: tempId,
+          ...(reply && { couple_day_id: reply.couple_day_id }),
         });
 
         if (error || !data) {
@@ -1618,6 +1629,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_REFUSED_MESSAGE,
+              // The note goes back to the composer, so its reply goes back with
+              // it, unless the person started another reply meanwhile.
+              ...(draft && !state.noteReplyDraft && { noteReplyDraft: draft }),
             }));
             throw new NoteRefusedError(NOTE_REFUSED_MESSAGE);
           }
@@ -1832,6 +1846,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           content: failedNote.content,
           image_url: storagePath,
           idempotency_key: tempId,
+          ...(failedNote.couple_day_id ? { couple_day_id: failedNote.couple_day_id } : null),
         });
 
         if (error || !data) {

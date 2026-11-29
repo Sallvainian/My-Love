@@ -1,19 +1,25 @@
 /**
- * notesSlice — a text reply to a daily question (epic 9, story 1)
+ * notesSlice — a reply to a daily question (epic 9, stories 1 and 2)
  *
- * The reveal on Daily starts a draft; the text note sent with it names the day
- * (`couple_day_id`) in the queue row and the insert, shows its question box at
- * once, keeps it through confirm, refresh, the saved copy and a refused queue
+ * The reveal on Daily starts a draft; the text or picture note sent with it
+ * names the day (`couple_day_id`) in the queue row (text) and the insert, shows
+ * its question box at once, keeps it through confirm, refresh, the saved copy and a refused queue
  * row, and reads the box of a note that names a day through
  * `fetchDailyDayById`. Runs against fake-indexeddb through the real queue and
  * local-copy services; only Supabase, the broadcast and the day read are faked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
+import { getPartnerId } from '../../../src/api/supabaseClient';
 import { AccountDataError } from '../../../src/services/accountDataError';
 import { readLocalCopy, writeLocalCopy } from '../../../src/services/localCopy';
 import { listQueuedNotes } from '../../../src/services/noteQueue';
-import { LOVE_NOTES_COPY_KIND } from '../../../src/stores/slices/notesSlice';
+import {
+  IMAGE_NOTE_NEEDS_CONNECTION,
+  LOVE_NOTES_COPY_KIND,
+  NOTE_REFUSED_MESSAGE,
+  NoteRefusedError,
+} from '../../../src/stores/slices/notesSlice';
 import type { NoteReplyDraft } from '../../../src/types/models';
 import { INSUFFICIENT_PRIVILEGE } from '../../support/sqlstate';
 import { dailySnapshot, revealSnapshot } from './dailyQuestionFixture';
@@ -21,6 +27,7 @@ import {
   A,
   clearStores,
   createTestStore,
+  deferred,
   fakeFrom,
   PARTNER,
   queued,
@@ -185,20 +192,6 @@ describe('notesSlice reply to a daily question', () => {
       expect(Object.keys(store.getState().notes[0])).not.toContain('replyDay');
     });
 
-    it('a picture note sends no day and leaves the bar showing', async () => {
-      const store = createTestStore();
-      uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/uploaded.jpg`, compressedSize: 3 });
-      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
-      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-      store.getState().startNoteReply(DRAFT);
-
-      await store.getState().sendNote('look', new File(['abc'], 'p.jpg', { type: 'image/jpeg' }));
-
-      expect(server.rows[0]).toMatchObject({ image_url: `${A}/uploaded.jpg` });
-      expect(server.rows[0]).not.toHaveProperty('couple_day_id');
-      expect(store.getState().noteReplyDraft).toEqual(DRAFT);
-    });
-
     it('a note that could not be queued keeps the draft', async () => {
       const store = createTestStore({ partnerLoaded: false });
       server.lookup = { status: 'unlinked' };
@@ -207,6 +200,205 @@ describe('notesSlice reply to a daily question', () => {
       await store.getState().sendNote('nobody to send to');
 
       expect(store.getState().noteReplyDraft).toEqual(DRAFT);
+    });
+  });
+
+  describe('a picture reply', () => {
+    const PICTURE = () => new File(['abc'], 'p.jpg', { type: 'image/jpeg' });
+    const OTHER_DRAFT: NoteReplyDraft = { ...DRAFT, dayId: OTHER_DAY_ID };
+
+    beforeEach(() => {
+      uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/uploaded.jpg`, compressedSize: 3 });
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    });
+
+    it('stores the day, shows the box on the optimistic and the confirmed note, and clears the bar', async () => {
+      const store = createTestStore();
+      const hold = deferred();
+      uploadCompressedBlob.mockImplementation(async () => {
+        await hold.promise;
+        return { storagePath: `${A}/uploaded.jpg`, compressedSize: 3 };
+      });
+      store.getState().startNoteReply(DRAFT);
+
+      const sending = store.getState().sendNote('look', PICTURE());
+      await vi.waitFor(() => expect(uploadCompressedBlob).toHaveBeenCalled());
+
+      expect(store.getState().notes[0]).toMatchObject({
+        sending: true,
+        couple_day_id: DAY_ID,
+        replyDay: BOX,
+      });
+      expect(store.getState().noteReplyDraft).toBeNull();
+
+      hold.resolve();
+      await sending;
+
+      expect(server.rows[0]).toMatchObject({ image_url: `${A}/uploaded.jpg`, couple_day_id: DAY_ID });
+      expect(store.getState().notes).toEqual([
+        expect.objectContaining({ id: 'server-1', couple_day_id: DAY_ID, replyDay: BOX }),
+      ]);
+      expect(sendEphemeralBroadcast).toHaveBeenCalledWith(
+        `love-notes:${PARTNER}`,
+        'new_message',
+        expect.objectContaining({ message: expect.objectContaining({ couple_day_id: DAY_ID }) })
+      );
+    });
+
+    it('a picture with no text still carries the day', async () => {
+      const store = createTestStore();
+      store.getState().startNoteReply(DRAFT);
+
+      await store.getState().sendNote('', PICTURE());
+
+      expect(server.rows[0]).toMatchObject({ content: '', couple_day_id: DAY_ID });
+      expect(store.getState().notes[0]).toMatchObject({ replyDay: BOX });
+      expect(store.getState().noteReplyDraft).toBeNull();
+    });
+
+    it('a picture with no bar sends no day and shows no box', async () => {
+      const store = createTestStore();
+
+      await store.getState().sendNote('look', PICTURE());
+
+      expect(server.rows[0]).toMatchObject({ image_url: `${A}/uploaded.jpg` });
+      expect(server.rows[0]).not.toHaveProperty('couple_day_id');
+      expect(Object.keys(store.getState().notes[0])).not.toContain('replyDay');
+      expect(Object.keys(store.getState().notes[0])).not.toContain('couple_day_id');
+    });
+
+    it('offline it is refused with the bar kept and nothing shown, uploaded or sent', async () => {
+      const store = createTestStore();
+      setOnline(false);
+      store.getState().startNoteReply(DRAFT);
+
+      await expect(store.getState().sendNote('look', PICTURE())).rejects.toThrow(
+        IMAGE_NOTE_NEEDS_CONNECTION
+      );
+
+      expect(store.getState().noteReplyDraft).toEqual(DRAFT);
+      expect(store.getState().notes).toEqual([]);
+      expect(uploadCompressedBlob).not.toHaveBeenCalled();
+      expect(server.upserts).toBe(0);
+    });
+
+    it('a failed upload keeps the day and the box, and a successful Retry inserts with the day', async () => {
+      const store = createTestStore();
+      uploadCompressedBlob.mockRejectedValueOnce(new Error('network'));
+      store.getState().startNoteReply(DRAFT);
+
+      await store.getState().sendNote('look', PICTURE());
+
+      expect(server.upserts).toBe(0);
+      expect(store.getState().notes[0]).toMatchObject({
+        error: true,
+        couple_day_id: DAY_ID,
+        replyDay: BOX,
+      });
+      const tempId = store.getState().notes[0].tempId!;
+
+      await store.getState().retryFailedMessage(tempId);
+
+      expect(server.rows).toHaveLength(1);
+      expect(server.rows[0]).toMatchObject({ idempotency_key: tempId, couple_day_id: DAY_ID });
+      expect(store.getState().notes[0]).toMatchObject({
+        id: 'server-1',
+        couple_day_id: DAY_ID,
+        replyDay: BOX,
+      });
+    });
+
+    it('a dropped insert keeps the day and the box, and Retry sends the day', async () => {
+      const store = createTestStore();
+      server.outcomes = ['network'];
+      store.getState().startNoteReply(DRAFT);
+
+      await store.getState().sendNote('look', PICTURE());
+
+      expect(store.getState().notes[0]).toMatchObject({
+        error: true,
+        couple_day_id: DAY_ID,
+        replyDay: BOX,
+      });
+      expect(store.getState().noteReplyDraft).toBeNull();
+      const tempId = store.getState().notes[0].tempId!;
+
+      await store.getState().retryFailedMessage(tempId);
+
+      expect(server.rows[0]).toMatchObject({ idempotency_key: tempId, couple_day_id: DAY_ID });
+      expect(store.getState().notes[0]).toMatchObject({ id: 'server-1', replyDay: BOX });
+    });
+
+    it('a definite refusal returns the note to the composer and puts the draft back', async () => {
+      const store = createTestStore();
+      server.outcomes = [{ reject: INSUFFICIENT_PRIVILEGE }];
+      store.getState().startNoteReply(DRAFT);
+
+      await expect(store.getState().sendNote('look', PICTURE())).rejects.toBeInstanceOf(
+        NoteRefusedError
+      );
+
+      expect(store.getState().notes).toEqual([]);
+      expect(store.getState().notesError).toBe(NOTE_REFUSED_MESSAGE);
+      expect(store.getState().noteReplyDraft).toEqual(DRAFT);
+    });
+
+    it('a reply started during the upload is neither cleared nor replaced by a refused note', async () => {
+      const store = createTestStore();
+      const hold = deferred();
+      uploadCompressedBlob.mockImplementation(async () => {
+        await hold.promise;
+        return { storagePath: `${A}/uploaded.jpg`, compressedSize: 3 };
+      });
+      server.outcomes = [{ reject: INSUFFICIENT_PRIVILEGE }];
+      store.getState().startNoteReply(DRAFT);
+
+      const sending = store.getState().sendNote('look', PICTURE());
+      const settled = expect(sending).rejects.toBeInstanceOf(NoteRefusedError);
+      await vi.waitFor(() => expect(uploadCompressedBlob).toHaveBeenCalled());
+      store.getState().startNoteReply(OTHER_DRAFT);
+      hold.resolve();
+      await settled;
+
+      expect(store.getState().noteReplyDraft).toEqual(OTHER_DRAFT);
+    });
+
+    it('a reply started before the partner lookup settles survives a send that succeeds', async () => {
+      const store = createTestStore();
+      const hold = deferred();
+      vi.mocked(getPartnerId).mockImplementationOnce(async () => {
+        await hold.promise;
+        return PARTNER;
+      });
+      store.getState().startNoteReply(DRAFT);
+
+      const sending = store.getState().sendNote('look', PICTURE());
+      store.getState().startNoteReply(OTHER_DRAFT);
+      hold.resolve();
+      await sending;
+
+      expect(store.getState().noteReplyDraft).toEqual(OTHER_DRAFT);
+      expect(server.rows[0]).toMatchObject({ couple_day_id: DAY_ID });
+    });
+
+    it('a sign-out during the upload inserts nothing and restores no draft', async () => {
+      const store = createTestStore();
+      const hold = deferred();
+      uploadCompressedBlob.mockImplementation(async () => {
+        await hold.promise;
+        return { storagePath: `${A}/uploaded.jpg`, compressedSize: 3 };
+      });
+      store.getState().startNoteReply(DRAFT);
+
+      const sending = store.getState().sendNote('look', PICTURE());
+      await vi.waitFor(() => expect(uploadCompressedBlob).toHaveBeenCalled());
+      signOutLiveStores();
+      hold.resolve();
+      await sending;
+
+      expect(server.upserts).toBe(0);
+      expect(store.getState().noteReplyDraft).toBeNull();
     });
   });
 

@@ -18,9 +18,23 @@
  * 4. Offline, boxes still show after a load on both sides (the partner's from
  *    the saved copy alone), and a reply written offline waits with its box,
  *    then arrives with it.
+ *
+ * A picture reply (story 9.2) is a second describe on the same set-up. The
+ * upload Edge Function runs only in the `api` project's CI leg, so its call is
+ * answered by the shared `fakeUpload` (the body is stored in the bucket through
+ * the service client under a per-test path), and teardown deletes the note and
+ * object by that path.
+ *
+ * 5. Picture + text, and picture alone: the sender's note shows the box, the
+ *    partner gets it live with the box from their side, both after a reload;
+ *    the bar is gone and the next note has no box.
+ * 6. Offline with the bar, a picture is refused with the standard message,
+ *    nothing is stored and the bar stays.
+ * 7. An upload that fails leaves a failed note with Retry; with the upload
+ *    answered, Retry shows picture and box on both sides.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-session';
 import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { log } from '@seontechnologies/playwright-utils';
@@ -36,6 +50,13 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { isoDateDaysFromNow } from '../../support/helpers/events';
+import {
+  attachPicture,
+  deleteNoteAndObject,
+  fakeUpload,
+  notesAtPath,
+  UPLOAD_FUNCTION,
+} from '../../support/helpers/love-notes';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
@@ -444,5 +465,204 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await expect(noteOn(own, queued)).not.toContainText('Waiting to send');
     await expectBox(noteOn(own, queued), ownSide);
     await expectBox(noteOn(partner, queued), partnerSide);
+  });
+});
+
+/** The picture's alt text: "Image from <name>: <caption>", or "Photo shared by <name>" with no caption. */
+const PICTURE_ALT = /^(Image from .+|Photo shared by .+)$/;
+
+/** A picture note on `page` that carries a question box. */
+function pictureReplyOn(page: Page) {
+  return page
+    .getByTestId('love-note-message')
+    .filter({ has: page.getByTestId('note-reply-box') })
+    .filter({ has: page.getByRole('img', { name: PICTURE_ALT }) });
+}
+
+/** Attach the picture, type `content` (if any) and send; the composer clears once the send settles. */
+async function sendPicture(page: Page, content: string): Promise<void> {
+  await attachPicture(page);
+  if (content) await page.getByLabel('Love note message input').fill(content);
+  await page.getByLabel('Send message', { exact: true }).click();
+  await expect(page.getByAltText('Selected image preview')).toHaveCount(0);
+}
+
+test.describe('Love Notes: a picture reply from the reveal', () => {
+  test.describe.configure({ timeout: 180_000 });
+
+  /** A per-test storage path in this worker's own folder, and its teardown. */
+  async function picturePath(
+    {
+      own,
+      supabaseAdmin,
+      cleanup,
+    }: {
+      own: Page;
+      supabaseAdmin: TypedSupabaseClient;
+      cleanup: { defer: (name: string, fn: () => Promise<void>) => void };
+    },
+    name: string
+  ): Promise<string> {
+    const { userId } = await resolveWorkerPairIds(supabaseAdmin);
+    const path = `${userId}/e2e-picture-reply-${name}-${randomUUID()}.jpg`;
+    cleanup.defer('delete the picture note and its object', async () => {
+      // The sender's context first, so nothing it still sends lands after the delete.
+      await own.context().close();
+      await deleteNoteAndObject(supabaseAdmin, path);
+    });
+    await fakeUpload(own, supabaseAdmin, path);
+    return path;
+  }
+
+  test('[P0] a picture with text shows its box on the sender and live on the partner, after a reload, and closes the bar', async ({
+    setup: { own, partner, ownName, partnerName, dayId, thisText, thatText, stamp },
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const text = `${stamp} picture reply`;
+    const next = `${stamp} after the picture`;
+    const question = `${thisText} or ${thatText}?`;
+    const ownSide = { question, mine: thisText, theirs: thatText, theirName: partnerName };
+    const partnerSide = { question, mine: thatText, theirs: thisText, theirName: ownName };
+    const path = await picturePath({ own, supabaseAdmin, cleanup }, 'text');
+
+    await openNotesJoined(partner);
+
+    await log.step('A picture reply shows the box on the sender, and the bar is gone');
+    await startReply(own);
+    await sendPicture(own, text);
+    await expect(own.getByTestId('note-reply-bar')).toHaveCount(0);
+    await expectBox(noteOn(own, text), ownSide);
+    await expect(noteOn(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+
+    await log.step('It arrives live in the partner thread with the box from their side');
+    await expectBox(noteOn(partner, text), partnerSide);
+    await expect(noteOn(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    expect(await notesAtPath(supabaseAdmin, path)).toEqual([
+      expect.objectContaining({ content: text, couple_day_id: dayId }),
+    ]);
+
+    await log.step('The next note has no box');
+    await compose(own, next);
+    await expect(noteOn(own, next)).toBeVisible();
+    await expect(noteOn(own, next).getByTestId('note-reply-box')).toHaveCount(0);
+    await expect(noteOn(partner, next)).toBeVisible();
+    await expect(noteOn(partner, next).getByTestId('note-reply-box')).toHaveCount(0);
+
+    await log.step('After a reload both still see the picture and the box');
+    await own.reload();
+    await partner.reload();
+    for (const [page, side] of [
+      [own, ownSide],
+      [partner, partnerSide],
+    ] as const) {
+      await expectBox(noteOn(page, text), side);
+      await expect(noteOn(page, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+      await expect(noteOn(page, next)).toBeVisible();
+      await expect(noteOn(page, next).getByTestId('note-reply-box')).toHaveCount(0);
+    }
+  });
+
+  test('[P0] a picture with no text shows its box on both sides', async ({
+    setup: { own, partner, ownName, partnerName, dayId, thisText, thatText },
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const question = `${thisText} or ${thatText}?`;
+    const ownSide = { question, mine: thisText, theirs: thatText, theirName: partnerName };
+    const partnerSide = { question, mine: thatText, theirs: thisText, theirName: ownName };
+    const path = await picturePath({ own, supabaseAdmin, cleanup }, 'only');
+
+    await openNotesJoined(partner);
+    await startReply(own);
+    await sendPicture(own, '');
+
+    await expect(own.getByTestId('note-reply-bar')).toHaveCount(0);
+    await expect(pictureReplyOn(own)).toHaveCount(1);
+    await expectBox(pictureReplyOn(own), ownSide);
+    await expect(pictureReplyOn(partner)).toHaveCount(1);
+    await expectBox(pictureReplyOn(partner), partnerSide);
+    expect(await notesAtPath(supabaseAdmin, path)).toEqual([
+      expect.objectContaining({ content: '', couple_day_id: dayId }),
+    ]);
+
+    await own.reload();
+    await partner.reload();
+    await expectBox(pictureReplyOn(own), ownSide);
+    await expect(pictureReplyOn(partner)).toHaveCount(1);
+    await expectBox(pictureReplyOn(partner), partnerSide);
+  });
+
+  test('[P1] offline, a picture reply is refused with the standard message, nothing is stored and the bar stays', async ({
+    setup: { own, stamp },
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const text = `${stamp} offline picture`;
+    const path = await picturePath({ own, supabaseAdmin, cleanup }, 'offline');
+
+    await startReply(own);
+    try {
+      await goOffline(own, true);
+      await attachPicture(own);
+      await own.getByLabel('Love note message input').fill(text);
+      await own.getByLabel('Send message', { exact: true }).click();
+
+      await expect(
+        own
+          .getByRole('alert')
+          .filter({ hasText: 'You are offline. Notes with a picture need a connection to send.' })
+      ).toBeVisible();
+      await expect(own.getByTestId('note-reply-bar')).toBeVisible();
+      await expect(own.getByLabel('Love note message input')).toHaveValue(text);
+      await expect(own.getByAltText('Selected image preview')).toBeVisible();
+      await expect(noteOn(own, text)).toHaveCount(0);
+    } finally {
+      await goOffline(own, false);
+    }
+    expect(await storedNotes(supabaseAdmin, stamp)).toEqual([]);
+    expect(await notesAtPath(supabaseAdmin, path)).toEqual([]);
+  });
+
+  test('[P1] a failed upload keeps its box, and Retry shows picture and box in both threads', async ({
+    setup: { own, partner, ownName, partnerName, dayId, thisText, thatText, stamp },
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const text = `${stamp} retried picture`;
+    const question = `${thisText} or ${thatText}?`;
+    const ownSide = { question, mine: thisText, theirs: thatText, theirName: partnerName };
+    const partnerSide = { question, mine: thatText, theirs: thisText, theirName: ownName };
+    const path = await picturePath({ own, supabaseAdmin, cleanup }, 'retry');
+    // Routes answer last-registered first: this abort sits above the fake until it is removed.
+    // playwright-utils deviation: the route must be installed before the send that calls the function and abort every upload attempt; interceptNetworkCall cannot abort a request.
+    const abortUpload = (route: Route) => route.abort();
+    await own.route(UPLOAD_FUNCTION, abortUpload);
+
+    await openNotesJoined(partner);
+    await startReply(own);
+    await sendPicture(own, text);
+
+    await log.step('The note is failed with Retry, still showing its box');
+    const failed = noteOn(own, text);
+    await expect(failed.getByLabel('Retry sending message')).toBeVisible();
+    await expectBox(failed, ownSide);
+    expect(await notesAtPath(supabaseAdmin, path)).toEqual([]);
+    await expect(noteOn(partner, text)).toHaveCount(0);
+
+    await log.step('With the upload answered, Retry sends it with the day');
+    await own.unroute(UPLOAD_FUNCTION, abortUpload);
+    await failed.getByLabel('Retry sending message').click();
+    await recurseUntil(
+      () => notesAtPath(supabaseAdmin, path),
+      (rows) => {
+        expect(rows).toEqual([expect.objectContaining({ content: text, couple_day_id: dayId })]);
+      }
+    );
+    await expect(failed.getByLabel('Retry sending message')).toHaveCount(0);
+    await expectBox(noteOn(own, text), ownSide);
+    await expect(noteOn(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    await expectBox(noteOn(partner, text), partnerSide);
+    await expect(noteOn(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
   });
 });

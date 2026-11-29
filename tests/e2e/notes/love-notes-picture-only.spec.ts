@@ -36,7 +36,7 @@
  * receiving context is opened with `browser.newContext`.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page, Route } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-session';
 import {
   interceptNetworkCall as interceptOnPage,
@@ -48,16 +48,16 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { resolveOwnPair } from '../../support/helpers/events';
 import {
   attachPicture,
+  deleteNoteAndObject,
+  fakeUpload,
+  LOVE_NOTE_IMAGES_BUCKET,
   NOTE_REFUSED_BANNER,
-  UPLOAD_FUNCTION,
+  notesAtPath,
 } from '../../support/helpers/love-notes';
 import { LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { NOTES_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
 import { CHECK_VIOLATION_HTTP_STATUS, checkViolation } from '../../support/check-constraint-envelopes';
-import type { TypedSupabaseClient } from '../../support/factories';
-
-const BUCKET = 'love-notes-images';
 
 /** A note bubble holding a picture whose note has no text: its alt text names no caption. */
 function pictureOnlyBubble(page: Page) {
@@ -76,51 +76,6 @@ function notesBanner(page: Page, text: string) {
 }
 
 const composerInput = (page: Page) => page.getByLabel('Love note message input');
-
-/**
- * Answer the upload function as it answers a stored picture: the request body
- * goes into the bucket at `path` through the service client.
- */
-async function fakeUpload(page: Page, supabaseAdmin: TypedSupabaseClient, path: string) {
-  // playwright-utils deviation: the route must be installed before the send that calls the function and store the body it receives; interceptNetworkCall registers its route inside a test.step the caller cannot await, and cannot act on the body.
-  await page.route(UPLOAD_FUNCTION, async (route: Route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    const body = route.request().postDataBuffer() ?? Buffer.alloc(0);
-    const { error } = await supabaseAdmin.storage
-      .from(BUCKET)
-      .upload(path, body, { contentType: 'image/jpeg', upsert: true });
-    if (error) throw error;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: JSON.stringify({
-        success: true,
-        storagePath: path,
-        size: body.length,
-        mimeType: 'image/jpeg',
-      }),
-    });
-  });
-}
-
-/** The love_notes rows that point at `path`. */
-async function rowsAt(supabaseAdmin: TypedSupabaseClient, path: string) {
-  const { data, error } = await supabaseAdmin
-    .from('love_notes')
-    .select('id, from_user_id, to_user_id, content, image_url')
-    .eq('image_url', path);
-  expect(error).toBeNull();
-  return data ?? [];
-}
-
-async function deleteNoteAndObject(supabaseAdmin: TypedSupabaseClient, path: string) {
-  const { error } = await supabaseAdmin.from('love_notes').delete().eq('image_url', path);
-  if (error) throw error;
-  // Already gone when the app discarded it: remove() answers without error.
-  const removed = await supabaseAdmin.storage.from(BUCKET).remove([path]);
-  if (removed.error) throw removed.error;
-}
 
 /** Open Notes once the thread has been read. */
 async function openNotes(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
@@ -198,7 +153,7 @@ test.describe('A love note with only a picture', () => {
     // resolved, and the stored row has no text and the path the upload answered.
     await expect(page.getByAltText('Selected image preview')).toHaveCount(0);
     await recurseUntil(
-      () => rowsAt(supabaseAdmin, path),
+      () => notesAtPath(supabaseAdmin, path),
       (rows) => {
         expect(rows).toEqual([
           expect.objectContaining({ from_user_id: userId, to_user_id: partnerId, content: '', image_url: path }),
@@ -286,10 +241,10 @@ test.describe('A love note with only a picture', () => {
       await expect(noteBubble(page, text)).toHaveCount(0);
       await expect(page.getByLabel('Retry sending message')).toHaveCount(0);
       // Nothing was stored, and the uploaded object was discarded.
-      expect(await rowsAt(supabaseAdmin, path)).toEqual([]);
+      expect(await notesAtPath(supabaseAdmin, path)).toEqual([]);
       await recurseUntil(
         async () => {
-          const { data } = await supabaseAdmin.storage.from(BUCKET).list(userId, { search: path.split('/')[1] });
+          const { data } = await supabaseAdmin.storage.from(LOVE_NOTE_IMAGES_BUCKET).list(userId, { search: path.split('/')[1] });
           return (data ?? []).length;
         },
         (count) => {
@@ -326,6 +281,6 @@ test.describe('A love note with only a picture', () => {
     await expect(failed.getByLabel('Retry sending message')).toBeVisible();
     await expect(composerInput(page)).toHaveValue('');
     await expect(notesBanner(page, NOTE_REFUSED_BANNER)).toHaveCount(0);
-    expect(await rowsAt(supabaseAdmin, path)).toEqual([]);
+    expect(await notesAtPath(supabaseAdmin, path)).toEqual([]);
   });
 });
