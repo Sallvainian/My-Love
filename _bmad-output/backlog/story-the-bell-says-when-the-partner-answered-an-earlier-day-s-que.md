@@ -71,6 +71,10 @@ A partner can answer a question after the person's day has moved on: their clock
 - Assumption: one entry per answered question, so two late answers give two entries.
 - Decision: 2026-11-29 (owner) everything the person can get a notification for goes in the list; it is the one place to see them all. Today's push kinds: a love note, a photo, a partner request and its acceptance, a date added, the daily reminder, a nudge and both partners having answered, plus the 9:00 date reminders.
 - Decision: 2026-11-29 (owner) the dock carries no dots; the bell is where every notification shows, and the Daily flame (story 8) shows whether the person has answered. Stories 4 and 7's dock dots are gone (7 dropped, 4 kept for the bell dot's red).
+- Decision: 2026-11-29 (owner) the Daily flame stays as story 8 is written (filled orange once both have answered, filled blue while frozen); the dock carries no dot.
+- Decision: 2026-11-29 (owner) the line for today's Daily question keeps its unread dot until the person answers, even after they tap it, so the dots nudge them to answer.
+- Open question: a question can be answered only on its own date. If the person never answers Monday's question, does Monday's line lose its dot when Monday ends, or keep it?
+- Open question: when does today's question's line appear: when the new question begins at the person's midnight, or when the daily reminder is sent?
 - Open question: when the person reads a notification's subject without tapping its line (opens Love Notes from the dock and reads the new note), does the line turn read too?
 - Unknown: this story now covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be re-sliced once Sally has designed the list.
 - Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
