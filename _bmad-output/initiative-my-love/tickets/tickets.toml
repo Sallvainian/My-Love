@@ -84,3 +84,10 @@ title = "Remove Moods and Poke/Kiss/Fart"
 description = "No mood or Poke/Kiss/Fart screen, code path, push kind, Settings switch, server row or device copy remains, while the shared Realtime registry and the partner-linked signal keep working."
 covers = ["R15", "R16", "R19"]
 after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }]
+
+[[epic]]
+id = 12
+slug = "epic-notification-bell"
+title = "Every Notification in the Bell"
+description = "Every notification shows as a line in the header's bell, on the website and in the iPhone app, unread lines and the bell marked with a red dot, read lines kept as history; a pinned line says while today's question is unanswered."
+covers = []

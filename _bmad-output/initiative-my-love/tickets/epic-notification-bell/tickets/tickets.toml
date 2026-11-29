@@ -1,0 +1,56 @@
+# Epic 12, Every Notification in the Bell: every planned story in build order.
+# Story 1 builds the shared history, read state and the website's bell; 2 to 4
+# each add one kind of line to it and wait only on 1.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The website gets the bell, and love notes show in its New and Old list"
+description = "The bell shows on the website as in the iPhone app; its list has New and Old tabs, a partner's love note arrives as an unread line with a red dot, and a tap or a visit to Love Notes reads it on every device, Old keeping the last 50 read lines."
+verify = "Playwright with two signed-in partners: a sent note adds an unread line live on the receiver's website, with the bell's red dot; opening the list leaves both dots; tapping the line opens Love Notes, moves it to Old and clears both dots, and after a refresh the other device shows it read; a visit through the dock reads it too; a 51st read line drops the oldest; sign-out leaves no line."
+covers = ["R1", "R2", "R3", "R4"]
+after = []
+hitl = false
+risk = "medium"
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md", "architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-10)"]
+notes = ["Starts after backlog story 4 (the update bell's dot turns red) is done; tickets.py cannot pin an after on a backlog ticket."]
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Every other notification shows in the bell"
+description = "A photo, a partner request and its acceptance, a date added, the 9:00 date reminders, a nudge and both partners having answered each add their line, read by a tap or a visit to the place it points to."
+verify = "For each kind, Playwright or a unit test adds the line unread with the partner's name, and a tap opens its place and reads it; a visit to that place by the dock reads its kind's lines."
+covers = ["R2", "R3"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-10)"]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A pinned line says today's question is not answered"
+description = "From the person's midnight, a line pinned at the top of New says they have not answered today's question; a tap opens Daily and leaves it, and it goes only once they answer, offline answers included."
+verify = "With a faked clock (clockAnchor), the line appears at the person's midnight with no push, stays through a tap and a refresh, goes on an answer and on a queued offline answer, and returns at the next midnight."
+covers = ["R5"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "The bell says when the partner answered an earlier day's question"
+description = "A partner's answer to the question of a date the person has moved past adds a line naming the partner and the weekday, and a tap opens Past questions at that day."
+verify = "Playwright with a partner whose clock is behind: their late answer adds the line live, one per question, and its tap opens /partner/history at that day; an answer to today's question adds none."
+covers = ["R6"]
+after = [1]
+hitl = false
+risk = "low"
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md"]
+refine = true

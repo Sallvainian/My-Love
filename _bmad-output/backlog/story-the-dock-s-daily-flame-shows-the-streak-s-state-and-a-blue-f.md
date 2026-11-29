@@ -66,7 +66,7 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 - Must not change: the flaming heart still appears only on the milestone screen (epic-streak-and-partner-page R5).
 - Must not change: the cold banner on Daily, the +1 screen apart from its week strip's missed dates, and the chip's and card's grey and orange looks.
 - Must not change: the dock adds no dot, number or second icon to Daily.
-- Out: the bell's notifications (story 9).
+- Out: the bell's notifications (epic 12, Every Notification in the Bell).
 
 ## References
 

@@ -96,3 +96,6 @@ Each partner has a reason to open the app every day, an open loop from the other
 - Decision: 2026-11-26 (owner, change of decision) the waiting screen's Nudge button stays beside the after-pick prompt, each with its own nudge per daily question (R13). This replaces the same day's removal of the button.
 - Decision: 2026-11-26 (owner) the Done when line that each R13 and R14 push arrives on the owner's iPhone stays unchanged: the owner checks the new pushes on the iPhone informally after epic 11's deploy, and it gates neither epic 11 nor its stories; a failure comes back as a new ledger entry.
 - Decision: 2026-11-26 (owner) C2 names the nudge, the 8 PM reminder and both answered, since the partner-picked push is removed (R14).
+- Source conflict: R9 ("the streak counter, the +1 animation and the dock keep the plain flame") — owner 2026-11-29, backlog story 8: the dock's Daily flame takes the streak's state, filled orange or blue.
+- Decision: 2026-11-29 (owner) settles the conflict above; R9 still keeps the flaming heart on milestones alone.
+- Decision: 2026-11-29 (owner) epic 12, Every Notification in the Bell, is added: every notification in the header's bell on the website and in the iPhone app, from the rewrite of backlog story 4 (the dock's unread counts). It covers no R line above.
