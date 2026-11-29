@@ -3,7 +3,7 @@ title: 'A love note with only a picture never sends, though the composer clears 
 type: bugfix
 ticket: '3'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '70d865a7df2c490c836b58bbfd67e867be9ef77c'
 route: full
 route_source: auto
