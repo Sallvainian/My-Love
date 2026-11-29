@@ -4,7 +4,7 @@ type: story
 title: "The website gets the bell, and love notes show in its New and Old list"
 parent: epic-notification-bell
 covers: ["R1", "R2", "R3", "R4"]
-after: []
+after: [5]
 refined: true
 hitl: false
 risk: medium
@@ -90,7 +90,7 @@ The first story builds what the other three add to: the bell on the website, the
 ## Boundaries
 
 - Must not change: the love-note push, its wording, and the app icon's badge count of unread love notes in the iPhone app (epic-push-notifications R5).
-- Must not change: the bell's size and colours, and the red dot (backlog story 4).
+- Must not change: the bell's size and colours, and the red dot (story 5).
 - Must not change: Settings, which has no app header and so no bell.
 - Out: every other kind of line (story 2), the pinned Daily line (story 3), the late-answer line (story 4).
 
@@ -101,11 +101,11 @@ The first story builds what the other three add to: the bell on the website, the
 - design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md, Information Architecture
 - design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md, Voice; ux-settings-page/EXPERIENCE.md, Touch Floor
 - epic — _bmad-output/initiative-my-love/tickets/epic-push-notifications/epic-push-notifications.md, R5 (the badge and the last opening of Love Notes)
-- story — _bmad-output/backlog/story-the-update-bell-s-dot-turns-red.md (the red dot)
+- story — _bmad-output/initiative-my-love/tickets/epic-notification-bell/tickets/story-the-update-bell-s-dot-turns-red.md (the red dot)
 
 ## Notes
 
 - Code: the server already keeps when each account last opened Love Notes (`love_notes_read_markers`, written by `mark_love_notes_read()`, which stamps the server's clock when called); an offline visit sent later needs the time it happened.
-- Waits on backlog story 4 because: the line's and the bell's red dot are its red.
+- Waits on 5 because: the line's and the bell's red dot are its red.
 - Decision: 2026-11-29 (owner) unread love notes from the partner join one line in New that counts them ("{partner} sent you 3 love notes"), counting up as more arrive. Read, the line moves to Old as it stands; notes that arrive later start a new line in New, so Old keeps each batch apart and never merges them. Each batch is one of Old's 50 lines.
 - Risk: medium because it adds server history, read state and the website's header bell; a wrong build could lose or keep lines.

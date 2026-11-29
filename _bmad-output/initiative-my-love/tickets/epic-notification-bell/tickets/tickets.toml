@@ -1,7 +1,20 @@
 # Epic 12, Every Notification in the Bell: every planned story in build order.
-# Story 1 builds the shared history, read state and the website's bell; 2 to 4
+# Story 5 (the red bell dot, once backlog story 4) comes first. Story 1 builds the shared history, read state and the website's bell; 2 to 4
 # each add one kind of line to it. Story 4 waits on 2 as well: both react to
 # the partner's answer landing second (one line or two is an open question).
+
+[[entry]]
+id = 5
+type = "story"
+title = "The update bell's dot turns red"
+description = "The header bell's dot, shown while a live update waits in the iPhone app, turns the app's danger red, the red every later bell dot uses. It was backlog story 4."
+verify = "A component test shows the bell's dot in the danger colour while an update is ready, with its size, place and ring unchanged, and gone when no update waits."
+covers = ["R2"]
+after = []
+hitl = false
+risk = "low"
+references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md"]
+refine = true
 
 [[entry]]
 id = 1
@@ -10,11 +23,10 @@ title = "The website gets the bell, and love notes show in its New and Old list"
 description = "The bell shows on the website as in the iPhone app; its list has New and Old tabs, a partner's love note arrives as an unread line with a red dot, and a tap or a visit to Love Notes reads it on every device, Old keeping the last 50 read lines."
 verify = "Playwright with two signed-in partners: a sent note adds an unread line live on the receiver's website, with the bell's red dot; opening the list leaves both dots; tapping the line opens Love Notes, moves it to Old and clears both dots, and after a refresh the other device shows it read; a visit through the dock reads it too; a 51st read line drops the oldest; sign-out leaves no line."
 covers = ["R1", "R2", "R3", "R4"]
-after = []
+after = [5]
 hitl = false
 risk = "medium"
 references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md", "architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-10)"]
-notes = ["Starts after backlog story 4 (the update bell's dot turns red) is done; tickets.py cannot pin an after on a backlog ticket."]
 refine = true
 
 [[entry]]

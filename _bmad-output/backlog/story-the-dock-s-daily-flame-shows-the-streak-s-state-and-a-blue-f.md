@@ -18,7 +18,7 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 
 ## Requirements
 
-1. **Orange once both have answered** (owner 2026-11-29, decision 4; decisions listed in the Notes of backlog story 4, the update bell's dot)
+1. **Orange once both have answered** (owner 2026-11-29, decision 4; decisions listed in the Notes of epic 12's story 5, _bmad-output/initiative-my-love/tickets/epic-notification-bell/tickets/story-the-update-bell-s-dot-turns-red.md)
    **Given** both partners have answered today's question, so the server's streak says today is done (orange)
    **When** any view is on screen, in either dock form
    **Then** the Daily button shows a filled flame in the streak's orange, for the rest of the person's day
