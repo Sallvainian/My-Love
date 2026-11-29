@@ -49,7 +49,7 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - Must not change: the reply bar stays while the person moves around the app until the reply is sent, X is tapped or they sign out (epic 9 Notes, Decision 2026-11-28).
 - Must not change: Back from a reply's question box lands on Love Notes; Back from Daily opened from the dock lands on Home.
 - Must not change: Love Notes opened from the dock opens at the newest notes; only a return through Back from a question box goes back to the tapped note.
-- Out: keeping a note across a reload, which drops it; that stays backlog bug 2 (`bug-website-reloads-mid-use-on-update.md`).
+- Out: keeping a note across a reload, which drops it. No ticket covers that: backlog bug 2 (`bug-website-reloads-mid-use-on-update.md`) stops the app reloading by itself but leaves a refresh the person makes dropping the note.
 
 ## References
 
@@ -63,6 +63,6 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - Decision: 2026-11-28 (owner) answering the epic 9 retrospective's open question on R5: keep both the composer and the thread position; R5 became this story instead of a ledger entry.
 - Decision: 2026-11-28 (owner) the note is also kept when Love Notes is left through the dock and opened again.
 - Decision: 2026-11-28 (owner) leaving Love Notes through the dock keeps the half-written note but reopens the thread at the newest notes, as iOS Messages does; only Back from a reply's question box returns to the tapped note.
-- Decision: 2026-11-28 (owner) a reload drops the kept note; keeping it across a reload stays backlog bug 2.
+- Decision: 2026-11-28 (owner) a reload drops the kept note. Its pointer to backlog bug 2 for keeping the note across a reload no longer holds: bug 2, refined 2026-11-28, puts that out of its scope.
 - Decision: 2026-11-28 (PO) a backlog story rather than story 9.4, because epic 9 closes against its Done when, which this work is not part of.
 - Risk: low because a wrong build loses a half-written note, as today; no sent note or pick is lost.
