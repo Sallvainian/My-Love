@@ -3399,7 +3399,7 @@ severity: low
 reason: AppNavigation renders a badge per destination from its `badgeCounts` prop, but its only caller in App.tsx passes none, so no badge has ever shown. The owner parked badges until a feature supplies real counts; when it does, the column dock from epic-iphone-duo-native-tab-bar shows them too.
 status: done 2026-11-02
 archived: 2026-11-26
-resolution: moved to the backlog story `_bmad-output/backlog/story-dock-shows-unread-counts.md`: the owner wants unread counts on the dock buttons, which is a feature, not a defect.
+resolution: moved to the backlog story `_bmad-output/backlog/story-a-red-dot-on-love-notes-shows-a-partner-s-unread-note-and-th.md` (renamed 2026-11-29 from `story-dock-shows-unread-counts.md`): the owner wants unread counts on the dock buttons, which is a feature, not a defect.
 decision: 2026-11-02 move-to-backlog — owner, 2026-11-02.
 
 ### DW-328: The column rule's "both side insets non-zero means no column" case is unmeasured on a non-Duo iPhone.
