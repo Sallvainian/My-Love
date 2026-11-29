@@ -4,7 +4,7 @@ type: story
 title: "A pinned line says today's question is not answered"
 parent: epic-notification-bell
 covers: ["R5"]
-after: [1]
+after: [1, "13.3"]
 refined: true
 hitl: false
 risk: low
@@ -46,7 +46,7 @@ The bell nudges the person to answer: while today's question waits for their ans
 ## Boundaries
 
 - Must not change: the 8 PM reminder push, which still goes only to whoever has not answered and opens Daily, and adds no line.
-- Must not change: Daily's flame on the dock (backlog story 8).
+- Must not change: Daily's flame on the dock (story 13.3, once backlog story 8).
 
 ## References
 
@@ -58,5 +58,6 @@ The bell nudges the person to answer: while today's question waits for their ans
 
 ## Notes
 
-- Code: Daily's re-read at the device's midnight (`useDailyDayRereads`) mounts only on Daily today, so the line needs its own midnight check on every view.
+- Code: Daily's re-read at the device's midnight (`useDailyDayRereads`) mounts only on Daily today, so the line needs a midnight check on every view, which story 13.3 adds for the dock's flame.
+- Waits on 13.3 because: story 13.3 adds that re-read at the person's midnight on every view; this line reuses it rather than adding a second one.
 - Risk: low because a wrong build shows or hides one reminder line; no answer changes.

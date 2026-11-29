@@ -99,3 +99,4 @@ Each partner has a reason to open the app every day, an open loop from the other
 - Source conflict: R9 ("the streak counter, the +1 animation and the dock keep the plain flame") — owner 2026-11-29, backlog story 8: the dock's Daily flame takes the streak's state, filled orange or blue.
 - Decision: 2026-11-29 (owner) settles the conflict above; R9 still keeps the flaming heart on milestones alone.
 - Decision: 2026-11-29 (owner) epic 12, Every Notification in the Bell, is added: every notification in the header's bell on the website and in the iPhone app, from the rewrite of backlog story 4 (the dock's unread counts). It covers no R line above.
+- Decision: 2026-11-29 (owner) epic 13, Backlog Fixes, is added from the open backlog tickets (bug 2, stories 5, 6 and 8) so nothing sits loose in the backlog and the loop builds them; it sits before epics 10 and 12, which wait on its stories 2 and 3 (see its Notes).

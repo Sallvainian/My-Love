@@ -1,9 +1,9 @@
 ---
-id: 6
+id: 4
 type: story
 title: "Back from a reply's question keeps the half-written love note and the place in the thread"
-parent:
-covers: []
+parent: epic-backlog-fixes
+covers: ["R4"]
 after: []
 refined: true
 hitl: false
@@ -18,28 +18,28 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 
 ## Requirements
 
-1. **The half-written text is kept** (retrospective R5, action 4)
+1. **The half-written text is kept** (R4; epic 9 retrospective finding R5, action 4)
    **Given** a note is half-typed in the composer
    **When** the person taps a reply's question box, then goes Back from Daily or from the Past questions page
    **Then** the composer shows the same text
    **And** it does the same when they leave Love Notes through the dock and come back to it
 
-2. **The attached picture is kept** (retrospective R5, action 4)
+2. **The attached picture is kept** (R4; epic 9 retrospective finding R5, action 4)
    **Given** a picture is attached in the composer, with or without text
    **When** the person taps a reply's question box, then goes Back, or leaves Love Notes through the dock and comes back
    **Then** the same picture is still attached, with its preview, and the text with it
 
-3. **The thread returns to where the box was tapped** (retrospective R5, action 4)
+3. **The thread returns to where the box was tapped** (R4; epic 9 retrospective finding R5, action 4)
    **Given** the person has scrolled up so that an older reply's box is on screen
    **When** they tap that box, then go Back
    **Then** that reply is on screen where it was, not the newest notes
 
-4. **The kept note sends as one note**
+4. **The kept note sends as one note** (R4)
    **Given** a kept note, with or without its picture and with or without a reply bar
    **When** the person sends it
    **Then** it arrives in both threads as one note, with the reply's box when the bar was showing, and the composer empties as after any send
 
-5. **Signing out drops the kept note** (AGENTS.md, Known pitfalls: account state is reset in `signedOutState()`)
+5. **Signing out drops the kept note** (R4; AGENTS.md, Known pitfalls: account state is reset in `signedOutState()`)
    **Given** a kept note
    **When** the person signs out and anyone signs in on that device
    **Then** the composer is empty and Love Notes opens at the newest notes
@@ -49,10 +49,11 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - Must not change: the reply bar stays while the person moves around the app until the reply is sent, X is tapped or they sign out (epic 9 Notes, Decision 2026-11-28).
 - Must not change: Back from a reply's question box lands on Love Notes; Back from Daily opened from the dock lands on Home.
 - Must not change: Love Notes opened from the dock opens at the newest notes; only a return through Back from a question box goes back to the tapped note.
-- Out: keeping a note across a reload, which drops it. No ticket covers that: backlog bug 2 (`bug-website-reloads-mid-use-on-update.md`) stops the app reloading by itself but leaves a refresh the person makes dropping the note.
+- Out: keeping a note across a reload, which drops it. No ticket covers that: story 13.1 (`bug-website-reloads-mid-use-on-update.md`, once backlog bug 2) stops the app reloading by itself but leaves a refresh the person makes dropping the note.
 
 ## References
 
+- parent — _bmad-output/initiative-my-love/tickets/epic-backlog-fixes/epic-backlog-fixes.md, R4
 - retrospective — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md, finding R5 and action item 4 (on PR #540's branch, `chore/loop-20261128-192526-3bba`)
 - epic — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/epic-reply-in-love-notes.md, Notes (Decision 2026-11-28, Back; Decision 2026-11-28, reply bar)
 - story — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/tickets/story-tapping-a-reply-s-question-opens-that-day-s-reveal.md, requirement 5

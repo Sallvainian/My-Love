@@ -28,7 +28,7 @@ The header bell's dot, which today shows in the fill pink while a live update wa
 
 - Must not change: when the bell's dot shows and clears (ux-live-update-prompt/EXPERIENCE.md, the Bell dot row); only its colour changes.
 - Must not change: no dock button carries a dot or a number.
-- Out: the bell's other notifications and their dots (stories 1 to 4 of this epic), and the Daily flame (story 8).
+- Out: the bell's other notifications and their dots (stories 1 to 4 of this epic), and the Daily flame (story 13.3, once backlog story 8).
 
 ## References
 

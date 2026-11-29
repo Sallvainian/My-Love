@@ -14,7 +14,7 @@ risk: medium
 
 ## Description
 
-The header's bell becomes the one place to see every notification, on the website as well as in the iPhone app. Each notification is a line naming the partner; an unread line and the bell carry a red dot, and a read line moves from New to Old, where the last 50 stay as history. A pinned line says while today's question is not answered, and a partner's late answer to an earlier day's question gets its own line. It replaced backlog story 4's dots on the dock (owner, 2026-11-29): the dock carries none, and the Daily flame is backlog story 8.
+The header's bell becomes the one place to see every notification, on the website as well as in the iPhone app. Each notification is a line naming the partner; an unread line and the bell carry a red dot, and a read line moves from New to Old, where the last 50 stay as history. A pinned line says while today's question is not answered, and a partner's late answer to an earlier day's question gets its own line. It replaced backlog story 4's dots on the dock (owner, 2026-11-29): the dock carries none, and the Daily flame is story 13.3 (epic-backlog-fixes, once backlog story 8).
 
 ## Outcome
 
@@ -50,7 +50,7 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 ## Boundaries
 
 - Must not change: the pushes themselves, their wording, timing and Settings switches; the 8 PM reminder adds no line of its own.
-- Must not change: the dock carries no dot or number; the Daily flame is backlog story 8.
+- Must not change: the dock carries no dot or number; the Daily flame is story 13.3 (epic-backlog-fixes, once backlog story 8).
 - Out: a line for a mood or for Poke, Kiss or Fart, which epic 10 removes.
 
 ## References
@@ -88,4 +88,5 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 - Decision: 2026-11-29 (PO) no epic PRD, UX or architecture pass: the owner settled every rule above, the look is planned by the builder per the decision above, and this is a personal app.
 - Decision: 2026-11-29 (PO) four stories, with story 5 added before them the same day: 1 the website's bell, the list and its history with love notes as the first kind, which proves the shared history, read state and website bell before anything builds on them; 2 every other kind; 3 the pinned Daily line; 4 the late answer, which was backlog story 9. Stories 2 to 4 wait on 1; story 4 waits on 2 too, since both react to the partner's answer landing second.
 - Decision: 2026-11-29 (PO) the epic does not wait on epic 10: it adds no line for a mood or an interaction, so epic 10 has nothing of it to remove.
+- Decision: 2026-11-29 (PO) story 3 waits on story 13.3 (epic-backlog-fixes, the dock's Daily flame), which adds a re-read at the person's midnight on every view; the pinned line reuses it. So epic 13 sits before this epic in build order.
 - Decision: 2026-11-29 (owner) backlog story 4, the update bell's red dot, joins the epic as story 5 and comes first; story 1 waits on it, as the lines' dots copy its red.

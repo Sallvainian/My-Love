@@ -1,9 +1,9 @@
 ---
-id: 5
+id: 2
 type: story
 title: "Pushes play a sound and show a banner in the app"
-parent:
-covers: []
+parent: epic-backlog-fixes
+covers: ["R2"]
 after: []
 refined: true
 hitl: false
@@ -20,22 +20,22 @@ The sound outside the app comes from the server, so it reaches both phones with 
 
 ## Requirements
 
-1. **Outside the app: banner and sound**
+1. **Outside the app: banner and sound** (R2)
    **Given** the app is closed or in the background
    **When** a push arrives for a love note, an added photo, a partner request, an accepted partner request, an added event, an added anniversary, a nudge, the 8 PM reminder or "You both answered"
    **Then** its banner shows and the default sound plays
 
-2. **On any screen but Love Notes: banner and sound**
+2. **On any screen but Love Notes: banner and sound** (R2)
    **Given** the app is open in the shell on any screen but Love Notes, Settings and its pages included
    **When** a push arrives for a love note, an added photo, a partner request, an accepted partner request, an added event, an added anniversary, a nudge, the 8 PM reminder or "You both answered"
    **Then** its banner shows, the default sound plays and the badge is set
 
-3. **A love note on the Love Notes screen: sound, no banner**
+3. **A love note on the Love Notes screen: sound, no banner** (R2)
    **Given** the app is open in the shell on the Love Notes screen
    **When** a love note's push arrives
    **Then** no banner shows, the default sound plays and the badge is set
 
-4. **Any other push on the Love Notes screen: banner and sound**
+4. **Any other push on the Love Notes screen: banner and sound** (R2)
    **Given** the app is open in the shell on the Love Notes screen
    **When** a push arrives for anything but a love note (an added photo, a partner request, an accepted partner request, an added event, an added anniversary, a nudge, the 8 PM reminder or "You both answered")
    **Then** its banner shows, the default sound plays and the badge is set
@@ -50,6 +50,7 @@ The sound outside the app comes from the server, so it reaches both phones with 
 
 ## References
 
+- parent — _bmad-output/initiative-my-love/tickets/epic-backlog-fixes/epic-backlog-fixes.md, R2
 - epic — _bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/epic-daily-pushes-and-nudge.md, Notes (Decision 2026-11-25, sound)
 
 ## Notes
@@ -61,4 +62,5 @@ The sound outside the app comes from the server, so it reaches both phones with 
 - Decision: 2026-11-29 (owner) a love note's push plays the default sound everywhere: on the Love Notes screen with no banner; on any other screen of the app, and with the app closed or in the background, with the banner.
 - Decision: 2026-11-29 (owner) every other push the app still sends (an added photo, a partner request, an accepted partner request, an added event, an added anniversary, the nudge, the 8 PM reminder and "You both answered") shows its banner and plays the default sound, in the app and outside it. This replaces three lines of epic 8, which is done and stays as written: its 2026-11-25 decision that "You both answered" stays silent, its Boundary "Out: a banner inside the app for a push that arrives while it is in front", and its Boundary that love-note, photo, date and partner-request pushes stay silent. An earlier draft said the other kinds keep what they do today; that was a scope line in the request, not the owner's decision.
 - Decision: 2026-11-29 (owner) the shell is reinstalled on both phones by raising the build number, never by uninstalling.
+- Waited on by epic 10 (epic-remove-moods-and-interactions): it deletes the mood, poke and kiss builders in `payload.ts` beside the ones this story changes, so it builds after this story.
 - Risk: medium because the new native code decides how every push shows while the app is open, so a wrong build can show a love note's banner over Love Notes, silence pushes or drop the badge, and a fix reaches the phones only by another reinstall.

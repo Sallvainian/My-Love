@@ -1,9 +1,9 @@
 ---
-id: 2
+id: 1
 type: bug
 title: "The website reloads without warning when a new build arrives, losing a half-typed love note"
-parent:
-covers: []
+parent: epic-backlog-fixes
+covers: ["R1"]
 after: []
 refined: true
 hitl: false
@@ -32,43 +32,43 @@ Confirmed still present on main on 2026-11-28 (owner); the code path is in the C
 
 ## Acceptance Criteria
 
-1. **An open page never reloads or announces an update**
+1. **An open page never reloads or announces an update** (R1)
    **Given** the website or the Home Screen web app is open on one build, with a love note half-typed
    **When** a newer build is deployed and the browser finds and installs it
    **Then** the page does not reload, the typed text is still there, and no toast, banner, dialog or other message about an update appears
 
-2. **One refresh runs the new build**
+2. **One refresh runs the new build** (R1)
    **Given** a newer build has been found and installed while the page was open on the older one
    **When** the person refreshes the page once
    **Then** the page runs the newer build after that one refresh, without a second refresh or a reload by itself
    **And** the newer build's service worker is the one in charge of the page, so going offline straight after and opening a view not yet opened in that session works on the newer build
    **And** closing the Home Screen web app and opening it again runs the newer build the same way (in a browser test, closing every open page and opening a new one stands for this)
 
-3. **The older build keeps working until the next load**
+3. **The older build keeps working until the next load** (R1)
    **Given** the page is still open on the older build after the newer one has been installed
    **When** the person opens a view they had not yet opened in that session
    **Then** it loads and works as on the older build, with no error screen
 
-4. **Tests cover the condition found and fixed**
+4. **Tests cover the condition found and fixed** (R1)
    **Given** the test suite
    **When** it runs
    **Then** a browser test that installs a newer build's service worker on an open page fails on the defect and passes on the fix, proving the page did not reload (criterion 1) and that one refresh runs the newer build with its service worker in charge (criterion 2), and a test covers each related case the fix touched
 
-5. **Or: no change is needed, with proof**
+5. **Or: no change is needed, with proof** (R1)
    **Given** the reproduction
    **When** it is run on the current code
    **Then** the expected behavior already holds, or the report was mistaken, with the evidence recorded in Notes — this supersedes 1 to 4
 
 ## Boundaries
 
-- Must not change: the native iOS shell's updates (story 1 in this folder), which do not use the service worker.
+- Must not change: the native iOS shell's updates (backlog story 1, `story-native-shell-live-update-prompt.md`), which do not use the service worker.
 - Must not change: the website and the Home Screen web app open and work offline, and moods logged offline still sync in the background through the service worker.
 - Must not change: a page load online fetches the page fresh from the network, falling back to the saved copy only when offline or when the network takes over 3 seconds.
 - Out: keeping a half-typed love note across a refresh the person makes; that refresh still drops it.
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-backlog-fixes/epic-backlog-fixes.md, R1
 - story — _bmad-output/backlog/story-native-shell-live-update-prompt.md, Requirements 10. The website is unchanged
 - ux — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md, Out of scope and follow-ups
 

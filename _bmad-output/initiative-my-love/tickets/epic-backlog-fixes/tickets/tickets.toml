@@ -1,0 +1,54 @@
+# Epic 13, Backlog Fixes: every planned story in build order.
+# The four were open backlog tickets until 2026-11-29 (bug 2, stories 5, 8 and 6) and share no code with each other.
+# Story 2 comes before epic 10, which deletes beside it in send-push/payload.ts; story 3 before story 12.3,
+# which reuses the every-view midnight re-read story 3 adds. Built one at a time in this order,
+# so no story's code changes under another's.
+
+[[entry]]
+id = 1
+type = "bug"
+title = "The website reloads without warning when a new build arrives, losing a half-typed love note"
+description = "An open website or Home Screen web app never reloads or announces an update; the new build runs on the next page load, after one refresh. Its plan is approved, with no code written."
+verify = "A browser test on a production build installs a newer build's service worker on an open page: the page keeps its typed text with no reload or message, and one refresh runs the newer build with its worker in charge, offline included."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Pushes play a sound and show a banner in the app"
+description = "Every push the app still sends plays the default sound and shows its banner, outside the app and on any screen of the iPhone app, except a love note on Love Notes, which plays the sound with no banner."
+verify = "The sender's unit tests show each kind asking for the default sound and the mood, poke and kiss pushes asking for none; on the simulator sim push and sim banner show the banner on every screen but a love note's on Love Notes, and a test of the shell's choice covers banner, sound and badge per kind and screen."
+covers = ["R2"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "The dock's Daily flame shows the streak's state, and a blue flame replaces the snowflake"
+description = "The dock's Daily flame is filled orange once both have answered and filled blue while the streak is frozen, following the server's streak on every view, and a filled blue flame replaces the snowflake on the chip, the Partner card and the week strip."
+verify = "Playwright with two partners: the flame turns orange without a reload when the partner answers on another view, follows the new day at midnight with a faked clock, turns blue on a frozen streak, keeps the saved copy offline, and no snowflake is drawn."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "low"
+references = ["architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-7, AD-11, AD-13)", "design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh"]
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Back from a reply's question keeps the half-written love note and the place in the thread"
+description = "Back from a reply's question box, or leaving Love Notes through the dock and returning, keeps the half-written note and its picture, and Back returns the thread to the tapped reply."
+verify = "Playwright: a half-typed note with a picture survives Back from Daily and from Past questions and a trip through the dock, Back lands on the tapped reply, the kept note sends as one note, and sign-out leaves the composer empty."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "low"
+refine = true

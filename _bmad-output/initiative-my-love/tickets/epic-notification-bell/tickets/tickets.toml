@@ -2,6 +2,7 @@
 # Story 5 (the red bell dot, once backlog story 4) comes first. Story 1 builds the shared history, read state and the website's bell; 2 to 4
 # each add one kind of line to it. Story 4 waits on 2 as well: both react to
 # the partner's answer landing second (one line or two is an open question).
+# Story 3 waits on 13.3 too: it reuses the midnight re-read on every view that 13.3 adds for the dock's flame.
 
 [[entry]]
 id = 5
@@ -49,7 +50,7 @@ title = "A pinned line says today's question is not answered"
 description = "From the person's midnight, a line pinned at the top of New says they have not answered today's question; a tap opens Daily and leaves it, and it goes only once they answer, offline answers included."
 verify = "With a faked clock (clockAnchor), the line appears at the person's midnight with no push, stays through a tap and a refresh, goes on an answer and on a queued offline answer, and returns at the next midnight."
 covers = ["R5"]
-after = [1]
+after = [1, "13.3"]
 hitl = false
 risk = "low"
 references = ["design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", "design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md", "design — _bmad-output/initiative-my-love/ux-settings-page/DESIGN.md"]
