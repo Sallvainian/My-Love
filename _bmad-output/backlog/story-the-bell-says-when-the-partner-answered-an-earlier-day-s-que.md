@@ -82,6 +82,7 @@ A partner can answer a question after the person's day has moved on: their clock
 - Decision: 2026-11-29 (owner) "Update now" keeps its own rule: it leaves the list once the update is applied and never becomes a history line.
 - Decision: 2026-11-29 (owner) the history keeps the last 50 lines.
 - Decision: 2026-11-29 (owner) the list opens with two tabs at the top, New and Old: New holds the unread lines (the pinned Daily line at its top, and "Update now" while it waits), Old the read ones, so New never fills with history. A line moves from New to Old when it is read. The list opens on New.
-- Open question: does the 50-line limit count only the read lines in Old, so an unread line is never dropped before it is read?
-- Open question: does tapping a line on the phone mark it read on the website too, once the website's page is refreshed, as the dots do?
+- Decision: 2026-11-29 (owner) the 50-line limit counts only the read lines in Old, oldest dropped first; an unread line is never dropped before it is read.
+- Decision: 2026-11-29 (owner, on the PO's sketch) the New and Old tabs sit close together and centred at the top of the list, and every line stays on one line, never wrapping; a line too long to fit is cut short.
+- Decision: 2026-11-29 (owner) reading a line on one device marks it read on every device; another device that sits open shows it read once its page is refreshed, as the dots did.
 - Risk: medium because it brings the bell to the website's header and adds a shared notice; a wrong build could miss a late answer or keep a notice that never clears.
