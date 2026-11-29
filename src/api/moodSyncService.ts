@@ -58,8 +58,8 @@ export type SupabaseMoodRecord = SupabaseMood;
  * - `new_mood`: the partner logged a mood.
  * - `dates_changed`: the partner added, edited or deleted an event or an
  *   anniversary; see DATES_CHANGED_EVENT.
- * - `notifications_changed`: the partner sent a love note, so the bell has a
- *   new line; see NOTIFICATIONS_CHANGED_EVENT.
+ * - `notifications_changed`: the partner sent a love note or uploaded a photo,
+ *   so the bell has a new line; see NOTIFICATIONS_CHANGED_EVENT.
  */
 export type PartnerEventHandlers = {
   [E in PartnerEventName]?: (event: Extract<PartnerEvent, { event: E }>) => void;
@@ -1166,7 +1166,7 @@ class MoodSyncService {
   }
 
   /**
-   * Tell the partner's open app that a love note arrived for it
+   * Tell the partner's open app that a love note or a photo arrived for it
    * (NOTIFICATIONS_CHANGED_EVENT), so it re-reads the bell's lines. Best
    * effort: never throws. A failed broadcast only means the partner sees the
    * line on their next start, return online or re-join.

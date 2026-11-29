@@ -47,9 +47,10 @@ export const NEW_MOOD_EVENT = 'new_mood';
 export const DATES_CHANGED_EVENT = 'dates_changed';
 
 /**
- * Sent on `mood-updates:<partnerId>` by a device that just sent a love note
- * (`moodSyncService.announceNotificationsChanged`), so the partner's open app
- * re-reads the bell's lines (the server added one in the note's own insert).
+ * Sent on `mood-updates:<partnerId>` by a device that just sent a love note or
+ * uploaded a photo (`moodSyncService.announceNotificationsChanged`), so the
+ * partner's open app re-reads the bell's lines (the server added one in the
+ * note's or photo's own insert).
  * Like DATES_CHANGED_EVENT, the payload is empty and trusted for nothing: it
  * only prompts a server re-read.
  */

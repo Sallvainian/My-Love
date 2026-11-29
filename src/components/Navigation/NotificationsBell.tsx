@@ -4,10 +4,10 @@
  * The header's bell, in its top-left slot on every surface: the website, the
  * Home Screen web app and the native shell. It is sized and coloured like the
  * Settings gear. A tap opens the Notifications drop-down under it, a history
- * (epic 12) with New and Old tabs, opening on New: New holds "Update now" while
- * the pinned Daily line while today's question is unanswered, "Update now"
- * while a live update is ready (the native shell only, never the website, never
- * Old) and then the unread lines; Old holds the read ones. A line names the partner
+ * (epic 12) with New and Old tabs, opening on New: New holds the pinned Daily
+ * line while today's question is unanswered, then "Update now" while a live
+ * update is ready (the native shell only, never the website, never Old), and
+ * then the unread lines; Old holds the read ones. A line names the partner
  * ("{partner} sent you a love note", "{partner} added a photo", "{name} sent
  * you a partner request", "{partner} added an event: {title}", a date
  * reminder's own text, "{partner} nudged you", "You both answered today's
