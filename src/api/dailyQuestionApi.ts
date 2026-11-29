@@ -101,6 +101,9 @@ export const NUDGE_UNCHECKED_MESSAGE = "We couldn't check if your nudge went thr
  */
 const NUDGE_ALREADY_SENT = 'DQ010';
 
+/** SQLSTATE the by-id and pick RPCs raise for a day the caller's pair does not have. */
+const DAY_NOT_FOUND = 'P0002';
+
 /** SQLSTATE `submit_daily_pick` raises when the pick's date is not the shown day's date. */
 const PICK_DATE_MISMATCH = 'DQ001';
 
@@ -239,14 +242,23 @@ export async function fetchDailyHistory(before?: string): Promise<DailyDaySnapsh
   }
 }
 
-/** The caller's snapshot of one day of their pair (`dayId`). Throws on any failure. */
+/**
+ * The caller's snapshot of one day of their pair (`dayId`). Throws on any failure;
+ * a day the server does not give the caller (`P0002`: deleted, or another pairing's)
+ * is a `not-found` error, so a caller can tell a day that is gone from a failed read.
+ */
 export async function fetchDailyDayById(dayId: string): Promise<DailyDaySnapshot> {
   refuseOffline('The question', 'load');
   try {
     const { data, error } = await supabase
       .rpc('get_daily_day_by_id', { day_id: dayId })
       .abortSignal(requestTimeout());
-    if (error) throw error;
+    if (error) {
+      if (isPostgrestError(error) && error.code === DAY_NOT_FOUND) {
+        throw new AccountDataError('not-found', 'That question is not available any more.', { cause: error });
+      }
+      throw error;
+    }
     const parsed = DailyDaySnapshotSchema.safeParse(data);
     if (!parsed.success) {
       throw new AccountDataError('invalid-response', 'The daily question answer was not understood.', {

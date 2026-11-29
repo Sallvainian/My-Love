@@ -4620,3 +4620,11 @@ location: tests/e2e/notes/love-notes-realtime.spec.ts:49, tests/e2e/partner/part
 severity: low
 reason: The picture-only bug's review moved NOTES_SUBSCRIBED_LOG into tests/support/helpers/request-tracker.ts and UPLOAD_FUNCTION, the PNG fixture and attachPicture into tests/support/helpers/love-notes.ts for its new spec, but the older specs keep their own copies (the DW-313 pattern); each copy can drift from the shared one.
 status: open
+
+### DW-572: A note's question box is budgeted at its two-line height, so a one-line box leaves a little empty space below the note in Love Notes.
+origin: spec-deferred d54102ffc3ed
+location: src/components/love-notes/MessageList.tsx:243
+source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-from-the-reveal-shows-with-its-question-in-plan.md`
+severity: low
+reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
+status: open

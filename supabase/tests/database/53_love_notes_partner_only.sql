@@ -1,5 +1,5 @@
 -- ============================================
--- pgTAP: partner-only love notes (LNP2-DB-001 .. 010)
+-- pgTAP: partner-only love notes (LNP2-DB-001 .. 016)
 --
 -- 20261128130000_love_notes_partner_only_insert.sql accepts a love_notes
 -- INSERT only when the caller is the sender AND the recipient is the caller's
@@ -16,7 +16,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(10);
+select plan(16);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -135,6 +135,92 @@ select is(
     where from_user_id = current_setting('tests.alice')::uuid),
   1,
   'LNP2-DB-010: only the note to the partner was stored'
+);
+
+-- ============================================
+-- A note may name a day, but only its own couple's (20261128140000, AD-14)
+-- ============================================
+insert into public.daily_questions (this_text, that_text) values ('LNP2 tea', 'LNP2 coffee');
+
+insert into public.couple_days (user_a, user_b, day, question_id, cycle, writer)
+select
+  least(current_setting('tests.alice')::uuid, current_setting('tests.bob')::uuid),
+  greatest(current_setting('tests.alice')::uuid, current_setting('tests.bob')::uuid),
+  date '2033-03-01',
+  (select id from public.daily_questions where this_text = 'LNP2 tea'),
+  1,
+  current_setting('tests.alice')::uuid;
+select set_config('tests.own_day', (
+  select id::text from public.couple_days
+  where day = date '2033-03-01'
+    and user_a = least(current_setting('tests.alice')::uuid, current_setting('tests.bob')::uuid)
+), false);
+
+insert into public.couple_days (user_a, user_b, day, question_id, cycle, writer)
+select
+  least(current_setting('tests.dave')::uuid, (select id from public.users where email = 'lnp2-erin@test.local')),
+  greatest(current_setting('tests.dave')::uuid, (select id from public.users where email = 'lnp2-erin@test.local')),
+  date '2033-03-01',
+  (select id from public.daily_questions where this_text = 'LNP2 tea'),
+  1,
+  current_setting('tests.dave')::uuid;
+select set_config('tests.other_day', (
+  select id::text from public.couple_days
+  where day = date '2033-03-01'
+    and user_a in (current_setting('tests.dave')::uuid, (select id from public.users where email = 'lnp2-erin@test.local'))
+), false);
+
+select ok(
+  strpos(
+    (select with_check from pg_policies
+      where schemaname = 'public' and tablename = 'love_notes'
+        and policyname = 'love_notes_sender_to_partner_insert'),
+    'couple_day_in_pair'
+  ) > 0,
+  'LNP2-DB-011: the insert predicate checks a named day through couple_day_in_pair'
+);
+
+select tests.authenticate_as(current_setting('tests.alice')::uuid);
+
+select lives_ok(
+  $$insert into public.love_notes (from_user_id, to_user_id, content, couple_day_id)
+    values (current_setting('tests.alice')::uuid, current_setting('tests.bob')::uuid, 'about our day', current_setting('tests.own_day')::uuid)$$,
+  'LNP2-DB-012: a note naming the couple''s own day is accepted'
+);
+
+select throws_ok(
+  $$insert into public.love_notes (from_user_id, to_user_id, content, couple_day_id)
+    values (current_setting('tests.alice')::uuid, current_setting('tests.bob')::uuid, 'about their day', current_setting('tests.other_day')::uuid)$$,
+  '42501', null,
+  'LNP2-DB-013: a note naming another couple''s day is refused'
+);
+
+select tests.authenticate_as(current_setting('tests.bob')::uuid);
+
+select lives_ok(
+  $$insert into public.love_notes (from_user_id, to_user_id, content, couple_day_id)
+    values (current_setting('tests.bob')::uuid, current_setting('tests.alice')::uuid, 'about our day, from the other side', current_setting('tests.own_day')::uuid)$$,
+  'LNP2-DB-014: the partner with the higher or lower id order is accepted too'
+);
+
+-- The helper is executable by `authenticated`, so it is callable as an RPC: a
+-- third user asking about Alice and Bob's day learns nothing.
+select tests.authenticate_as(current_setting('tests.carol')::uuid);
+
+select is(
+  public.couple_day_in_pair(
+    current_setting('tests.own_day')::uuid,
+    current_setting('tests.alice')::uuid,
+    current_setting('tests.bob')::uuid
+  ),
+  false,
+  'LNP2-DB-016: a user outside the pair gets false from couple_day_in_pair for the pair''s own day'
+);
+
+reset role;
+select has_column(
+  'public', 'love_notes_visible', 'couple_day_id',
+  'LNP2-DB-015: love_notes_visible carries couple_day_id'
 );
 
 select * from finish();

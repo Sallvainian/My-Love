@@ -17,6 +17,8 @@ import {
   NoteRefusedError,
   NoteRefusedOfflineError,
 } from '../../../stores/slices/notesSlice';
+import { useAppStore } from '../../../stores/useAppStore';
+import type { NoteReplyDraft } from '../../../types/models';
 import { MessageInput } from '../MessageInput';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
@@ -62,6 +64,14 @@ vi.stubGlobal('URL', {
 /** The error haptic's buzz-pause-buzz, as MessageInput passes it to `vibrate`. */
 const ERROR_HAPTIC = [100, 50, 100];
 
+const REPLY_DRAFT: NoteReplyDraft = {
+  dayId: 'day-1',
+  day: '2026-11-05',
+  question: { this: 'Coffee', that: 'Tea' },
+  myChoice: 'this',
+  partnerChoice: 'that',
+};
+
 /** The picture a user attaches in every image test. */
 const jpegFile = () => new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
 
@@ -69,6 +79,41 @@ describe('MessageInput', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSendNote.mockResolvedValue(undefined);
+    useAppStore.setState({ noteReplyDraft: null });
+  });
+
+  describe('Reply bar', () => {
+    it('shows no bar without a draft', () => {
+      render(<MessageInput replyPartnerName="Jessie" />);
+
+      expect(screen.queryByTestId('note-reply-bar')).toBeNull();
+    });
+
+    it('shows the bar inside the measured composer, above the input row, naming the partner', () => {
+      useAppStore.setState({ noteReplyDraft: REPLY_DRAFT });
+      render(<MessageInput replyPartnerName="Jessie" />);
+
+      const composer = screen.getByTestId('message-composer');
+      const bar = screen.getByTestId('note-reply-bar');
+      expect(composer).toContainElement(bar);
+      expect(
+        bar.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(screen.getByTestId('note-reply-bar-question')).toHaveTextContent('Coffee or Tea?');
+      expect(screen.getByTestId('note-reply-bar-mine')).toHaveTextContent('You: Coffee');
+      expect(screen.getByTestId('note-reply-bar-partner')).toHaveTextContent('Jessie: Tea');
+    });
+
+    it('the X stops replying', async () => {
+      const user = userEvent.setup();
+      useAppStore.setState({ noteReplyDraft: REPLY_DRAFT });
+      render(<MessageInput replyPartnerName="Jessie" />);
+
+      await user.click(screen.getByTestId('note-reply-stop'));
+
+      expect(useAppStore.getState().noteReplyDraft).toBeNull();
+      expect(screen.queryByTestId('note-reply-bar')).toBeNull();
+    });
   });
 
   describe('Text Input', () => {

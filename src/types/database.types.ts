@@ -588,6 +588,7 @@ export type Database = {
       love_notes: {
         Row: {
           content: string
+          couple_day_id: string | null
           created_at: string
           from_user_id: string
           id: string
@@ -599,6 +600,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           content: string
+          couple_day_id?: string | null
           created_at?: string
           from_user_id: string
           id?: string
@@ -609,6 +611,7 @@ export type Database = {
         }
         Update: {
           content?: string
+          couple_day_id?: string | null
           created_at?: string
           from_user_id?: string
           id?: string
@@ -617,7 +620,15 @@ export type Database = {
           to_user_id?: string
           written_at?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "love_notes_couple_day_id_fkey"
+            columns: ["couple_day_id"]
+            isOneToOne: false
+            referencedRelation: "couple_days"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       love_notes_read_markers: {
         Row: {
@@ -1104,6 +1115,7 @@ export type Database = {
       love_notes_visible: {
         Row: {
           content: string
+          couple_day_id: string | null
           created_at: string
           from_user_id: string
           id: string
@@ -1115,6 +1127,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           content?: string | null
+          couple_day_id?: string | null
           created_at?: string | null
           from_user_id?: string | null
           id?: string | null
@@ -1125,6 +1138,7 @@ export type Database = {
         }
         Update: {
           content?: string | null
+          couple_day_id?: string | null
           created_at?: string | null
           from_user_id?: string | null
           id?: string | null
@@ -1133,7 +1147,15 @@ export type Database = {
           to_user_id?: string | null
           written_at?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "love_notes_couple_day_id_fkey"
+            columns: ["couple_day_id"]
+            isOneToOne: false
+            referencedRelation: "couple_days"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Functions: {
@@ -1166,6 +1188,14 @@ export type Database = {
           allowed: boolean
           remaining: number
         }[]
+      }
+      couple_day_in_pair: {
+        Args: {
+          couple_day_id: string
+          from_user_id: string
+          to_user_id: string
+        }
+        Returns: boolean
       }
       couple_streak: {
         Args: { at: string; user_a: string; user_b: string; viewer: string }

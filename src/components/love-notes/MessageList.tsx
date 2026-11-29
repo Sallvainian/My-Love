@@ -38,6 +38,8 @@ interface MessageRowCustomProps {
   currentUserId: string;
   userName: string;
   partnerName: string;
+  /** The partner's name on a question box's pick chips (see `MessageListProps`). */
+  replyPartnerName: string;
   onRetry?: (tempId: string) => void;
   onRequestRemove?: (note: LoveNote) => void;
   /** Row keys of the notes whose bubbles play their entrance when they mount */
@@ -62,6 +64,7 @@ function MessageRow({
   currentUserId,
   userName,
   partnerName,
+  replyPartnerName,
   onRetry,
   onRequestRemove,
   enteringKeys,
@@ -105,6 +108,7 @@ function MessageRow({
         message={note}
         isOwnMessage={isOwnMessage}
         senderName={senderName}
+        partnerName={replyPartnerName}
         onRetry={onRetry}
         onRequestRemove={onRequestRemove}
         animateEntrance={enteringKeys.has(rowKeyOf(note))}
@@ -120,6 +124,12 @@ export interface MessageListProps {
   currentUserId: string;
   /** Partner's display name */
   partnerName: string;
+  /**
+   * The partner's name on a question box's pick chips; `partnerName` when absent.
+   * Differs when the thread shows the generic fallback offline but the store
+   * still knows the partner's name.
+   */
+  replyPartnerName?: string;
   /** Current user's display name */
   userName: string;
   /** Whether notes are currently loading */
@@ -218,10 +228,19 @@ function compareNotes(
   return { olderAdded, arrived };
 }
 
+/** Whether a note already in the thread has just had its question box filled in. */
+function gainedReplyBox(before: LoveNote[], notes: LoveNote[]): boolean {
+  const hadBox = new Map(before.map((note) => [note.id, Boolean(note.replyDay)]));
+  return notes.some((note) => note.replyDay && hadBox.get(note.id) === false);
+}
+
 const NO_KEYS: ReadonlySet<string> = new Set();
 
 /** Rows beyond the visible range within which the loader asks for more */
 const LOAD_THRESHOLD = 10;
+
+/** NoteReplyBox at its two-line maximum: 24 padding + 16 date + 4 + 40 question + 4 + 28 chips = 116, plus 6 under it, rounded up. */
+const REPLY_BOX_HEIGHT = 128;
 
 /**
  * Calculate row height based on message content length and image presence
@@ -253,7 +272,11 @@ function calculateRowHeight(note: LoveNote | null, index: number): number {
     }
   }
 
-  return baseHeight + imageHeight + textHeight;
+  // The question box of a reply (NoteReplyBox): date, question and the pick
+  // chips, plus the gap under it. The question is clamped to two lines, which
+  // it can need at any length on a narrow row, so every box is budgeted at that.
+  const replyHeight = note.replyDay ? REPLY_BOX_HEIGHT : 0;
+  return baseHeight + imageHeight + textHeight + replyHeight;
 }
 
 /**
@@ -266,6 +289,7 @@ export function MessageList({
   notes,
   currentUserId,
   partnerName,
+  replyPartnerName,
   userName,
   isLoading,
   onLoadMore,
@@ -461,7 +485,12 @@ export function MessageList({
     const { olderAdded, arrived } = compareNotes(before, notes);
     const newMessage = arrived.length > 0;
 
-    if (!newMessage && olderAdded === 0) return;
+    if (!newMessage && olderAdded === 0) {
+      // A note's question box is read after the note shows, and its row grows
+      // by the box: a reader at the end stays there rather than lose the note
+      if (isAtBottom && gainedReplyBox(before, notes)) scrollToBottomOnNextRender.current = true;
+      return;
+    }
 
     if (isAtBottom) {
       // Automatic scroll to new message if user was at bottom
@@ -562,6 +591,7 @@ export function MessageList({
     currentUserId,
     userName,
     partnerName,
+    replyPartnerName: replyPartnerName ?? partnerName,
     onRetry,
     onRequestRemove,
     enteringKeys: entrance.keys,

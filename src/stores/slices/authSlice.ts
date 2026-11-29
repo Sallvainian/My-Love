@@ -185,6 +185,9 @@ export function signedOutState() {
     notesHasMore: true,
     sentMessageTimestamps: [],
     notesPendingRemoval: [],
+    // A reply being written names a day of this couple (the question and both
+    // picks), so it must not outlive the account that started it.
+    noteReplyDraft: null,
 
     // messagesSlice — a custom message is one account's private writing, and
     // the AdminPanel lists `customMessages` directly. `customMessagesLoaded` is

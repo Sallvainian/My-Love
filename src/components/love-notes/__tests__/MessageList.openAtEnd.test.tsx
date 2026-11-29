@@ -44,6 +44,9 @@ function scroller(scrollHeight: number, scrollTop: number, clientHeight: number)
 const view = vi.hoisted(() => ({
   defaultScrollOffset: undefined as number | undefined,
   onResize: undefined as ((size: Size, prevSize: Size) => void) | undefined,
+  onRowsRendered: undefined as
+    | ((visible: { startIndex: number; stopIndex: number }, all: { startIndex: number; stopIndex: number }) => void)
+    | undefined,
   element: scroller(0, 0, 0),
   scrollToRow: vi.fn(),
 }));
@@ -61,13 +64,16 @@ vi.mock('react-window', () => ({
     children,
     defaultScrollOffset,
     onResize,
+    onRowsRendered,
   }: {
     children?: ReactNode;
     defaultScrollOffset?: number;
     onResize?: (size: Size, prevSize: Size) => void;
+    onRowsRendered?: typeof view.onRowsRendered;
   }) => {
     view.defaultScrollOffset = defaultScrollOffset;
     view.onResize = onResize;
+    view.onRowsRendered = onRowsRendered;
     return <>{children}</>;
   },
 }));
@@ -105,6 +111,7 @@ function resize(from: number, to: number) {
 beforeEach(() => {
   view.defaultScrollOffset = undefined;
   view.onResize = undefined;
+  view.onRowsRendered = undefined;
   view.element = scroller(0, 0, 0);
   view.scrollToRow.mockReset();
 });
@@ -176,5 +183,40 @@ describe('MessageList opening at the newest note', () => {
     expect(screen.getByTestId('thread-height').style.height).toBe(
       `${120 + 176 + 380 + 50 * 124}px`
     );
+  });
+
+  describe('a question box read after its note shows', () => {
+    const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false, hasMore: true };
+    const reply: LoveNote = { ...notes[49], id: 'reply', couple_day_id: 'day-1' };
+    const replyDay = {
+      day: '2026-11-05',
+      question: { this: 'Beach day', that: 'Mountain day' },
+      myChoice: 'this',
+      partnerChoice: 'that',
+    } as const;
+
+    it('keeps a reader at the end there when the box grows the newest note', async () => {
+      const { rerender } = render(<MessageList {...props} notes={[...notes, reply]} />);
+      await act(async () => {});
+      view.scrollToRow.mockClear();
+
+      rerender(<MessageList {...props} notes={[...notes, { ...reply, replyDay }]} />);
+      await act(async () => {});
+
+      // The older-page row, then 51 notes: the reply is row 51
+      expect(view.scrollToRow).toHaveBeenCalledWith({ align: 'end', index: 51 });
+    });
+
+    it('leaves a reader who has scrolled up where they are', async () => {
+      const { rerender } = render(<MessageList {...props} notes={[...notes, reply]} />);
+      await act(async () => {});
+      act(() => view.onRowsRendered?.({ startIndex: 10, stopIndex: 20 }, { startIndex: 8, stopIndex: 22 }));
+      view.scrollToRow.mockClear();
+
+      rerender(<MessageList {...props} notes={[...notes, { ...reply, replyDay }]} />);
+      await act(async () => {});
+
+      expect(view.scrollToRow).not.toHaveBeenCalled();
+    });
   });
 });

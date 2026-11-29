@@ -121,6 +121,7 @@ import { useDailyPickListener } from '../../hooks/useDailyPickListener';
 import { AccountDataError } from '../../services/accountDataError';
 import { nudgeState } from '../../services/dailyNudges';
 import { parseEventDate } from '../../services/eventsService';
+import { noteReplyDraftFromSnapshot } from '../../services/noteReply';
 import type { QueuedDailyPick } from '../../stores/slices/dailyDaySlice';
 import { useAppStore } from '../../stores/useAppStore';
 import { formatDateISO } from '../../utils/dateUtils';
@@ -343,6 +344,8 @@ function DayCard({
   onPickSent: (dayId: string, stored: DailyDayAnswer) => void;
 }) {
   const submitDailyPick = useAppStore((state) => state.submitDailyPick);
+  const startNoteReply = useAppStore((state) => state.startNoteReply);
+  const navigateNotes = useAppStore((state) => state.navigateNotes);
   // Read so a connection change re-renders the queued line below.
   const connected = useAppStore((state) => state.syncStatus.isOnline);
   const [selected, setSelected] = useState<DailyChoice | null>(null);
@@ -371,6 +374,15 @@ function DayCard({
       setSending(false);
     }
   }, [selected, submitDailyPick, onSendStart, onDayChanged, onPickSent, snapshot.day_id]);
+
+  // The reveal's one action: the draft is built from this very snapshot, so the
+  // bar shows what the card shows, offline included.
+  const reply = useCallback(() => {
+    const draft = noteReplyDraftFromSnapshot(snapshot);
+    if (!draft) return;
+    startNoteReply(draft);
+    navigateNotes();
+  }, [snapshot, startNoteReply, navigateNotes]);
 
   const mine = snapshot.my_choice ? question[snapshot.my_choice] : null;
   const theirs = snapshot.partner_choice ? question[snapshot.partner_choice] : null;
@@ -471,6 +483,16 @@ function DayCard({
           <p className="text-[15px] font-semibold text-accent" data-testid="daily-reveal-mark">
             {snapshot.same ? 'Same picks' : 'Different picks'}
           </p>
+          <div className="flex">
+            <button
+              type="button"
+              className={PRIMARY_BUTTON}
+              onClick={reply}
+              data-testid="daily-reply"
+            >
+              Reply in Love Notes
+            </button>
+          </div>
         </div>
       )}
 

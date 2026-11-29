@@ -32,6 +32,8 @@ interface Row {
   idempotency_key: string;
   created_at: string;
   written_at?: string | null;
+  /** The daily-question day a reply names (AD-14). */
+  couple_day_id?: string | null;
 }
 
 type Outcome =

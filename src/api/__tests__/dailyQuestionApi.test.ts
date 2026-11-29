@@ -327,6 +327,24 @@ describe('fetchDailyDayById', () => {
     await expect(fetchDailyDayById(DAY_ID)).rejects.toBeInstanceOf(AccountDataError);
   });
 
+  it('maps a P0002 refusal to a not-found error', async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { message: 'Day not found', code: 'P0002', details: '', hint: '' },
+    });
+
+    await expect(fetchDailyDayById(DAY_ID)).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('keeps any other RPC error a transport failure', async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { message: 'boom', code: '57014', details: '', hint: '' },
+    });
+
+    await expect(fetchDailyDayById(DAY_ID)).rejects.toMatchObject({ code: 'transport' });
+  });
+
   it.each([
     ['null', null],
     ['an ok answer wrapper', { status: 'ok', snapshot: dailySnapshot() }],
