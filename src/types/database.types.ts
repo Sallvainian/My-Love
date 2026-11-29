@@ -1218,10 +1218,6 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
-      add_date_reminder_notifications: {
-        Args: { p_items: Json }
-        Returns: number
-      }
       assign_couple_day: {
         Args: { day: string; user_a: string; user_b: string }
         Returns: {
@@ -1330,6 +1326,13 @@ export type Database = {
         Args: { p_kind: string; p_seen_at?: string }
         Returns: number
       }
+      plan_date_reminder_lines: {
+        Args: { p_dates: Json; p_day: string; p_zone: string }
+        Returns: {
+          due_at: string
+          line_text: string
+        }[]
+      }
       record_daily_nudge: {
         Args: { at: string; day_id: string; source: string; viewer: string }
         Returns: Json
@@ -1416,6 +1419,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      write_date_reminder_lines: { Args: { at: string }; Returns: number }
     }
     Enums: {
       [_ in never]: never

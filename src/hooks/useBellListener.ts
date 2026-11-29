@@ -23,10 +23,11 @@
  *
  * Three more lines have no sender who may poke this account's topic (the
  * partner-only broadcast rule): a request from someone who is not yet a
- * partner, a held nudge's release (the server's cron) and a reminder another
- * device wrote. A push that arrives while the app is in front re-reads (the
- * shell reports it), and a `BELL_REREAD_INTERVAL_MS` timer re-reads while the
- * page is visible and the account is signed in, linked or not.
+ * partner, a held nudge's release (the server's cron) and a date reminder (the
+ * server's date-reminder-lines job). A push that arrives while the app is in
+ * front re-reads (the shell reports it), and a `BELL_REREAD_INTERVAL_MS` timer
+ * re-reads while the page is visible and the account is signed in, linked or
+ * not.
  */
 
 import { useEffect } from 'react';

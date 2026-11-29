@@ -2,8 +2,8 @@
  * The bell's RPC layer (src/services/notificationHistoryService.ts, stories
  * 12.1 and 12.2): how `get_notification_lines` rows become `BellLine`s (an
  * unknown kind or a row with no key or partner dropped, a blank name or detail
- * read as none), and what `mark_notifications_read`,
- * `mark_notification_item_read` and `add_date_reminder_notifications` are sent.
+ * read as none), and what `mark_notifications_read` and
+ * `mark_notification_item_read` are sent.
  * The Supabase client is mocked.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,6 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 }));
 
 import {
-  addDateReminderNotifications,
   fetchNotificationLines,
   isDateKind,
   isNotificationKind,
@@ -187,32 +186,6 @@ describe('markNotificationItemRead', () => {
     rpc.mockResolvedValue({ data: null, error: failure });
 
     await expect(markNotificationItemRead('item-1')).rejects.toBe(failure);
-  });
-});
-
-describe('addDateReminderNotifications', () => {
-  it('sends each reminder as text and due_at, and answers how many rows it added', async () => {
-    rpc.mockResolvedValue({ data: 2, error: null });
-
-    await expect(
-      addDateReminderNotifications([
-        { text: 'Tomorrow: Paris trip', dueAt: '2026-11-29T14:00:00.000Z' },
-        { text: 'In a week: Our anniversary', dueAt: '2026-11-29T14:00:00.000Z' },
-      ])
-    ).resolves.toBe(2);
-    expect(rpc).toHaveBeenCalledWith('add_date_reminder_notifications', {
-      p_items: [
-        { text: 'Tomorrow: Paris trip', due_at: '2026-11-29T14:00:00.000Z' },
-        { text: 'In a week: Our anniversary', due_at: '2026-11-29T14:00:00.000Z' },
-      ],
-    });
-  });
-
-  it('throws the error of a failed call', async () => {
-    const failure = { message: 'boom', code: 'XX000' };
-    rpc.mockResolvedValue({ data: null, error: failure });
-
-    await expect(addDateReminderNotifications([])).rejects.toBe(failure);
   });
 });
 

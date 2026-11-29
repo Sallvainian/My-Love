@@ -9,9 +9,10 @@
  * lines are kept. A line is never computed on the device.
  *
  * `fetchNotificationLines` THROWS on a failed read, so the caller keeps what it
- * shows. `markNotificationsRead`, `markNotificationItemRead` and
- * `addDateReminderNotifications` THROW too; their caller decides what a failure
- * means (the slice keeps a visit or a tap and sends it again).
+ * shows. `markNotificationsRead` and `markNotificationItemRead` THROW too; their
+ * caller decides what a failure means (the slice keeps a visit or a tap and
+ * sends it again). The date-reminder items are written by the server's
+ * date-reminder-lines job (`write_date_reminder_lines`), never by a device.
  *
  * @module services/notificationHistoryService
  */
@@ -123,26 +124,6 @@ export async function markNotificationsRead(
 export async function markNotificationItemRead(itemId: string): Promise<number> {
   const { data, error } = await supabase.rpc('mark_notification_item_read', {
     p_item_id: itemId,
-  });
-  if (error) throw error;
-  return data ?? 0;
-}
-
-/** One date reminder that fell due: its text and the moment it fired. */
-export interface DateReminderItem {
-  text: string;
-  /** When it fell due (ISO). */
-  dueAt: string;
-}
-
-/**
- * Store the date reminders that fell due on this device, one history row each
- * (the same text and moment from another device adds nothing). Returns how
- * many rows it inserted. Throws when it fails.
- */
-export async function addDateReminderNotifications(items: DateReminderItem[]): Promise<number> {
-  const { data, error } = await supabase.rpc('add_date_reminder_notifications', {
-    p_items: items.map((item) => ({ text: item.text, due_at: item.dueAt })),
   });
   if (error) throw error;
   return data ?? 0;

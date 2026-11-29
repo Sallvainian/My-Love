@@ -12,9 +12,9 @@
  * - an account with no partner gets a partner request live with no reload (the
  *   30 second re-read; nothing can poke an unlinked account), the Partner visit
  *   reads it, and after the accept the requester gets the acceptance line;
- * - the website with its page clock at the latest local noon and an event
- *   dated the day after it writes "Tomorrow: {label}" and shows it, once however often the
- *   page starts.
+ * - the server's date-reminder-lines job writes "Tomorrow: {label}" for an
+ *   event dated the day after the latest 9:00 in the person's zone, with no page
+ *   open, once however often it runs, and the bell shows that one line.
  *
  * The pool tests use this worker's own pair; nothing here
  * links, unlinks or resets a pool account. The request test makes throwaway
@@ -30,7 +30,7 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { createPhotoInsert } from '../../support/factories/photos';
-import { clockAnchor, isoDateDaysFromNow, resolveOwnPair } from '../../support/helpers/events';
+import { isoDateDaysFromNow, resolveOwnPair } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
@@ -49,6 +49,27 @@ const PNG_BYTES = Buffer.from(
 const bellDot = (page: Page) => page.getByTestId('nav-notifications-dot');
 const bell = (page: Page) => page.getByTestId('nav-notifications');
 const lines = (page: Page) => page.getByTestId('notification-line');
+
+/** The calendar date (`YYYY-MM-DD`) and hour (0-23) of `at` in `zone`. */
+function localDateAndHour(at: Date, zone: string): { date: string; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { date: `${part('year')}-${part('month')}-${part('day')}`, hour: Number(part('hour')) };
+}
+
+/** `YYYY-MM-DD` moved by `days` calendar days. */
+function addDays(isoDate: string, days: number): string {
+  const day = new Date(`${isoDate}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
 
 async function openBell(page: Page) {
   await bell(page).click();
@@ -129,7 +150,7 @@ test.describe('Notification bell: every kind of line', () => {
   async function itemsOf(supabaseAdmin: TypedSupabaseClient, kind: string) {
     const { data, error } = await supabaseAdmin
       .from('notifications')
-      .select('id, read_at, detail')
+      .select('id, read_at, detail, created_at')
       .eq('user_id', userId)
       .eq('kind', kind);
     expect(error).toBeNull();
@@ -303,28 +324,54 @@ test.describe('Notification bell: every kind of line', () => {
     await showNewTab(page);
   });
 
-  test('[P1] 12.2-E2E-004 the website on the anchored clock with an event dated the next day writes "Tomorrow: {label}" once, however often the page starts', async ({
+  test('[P1] 12.2-E2E-004 the server writes "Tomorrow: {label}" for an event dated the day after the latest 9:00, with no device open, and the bell shows it once', async ({
     page,
     supabaseAdmin,
   }) => {
-    // GIVEN: a page clock at the latest local noon (behind real time) and an
-    // event dated the day after it. Its "Tomorrow" reminder fell due at 9:00 on
-    // the anchor's day, before the clock's noon.
-    const anchor = clockAnchor();
+    // GIVEN: the person's zone as the server reads it (UTC with none stored),
+    // the latest 9:00 there at or before now, and an event dated the day after
+    // that 9:00's day, added days before it. Its "Tomorrow" reminder fell due at
+    // that 9:00. No page is open yet.
+    const { data: zoneRow, error: zoneError } = await supabaseAdmin
+      .from('user_time_zones')
+      .select('effective_zone')
+      .eq('user_id', userId)
+      .maybeSingle();
+    expect(zoneError).toBeNull();
+    const zone = zoneRow?.effective_zone ?? 'UTC';
+    const now = new Date();
+    const local = localDateAndHour(now, zone);
+    const dueDay = local.hour >= 9 ? local.date : addDays(local.date, -1);
     const label = `Bell reminder ${randomUUID().slice(0, 8)}`;
+    const added = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000).toISOString();
     const { error } = await supabaseAdmin.from('events').insert({
       user_id: userId,
       label,
-      event_date: isoDateDaysFromNow(1, anchor),
+      event_date: addDays(dueDay, 1),
+      created_at: added,
+      updated_at: added,
     });
     expect(error).toBeNull();
-    await page.clock.install({ time: anchor });
+
+    // WHEN: the server's job runs, twice (the date-reminder-lines job also runs
+    // it every 5 minutes on this stack).
+    for (let run = 0; run < 2; run += 1) {
+      const { error: runError } = await supabaseAdmin.rpc('write_date_reminder_lines', { at: now.toISOString() });
+      expect(runError).toBeNull();
+    }
+
+    // THEN: one row, at 9:00 on the due day in the person's zone.
+    const rows = () =>
+      itemsOf(supabaseAdmin, 'date_reminder').then((items) =>
+        items.filter((item) => item.detail === `Tomorrow: ${label}`)
+      );
+    const written = await rows();
+    expect(written).toHaveLength(1);
+    expect(localDateAndHour(new Date(written[0].created_at), zone)).toEqual({ date: dueDay, hour: 9 });
+
+    // AND: the page shows it, in New, with the reminder's own text.
     await dismissWelcomeSplash(page);
-
-    // WHEN: the page starts.
     await page.goto('/');
-
-    // THEN: the line shows, in New, with the reminder's own text.
     await expect(bellDot(page)).toBeVisible({ timeout: 30_000 });
     await openBell(page);
     await expect(lines(page).filter({ hasText: `Tomorrow: ${label}` })).toHaveCount(1);
@@ -333,12 +380,7 @@ test.describe('Notification bell: every kind of line', () => {
       'true'
     );
 
-    // AND: one row on the server, and a second start of the same page adds none.
-    const rows = () =>
-      itemsOf(supabaseAdmin, 'date_reminder').then((items) =>
-        items.filter((item) => item.detail === `Tomorrow: ${label}`)
-      );
-    expect(await rows()).toHaveLength(1);
+    // AND: a second start of the page writes nothing (no device writes a line).
     await page.reload();
     await expect(bellDot(page)).toBeVisible({ timeout: 30_000 });
     await openBell(page);

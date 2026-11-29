@@ -111,7 +111,7 @@ select is(
       and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
       and has_function_privilege('authenticated', p.oid, 'EXECUTE')
   ),
-  'accept_partner_request, add_date_reminder_notifications, claim_love_note_upload, couple_day_in_pair, decline_partner_request, find_partner_by_email, get_couple_streak, get_daily_day, get_daily_day_by_id, get_daily_history, get_my_partner_id, get_my_pending_partner_requests, get_notification_lines, mark_love_notes_read, mark_notification_item_read, mark_notifications_read, register_push_device, reset_bot_daily_days, send_daily_nudge, submit_daily_pick, submit_written_question, unregister_all_push_devices, unregister_push_device',
+  'accept_partner_request, claim_love_note_upload, couple_day_in_pair, decline_partner_request, find_partner_by_email, get_couple_streak, get_daily_day, get_daily_day_by_id, get_daily_history, get_my_partner_id, get_my_pending_partner_requests, get_notification_lines, mark_love_notes_read, mark_notification_item_read, mark_notifications_read, register_push_device, reset_bot_daily_days, send_daily_nudge, submit_daily_pick, submit_written_question, unregister_all_push_devices, unregister_push_device',
   'FN-GRANT-008: authenticated holds EXECUTE on exactly the app RPCs'
 );
 

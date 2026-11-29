@@ -9,9 +9,10 @@
 -- source row; the push triggers are still there; lines group love_note and
 -- photo and give every other kind one line per item; a visit reads one kind
 -- and leaves the others; an unlinked caller sees and reads only partner-request
--- lines; mark_notification_item_read reads one date item; the reminder RPC's
--- limits, dedupe and unlinked refusal; Old is trimmed by line; a line outlives
--- its source; the grants.
+-- lines; mark_notification_item_read reads one date item, a date reminder's
+-- included (the server's job that writes those is pinned in
+-- 57_date_reminder_lines.sql); Old is trimmed by line; a line outlives its
+-- source; the grants.
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files
 -- run.
@@ -22,7 +23,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(70);
+select plan(60);
 
 create or replace function tests.create_test_user(test_email text, test_name text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -109,12 +110,11 @@ select ok(
 
 select ok(
   has_function_privilege('authenticated', 'public.mark_notification_item_read(uuid)', 'EXECUTE')
-  and has_function_privilege('authenticated', 'public.add_date_reminder_notifications(jsonb)', 'EXECUTE')
   and has_function_privilege('authenticated', 'public.get_notification_lines()', 'EXECUTE')
   and has_function_privilege('authenticated', 'public.mark_notifications_read(text, timestamptz)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.mark_notification_item_read(uuid)', 'EXECUTE')
-  and not has_function_privilege('anon', 'public.add_date_reminder_notifications(jsonb)', 'EXECUTE'),
-  'NOTIF-KIND-004: the two new RPCs are executable by authenticated and not by anon'
+  and to_regprocedure('public.add_date_reminder_notifications(jsonb)') is null,
+  'NOTIF-KIND-004: mark_notification_item_read is executable by authenticated and not by anon, and the device reminder RPC is gone (20261129030000)'
 );
 
 select ok(
@@ -438,9 +438,9 @@ select is(
   'NOTIF-KIND-041: an unlinked caller reads nothing else'
 );
 select is(
-  public.mark_notification_item_read(gen_random_uuid()) + public.add_date_reminder_notifications('[]'::jsonb),
+  public.mark_notification_item_read(gen_random_uuid()),
   0,
-  'NOTIF-KIND-042: an unlinked caller reads no date item and adds no reminder'
+  'NOTIF-KIND-042: an unlinked caller reads no date item'
 );
 select is(
   public.mark_notifications_read('partner_request'),
@@ -465,74 +465,22 @@ select is(
 -- ============================================
 -- Date reminders
 -- ============================================
+-- Written by the server's write_date_reminder_lines (20261129030000, pinned in
+-- 57_date_reminder_lines.sql), which retired the device RPC and its checks
+-- (NOTIF-KIND-046 to 052, 054, 056 and 058). Two items stored as it stores them.
+reset role;
+select tests.clear_jwt();
+insert into public.notifications (user_id, partner_id, kind, detail, created_at)
+select a_id, b_id, 'date_reminder', 'Tomorrow: Paris trip', now() - interval '2 hours' from t_ids
+union all
+select a_id, b_id, 'date_reminder', 'In a week: First kiss', now() - interval '1 hour' from t_ids;
+
 select tests.authenticate_as((select a_id from t_ids));
-
-select is(
-  public.add_date_reminder_notifications(jsonb_build_array(
-    jsonb_build_object('text', 'Tomorrow: Paris trip', 'due_at', (now() - interval '2 hours')),
-    jsonb_build_object('text', 'In a week: First kiss', 'due_at', (now() - interval '1 hour'))
-  )),
-  2,
-  'NOTIF-KIND-046: two due reminders are stored'
-);
-select is(
-  public.add_date_reminder_notifications(jsonb_build_array(
-    jsonb_build_object('text', 'Tomorrow: Paris trip', 'due_at', (select max(n.created_at) from public.notifications n where n.kind = 'date_reminder' and n.detail = 'Tomorrow: Paris trip'))
-  )),
-  0,
-  'NOTIF-KIND-047: the same (text, due time) from another device adds nothing'
-);
-select is(
-  public.add_date_reminder_notifications(jsonb_build_array(
-    jsonb_build_object('text', 'Tomorrow: Paris trip', 'due_at', (now() - interval '2 hours' + interval '1 second'))
-  )),
-  1,
-  'NOTIF-KIND-048: the same text at another due time is another reminder'
-);
-select is(
-  public.add_date_reminder_notifications(jsonb_build_array(
-    jsonb_build_object('text', 'too old', 'due_at', (now() - interval '3 days')),
-    jsonb_build_object('text', 'too early', 'due_at', (now() + interval '10 minutes')),
-    jsonb_build_object('text', '', 'due_at', (now() - interval '1 hour')),
-    jsonb_build_object('text', repeat('x', 201), 'due_at', (now() - interval '1 hour')),
-    jsonb_build_object('text', 'no time'),
-    jsonb_build_object('text', 'bad time', 'due_at', 'tomorrow-ish'),
-    jsonb_build_object('due_at', (now() - interval '1 hour')),
-    to_jsonb('not an object'::text),
-    jsonb_build_object('text', 'just ahead', 'due_at', (now() + interval '4 minutes')),
-    jsonb_build_object('text', repeat('y', 200), 'due_at', (now() - interval '47 hours'))
-  )),
-  2,
-  'NOTIF-KIND-049: items outside the limits are skipped one by one, and the valid ones in the same call are stored'
-);
-select throws_ok(
-  $$select public.add_date_reminder_notifications((select jsonb_agg(jsonb_build_object('text', 'r' || g, 'due_at', now())) from generate_series(1, 65) g))$$,
-  'At most 64 reminders at a time',
-  'NOTIF-KIND-050: more than 64 items are refused'
-);
-select throws_ok(
-  $$select public.add_date_reminder_notifications('{"text": "x"}'::jsonb)$$,
-  'p_items must be an array',
-  'NOTIF-KIND-051: a non-array is refused'
-);
-select is(
-  public.add_date_reminder_notifications(
-    (select jsonb_agg(jsonb_build_object('text', 'ok' || g, 'due_at', now() - interval '30 minutes')) from generate_series(1, 64) g)
-  ),
-  64,
-  'NOTIF-KIND-052: exactly 64 items are accepted'
-);
-
 select is(
   (select l.detail || ' ' || l.partner_name from public.get_notification_lines() l
     where l.kind = 'date_reminder' and l.detail = 'In a week: First kiss'),
   'In a week: First kiss Bravo',
   'NOTIF-KIND-053: a reminder line carries its text and the partner'
-);
-select is(
-  (select n.created_at from public.notifications n where n.detail = 'In a week: First kiss'),
-  now() - interval '1 hour',
-  'NOTIF-KIND-054: a reminder is stored with its due time as created_at'
 );
 select is(
   public.mark_notification_item_read((select n.id from public.notifications n where n.detail = 'In a week: First kiss')),
@@ -543,23 +491,10 @@ select is(
 reset role;
 select tests.clear_jwt();
 select throws_ok(
-  $$select public.add_date_reminder_notifications('[]'::jsonb)$$,
-  'Authentication required',
-  'NOTIF-KIND-056: add_date_reminder_notifications rejects a null auth.uid()'
-);
-select throws_ok(
   $$select public.mark_notification_item_read(gen_random_uuid())$$,
   'Authentication required',
   'NOTIF-KIND-057: mark_notification_item_read rejects a null auth.uid()'
 );
-set local role anon;
-select throws_ok(
-  $$select public.add_date_reminder_notifications('[]'::jsonb)$$,
-  '42501',
-  null,
-  'NOTIF-KIND-058: anon cannot execute add_date_reminder_notifications'
-);
-reset role;
 
 -- ============================================
 -- A fault in the history never stops a source row
