@@ -97,6 +97,6 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 - Code: nothing stores that the person has seen the partner's answer; it needs new per-account server state, readable and writable only by its owner.
 - Decision: 2026-11-29 (owner) decisions 2 and 6, as written in story 4's Notes.
 - Waits on 4 because: story 4 draws the dock's red dot and changes the same dock button and sign-out reset this story extends.
-- Assumption: the partner-answer reason covers only the question of the person's current date. A partner can answer the person's previous date's question when they live in a time zone behind, or when an answer made before midnight waits offline and reaches the server after it; the not-answered dot for the new question is then already on, so no extra dot shows.
+- Decision: 2026-11-29 (owner) the partner-answer reason covers only the question of the person's current date. A partner's answer to an earlier date's question (a clock behind the person's, or an answer that waited offline past midnight) lights no Daily dot; it shows as an entry in the header's bell instead (story 9).
 - Decision: 2026-11-29 (owner) a device left open on another screen keeps its Daily dot until its page is reloaded; it need not clear live.
 - Risk: medium because it adds server state and its access rules; a wrong rule could let another account read or clear it.
