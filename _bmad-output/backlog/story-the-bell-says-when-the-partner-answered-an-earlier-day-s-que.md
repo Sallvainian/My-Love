@@ -67,8 +67,8 @@ A partner can answer a question after the person's day has moved on: their clock
 - Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as a line in the bell, which opens Past questions; the website gets the bell; the text has no exclamation mark.
 - Decision: 2026-11-29 (owner) the bell's list is a notification history. A new notification is a line with a red dot; the bell has a red dot while any line is unread, and opening the list keeps both. Tapping a line opens where the notification came from (a love note opens Love Notes), clears that line's dot and, with nothing else unread, the bell's; the line itself stays.
 - Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), and EXPERIENCE.md ("Update now" leaves the list once the update is applied) — the owner's history model above.
-- Assumption: the entry names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
-- Assumption: one entry per answered question, so two late answers give two entries.
+- Decision: 2026-11-29 (owner) a line names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
+- Decision: 2026-11-29 (owner) one line per answered question, so two late answers give two lines.
 - Decision: 2026-11-29 (owner) everything the person can get a notification for goes in the list; it is the one place to see them all. Today's push kinds: a love note, a photo, a partner request and its acceptance, a date added, the daily reminder, a nudge and both partners having answered, plus the 9:00 date reminders.
 - Decision: 2026-11-29 (owner) the dock carries no dots; the bell is where every notification shows, and the Daily flame (story 8) shows whether the person has answered. Stories 4 and 7's dock dots are gone (7 dropped, 4 kept for the bell dot's red).
 - Decision: 2026-11-29 (owner) the Daily flame stays as story 8 is written (filled orange once both have answered, filled blue while frozen); the dock carries no dot.
@@ -79,7 +79,9 @@ A partner can answer a question after the person's day has moved on: their clock
 - Decision: 2026-11-29 (owner) the same holds for every kind: opening the place a notification points to, by any route, clears that kind's dots (Photos for a photo line, Home for a date added, and so on); the pinned Daily line still goes only when the question is answered.
 - Decision: 2026-11-29 (owner) no separate UX design: whoever plans the story that builds the list designs its look (the unread dot on a line, the pinned Daily line, whether lines show a time, the empty list) to match the rest of the app as closely as it can, starting from ux-live-update-prompt/DESIGN.md and ux-settings-page/DESIGN.md.
 - Unknown: this story covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be split into smaller stories before it is built.
-- Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
-- Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
+- Decision: 2026-11-29 (owner) "Update now" keeps its own rule: it leaves the list once the update is applied and never becomes a history line.
+- Decision: 2026-11-29 (owner) the history keeps the last 50 lines.
+- Decision: 2026-11-29 (owner) the list opens with two tabs at the top, New and Old: New holds the unread lines (the pinned Daily line at its top, and "Update now" while it waits), Old the read ones, so New never fills with history. A line moves from New to Old when it is read. The list opens on New.
+- Open question: does the 50-line limit count only the read lines in Old, so an unread line is never dropped before it is read?
 - Open question: does tapping a line on the phone mark it read on the website too, once the website's page is refreshed, as the dots do?
 - Risk: medium because it brings the bell to the website's header and adds a shared notice; a wrong build could miss a late answer or keep a notice that never clears.
