@@ -78,11 +78,19 @@ covers = ["R10"]
 after = [{ epic = 6, needs = "the reveal card and the stored question a reply points at" }, { epic = 7, needs = "the reveal card's +1 animation, so the two epics do not change the card at once" }, { epic = 8, needs = "its migrations and regenerated database types, and its changes to epic 6's screens, so the two epics do not change them at once" }, { epic = 11, needs = "its migrations and regenerated database types, and its changes to Daily's screens, so the two epics do not change them at once" }]
 
 [[epic]]
+id = 12
+slug = "epic-notification-bell"
+title = "Every Notification in the Bell"
+description = "Every notification shows as a line in the header's bell, on the website and in the iPhone app, unread lines and the bell marked with a red dot, read lines kept as history; a pinned line says while today's question is unanswered."
+covers = []
+
+[[epic]]
 id = 13
 slug = "epic-backlog-fixes"
 title = "Backlog Fixes"
 description = "Four settled backlog tickets ship: an open website never reloads by itself on a new build, every push the app still sends plays the default sound and shows its banner in the app, the dock's Daily flame shows the streak's state with a blue flame in place of the snowflake, and Back from a reply's question keeps the half-written love note."
 covers = ["R9"]
+after = [{ epic = 12, needs = "story 12.3: the midnight re-read on every view that story 13.3's flame reuses" }]
 
 [[epic]]
 id = 10
@@ -91,11 +99,3 @@ title = "Remove Moods and Poke/Kiss/Fart"
 description = "No mood or Poke/Kiss/Fart screen, code path, push kind, Settings switch, server row or device copy remains, while the shared Realtime registry and the partner-linked signal keep working."
 covers = ["R15", "R16", "R19"]
 after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }, { epic = 13, needs = "story 13.2: the default sound it gives every push builder in send-push/payload.ts, beside the mood, poke and kiss builders this epic deletes" }]
-
-[[epic]]
-id = 12
-slug = "epic-notification-bell"
-title = "Every Notification in the Bell"
-description = "Every notification shows as a line in the header's bell, on the website and in the iPhone app, unread lines and the bell marked with a red dot, read lines kept as history; a pinned line says while today's question is unanswered."
-covers = []
-after = [{ epic = 13, needs = "story 13.3: the midnight re-read on every view that story 12.3's pinned line reuses" }]

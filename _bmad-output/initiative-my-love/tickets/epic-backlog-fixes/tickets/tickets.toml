@@ -1,7 +1,7 @@
 # Epic 13, Backlog Fixes: every planned story in build order.
 # The four were open backlog tickets until 2026-11-29 (bug 2, stories 5, 8 and 6) and share no code with each other.
-# Story 2 comes before epic 10, which deletes beside it in send-push/payload.ts; story 3 before story 12.3,
-# which reuses the every-view midnight re-read story 3 adds. Built one at a time in this order,
+# Story 2 comes before epic 10, which deletes beside it in send-push/payload.ts; story 3 waits on story 12.3,
+# whose every-view midnight re-read it reuses. Built one at a time in this order,
 # so no story's code changes under another's.
 
 [[entry]]
@@ -35,7 +35,7 @@ title = "The dock's Daily flame shows the streak's state, and a blue flame repla
 description = "The dock's Daily flame is filled orange once both have answered and filled blue while the streak is frozen, following the server's streak on every view, and a filled blue flame replaces the snowflake on the chip, the Partner card and the week strip."
 verify = "Playwright with two partners: the flame turns orange without a reload when the partner answers on another view, follows the new day at midnight with a faked clock, turns blue on a frozen streak, keeps the saved copy offline, and no snowflake is drawn."
 covers = ["R3"]
-after = []
+after = ["12.3"]
 hitl = false
 risk = "low"
 references = ["architecture — _bmad-output/initiative-my-love/architecture-daily-question/architecture-daily-question.md (AD-7, AD-11, AD-13)", "design — https://claude.ai/artifact/8wnGn8SjpqJwSckSUVBaEh"]

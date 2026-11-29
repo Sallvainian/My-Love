@@ -40,7 +40,7 @@ R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back f
 ## Boundaries
 
 - Out: removing the mood, poke and kiss pushes, which story 2 leaves as they are (epic 10).
-- Out: the bell's lines and dots (epic 12); its pinned Daily line reuses the every-view midnight re-read story 3 adds.
+- Out: the bell's lines and dots (epic 12); story 3 reuses the every-view midnight re-read the bell's pinned Daily line adds.
 - Out: keeping a half-written note across a refresh the person makes, which still drops it.
 
 ## References
@@ -54,7 +54,8 @@ R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back f
 ## Notes
 
 - Decision: 2026-11-29 (owner) the open backlog tickets, bug 2 and stories 5, 6 and 8, go into epics so nothing sits loose in the backlog and the loop can build them; into one epic unless the grouping matters.
-- Decision: 2026-11-29 (PO) one epic. The grouping changes no build order: `after` lines set it, so epic 10 waits on story 2 (both change `send-push/payload.ts`) and story 12.3 on story 3 (both need a midnight re-read on every view) whichever epic the four sit in. More epics would add only a pause per epic boundary, which `gates.mode = "per-epic"` in `.bmad-loop/policy.toml` makes the loop take, and a retrospective each. Declined: one epic per ticket, the method's usual one capability per epic.
-- Decision: 2026-11-29 (PO) build order 1 to 4: bug 2 first, its plan already approved and its service-worker change the riskiest; story 2 next, since epic 10 waits on it; story 3 before epic 12; story 4 last, as nothing waits on it.
+- Decision: 2026-11-29 (PO) one epic. The grouping changes no build order: `after` lines set it, so epic 10 waits on story 2 (both change `send-push/payload.ts`) and story 3 on story 12.3 (both need a midnight re-read on every view) whichever epic the four sit in. More epics would add only a pause per epic boundary, which `gates.mode = "per-epic"` in `.bmad-loop/policy.toml` makes the loop take, and a retrospective each. Declined: one epic per ticket, the method's usual one capability per epic.
+- Decision: 2026-11-29 (PO) build order 1 to 4: bug 2 first, its plan already approved and its service-worker change the riskiest; story 2 next, since epic 10 waits on it; story 3 after story 12.3; story 4 last, as nothing waits on it.
+- Decision: 2026-11-29 (owner) the bell (epic 12) is built before this epic, so story 12.3 builds the every-view midnight re-read and story 3 reuses it; this replaces the same day's order, in which story 3 built it first and held epic 12 behind all four stories.
 - Covers parent R9 because story 3 changes the dock's flame R9 kept plain (initiative Notes, Source conflict and Decision 2026-11-29).
 - Code: story 1 is `src/sw.ts` and `vite.config.ts`; story 2 `supabase/functions/send-push/payload.ts`, `capacitor.config.ts`, the shell's native code and `src/services/pushNotifications.ts`; story 3 the dock (`Navigation/AppNavigation.tsx`), the streak re-reads and `shared/StreakWeek.tsx`; story 4 `love-notes/MessageInput.tsx` and the store.

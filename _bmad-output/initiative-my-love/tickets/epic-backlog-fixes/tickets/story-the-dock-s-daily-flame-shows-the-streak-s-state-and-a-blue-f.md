@@ -4,7 +4,7 @@ type: story
 title: "The dock's Daily flame shows the streak's state, and a blue flame replaces the snowflake"
 parent: epic-backlog-fixes
 covers: ["R3"]
-after: []
+after: ["12.3"]
 refined: true
 hitl: false
 risk: low
@@ -85,5 +85,5 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 - Decision: 2026-11-29 (owner) a couple with 0 days held and a missed date (the server answers blue) gets the blue flame; plain is for 0 days held with nothing missed.
 - Decision: 2026-11-29 (owner) the week strip's missed dates use the blue flame too, wherever the strip shows.
 - Decision: 2026-11-29 (owner) the chip's and card's blue flame is filled, as the dock's is.
-- Waited on by story 12.3 (the bell's pinned Daily line): it reuses the re-read at the person's midnight on every view that this story adds, so the re-read must not stay inside the dock's own code.
+- Waits on 12.3 because: story 12.3 (the bell's pinned Daily line) adds a re-read at the person's midnight on every view; the flame reuses it rather than adding a second one.
 - Risk: low because a wrong build shows a wrong colour; the streak itself is the server's and is not changed.
