@@ -37,6 +37,12 @@ Story 1 builds the list with love notes; this story adds every other kind the pe
    **Given** unread lines of a kind
    **When** the person opens that kind's place from the dock or a push without touching the bell
    **Then** that kind's lines move to Old, read; lines of other kinds stay unread
+   **And** date lines (a date added, a date reminder) are the exception: only a tap reads them, never opening Home
+
+5. **A line too wide for the screen wraps** (R1)
+   **Given** an event or anniversary with a title too long for one line at the screen's width
+   **When** the list opens
+   **Then** that line wraps onto a second line, and no line is cut short
 
 3. **Date reminders on every device** (R2)
    **Given** a date reminder falls due
@@ -66,8 +72,9 @@ Story 1 builds the list with love notes; this story adds every other kind the pe
 ## Notes
 
 - Code: the push wording the lines follow is in `supabase/functions/send-push/payload.ts`; the date reminders are scheduled on the device by `src/services/dateReminders.ts`, so the server has no row for one today.
-- Assumption: a line shows whatever the person's push switch for its kind says, since the switches turn pushes off and the website has no pushes at all.
-- Open question: a partner's late answer also sends the both-answered push (push-copy.md: "on the day or after it"). Does it add one line, story 4's, or two, story 4's and "You both answered today's question", whose "today's" is wrong for an earlier day? Story 4 waits on this story to settle it.
-- Open question: the app starts on Home, so if opening Home read the date lines (a date added, a date reminder), they would be read before anyone saw them. Does Home count as a visit for them, or does only a tap read them?
-- Open question: an event line with a long title ("{partner} added an event: {title}") can be wider than a phone screen. What then?
+- Decision: 2026-11-29 (owner) a line shows whatever the person's push switch for its kind says: pushes and lines are separate.
+- Decision: 2026-11-29 (owner) a partner's late answer adds two lines, as they are two notifications: story 4's line and the both-answered line.
+- Open question: the both-answered line for a late answer reads "You both answered today's question", as the push does, though for the person the question was the previous day's (the partner answered after the person's midnight). Keep "today's", or name the weekday ("You both answered Monday's question") in that case?
+- Decision: 2026-11-29 (owner) only a tap reads a date line (a date added, a date reminder); opening Home never does, since the app starts there.
+- Decision: 2026-11-29 (owner) a line wider than the screen, such as an event with a long title, wraps onto a second line; every other line stays on one.
 - Risk: low because a wrong build misses or misplaces one kind of line; the pushes do not change.

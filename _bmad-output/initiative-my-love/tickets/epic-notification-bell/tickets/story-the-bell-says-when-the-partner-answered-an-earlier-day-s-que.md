@@ -43,7 +43,7 @@ A partner can answer a question after the person's day has moved on: their clock
 ## Boundaries
 
 - Must not change: Past questions lists only days both partners answered (epic-streak-and-partner-page R7).
-- Must not change: the both-answered push for that day; whether it also adds a line is story 2's open question.
+- Must not change: the both-answered push for that day, which adds its own line too (story 2, Decision 2026-11-29).
 
 ## References
 

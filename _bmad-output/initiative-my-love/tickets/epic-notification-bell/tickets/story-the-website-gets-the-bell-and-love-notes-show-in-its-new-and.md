@@ -33,7 +33,7 @@ The first story builds what the other three add to: the bell on the website, the
 3. **Every line stays whole** (R1)
    **Given** a line longer than the list's width so far
    **When** the list opens
-   **Then** the list widens so every line shows on one line, neither wrapped nor cut, within the screen
+   **Then** the list widens so every line shows on one line, never cut, up to the screen's width; only a line wider than that wraps
 
 4. **Opening the list reads nothing** (R3)
    **Given** an unread line
