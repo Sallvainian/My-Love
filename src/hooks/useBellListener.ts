@@ -17,14 +17,12 @@
  * was down, and the first join covers a note sent between the start's read and
  * the join, or while a partner linked during the session was being joined.
  * A phone suspends the socket in the background without a re-join, so every
- * return of the app to the front also re-reads (at most once per
- * `FOREGROUND_REREAD_GAP_MS`, whenever signed in).
+ * return of the app to the front also re-reads, whenever signed in.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { listenToPartnerEvents } from '../api/listenToPartnerEvents';
 import { useAppStore } from '../stores/useAppStore';
-import { FOREGROUND_REREAD_GAP_MS } from './useDatesChangedListener';
 
 export function useBellListener(): void {
   const userId = useAppStore((state) => state.userId);
@@ -37,16 +35,12 @@ export function useBellListener(): void {
   // An account switch re-subscribes: the topic is the signed-in user's.
   const session = userId ? `${userId}:${authSessionVersion}` : null;
   const signedIn = userId !== null;
-  const lastForegroundReread = useRef(0);
 
   // Back to the front: a poke missed while the app was away shows now.
   useEffect(() => {
     if (!signedIn) return;
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (now - lastForegroundReread.current < FOREGROUND_REREAD_GAP_MS) return;
-      lastForegroundReread.current = now;
       void loadBellLines();
     };
     document.addEventListener('visibilitychange', onVisibility);

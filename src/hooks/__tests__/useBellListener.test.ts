@@ -28,7 +28,6 @@ vi.mock('../../stores/useAppStore', () => {
 
 import { moodSyncService } from '../../api/moodSyncService';
 import { RETRY_CONFIG } from '../../api/realtimeRetry';
-import { FOREGROUND_REREAD_GAP_MS } from '../useDatesChangedListener';
 import { useBellListener } from '../useBellListener';
 
 const subscribe = vi.mocked(moodSyncService.subscribePartnerEvents);
@@ -166,7 +165,7 @@ describe('useBellListener: what the poke cannot reach', () => {
     document.dispatchEvent(new Event('visibilitychange'));
   };
 
-  it('re-reads when the app comes back to the front, at most every 30 seconds', async () => {
+  it('re-reads every time the app comes back to the front, however soon', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(10_000_000);
     const hook = renderHook(() => useBellListener());
     await act(async () => {});
@@ -174,13 +173,13 @@ describe('useBellListener: what the poke cannot reach', () => {
     act(() => comeBack());
     expect(state.loadBellLines).toHaveBeenCalledTimes(1);
 
-    now.mockReturnValue(10_000_000 + 10_000);
-    act(() => comeBack());
-    expect(state.loadBellLines).toHaveBeenCalledTimes(1);
-
-    now.mockReturnValue(10_000_000 + FOREGROUND_REREAD_GAP_MS + 1_000);
+    now.mockReturnValue(10_000_000 + 1_000);
     act(() => comeBack());
     expect(state.loadBellLines).toHaveBeenCalledTimes(2);
+
+    now.mockReturnValue(10_000_000 + 2_000);
+    act(() => comeBack());
+    expect(state.loadBellLines).toHaveBeenCalledTimes(3);
 
     hook.unmount();
     now.mockRestore();
