@@ -14,7 +14,7 @@ risk: low
 
 ## Description
 
-The dock's Daily button shows the couple's streak at a glance: a filled orange flame once both have answered today, a filled blue flame while the streak is frozen, and the flame as it is today otherwise. The Daily page's streak chip and the Partner page's streak card show a blue flame where they now show a snowflake. Every colour comes from the server's streak answer (`get_couple_streak`); nothing is counted on the device.
+The dock's Daily button shows the couple's streak at a glance: a filled orange flame once both have answered today, a filled blue flame while the streak is frozen, and the flame as it is today otherwise. The Daily page's streak chip, the Partner page's streak card and the week strip's missed dates show a filled blue flame where they now show a snowflake. Every colour comes from the server's streak answer (`get_couple_streak`); nothing is counted on the device.
 
 ## Requirements
 
@@ -25,13 +25,13 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
    **And** it does so while Daily is the selected view too
 
 2. **Blue while the streak is frozen** (owner 2026-11-29, decision 4)
-   **Given** the server's streak says the streak is frozen (blue), which it does once both partners' dates have passed a day without both picks
+   **Given** the server's streak says the streak is frozen (blue), which it does once both partners' dates have passed a day without both picks, even when the couple has 0 days held
    **When** any view is on screen, Daily selected included
    **Then** the Daily button shows a filled flame in the streak's blue
    **And** it stays blue until both answer a question again, when it turns orange
 
 3. **As today otherwise, and with no streak or no partner** (owner 2026-11-29, decisions 4 and 6)
-   **Given** today is not done and the streak is not frozen, or the couple's streak is 0 days held, or no partner is linked
+   **Given** today is not done and the streak is not frozen (0 days held with no missed date included), or no partner is linked
    **When** any view is on screen
    **Then** the Daily button's flame is drawn as it is today, unselected and selected
 
@@ -53,12 +53,17 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 7. **A blue flame replaces the snowflake** (owner 2026-11-29, decision 5)
    **Given** the server's streak says the streak is frozen (blue)
    **When** the Daily page's streak chip or the Partner page's streak card is on screen
-   **Then** each shows a flame where it showed a snowflake, in its existing blue colours
+   **Then** each shows a filled flame where it showed a snowflake, in its existing blue colours
+
+8. **The week strip's missed dates show the blue flame** (owner 2026-11-29)
+   **Given** the week strip holds a missed date
+   **When** it is on screen, on Daily, on the Partner card or on the +1 screen
+   **Then** that date shows a filled flame on its blue circle where it showed a snowflake
 
 ## Boundaries
 
 - Must not change: the flaming heart still appears only on the milestone screen (epic-streak-and-partner-page R5).
-- Must not change: the cold banner on Daily, the +1 screen, and the chip's and card's grey and orange looks.
+- Must not change: the cold banner on Daily, the +1 screen apart from its week strip's missed dates, and the chip's and card's grey and orange looks.
 - Must not change: the dock adds no number and no second icon to Daily; Daily's red dot (story 7) sits with the flame in any state.
 - Out: Daily's dot (story 7) and Love Notes' dot (story 4).
 
@@ -76,7 +81,7 @@ The dock's Daily button shows the couple's streak at a glance: a filled orange f
 - Decision: 2026-11-29 (owner) settles the conflict above: the dock's flame takes the streak's state, and the chip and card show a blue flame. The epic is done and stays as written.
 - Decision: 2026-11-29 (owner) decisions 4, 5 and 6, as written in story 4's Notes.
 - Waits on 7 because: story 7 makes the dock learn of a partner's answer and of a new day outside Daily, which the flame needs to change without a reload.
-- Open question: the server answers blue for a couple who has never finished a day but has missed one (0 days held, a missed date). Decision 4 says blue while frozen (requirement 2) and plain with no streak at all (requirement 3); which does the dock show then, and the chip and card?
-- Assumption: the week strip's snowflake on each missed date stays; only the chip's and the card's icon change.
-- Assumption: the chip's and card's blue flame is drawn as their orange flame is, in the blue state's colours; only the dock's flames are filled.
+- Decision: 2026-11-29 (owner) a couple with 0 days held and a missed date (the server answers blue) gets the blue flame; plain is for 0 days held with nothing missed.
+- Decision: 2026-11-29 (owner) the week strip's missed dates use the blue flame too, wherever the strip shows.
+- Decision: 2026-11-29 (owner) the chip's and card's blue flame is filled, as the dock's is.
 - Risk: low because a wrong build shows a wrong colour; the streak itself is the server's and is not changed.

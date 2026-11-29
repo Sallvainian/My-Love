@@ -89,7 +89,7 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 - epic — _bmad-output/initiative-my-love/tickets/epic-daily-question/epic-daily-question.md, R6 (Daily's place in the dock)
 - epic — _bmad-output/initiative-my-love/tickets/epic-streak-and-partner-page/epic-streak-and-partner-page.md, R4 and R5 (the +1 and the milestone screen)
 - design — _bmad-output/initiative-my-love/ux-settings-page/EXPERIENCE.md, Touch Floor
-- story — _bmad-output/backlog/story-a-red-dot-on-love-notes-shows-a-partner-s-unread-note-and-th.md, requirement 1 (the dot's colour) and Notes (the six owner decisions of 2026-11-29, the dot's drawing)
+- story — _bmad-output/backlog/story-a-red-dot-on-love-notes-shows-a-partner-s-unread-note-and-th.md, requirement 1 (the dot's colour) and Notes (the six owner decisions of 2026-11-29)
 
 ## Notes
 
@@ -97,6 +97,6 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 - Code: nothing stores that the person has seen the partner's answer; it needs new per-account server state, readable and writable only by its owner.
 - Decision: 2026-11-29 (owner) decisions 2 and 6, as written in story 4's Notes.
 - Waits on 4 because: story 4 draws the dock's red dot and changes the same dock button and sign-out reset this story extends.
-- Assumption: the partner-answer reason covers only the question of the person's current date; a late partner answer to an earlier date's question lights no dot.
-- Assumption: a device that sits open on screen while the person answers or opens Daily on another device clears its dot when it next starts or comes back to the front, not live.
+- Assumption: the partner-answer reason covers only the question of the person's current date. A partner can answer the person's previous date's question when they live in a time zone behind, or when an answer made before midnight waits offline and reaches the server after it; the not-answered dot for the new question is then already on, so no extra dot shows.
+- Open question: the same as story 4's, for Daily: a device left open on another screen while the person answers or opens Daily on another device — does its dot go by itself, or stay until Daily is opened on it?
 - Risk: medium because it adds server state and its access rules; a wrong rule could let another account read or clear it.
