@@ -25,13 +25,13 @@ Story 1 builds the list with love notes; this story adds every other kind the pe
 
    | When | Line | A tap opens |
    |---|---|---|
-   | the partner adds a photo | "{partner} added a photo" | Photos |
+   | the partner adds a photo | "{partner} added a photo", or "{partner} added {n} photos" while several are unread (story 1's grouping) | Photos |
    | someone sends the person a partner request | "{name} sent you a partner request" ("Someone" with no name) | Partner |
    | the person's request is accepted | "{partner} accepted your partner request" | Partner |
    | the partner adds an event or an anniversary | "{partner} added an event: {title}" or "{partner} added an anniversary: {title}" | Home |
    | a date reminder falls due at 9:00 | the reminder's own text ("In a week: {name}", "Tomorrow: {name}", …) | Home |
    | the partner nudges the person, at the moment the push is sent (a held nudge when its hold ends) | "{partner} nudged you" | Daily |
-   | both partners have answered today's question | "You both answered today's question" | Daily |
+   | both partners have answered a question | "You both answered today's question", or "You both answered {weekday}'s question" when it was an earlier date than the person's current one | Daily |
 
 2. **A visit by any route reads that kind** (R3)
    **Given** unread lines of a kind
@@ -74,7 +74,8 @@ Story 1 builds the list with love notes; this story adds every other kind the pe
 - Code: the push wording the lines follow is in `supabase/functions/send-push/payload.ts`; the date reminders are scheduled on the device by `src/services/dateReminders.ts`, so the server has no row for one today.
 - Decision: 2026-11-29 (owner) a line shows whatever the person's push switch for its kind says: pushes and lines are separate.
 - Decision: 2026-11-29 (owner) a partner's late answer adds two lines, as they are two notifications: story 4's line and the both-answered line.
-- Open question: the both-answered line for a late answer reads "You both answered today's question", as the push does, though for the person the question was the previous day's (the partner answered after the person's midnight). Keep "today's", or name the weekday ("You both answered Monday's question") in that case?
+- Decision: 2026-11-29 (owner) the both-answered line says "today's" when the question is the person's current date, and the weekday ("You both answered Monday's question") when it was an earlier date, as when the partner answered after the person's midnight.
+- Decision: 2026-11-29 (owner) photos group as love notes do (story 1): unread photos from the partner join one line in New that counts them, which moves to Old as it stands when read; later photos start a new line.
 - Decision: 2026-11-29 (owner) only a tap reads a date line (a date added, a date reminder); opening Home never does, since the app starts there.
 - Decision: 2026-11-29 (owner) a line wider than the screen, such as an event with a long title, wraps onto a second line; every other line stays on one.
 - Risk: low because a wrong build misses or misplaces one kind of line; the pushes do not change.

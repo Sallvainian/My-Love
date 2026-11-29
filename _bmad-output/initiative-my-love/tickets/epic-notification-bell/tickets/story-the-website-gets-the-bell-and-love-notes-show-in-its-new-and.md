@@ -28,6 +28,7 @@ The first story builds what the other three add to: the bell on the website, the
    **Given** the person is on any view
    **When** the partner sends a love note, with text, a picture or both
    **Then** New gets a line naming the partner, "{partner} sent you a love note", with a red dot, without a reload
+   **And** while it is unread, later notes join that line, which counts them ("{partner} sent you 3 love notes")
    **And** the bell carries the red dot while any line is unread, and both are there when the app starts
 
 3. **Every line stays whole** (R1)
@@ -65,6 +66,11 @@ The first story builds what the other three add to: the bell on the website, the
     **When** another line is read
     **Then** the oldest read line is dropped and the newest 50 stay; an unread line is never dropped, however many there are
 
+13. **Each read batch stays its own line** (R2, R4)
+    **Given** a read line "{partner} sent you 3 love notes" in Old
+    **When** three more notes arrive and are read
+    **Then** New showed a new line counting 3, and Old now holds two lines of 3, never one of 6
+
 10. **"Update now" keeps its own rule** (R1)
     **Given** a live update is ready in the iPhone app
     **When** the list opens
@@ -101,5 +107,5 @@ The first story builds what the other three add to: the bell on the website, the
 
 - Code: the server already keeps when each account last opened Love Notes (`love_notes_read_markers`, written by `mark_love_notes_read()`, which stamps the server's clock when called); an offline visit sent later needs the time it happened.
 - Waits on backlog story 4 because: the line's and the bell's red dot are its red.
-- Open question: one line per love note, so ten notes in a row are ten lines, or one line per sender that counts them ("Jessie sent you 3 love notes") until read?
+- Decision: 2026-11-29 (owner) unread love notes from the partner join one line in New that counts them ("{partner} sent you 3 love notes"), counting up as more arrive. Read, the line moves to Old as it stands; notes that arrive later start a new line in New, so Old keeps each batch apart and never merges them. Each batch is one of Old's 50 lines.
 - Risk: medium because it adds server history, read state and the website's header bell; a wrong build could lose or keep lines.
