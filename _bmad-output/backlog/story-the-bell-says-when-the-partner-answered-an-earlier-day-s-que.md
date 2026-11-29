@@ -4,7 +4,7 @@ type: story
 title: "The bell says when the partner answered an earlier day's question, on the website too"
 parent:
 covers: []
-after: [4, 7]
+after: [4]
 refined: false
 hitl: false
 risk: medium
@@ -43,12 +43,7 @@ A partner can answer a question after the person's day has moved on: their clock
    **Then** the bell sits in the header's top-left spot, as in the iPhone app, and lists the same entries
    **And** "Update now" still shows only in the iPhone app
 
-5. **No late-answer notice in Daily's dot** (owner 2026-11-29)
-   **Given** an unread late-answer line
-   **When** any view is on screen
-   **Then** Daily's dock button carries no dot for this answer (story 7)
-
-6. **No partner, no notice; sign-out drops it** (owner 2026-11-29, decision 6; AGENTS.md, Known pitfalls: sign-out resets every piece of account state)
+5. **No partner, no notice; sign-out drops it** (owner 2026-11-29, decision 6; AGENTS.md, Known pitfalls: sign-out resets every piece of account state)
    **Given** no partner is linked, or the person signs out and another account signs in on that device
    **When** the bell is opened
    **Then** it holds no line from another pairing or account
@@ -58,14 +53,13 @@ A partner can answer a question after the person's day has moved on: their clock
 - Must not change: "Update now", its dialog and the update toasts; on the iPhone app the bell's list may now hold both kinds.
 - Must not change: Past questions lists only days both partners answered (epic-streak-and-partner-page R7).
 - Must not change: the pushes for a partner's answer.
-- Out: Daily's dot (story 7) and Love Notes' dot (story 4).
+- Out: the Daily flame (story 8). The dock carries no dots (owner 2026-11-29).
 
 ## References
 
 - design — _bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md, Bell dot, Notifications drop-down, Notification entry
 - design — _bmad-output/initiative-my-love/ux-live-update-prompt/EXPERIENCE.md, Information Architecture and Other kinds of entries
 - epic — _bmad-output/initiative-my-love/tickets/epic-streak-and-partner-page/epic-streak-and-partner-page.md, R7 (Past questions)
-- story — _bmad-output/backlog/story-a-red-dot-on-daily-shows-a-question-to-answer-or-a-partner-s.md, requirement 3 and Notes (the late answer gives no Daily dot)
 
 ## Notes
 
@@ -76,7 +70,9 @@ A partner can answer a question after the person's day has moved on: their clock
 - Assumption: the entry names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
 - Assumption: one entry per answered question, so two late answers give two entries.
 - Decision: 2026-11-29 (owner) everything the person can get a notification for goes in the list; it is the one place to see them all. Today's push kinds: a love note, a photo, a partner request and its acceptance, a date added, the daily reminder, a nudge and both partners having answered, plus the 9:00 date reminders.
-- Open question: with every notification in the bell, do the dock's red dots (stories 4 and 7) stay, or go while the Daily flame (story 8) stays?
+- Decision: 2026-11-29 (owner) the dock carries no dots; the bell is where every notification shows, and the Daily flame (story 8) shows whether the person has answered. Stories 4 and 7's dock dots are gone (7 dropped, 4 kept for the bell dot's red).
+- Open question: when the person reads a notification's subject without tapping its line (opens Love Notes from the dock and reads the new note), does the line turn read too?
+- Unknown: this story now covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be re-sliced once Sally has designed the list.
 - Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
 - Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
 - Open question: does each line show when it happened (for example "Mon 11:40 PM")?

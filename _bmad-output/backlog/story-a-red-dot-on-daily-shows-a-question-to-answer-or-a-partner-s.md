@@ -93,6 +93,7 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 
 ## Notes
 
+- Dropped: 2026-11-29 (owner) the dock carries no dots. Every notification is a line in the header's bell with its own read state (story 9), and the Daily flame shows whether the person has answered (story 8); the server record of a seen partner answer is no longer needed.
 - Code: the partner-pick listener (`useDailyPickListener`) and the re-reads on return to the front and at midnight (`useDailyDayRereads`) mount only in `DailyQuestion`; the Partner page has its own streak listener (`usePartnerStreakListener`). So today, on other views, the dock learns of neither a partner's pick nor a new day.
 - Code: nothing stores that the person has seen the partner's answer; it needs new per-account server state, readable and writable only by its owner.
 - Decision: 2026-11-29 (owner) decisions 2 and 6, as written in story 4's Notes.

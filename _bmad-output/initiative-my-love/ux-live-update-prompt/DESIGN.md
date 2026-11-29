@@ -167,7 +167,7 @@ The kit is used as it is. Components use the kit utilities (`bg-card`, `text-mut
 - **Fill (`#DB2777` both)**: the progress bar.
 - **Tint (`#FCE7F3` / `rgba(244,114,182,0.14)`)**: the progress track, an entry's icon tile, the No button.
 - **Good (`#15803D` / `#4ADE80`)**: the ready toast's glyph only. The toast already shipped with it, and it is the one place in this flow that says "done".
-- **Danger (`#CF2121` / `#F87171`) on Dtint (`#FDECEC` / `rgba(248,113,113,0.12)`)**: the Yes button, because a restart can lose what the person was doing. Danger alone, with no dtint, is also the bell's dot, the same red as the dock's dots (owner, 2026-11-29). Never used elsewhere in this flow.
+- **Danger (`#CF2121` / `#F87171`) on Dtint (`#FDECEC` / `rgba(248,113,113,0.12)`)**: the Yes button, because a restart can lose what the person was doing. Danger alone, with no dtint, is also the bell's dot, (owner, 2026-11-29). Never used elsewhere in this flow.
 - **Line (`rgba(157,23,77,0.09)` / `rgba(255,255,255,0.07)`)**: the toast's and the list's border.
 - **Glass (`rgba(255,255,255,0.8)` / `rgba(17,21,30,0.78)`)**: the header the bell sits in, and the dot's ring, which cuts the dot out of the bell glyph.
 
