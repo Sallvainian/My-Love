@@ -108,6 +108,8 @@ function setVisibility(state: DocumentVisibilityState) {
 const markBellKindRead = vi.fn(() => Promise.resolve());
 const markBellLineRead = vi.fn(() => Promise.resolve());
 const setView = vi.fn();
+const openPartnerPage = vi.fn();
+const loadDailyHistory = vi.fn(() => Promise.resolve());
 
 const PARTNER = 'partner-1';
 
@@ -137,6 +139,8 @@ beforeEach(() => {
   markBellKindRead.mockClear();
   markBellLineRead.mockClear();
   setView.mockClear();
+  openPartnerPage.mockClear();
+  loadDailyHistory.mockClear();
   useAppStore.setState({
     bellLines: [],
     partner: null,
@@ -144,6 +148,8 @@ beforeEach(() => {
     markBellKindRead,
     markBellLineRead,
     setView,
+    openPartnerPage,
+    loadDailyHistory,
   });
 });
 
@@ -522,13 +528,14 @@ describe('NotificationsBell: every kind of line (story 12.2)', () => {
       'date_reminder',
       'daily_nudge',
       'daily_both_answered',
+      'daily_late_answer',
     ] as const;
     await openWith(kinds.map((kind) => kindLine({ kind, detail: 'x' })));
 
     const rows = screen.getAllByTestId('notification-line');
-    expect(rows).toHaveLength(9);
+    expect(rows).toHaveLength(10);
     const icons = rows.map((row) => row.querySelector('svg')?.getAttribute('class'));
-    expect(new Set(icons.map((c) => c?.match(/lucide-[a-z-]+/)?.[0])).size).toBe(9);
+    expect(new Set(icons.map((c) => c?.match(/lucide-[a-z-]+/)?.[0])).size).toBe(10);
     rows.forEach((row) => expect(row).toHaveClass('min-h-11'));
   });
 
@@ -600,6 +607,104 @@ describe('NotificationsBell: every kind of line (story 12.2)', () => {
     expect(lineTexts()).toEqual(['Jessie nudged you', 'Jessie nudged you']);
     await userEvent.click(screen.getByTestId('notifications-tab-old'));
     expect(lineTexts()).toEqual(['Jessie added an event: Paris trip']);
+  });
+});
+
+describe('NotificationsBell: the late-answer line (story 12.4)', () => {
+  const lateLine = (overrides: Partial<BellLine> = {}) =>
+    bellLine({
+      key: 'late-1',
+      kind: 'daily_late_answer',
+      detail: '2026-11-23',
+      ...overrides,
+    });
+
+  async function openWith(lines: BellLine[], view: ViewType = 'home') {
+    showLines(lines);
+    renderBell(view);
+    await userEvent.click(bell());
+  }
+
+  const lineTexts = () => screen.getAllByTestId('notification-line').map((el) => el.textContent);
+
+  it.each([
+    [{ detail: '2026-11-23' }, "Jessie answered Monday's question"],
+    [{ detail: '2026-11-27' }, "Jessie answered Friday's question"],
+    [{ detail: '2026-11-23', partnerName: null }, "Your partner answered Monday's question"],
+    [{ detail: null }, 'Jessie answered an earlier question'],
+    [{ detail: 'Monday' }, 'Jessie answered an earlier question'],
+    [{ detail: '2026-02-30' }, 'Jessie answered an earlier question'],
+  ] as const)('words %j as "%s"', async (overrides, text) => {
+    await openWith([lateLine(overrides as Partial<BellLine>)]);
+
+    expect(lineTexts()).toEqual([text]);
+    expect(text).not.toContain('!');
+  });
+
+  it('lists two late answers as two lines, one per weekday', async () => {
+    await openWith([
+      lateLine({ key: 'late-1', detail: '2026-11-23', latestAt: '2026-11-29T10:00:00.000Z' }),
+      lateLine({ key: 'late-2', detail: '2026-11-24', latestAt: '2026-11-29T11:00:00.000Z' }),
+    ]);
+
+    expect(lineTexts()).toEqual([
+      "Jessie answered Tuesday's question",
+      "Jessie answered Monday's question",
+    ]);
+  });
+
+  it('closes, reads the kind and opens Past questions scrolled to that date', async () => {
+    await openWith([lateLine()]);
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(list()).not.toBeInTheDocument();
+    expect(markBellKindRead).toHaveBeenCalledWith('daily_late_answer');
+    expect(markBellLineRead).not.toHaveBeenCalled();
+    expect(openPartnerPage).toHaveBeenCalledWith('history', {
+      scrollToDay: { dayId: null, day: '2026-11-23' },
+    });
+    expect(setView).not.toHaveBeenCalled();
+    expect(loadDailyHistory).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'Monday', '2026-02-30'])(
+    'opens the page at its top, with no target, when the date is %j',
+    async (detail) => {
+      await openWith([lateLine({ detail })]);
+
+      await userEvent.click(screen.getByTestId('notification-line'));
+
+      expect(openPartnerPage).toHaveBeenCalledWith('history', undefined);
+      expect(markBellKindRead).toHaveBeenCalledWith('daily_late_answer');
+    }
+  );
+
+  it('re-reads the history when the tap happens on the Partner view itself', async () => {
+    await openWith([lateLine()], 'partner');
+
+    await userEvent.click(screen.getByTestId('notification-line'));
+
+    expect(openPartnerPage).toHaveBeenCalledTimes(1);
+    expect(loadDailyHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns the bell dot on for a lone unread late-answer line, and not for a read one', () => {
+    showLines([lateLine()]);
+    renderBell();
+    expect(screen.getByTestId('nav-notifications-dot')).toBeInTheDocument();
+
+    showLines([lateLine({ isRead: true, readAt: '2026-11-29T12:00:00.000Z' })]);
+    expect(screen.queryByTestId('nav-notifications-dot')).not.toBeInTheDocument();
+  });
+
+  it('shows a read late-answer line in Old with no dot', async () => {
+    await openWith([lateLine({ isRead: true, readAt: '2026-11-29T12:00:00.000Z' })]);
+
+    await userEvent.click(screen.getByTestId('notifications-tab-old'));
+
+    expect(lineTexts()).toEqual(["Jessie answered Monday's question"]);
+    expect(screen.queryByTestId('notification-line-dot')).not.toBeInTheDocument();
   });
 });
 

@@ -11,9 +11,11 @@
  * ("{partner} sent you a love note", "{partner} added a photo", "{name} sent
  * you a partner request", "{partner} added an event: {title}", a date
  * reminder's own text, "{partner} nudged you", "You both answered today's
- * question"); every kind has its icon, its sentence and the place a tap opens
+ * question", "{partner} answered {Weekday}'s question" for an earlier day); every
+ * kind has its icon, its sentence and the place a tap opens
  * (`LINE_TARGET`: love note Love Notes, photo Photos, the partner kinds Partner,
- * the date kinds Home, the daily kinds Daily). A tap closes the list and opens
+ * the date kinds Home, the daily kinds Daily, a late answer Past questions at
+ * that day, `/partner/history`). A tap closes the list and opens
  * that place; it reads the line's kind (`markBellKindRead`), except a date line
  * (an event, an anniversary, a date reminder), where it reads that one line
  * (`markBellLineRead`) because opening Home never reads one. Opening the list
@@ -49,6 +51,7 @@ import {
   Flame,
   HandHeart,
   Heart,
+  History as HistoryIcon,
   Image as ImageIcon,
   RefreshCw,
   UserCheck,
@@ -58,6 +61,7 @@ import {
 import { Capacitor } from '@capacitor/core';
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { parseEventDate } from '../../services/eventsService';
 import { getUpdateStatus, openUpdateConfirm, subscribeUpdateStatus } from '../../services/nativeUpdates';
 import {
   type BellLine,
@@ -87,6 +91,8 @@ const LINE_TARGET: Record<NotificationKind, ViewType> = {
   date_reminder: 'home',
   daily_nudge: 'daily',
   daily_both_answered: 'daily',
+  // Past questions, a page of the Partner view, opened with a scroll target.
+  daily_late_answer: 'partner',
 };
 
 /** The icon on each kind's tile. */
@@ -100,7 +106,14 @@ const LINE_ICON: Record<NotificationKind, LucideIcon> = {
   date_reminder: BellRing,
   daily_nudge: HandHeart,
   daily_both_answered: CircleCheck,
+  daily_late_answer: HistoryIcon,
 };
+
+/** The English long weekday of a `YYYY-MM-DD` date ("Monday"), `null` when it is not a date. */
+function weekdayOf(date: string | null): string | null {
+  const parsed = date ? parseEventDate(date) : null;
+  return parsed ? parsed.toLocaleDateString('en-US', { weekday: 'long' }) : null;
+}
 
 /**
  * The line's sentence, worded after its push: names the partner, counts what
@@ -133,6 +146,10 @@ function lineText(line: BellLine, fallbackName: string): string {
       return detail
         ? `You both answered ${detail}'s question`
         : "You both answered today's question";
+    case 'daily_late_answer': {
+      const weekday = weekdayOf(detail);
+      return weekday ? `${name} answered ${weekday}'s question` : `${name} answered an earlier question`;
+    }
   }
 }
 
@@ -161,6 +178,8 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
   const markBellKindRead = useAppStore((state) => state.markBellKindRead);
   const markBellLineRead = useAppStore((state) => state.markBellLineRead);
   const setView = useAppStore((state) => state.setView);
+  const openPartnerPage = useAppStore((state) => state.openPartnerPage);
+  const loadDailyHistory = useAppStore((state) => state.loadDailyHistory);
 
   const { unreadLines, readLines } = useMemo(() => {
     const shown = bellLinesForPartner(bellLines, partner?.id ?? null, partnerKnown);
@@ -208,6 +227,17 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
   // has answered; a failure leaves them unread.
   const handleLineTap = (line: BellLine) => {
     setOpen(false);
+    if (line.kind === 'daily_late_answer') {
+      // Past questions at that day: the page matches the row by the date. A
+      // line with no parseable date opens the page at its top.
+      void markBellKindRead(line.kind);
+      const day = line.detail && parseEventDate(line.detail) ? line.detail : null;
+      openPartnerPage('history', day ? { scrollToDay: { dayId: null, day } } : undefined);
+      // Partner's load effect runs on mount only, so already on that view the
+      // page needs its own read for its "first read of this visit" to settle.
+      if (currentView === 'partner') void loadDailyHistory();
+      return;
+    }
     if (isDateKind(line.kind)) {
       void markBellLineRead(line);
     } else {

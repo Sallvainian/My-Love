@@ -3,7 +3,9 @@
  * the bell's lines of the kinds that place answers, while the view is current
  * and the page visible: on entering it, on a return to visible, on `online`,
  * and when a new unread line key of those kinds appears. Other kinds, and every
- * date line, stay unread, and Home reads nothing.
+ * date line, stay unread, and Home reads nothing. Story 12.4: Partner's Past
+ * questions page (`partnerPath` `history`) also reads `daily_late_answer`, and
+ * Partner's top page does not.
  */
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +46,7 @@ beforeEach(() => {
   useAppStore.setState({
     userId: 'USER-A',
     currentView: 'home',
+    partnerPath: '',
     bellLines: [],
     markBellKindRead,
   });
@@ -64,6 +67,44 @@ describe('useBellVisitReads', () => {
     renderHook(() => useBellVisitReads());
 
     expect(kindsRead()).toEqual(kinds);
+  });
+
+  it('reads the late-answer kind with the partner kinds on Past questions', () => {
+    useAppStore.setState({ currentView: 'partner', partnerPath: 'history' });
+
+    renderHook(() => useBellVisitReads());
+
+    expect(kindsRead()).toEqual(['partner_request', 'partner_accept', 'daily_late_answer']);
+  });
+
+  it('reads no late-answer line on Partner\'s top page', () => {
+    useAppStore.setState({ currentView: 'partner', partnerPath: '' });
+
+    renderHook(() => useBellVisitReads());
+
+    expect(kindsRead()).toEqual(['partner_request', 'partner_accept']);
+    expect(kindsRead()).not.toContain('daily_late_answer');
+  });
+
+  it('reads the late-answer kind when Partner\'s top page opens Past questions, and again for a new line there', () => {
+    useAppStore.setState({ currentView: 'partner', partnerPath: '' });
+    renderHook(() => useBellVisitReads());
+    expect(markBellKindRead).toHaveBeenCalledTimes(2);
+
+    act(() => useAppStore.setState({ partnerPath: 'history' }));
+    expect(kindsRead().slice(2)).toEqual(['partner_request', 'partner_accept', 'daily_late_answer']);
+
+    act(() => useAppStore.setState({ bellLines: [line('daily_late_answer', 'late-1')] }));
+    expect(kindsRead().slice(5)).toEqual(['partner_request', 'partner_accept', 'daily_late_answer']);
+  });
+
+  it('never reads the late-answer kind from another view', () => {
+    for (const view of ['home', 'photos', 'daily'] as const) {
+      useAppStore.setState({ currentView: view, partnerPath: 'history' });
+      renderHook(() => useBellVisitReads()).unmount();
+    }
+
+    expect(kindsRead()).not.toContain('daily_late_answer');
   });
 
   it.each(['home', 'mood', 'notes', 'settings'] as const)('reads nothing on %s', (view) => {

@@ -162,9 +162,13 @@ function stackOnFirstEntry(view: ViewType): void {
   }
 }
 
-/** The day a Partner page should scroll to: its `day_id` and its `YYYY-MM-DD` date. */
+/**
+ * The day a Partner page should scroll to: its `day_id` (when the opener knows
+ * it) and its `YYYY-MM-DD` date. With no `dayId` the page matches the row by
+ * date, which is unique within the current pair's list.
+ */
 export interface PartnerHistoryTarget {
-  dayId: string;
+  dayId: string | null;
   day: string;
 }
 

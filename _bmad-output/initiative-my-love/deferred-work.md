@@ -4745,3 +4745,11 @@ source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notificat
 severity: low
 reason: `add_date_reminder_notifications` stores one row per (user, text, due time) through a partial unique index. Two devices of the same person whose local 9:00 is a different instant (a phone and a laptop in different zones, or one with a wrong zone) send the same text with different due times, so the history shows the reminder twice. Same-zone devices (the normal case) send identical instants and collapse to one row. A fix would key on the text and the local calendar day the device planned for, sent with the reminder.
 status: open
+
+### DW-587: Tapping a late-answer bell line while already on Past questions pushes a second /partner/history history entry.
+origin: spec-deferred 12d6657d49b1
+location: src/components/Navigation/NotificationsBell.tsx (handleLineTap, late-answer branch); src/stores/slices/navigationSlice.ts (openPartnerPage)
+source_spec: `tickets/epic-notification-bell/tickets/story-the-bell-says-when-the-partner-answered-an-earlier-day-s-que-plan.md`
+severity: low
+reason: `handleLineTap`'s late-answer branch always calls `openPartnerPage('history', ...)`, which always `pushState`s (`navigationSlice.ts` openPartnerPage). The app header, and so the bell, shows over `/partner/history` only while the partner is loading or failed to load (`App.tsx:917`, `hasPartnerOwnBar`), so a tap there adds a duplicate entry and Back lands on the same page once. Rare: needs a tap during the loading block or a load error. A fix needs a new store action that sets `partnerHistoryTarget` without pushing when `partnerPath` is already `history` (quick review, story 12.4).
+status: open

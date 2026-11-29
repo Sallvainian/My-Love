@@ -27,9 +27,8 @@ import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-ses
 import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { log } from '@seontechnologies/playwright-utils';
 import { test, expect } from '../../support/merged-fixtures';
-import { clearPairDays, readPairDayWriter } from '../../support/factories/daily-question';
-import type { TypedSupabaseClient } from '../../support/factories';
-import { resolveWorkerPairIds, type WorkerPairIds } from '../../support/factories/events';
+import { clearPairDaysAndBellItems, readPairDayWriter } from '../../support/factories/daily-question';
+import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { goOffline } from '../../support/helpers/offline';
@@ -64,21 +63,6 @@ async function closeBell(page: Page) {
   await expect(page.getByTestId('notifications-list')).toBeHidden();
 }
 
-/**
- * Clear the pair's days and both partners' bell items. The items are cleared
- * too because an earlier spec on this worker can leave a line behind (a date
- * reminder a still-open device wrote after that spec's own clear), and New must
- * hold the pinned line alone.
- */
-async function clearPair(supabaseAdmin: TypedSupabaseClient, pair: WorkerPairIds): Promise<void> {
-  await clearPairDays(supabaseAdmin, pair);
-  const { error } = await supabaseAdmin
-    .from('notifications')
-    .delete()
-    .in('user_id', [pair.userId, pair.partnerId]);
-  expect(error).toBeNull();
-}
-
 /** The store holds an answer for the day (a read has settled), whatever its state. */
 async function dayIsShown(page: Page) {
   await expect
@@ -99,8 +83,8 @@ test.describe('Notification bell: the pinned Daily line', () => {
     cleanup,
   }) => {
     const pair = await resolveWorkerPairIds(supabaseAdmin);
-    await clearPair(supabaseAdmin, pair);
-    cleanup.defer("clear the pair's daily days and bell items", () => clearPair(supabaseAdmin, pair));
+    await clearPairDaysAndBellItems(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days and bell items", () => clearPairDaysAndBellItems(supabaseAdmin, pair));
     await dismissWelcomeSplash(page);
 
     await log.step('GIVEN: today is unanswered, the user is on Home');
@@ -210,8 +194,8 @@ test.describe('Notification bell: the pinned Daily line', () => {
       cleanup,
     }) => {
       const pair = await resolveWorkerPairIds(supabaseAdmin);
-      await clearPair(supabaseAdmin, pair);
-      cleanup.defer("clear the pair's daily days and bell items", () => clearPair(supabaseAdmin, pair));
+      await clearPairDaysAndBellItems(supabaseAdmin, pair);
+      cleanup.defer("clear the pair's daily days and bell items", () => clearPairDaysAndBellItems(supabaseAdmin, pair));
       await dismissWelcomeSplash(page);
 
       // Attached before the page loads, so a send it never saw start cannot slip by.
@@ -261,8 +245,8 @@ test.describe('Notification bell: the pinned Daily line', () => {
     cleanup,
   }) => {
     const pair = await resolveWorkerPairIds(supabaseAdmin);
-    await clearPair(supabaseAdmin, pair);
-    cleanup.defer("clear the pair's daily days and bell items", () => clearPair(supabaseAdmin, pair));
+    await clearPairDaysAndBellItems(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days and bell items", () => clearPairDaysAndBellItems(supabaseAdmin, pair));
 
     // Five minutes before the live day's local midnight: the clock sits in the
     // PREVIOUS calendar day, behind real time, never ahead of it (a clock ahead

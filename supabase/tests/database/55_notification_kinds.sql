@@ -79,7 +79,7 @@ $$;
 select is(
   (select string_agg(t.tgname, ', ' order by t.tgname)
      from pg_trigger t where t.tgname like '%\_notification\_after\_%' and not t.tgisinternal),
-  'anniversaries_notification_after_insert, daily_nudges_notification_after_insert, daily_nudges_notification_after_release, daily_picks_notification_after_insert, events_notification_after_insert, love_notes_notification_after_insert, partner_requests_notification_after_accept, partner_requests_notification_after_insert, photos_notification_after_insert',
+  'anniversaries_notification_after_insert, daily_nudges_notification_after_insert, daily_nudges_notification_after_release, daily_picks_late_answer_notification_after_insert, daily_picks_notification_after_insert, events_notification_after_insert, love_notes_notification_after_insert, partner_requests_notification_after_accept, partner_requests_notification_after_insert, photos_notification_after_insert',
   'NOTIF-KIND-001: one notification trigger beside each push trigger, named <table>_notification_after_<insert|accept|release>'
 );
 
@@ -334,8 +334,8 @@ select tests.authenticate_as((select a_id from t_ids));
 
 select is(
   (select count(*)::int from public.get_notification_lines() where not is_read),
-  8,
-  'NOTIF-KIND-024: A has eight New lines (photos grouped, the love note, and one per other item), another pairing''s photo hidden'
+  9,
+  'NOTIF-KIND-024: A has nine New lines (photos grouped, the love note, and one per other item, the earlier question''s late-answer line among them), another pairing''s photo hidden'
 );
 select is(
   (select l.item_count || ' ' || l.partner_name from public.get_notification_lines() l where l.kind = 'photo'),
@@ -371,7 +371,7 @@ select is(
 );
 select is(
   (select count(*)::int from public.get_notification_lines() l where not l.is_read),
-  7,
+  8,
   'NOTIF-KIND-031: the love note and the other kinds stay unread'
 );
 

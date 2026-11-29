@@ -38,7 +38,7 @@ const state = {
   dailyHistoryLoadingMore: false,
   dailyHistoryErrorMore: false,
   syncStatus: { isOnline: true },
-  partnerHistoryTarget: null as { dayId: string; day: string } | null,
+  partnerHistoryTarget: null as { dayId: string | null; day: string } | null,
   clearPartnerHistoryTarget: vi.fn(),
 };
 
@@ -594,6 +594,56 @@ describe('PastQuestionsPage', () => {
       day('d2', 'this', 'that', '2026-11-02'),
       day('d1', 'this', 'this', '2026-11-01'),
     ];
+
+    it('tags each row with its date', () => {
+      renderPage({ history: list() });
+
+      expect(screen.getAllByTestId('partner-history-row').map((row) => row.dataset.day)).toEqual([
+        '2026-11-03',
+        '2026-11-02',
+        '2026-11-01',
+      ]);
+    });
+
+    it('scrolls to the row with the target date when the target has no day id, and clears it', () => {
+      state.partnerHistoryTarget = { dayId: null, day: '2026-11-02' };
+      renderPage({ history: list() });
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(
+        screen.getAllByTestId('partner-history-row')[1]
+      );
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
+
+    it('matches a target with a day id by that id, not by the date', () => {
+      state.partnerHistoryTarget = { dayId: 'd1', day: '2026-11-02' };
+      renderPage({ history: list() });
+
+      expect(scrollIntoView.mock.contexts[0]).toBe(
+        screen.getAllByTestId('partner-history-row')[2]
+      );
+    });
+
+    it('pages older days for a date-only target whose day is not loaded yet', () => {
+      state.partnerHistoryTarget = { dayId: null, day: '2026-10-15' };
+      renderPage({ history: [day('d3', 'this', 'this', '2026-11-03')] });
+      settleFirstRead();
+      expect(state.loadMoreDailyHistory).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('gives up a date-only target whose day was never shown', () => {
+      state.partnerHistoryTarget = { dayId: null, day: '2026-11-02' };
+      renderPage({ history: [day('d3', 'this', 'this', '2026-11-03'), day('d1', 'this', 'this', '2026-11-01')] });
+      settleFirstRead();
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(state.clearPartnerHistoryTarget).toHaveBeenCalledTimes(1);
+      expect(state.loadMoreDailyHistory).not.toHaveBeenCalled();
+    });
 
     it('tags each row with its day id', () => {
       renderPage({ history: list() });

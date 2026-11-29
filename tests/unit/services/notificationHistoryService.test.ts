@@ -115,6 +115,17 @@ describe('fetchNotificationLines', () => {
     expect(lines[3].count).toBe(3);
   });
 
+  it('keeps a late-answer line with the earlier question\'s date as its detail', async () => {
+    rpc.mockResolvedValue({
+      data: [row({ line_key: 'late-1', kind: 'daily_late_answer', item_count: 1, detail: '2026-11-23' })],
+      error: null,
+    });
+
+    const lines = await fetchNotificationLines();
+
+    expect(lines.map((line) => [line.kind, line.detail])).toEqual([['daily_late_answer', '2026-11-23']]);
+  });
+
   it('reads a blank or missing partner name as none', async () => {
     rpc.mockResolvedValue({
       data: [row({ partner_name: '   ' }), row({ line_key: 'b', partner_name: null })],
@@ -206,7 +217,7 @@ describe('addDateReminderNotifications', () => {
 });
 
 describe('isNotificationKind', () => {
-  it('knows the nine kinds', () => {
+  it('knows the ten kinds', () => {
     for (const kind of [
       'love_note',
       'photo',
@@ -217,6 +228,7 @@ describe('isNotificationKind', () => {
       'date_reminder',
       'daily_nudge',
       'daily_both_answered',
+      'daily_late_answer',
     ]) {
       expect(isNotificationKind(kind)).toBe(true);
     }

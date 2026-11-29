@@ -5,7 +5,10 @@
  *
  * - Photos reads `photo`;
  * - Partner reads `partner_request` and `partner_accept`;
- * - Daily reads `daily_nudge` and `daily_both_answered`.
+ * - Daily reads `daily_nudge` and `daily_both_answered`;
+ * - Past questions (Partner's `history` page) reads `daily_late_answer` as well,
+ *   because that page is where its tap opens (story 12.4). Partner's top page
+ *   reads only the two partner kinds.
  *
  * Other kinds stay unread, and so does every date line: Home is not in the
  * table, because only a tap reads an event, an anniversary or a date reminder.
@@ -30,6 +33,13 @@ export const VISIT_KINDS: Partial<Record<ViewType, readonly NotificationKind[]>>
   daily: ['daily_nudge', 'daily_both_answered'],
 };
 
+/** Past questions reads its own kind with the partner kinds (module constants keep the effect dependencies stable). */
+const PARTNER_HISTORY_KINDS: readonly NotificationKind[] = [
+  'partner_request',
+  'partner_accept',
+  'daily_late_answer',
+];
+
 function isVisible(): boolean {
   return document.visibilityState === 'visible';
 }
@@ -51,7 +61,11 @@ export function useBellVisitReads(): void {
   const currentView = useAppStore((state) => state.currentView);
   const markBellKindRead = useAppStore((state) => state.markBellKindRead);
   const signedIn = useAppStore((state) => state.userId !== null);
-  const kinds = VISIT_KINDS[currentView];
+  const partnerPath = useAppStore((state) => state.partnerPath);
+  const kinds =
+    currentView === 'partner' && partnerPath === 'history'
+      ? PARTNER_HISTORY_KINDS
+      : VISIT_KINDS[currentView];
   const unreadKeys = useAppStore((state) => unreadKeysOf(state.bellLines, kinds));
   // The unread keys this visit has already marked for, and the latest ones.
   const accountedRef = useRef('');

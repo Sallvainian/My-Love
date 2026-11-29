@@ -92,13 +92,15 @@ Story 12.2 adds every other notification the person can get, each worded after i
 | Date reminder | The reminder's own text (`In a week: {name}`, `Tomorrow: {name}`, `Today: {name}`), from 9:00 on the person's clock | Home | A tap on that line only |
 | Nudge | `{partner} nudged you` | Daily | A visit to Daily, or a tap |
 | Both answered | `You both answered today's question`, or `You both answered {Weekday}'s question` when the question's date was before the person's current date when the line was added | Daily | A visit to Daily, or a tap |
+| Late answer (story 12.4) | `{partner} answered {Weekday}'s question`, only when the question's date was before the person's current date when the partner answered second (`{partner} answered an earlier question` if the date cannot be read) | Past questions, scrolled to that day | A visit to Past questions, or a tap |
 
-- **A visit reads its kinds.** Opening Photos reads the photo line, Partner reads both partner kinds, Daily reads both daily kinds, by any route (the dock, a push, the bell). It reads while the view is current and the page visible: on entering, on a return to visible, on coming back online, and when a new unread line of those kinds arrives. A read made offline counts at the moment it happened. Lines of other kinds stay unread.
+- **A visit reads its kinds.** Opening Photos reads the photo line, Partner reads both partner kinds, Daily reads both daily kinds, by any route (the dock, a push, the bell); Past questions (Partner's history page) reads the late-answer kind as well as the two partner kinds, and Partner's top page reads only the partner kinds. It reads while the view is current and the page visible: on entering, on a return to visible, on coming back online, and when a new unread line of those kinds arrives. A read made offline counts at the moment it happened. Lines of other kinds stay unread.
 - **Date lines are read by a tap only.** An event, an anniversary and a date reminder are never read by opening Home, since the app starts there. A tap reads that one line, closes the list and opens Home; offline, the line shows read at once and the read is sent later.
 - **Only a partner request shows with no partner.** An account with no partner sees only partner-request lines, and a visit to Partner reads them. Every other kind shows only for the current partner.
 - **Date reminders on every device.** Each device, the website too, writes the reminders that fell due today at 9:00 (the same text as the local notification), once the app is open at or after 9:00; every device writes the same line, so the history holds it once. A reminder that never fired, or a day on which no device opened the app, gets no line.
 - **A long line wraps.** A line wider than the room, such as an event with a long title, wraps onto a second line and shows whole; no line is cut short.
-- **No line for** a mood, a Poke, a Kiss or a Fart, the 8 PM daily reminder or a late answer (story 12.4).
+- **A late answer comes with the both-answered line.** The partner's second answer to an earlier day adds two lines, "You both answered {Weekday}'s question" (opens Daily) and "{partner} answered {Weekday}'s question" (opens Past questions at that day). It is a line only: Daily, the dock and the Past questions card get no dot for it. The answer to the question of the person's current date adds no late-answer line. Each earlier day has its own line, and a tap reads the whole kind, as a visit to Past questions does (that page shows every day).
+- **No line for** a mood, a Poke, a Kiss or a Fart, or the 8 PM daily reminder.
 
 ## The pinned Daily line
 
@@ -174,6 +176,6 @@ The drop-down follows the bell: its left edge sits at the header's left inset pl
 
 ## Out of scope and follow-ups
 
-- **More lines.** The late answer is story 12.4. A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
+- **More lines.** A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
 - **Ticket edits.** R9 and R10 and the "registers as a new view" Note describe a page. They need rewording to the drop-down (`bmad-agent-po`).
 - Safari and the Home Screen web app's own update are bug 2 (`bug-website-reloads-mid-use-on-update.md`).

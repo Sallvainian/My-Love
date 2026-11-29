@@ -44,6 +44,27 @@ export async function clearPairDays(
   }
 }
 
+/**
+ * `clearPairDays`, plus both partners' bell items (`notifications`). A spec that
+ * reads the bell's lines clears them too, because an earlier spec on this worker
+ * can leave a line behind (a date reminder a still-open device wrote after that
+ * spec's own clear), and a seeded second pick on an earlier day writes lines of
+ * its own.
+ */
+export async function clearPairDaysAndBellItems(
+  supabaseAdmin: TypedSupabaseClient,
+  pair: WorkerPairIds
+): Promise<void> {
+  await clearPairDays(supabaseAdmin, pair);
+  const { error } = await supabaseAdmin
+    .from('notifications')
+    .delete()
+    .in('user_id', [pair.userId, pair.partnerId]);
+  if (error) {
+    throw new Error(`clearPairDaysAndBellItems: failed to clear the pair's bell items: ${error.message}`);
+  }
+}
+
 /** Whose picks a seeded day holds: both partners, the worker user, the partner, or nobody. */
 export type SeededPicks = 'both' | 'user' | 'partner' | 'none';
 
@@ -109,6 +130,19 @@ export function storeZoneSql(userId: string, zone: string, offsetMinutes: number
     'insert into public.user_time_zones (user_id, time_zone, utc_offset_minutes, effective_zone, reported_at) ' +
     `values ('${userId}', '${zone}', ${offsetMinutes}, public.effective_zone('${zone}', ${offsetMinutes}), now())` +
     (ifAbsent ? ' on conflict (user_id) do nothing;' : ';')
+  );
+}
+
+/**
+ * The statement that stores a user's zone in `user_time_zones`, replacing a row
+ * already there (`storeZoneSql` keeps one or fails on it).
+ */
+export function replaceZoneSql(userId: string, zone: string, offsetMinutes: number): string {
+  return (
+    storeZoneSql(userId, zone, offsetMinutes).slice(0, -1) +
+    ' on conflict (user_id) do update set time_zone = excluded.time_zone, ' +
+    'utc_offset_minutes = excluded.utc_offset_minutes, effective_zone = excluded.effective_zone, ' +
+    'reported_at = excluded.reported_at;'
   );
 }
 

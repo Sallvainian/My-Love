@@ -29,6 +29,7 @@ export const NOTIFICATION_KINDS = [
   'date_reminder',
   'daily_nudge',
   'daily_both_answered',
+  'daily_late_answer',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -59,7 +60,8 @@ export interface BellLine {
   readAt: string | null;
   /**
    * What the line says beyond the partner: an event's or anniversary's title,
-   * a date reminder's text, or the weekday of an earlier question; `null`
+   * a date reminder's text, the weekday of an earlier question, or (for a late
+   * answer) the date of an earlier question as `YYYY-MM-DD`; `null`
    * otherwise (and for a copy saved before story 12.2).
    */
   detail: string | null;
