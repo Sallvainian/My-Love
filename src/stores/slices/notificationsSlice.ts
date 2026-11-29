@@ -137,8 +137,7 @@ interface PendingReads {
 /** The key that holds the tapped items in the saved pending-reads copy; no kind is named so. */
 const PENDING_ITEMS_KEY = 'items';
 
-function isBellLine(value: unknown): value is BellLine {
-  if (typeof value !== 'object' || value === null) return false;
+function isBellLine(value: object): value is BellLine {
   const line = value as Record<string, unknown>;
   return (
     typeof line.key === 'string' &&
