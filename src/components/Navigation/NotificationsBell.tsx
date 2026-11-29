@@ -5,8 +5,9 @@
  * Home Screen web app and the native shell. It is sized and coloured like the
  * Settings gear. A tap opens the Notifications drop-down under it, a history
  * (epic 12) with New and Old tabs, opening on New: New holds "Update now" while
- * a live update is ready (the native shell only, never the website, never Old)
- * and then the unread lines; Old holds the read ones. A line names the partner
+ * the pinned Daily line while today's question is unanswered, "Update now"
+ * while a live update is ready (the native shell only, never the website, never
+ * Old) and then the unread lines; Old holds the read ones. A line names the partner
  * ("{partner} sent you a love note", "{partner} added a photo", "{name} sent
  * you a partner request", "{partner} added an event: {title}", a date
  * reminder's own text, "{partner} nudged you", "You both answered today's
@@ -18,8 +19,14 @@
  * (`markBellLineRead`) because opening Home never reads one. Opening the list
  * or switching tabs reads nothing.
  *
- * The bell carries a red dot while an update is ready or any line is unread, and
- * an unread line carries one too. Only the current partner's lines show
+ * The pinned line (story 12.3), "You haven't answered today's question" on the
+ * Daily flame, is not a history line: it is derived on the device from the shown
+ * day and the pick queue (`isTodayUnanswered`), never stored, never counted,
+ * never in Old. A tap closes the list and opens Daily, and marks nothing: the
+ * line and its dot stay until the person answers. With no partner it is hidden.
+ *
+ * The bell carries a red dot while the pinned line shows, an update is ready or
+ * any line is unread, and an unread line carries one too. Only the current partner's lines show
  * (`bellLinesForPartner`), except a partner request, which shows whoever sent it
  * and while no partner is linked. The list is as wide as its longest line, at least
  * `min(320px, the room)` and at most the room between the dock sides and two
@@ -39,6 +46,7 @@ import {
   CalendarHeart,
   CalendarPlus,
   CircleCheck,
+  Flame,
   HandHeart,
   Heart,
   Image as ImageIcon,
@@ -58,7 +66,9 @@ import {
 } from '../../services/notificationHistoryService';
 import type { ViewType } from '../../stores/slices/navigationSlice';
 import { bellLinesForPartner } from '../../stores/slices/notificationsSlice';
+import { isTodayUnanswered } from '../../stores/dailyUnanswered';
 import { useAppStore } from '../../stores/useAppStore';
+import { formatDateISO } from '../../utils/dateUtils';
 import { GROUP_TILE } from '../shared/kitClasses';
 
 type BellTab = 'new' | 'old';
@@ -163,7 +173,11 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
         .sort((a, b) => Date.parse(b.readAt ?? b.latestAt) - Date.parse(a.readAt ?? a.latestAt)),
     };
   }, [bellLines, partner?.id, partnerKnown]);
-  const showDot = updateReady || unreadLines.length > 0;
+  // Story 12.3: derived, not a bell line. The selector reads the device's date,
+  // and the day re-read at midnight (`useDailyDayRereads`, mounted in App) sets
+  // `dailyDayLoading` first, so the store change re-evaluates it then.
+  const pinnedUnanswered = useAppStore((state) => isTodayUnanswered(state, formatDateISO(new Date())));
+  const showDot = pinnedUnanswered || updateReady || unreadLines.length > 0;
   const partnerFallbackName = partner?.displayName?.trim() || 'Your partner';
 
   // A change of view closes the list (adjusting state while rendering, so the
@@ -200,6 +214,12 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
       void markBellKindRead(line.kind);
     }
     setView(LINE_TARGET[line.kind]);
+  };
+
+  // A tap opens Daily and marks nothing; the line stays until the person answers.
+  const handlePinnedTap = () => {
+    setOpen(false);
+    setView('daily');
   };
 
   const toggle = () => {
@@ -335,6 +355,26 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
                     aria-labelledby={`${newPanelId}-tab`}
                     className="flex flex-col gap-1"
                   >
+                    {pinnedUnanswered && (
+                      <button
+                        type="button"
+                        onClick={handlePinnedTap}
+                        className={ROW}
+                        data-testid="notification-pinned-line"
+                      >
+                        <span className={GROUP_TILE} aria-hidden="true">
+                          <Flame className="h-4.5 w-4.5" />
+                        </span>
+                        <span className="min-w-0 flex-1 text-[15px] font-semibold wrap-break-word text-ink">
+                          You haven&apos;t answered today&apos;s question
+                        </span>
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full bg-danger"
+                          data-testid="notification-pinned-dot"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
                     {updateReady && (
                       <button
                         type="button"
@@ -354,7 +394,7 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
                       </button>
                     )}
                     {unreadLines.map(renderLine)}
-                    {!updateReady && unreadLines.length === 0 && (
+                    {!pinnedUnanswered && !updateReady && unreadLines.length === 0 && (
                       <p
                         className="flex min-h-11 items-center justify-center text-sm text-muted"
                         data-testid="notifications-empty"

@@ -22,6 +22,7 @@ import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-ses
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
+import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -61,7 +62,8 @@ test.describe('Notification bell', () => {
   const sentOne = () => `${partnerName} sent you a love note`;
 
   test.beforeEach(async ({ supabaseAdmin, cleanup }) => {
-    ({ userId, partnerId } = await resolveOwnPair(supabaseAdmin));
+    const pair = await resolveOwnPair(supabaseAdmin);
+    ({ userId, partnerId } = pair);
     const { data, error } = await supabaseAdmin
       .from('users')
       .select('display_name')
@@ -79,8 +81,14 @@ test.describe('Notification bell', () => {
       expect(itemsError).toBeNull();
     };
     // Cleared first: a failed earlier run leaves unread items on this worker's pair.
+    // Story 12.3: an unanswered today's question pins a line and keeps the bell's
+    // dot on, so the pair's today is answered by both. Seeded before the clear
+    // because a `both` seed can add a `daily_both_answered` item.
+    await clearPairDays(supabaseAdmin, pair);
+    await seedPairDays(supabaseAdmin, pair, [{ daysAgo: 0, picks: 'both' }]);
     await clearPair();
     cleanup.defer("remove this test's notes and the pair's bell items", async () => {
+      await clearPairDays(supabaseAdmin, pair);
       await supabaseAdmin
         .from('love_notes')
         .delete()

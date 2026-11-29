@@ -69,7 +69,7 @@
  * send through `useNudgeSend`: a refusal or a re-read that found no nudge shows
  * `NUDGE_FAILED_MESSAGE`, a lost answer whose re-read failed too shows
  * `NUDGE_UNCHECKED_MESSAGE`, an "already sent" refusal ends as a sent nudge, and
- * offline a tap shows the offline sentence with no request. `useDailyDayRereads`
+ * offline a tap shows the offline sentence with no request. `App`'s `useDailyDayRereads`
  * re-reads the day when the page comes back to the front.
  *
  * The nudge prompt (R1): once an answer is confirmed, `NudgeSheet` ("Do you want
@@ -116,7 +116,6 @@ import {
   type DailyDaySnapshot,
 } from '../../api/dailyQuestionApi';
 import { isOnline } from '../../api/errorHandlers';
-import { useDailyDayRereads } from '../../hooks/useDailyDayRereads';
 import { useDailyPickListener } from '../../hooks/useDailyPickListener';
 import { AccountDataError } from '../../services/accountDataError';
 import { nudgeState } from '../../services/dailyNudges';
@@ -821,8 +820,6 @@ export function DailyQuestion() {
 
   // The partner's pick shows without a reload (AD-11).
   useDailyPickListener(dropNudgeOffer);
-  // A return to the front re-reads the day.
-  useDailyDayRereads();
 
   return (
     <div

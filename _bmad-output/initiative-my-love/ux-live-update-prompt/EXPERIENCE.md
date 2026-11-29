@@ -19,7 +19,7 @@ The live-update pieces (the toasts, the confirm dialog and the "Update now" entr
 | Surface | Reached from | Purpose |
 |---|---|---|
 | Update toast | Shown by the update check, on any view, Settings included | Says an update is downloading, then that it is ready |
-| Notifications drop-down | The bell at the header's top-left, on every surface | A history with New and Old tabs: New holds "Update now" (native shell only) and the unread lines, Old the read ones. A line is a partner's love note or one of the other kinds below |
+| Notifications drop-down | The bell at the header's top-left, on every surface | A history with New and Old tabs: New holds the pinned Daily line while today's question is unanswered, "Update now" (native shell only) and the unread lines, Old the read ones. A line is a partner's love note or one of the other kinds below |
 | Update confirm dialog | A tap on the ready toast or on the "Update now" entry | Asks before restarting |
 
 The drop-down is a general notifications list: the live update is an entry only the native shell has, and a partner's love note is the first line of the history (epic 12, story 12.1). It is an overlay over the current view, not a view. Nothing is registered in `ViewType`, `pathMap`, the `App.tsx` URL ternaries, the render chain or `DESTINATIONS`. Settings has no app header, so the bell isn't shown there, while the toast still is (native shell).
@@ -38,6 +38,7 @@ The bell and its list are named "Notifications", as Settings → Notifications (
 | `{partner} sent you {n} love notes` | The same line counting {n} unread (or, in Old, read together) notes |
 | `Update now` | Entry title (native shell) |
 | `A new version of My Love is ready.` | Entry line |
+| `You haven't answered today's question` | The pinned Daily line (story 12.3) |
 | `No new notifications` | New with nothing waiting |
 | `No earlier notifications` | Old with nothing read |
 | `Update now?` | Dialog title |
@@ -53,11 +54,11 @@ A line names the partner, as the rest of the app does ("Waiting on {partner}"); 
 | Update toast, downloading | Shows when the check starts a download (`downloading`), and only then: a build an earlier launch already downloaded skips it. The percent updates as the plugin reports it, and the bar slides until the first report arrives. It can't be closed or tapped. It leaves when the download ends, whether it worked or failed. On Love Notes it sits above the composer, not over it (see Responsive & Platform). |
 | Update toast, ready | Shows when the status becomes `ready`, on this launch or on a later launch that finds the build already downloaded. It replaces the download toast in place. It stays until the person acts on it (owner, 2026-11-06: one that hid after 6 seconds was easily missed): a tap on its line hides it and opens the confirm dialog, and its × (a 44px target) hides it. It shows again on each launch while the update is still ready. |
 | Bell button | On every surface, at the header's top-left in every pose. A tap opens the drop-down, and a tap while it is open closes it. It sits wherever the header is, so it isn't on Settings. |
-| Bell dot | Shows while an update is ready (native shell) or any line is unread. Opening the drop-down, switching tabs and closing it clear nothing. The update's part goes only when the update is applied (Yes, or the background swap), and after No it stays; a line's part goes when that line is read. |
+| Bell dot | Shows while the pinned Daily line shows, an update is ready (native shell) or any line is unread. Opening the drop-down, switching tabs and closing it clear nothing. The update's part goes only when the update is applied (Yes, or the background swap), and after No it stays; a line's part goes when that line is read, and the pinned line's part goes when the question is answered. |
 | Notifications drop-down | Opens under the bell, on New every time. Two tabs, New and Old, sit close together and centred at the top, each at least 44px tall. A tap anywhere outside it closes it, and that tap does nothing else: it doesn't press the control underneath. Changing view, or the app going to the background, also closes it. Opening it, switching tabs and closing it read nothing. Lines come newest first (Old by when each was read). |
 | Width | The list is as wide as its longest line, at least the smaller of 320px and the room, at most the room (the screen minus both dock sides and two gutters). A line shows whole on one line, and wraps only when it is wider than the room. |
 | Notification line | A partner's love note: a heart on the tint tile, then "{partner} sent you a love note" (or "… {n} love notes"), at least 44px tall. Unread, it carries a red dot at its right and its text is semibold; read, it has none. Unread love notes from the partner join one line that counts them; each read batch stays its own line in Old, which keeps the newest 50. A tap closes the drop-down, reads the love-note lines (they move to Old) and opens Love Notes. Opening Love Notes by any other route (the dock, a push) reads them too. A read made offline counts at the moment it happened. |
-| Notification entry ("Update now") | New only, first, native shell only, for as long as the dot shows. A tap closes the drop-down and opens the confirm dialog. It has no swipe and no dismiss: it leaves only when the update is applied, and it never moves to Old. |
+| Notification entry ("Update now") | New only, after the pinned Daily line, native shell only, for as long as the dot shows. A tap closes the drop-down and opens the confirm dialog. It has no swipe and no dismiss: it leaves only when the update is applied, and it never moves to Old. |
 | Update confirm dialog | Modal, like the app's other confirms. **Yes** is a solid red pill and **No** a neutral one (card2 with a line-strong outline), so the two never read alike (owner, 2026-11-06). **No**, or a tap on the scrim, closes it: the app stays on its build and its screen, and the entry and dot stay. **Yes** disables both buttons and restarts on the new build (`applyUpdate`). If the restart fails, the dialog closes and the update stays waiting, with the entry and dot, for the background swap. |
 
 ## State Patterns
@@ -97,7 +98,23 @@ Story 12.2 adds every other notification the person can get, each worded after i
 - **Only a partner request shows with no partner.** An account with no partner sees only partner-request lines, and a visit to Partner reads them. Every other kind shows only for the current partner.
 - **Date reminders on every device.** Each device, the website too, writes the reminders that fell due today at 9:00 (the same text as the local notification), once the app is open at or after 9:00; every device writes the same line, so the history holds it once. A reminder that never fired, or a day on which no device opened the app, gets no line.
 - **A long line wraps.** A line wider than the room, such as an event with a long title, wraps onto a second line and shows whole; no line is cut short.
-- **No line for** a mood, a Poke, a Kiss or a Fart, the 8 PM daily reminder, the pinned Daily line (story 12.3) or a late answer (story 12.4).
+- **No line for** a mood, a Poke, a Kiss or a Fart, the 8 PM daily reminder or a late answer (story 12.4).
+
+## The pinned Daily line
+
+Story 12.3 pins one more row at the top of New: "You haven't answered today's question". It is not a notification line: nothing stores it, the server holds no item for it and no push goes with it. The device derives it (`isTodayUnanswered`, `src/stores/dailyUnanswered.ts`) from the day it shows and the queued picks.
+
+| Part | Rule |
+|---|---|
+| Row | The dock's Daily glyph (`Flame`) on the tint tile, then the sentence, semibold, with a 10px danger dot at its right, at least 44px tall. No time stamp, no chevron |
+| Order in New | The pinned line first, then "Update now" (native shell only), then the unread lines. Never in Old, never counted as a line |
+| Shows while | A partner is linked and either the shown day is the device's date and the person's own pick is missing (state `none` or `partner`) with no pending queued pick for it, or the device's date has moved past the shown day, so the line appears at the device's midnight with no reload, offline included |
+| Hidden | With no day read, an `unlinked` answer, a known no-partner account, or a shown day ahead of the device's date |
+| Bell dot | On while the line shows |
+| A tap | Closes the list and opens Daily. It marks nothing: the line and both dots stay, through opening Daily and a reload, until the person answers |
+| Goes | At once when the person answers online, or queues an answer offline (a refused queued pick brings it back); another device drops it after its page is reloaded. A missed day rolls over: the same one line stands for the new question, never a second |
+
+The midnight and foreground re-reads of the day (`useDailyDayRereads`) are mounted in `App`, so they run on every view, not only on Daily.
 
 ## Interaction Primitives
 
@@ -157,6 +174,6 @@ The drop-down follows the bell: its left edge sits at the header's left inset pl
 
 ## Out of scope and follow-ups
 
-- **More lines.** The pinned Daily line and the late answer are stories 12.3 and 12.4. A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
+- **More lines.** The late answer is story 12.4. A line carries no time stamp. The update's rule (the dot clears only when the update is applied) is specific to it.
 - **Ticket edits.** R9 and R10 and the "registers as a new view" Note describe a page. They need rewording to the drop-down (`bmad-agent-po`).
 - Safari and the Home Screen web app's own update are bug 2 (`bug-website-reloads-mid-use-on-update.md`).
