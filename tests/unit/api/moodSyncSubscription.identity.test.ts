@@ -546,17 +546,21 @@ describe('a broadcast that lands while the partner snapshot is being re-read (DW
     unsubscribe();
   });
 
-  it('does not hold dates_changed or partner_linked, which carry nothing to check', async () => {
+  it('does not hold dates_changed, notifications_changed or partner_linked, which carry nothing to check', async () => {
     const partner_linked = vi.fn();
     const dates_changed = vi.fn();
+    const notifications_changed = vi.fn();
     const { channel, unsubscribe, answer } = await rejoinWithLookupHeld({
       partner_linked,
       dates_changed,
+      notifications_changed,
     });
 
     emitEvent(channel, 'dates_changed');
+    emitEvent(channel, 'notifications_changed');
     emitEvent(channel, 'partner_linked');
     expect(dates_changed).toHaveBeenCalledTimes(1);
+    expect(notifications_changed).toHaveBeenCalledTimes(1);
     expect(partner_linked).toHaveBeenCalledTimes(1);
 
     await answer(PARTNER_ID);

@@ -17,7 +17,10 @@ vi.mock('../../services/pushNotifications', () => ({
   },
 }));
 
+import { useAppStore } from '../../stores/useAppStore';
 import { FOREGROUND_BADGE_RECLEAR_MS, useLoveNotesReadMarker } from '../useLoveNotesReadMarker';
+
+const markBell = vi.fn(() => Promise.resolve());
 
 const ME = 'me';
 const PARTNER = 'partner';
@@ -46,6 +49,7 @@ describe('useLoveNotesReadMarker', () => {
     vi.clearAllMocks();
     foreground.handlers.clear();
     setVisibility('visible');
+    useAppStore.setState({ markBellKindRead: markBell });
   });
 
   afterEach(() => {
@@ -203,5 +207,47 @@ describe('useLoveNotesReadMarker', () => {
 
     expect(foreground.handlers.size).toBe(0);
     expect(mark).not.toHaveBeenCalled();
+  });
+
+  describe("also reads the bell's love-note lines, on every mark and no other", () => {
+    it('on mount, on a return to the front, when the connection returns and on a new partner note', () => {
+      const { rerender } = renderHook(({ notes }) => useLoveNotesReadMarker(notes, ME), {
+        initialProps: { notes: [note('a', PARTNER)] },
+      });
+      expect(markBell).toHaveBeenCalledTimes(1);
+      expect(markBell).toHaveBeenLastCalledWith('love_note');
+
+      fireVisibilityChange('hidden');
+      expect(markBell).toHaveBeenCalledTimes(1);
+      fireVisibilityChange('visible');
+      expect(markBell).toHaveBeenCalledTimes(2);
+
+      window.dispatchEvent(new Event('online'));
+      expect(markBell).toHaveBeenCalledTimes(3);
+
+      rerender({ notes: [note('a', PARTNER), note('b', PARTNER)] });
+      expect(markBell).toHaveBeenCalledTimes(4);
+      expect(mark).toHaveBeenCalledTimes(4);
+    });
+
+    it('on a foreground push while visible, and not while hidden', () => {
+      renderHook(() => useLoveNotesReadMarker([], ME));
+      markBell.mockClear();
+
+      foreground.handlers.forEach((handler) => handler());
+      expect(markBell).toHaveBeenCalledTimes(1);
+
+      setVisibility('hidden');
+      foreground.handlers.forEach((handler) => handler());
+      expect(markBell).toHaveBeenCalledTimes(1);
+    });
+
+    it('not when the document is hidden on mount', () => {
+      setVisibility('hidden');
+
+      renderHook(() => useLoveNotesReadMarker([], ME));
+
+      expect(markBell).not.toHaveBeenCalled();
+    });
   });
 });

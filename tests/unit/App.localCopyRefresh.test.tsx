@@ -25,6 +25,8 @@ vi.mock('../../src/services/localCopy', () => ({
   refreshLocalCopy: localCopy.refreshLocalCopy,
   registerLocalCopy: vi.fn(() => () => {}),
   readLocalCopy: vi.fn(async () => null),
+  // The bell's 30 second re-read (story 12.2) reads its kept visits through this.
+  readLocalCopyStatus: vi.fn(async () => ({ status: 'absent' as const })),
   writeLocalCopy: vi.fn(async () => {}),
   deleteAccountCopies: vi.fn(async () => {}),
 }));
@@ -70,7 +72,14 @@ const auth = vi.hoisted(() => ({
 const profile = vi.hoisted(() => ({ lookupOwnDisplayName: vi.fn() }));
 
 vi.mock('../../src/api/supabaseClient', () => ({
-  supabase: { from: vi.fn(), auth: {}, channel: vi.fn(), removeChannel: vi.fn() },
+  supabase: {
+    from: vi.fn(),
+    auth: {},
+    channel: vi.fn(),
+    removeChannel: vi.fn(),
+    // The bell's 30 second re-read (story 12.2) asks for its lines.
+    rpc: vi.fn(async () => ({ data: [], error: null })),
+  },
   getPartnerId: vi.fn(),
   lookupOwnDisplayName: profile.lookupOwnDisplayName,
   // App's bootstrap reads the callback outcome from this module too. Nothing

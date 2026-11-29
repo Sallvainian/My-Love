@@ -143,6 +143,13 @@ test.describe('Login Flow', () => {
       })
     );
 
+    // Same reason, for the bell's lines refresher (a POST too): this start signs
+    // in with a fake token.
+    // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
+    await page.route('**/rest/v1/rpc/get_notification_lines', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) })
+    );
+
     // GIVEN: User is on login screen
     await page.goto('/');
     await expect(page.getByTestId('login-screen')).toBeVisible();

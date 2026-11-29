@@ -20,8 +20,10 @@
  * (online only) that runs the first read again; a failed "more" under rows
  * keeps its own Retry.
  *
- * A reply's question box opens the page with a scroll target
- * (`partnerHistoryTarget`: the day's `day_id` and date). Once the page is up it
+ * A reply's question box, or a bell line saying the partner answered an earlier
+ * day, opens the page with a scroll target (`partnerHistoryTarget`: the day's
+ * `day_id`, or null for a bell line, and its date; a row is matched by `day_id`
+ * when there is one, else by its date, `data-day`). Once the page is up it
  * scrolls that row to the middle of the screen, loading older days
  * (`loadMoreDailyHistory`) while the row is not in the list, and clears the
  * target when it has scrolled. It gives up, leaving the page at its top and
@@ -144,9 +146,13 @@ export function PastQuestionsPage({ partnerName, history, streak }: PastQuestion
   // row is in the list. Runs again whenever the list or a read changes.
   useEffect(() => {
     if (!target) return;
+    // By the day's id when the opener knows it, else by its date (unique within
+    // the current pair's list).
     const row = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>('[data-day-id]') ?? []
-    ).find((el) => el.dataset.dayId === target.dayId);
+    ).find((el) =>
+      target.dayId !== null ? el.dataset.dayId === target.dayId : el.dataset.day === target.day
+    );
     if (row) {
       row.scrollIntoView?.({ block: 'center' });
       clearPartnerHistoryTarget();
@@ -281,6 +287,7 @@ export function PastQuestionsPage({ partnerName, history, streak }: PastQuestion
                   className="flex flex-col gap-1.5 border-b border-line px-0.5 py-3 last:border-b-0"
                   data-testid="partner-history-row"
                   data-day-id={day.day_id}
+                  data-day={day.day}
                   data-same={same ? 'true' : 'false'}
                 >
                   <div className="flex items-center justify-between gap-2">

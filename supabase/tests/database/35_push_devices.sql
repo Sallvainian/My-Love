@@ -701,7 +701,8 @@ select is(
 select is(
   (select string_agg(format('%s %s %s', t.tgname, p.proname, t.tgenabled), ', ' order by t.tgname)
      from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-    where t.tgrelid = 'public.partner_requests'::regclass and not t.tgisinternal),
+    where t.tgrelid = 'public.partner_requests'::regclass and not t.tgisinternal
+      and p.proname = 'notify_push'),
   'partner_requests_push_after_accept notify_push O, partner_requests_push_after_insert notify_push O',
   'PUSH-DB-096: partner_requests carries exactly the two push triggers, both notify_push and enabled'
 );

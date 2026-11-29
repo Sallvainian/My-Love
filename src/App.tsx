@@ -41,6 +41,9 @@ import {
   startPushRenewalOnForeground,
 } from './services/pushNotifications';
 import { clearSignOutNotice } from './services/signOutNotice';
+import { useBellListener } from './hooks/useBellListener';
+import { useBellVisitReads } from './hooks/useBellVisitReads';
+import { useDailyDayRereads } from './hooks/useDailyDayRereads';
 import { useDatesChangedListener } from './hooks/useDatesChangedListener';
 import { usePartnerLinkListener } from './hooks/usePartnerLinkListener';
 import { MESSAGE_DATA_COPY_KIND } from './stores/slices/messagesSlice';
@@ -554,6 +557,12 @@ function App() {
   // channel a linked account does not need.
   usePartnerLinkListener();
   useDatesChangedListener();
+  useBellListener();
+  useBellVisitReads();
+  // Story 12.3: the day and the streak are re-read on a return to the front and
+  // at the device's midnight on every view, so the bell's pinned line turns on
+  // at midnight wherever the person is.
+  useDailyDayRereads();
 
   // Story 6.4: Task 2 - Network state detection with auto-sync on reconnect (AC #2)
   useEffect(() => {

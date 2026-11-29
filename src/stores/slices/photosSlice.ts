@@ -40,6 +40,7 @@
  *   resets `photos`, `photosLoaded` and `photosLoadError`.
  */
 
+import { moodSyncService } from '../../api/moodSyncService';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
 import { deletePhotoImages, requestPhotoImageFill } from '../../services/photoImageCache';
 import type { PhotoUploadInput, PhotoWithUrls, SupabasePhoto } from '../../services/photoService';
@@ -290,6 +291,11 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
           photo: uploaded,
         });
         await savePhotosCopy(requestedBy, requestedInSession);
+
+        // The partner's bell line was added in the photo's own insert; poke
+        // their open app to read it (best effort, never throws). Photos send no
+        // other partner event.
+        if (ownsUpload()) void moodSyncService.announceNotificationsChanged(get().partner?.id);
 
         // Check quota after upload and warn if approaching limit (AC 6.2.10)
         // Note: photoService.uploadPhoto() only logs warnings, doesn't expose them

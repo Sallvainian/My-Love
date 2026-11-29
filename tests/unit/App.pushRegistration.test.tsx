@@ -32,6 +32,8 @@ vi.mock('../../src/services/pushNotifications', () => ({
   startPushRegistration: push.startPushRegistration,
   startPushRenewalOnForeground: push.startPushRenewalOnForeground,
   onPushTap: push.onPushTap,
+  // The bell re-reads on a push that arrives in front.
+  onForegroundPush: vi.fn(() => () => {}),
   // An account switch empties Notification Center (DW-408).
   clearDeliveredNotifications: vi.fn(async () => {}),
 }));

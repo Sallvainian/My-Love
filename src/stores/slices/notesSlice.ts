@@ -90,6 +90,7 @@
 
 import { isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
+import { moodSyncService } from '../../api/moodSyncService';
 import { getPartnerId, lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
@@ -846,6 +847,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           } catch (broadcastError) {
             console.warn('[NotesSlice] Broadcast failed (non-fatal):', broadcastError);
           }
+          // The server added the partner's bell line in the note's own insert;
+          // this prompts their open app to read it (best effort, never throws).
+          void moodSyncService.announceNotificationsChanged(next.toUserId);
         }
         continue;
       }
@@ -1690,6 +1694,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Non-fatal - message is saved, just realtime failed
           console.warn('[NotesSlice] Broadcast failed (non-fatal):', broadcastError);
         }
+        // The partner's bell line was added in the note's own insert; poke
+        // their open app to read it (best effort, never throws).
+        void moodSyncService.announceNotificationsChanged(partnerId);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Failed to send note';
         console.error('[NotesSlice] Error sending note:', error);
@@ -1918,6 +1925,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         } catch (broadcastError) {
           console.warn('[NotesSlice] Broadcast failed (non-fatal):', broadcastError);
         }
+        void moodSyncService.announceNotificationsChanged(partnerId);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Failed to retry message';
         console.error('[NotesSlice] Error retrying message:', error);

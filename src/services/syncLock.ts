@@ -110,6 +110,13 @@ export const DAILY_WRITE_DECLINED_LOCK = 'my-love:daily-write-declined';
  */
 export const DAILY_CELEBRATED_LOCK = 'my-love:daily-celebrated';
 
+/**
+ * Held by one `bell-pending-reads` update at a time (`notificationsSlice`'s
+ * kept visits and kept date taps), across tabs, so two tabs keeping or clearing
+ * a read never lose one another's.
+ */
+export const BELL_PENDING_READS_LOCK = 'my-love:bell-pending-reads';
+
 /** Tail of each name's in-memory queue, for contexts without `navigator.locks`. */
 const waitingChains = new Map<string, Promise<unknown>>();
 

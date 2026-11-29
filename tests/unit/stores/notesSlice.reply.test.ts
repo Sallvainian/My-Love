@@ -309,6 +309,31 @@ describe('notesSlice reply to a daily question', () => {
       });
     });
 
+    it("pokes the partner's bell after the note's own broadcast, on a picture send", async () => {
+      const store = createTestStore();
+
+      await store.getState().sendNote('look', PICTURE());
+
+      expect(sendEphemeralBroadcast.mock.calls.map(([topic, event]) => [topic, event])).toEqual([
+        [`love-notes:${PARTNER}`, 'new_message'],
+        [`mood-updates:${PARTNER}`, 'notifications_changed'],
+      ]);
+    });
+
+    it("pokes the partner's bell after the note's own broadcast, on a Retry", async () => {
+      const store = createTestStore();
+      uploadCompressedBlob.mockRejectedValueOnce(new Error('network'));
+      await store.getState().sendNote('look', PICTURE());
+      expect(sendEphemeralBroadcast).not.toHaveBeenCalled();
+
+      await store.getState().retryFailedMessage(store.getState().notes[0].tempId!);
+
+      expect(sendEphemeralBroadcast.mock.calls.map(([topic, event]) => [topic, event])).toEqual([
+        [`love-notes:${PARTNER}`, 'new_message'],
+        [`mood-updates:${PARTNER}`, 'notifications_changed'],
+      ]);
+    });
+
     it('a dropped insert keeps the day and the box, and Retry sends the day', async () => {
       const store = createTestStore();
       server.outcomes = ['network'];

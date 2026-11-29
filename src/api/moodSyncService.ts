@@ -32,6 +32,7 @@ import {
   DAILY_PICK_EVENT,
   DATES_CHANGED_EVENT,
   NEW_MOOD_EVENT,
+  NOTIFICATIONS_CHANGED_EVENT,
   PARTNER_EVENTS,
   PARTNER_LINKED_EVENT,
   type PartnerEvent,
@@ -57,6 +58,8 @@ export type SupabaseMoodRecord = SupabaseMood;
  * - `new_mood`: the partner logged a mood.
  * - `dates_changed`: the partner added, edited or deleted an event or an
  *   anniversary; see DATES_CHANGED_EVENT.
+ * - `notifications_changed`: the partner sent a love note or uploaded a photo,
+ *   so the bell has a new line; see NOTIFICATIONS_CHANGED_EVENT.
  */
 export type PartnerEventHandlers = {
   [E in PartnerEventName]?: (event: Extract<PartnerEvent, { event: E }>) => void;
@@ -164,9 +167,9 @@ interface HeldBroadcast {
 
 /**
  * The events `parsePartnerEvent` checks against the partner snapshot, which are
- * the ones a refresh must hold back. `partner_linked` and `dates_changed` carry
- * nothing to check, and `partner_linked` is what starts a refresh, so neither
- * waits for one.
+ * the ones a refresh must hold back. `partner_linked`, `dates_changed` and
+ * `notifications_changed` carry nothing to check, and `partner_linked` is what
+ * starts a refresh, so none waits for one.
  */
 const SNAPSHOT_EVENTS: ReadonlySet<PartnerEventName> = new Set([
   NEW_MOOD_EVENT,
@@ -808,6 +811,9 @@ class MoodSyncService {
         case DATES_CHANGED_EVENT:
           s.handlers.dates_changed?.(event);
           break;
+        case NOTIFICATIONS_CHANGED_EVENT:
+          s.handlers.notifications_changed?.(event);
+          break;
         default: {
           // A member added to `PartnerEvent` without a case here fails the
           // typecheck instead of being bound, parsed and silently dropped.
@@ -1156,6 +1162,23 @@ class MoodSyncService {
       await sendEphemeralBroadcast(`mood-updates:${partnerId}`, DATES_CHANGED_EVENT, {});
     } catch (error) {
       logger.debug('[MoodSyncService] Dates-changed broadcast failed:', error);
+    }
+  }
+
+  /**
+   * Tell the partner's open app that a love note or a photo arrived for it
+   * (NOTIFICATIONS_CHANGED_EVENT), so it re-reads the bell's lines. Best
+   * effort: never throws. A failed broadcast only means the partner sees the
+   * line on their next start, return online or re-join.
+   *
+   * @param partnerId - The store's linked partner; none sends nothing
+   */
+  async announceNotificationsChanged(partnerId: string | null | undefined): Promise<void> {
+    if (!partnerId) return;
+    try {
+      await sendEphemeralBroadcast(`mood-updates:${partnerId}`, NOTIFICATIONS_CHANGED_EVENT, {});
+    } catch (error) {
+      logger.debug('[MoodSyncService] Notifications-changed broadcast failed:', error);
     }
   }
 

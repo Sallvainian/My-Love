@@ -2,7 +2,9 @@
  * useDailyDayRereads — re-read today's day when the app comes back to the front,
  * and at the device's local midnight (AD-16, DW-538).
  *
- * `DailyQuestion` mounts this. While the account is signed in:
+ * `App` mounts this once, so the re-reads run on every view (the notification
+ * bell's pinned line and the dock's Daily flame depend on the day being current
+ * wherever the person is). While the account is signed in:
  *
  *   - every `visibilitychange` to `visible` calls `loadDailyDay` and
  *     `loadCoupleStreak`, because a page hidden past midnight, or while a

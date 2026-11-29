@@ -46,11 +46,21 @@ vi.mock('../../../api/dailyQuestionApi', async (importOriginal) => ({
 import { NUDGE_FAILED_MESSAGE } from '../../../api/dailyQuestionApi';
 import { AccountDataError } from '../../../services/accountDataError';
 import { deleteAccountCopies } from '../../../services/localCopy';
+import { useDailyDayRereads } from '../../../hooks/useDailyDayRereads';
 import { useAppStore } from '../../../stores/useAppStore';
 import { DailyQuestion } from '../DailyQuestion';
 
 /** A local-time instant on the fixture's day (2026-11-05), whatever the machine's zone. */
 const SAME_DAY = new Date(2026, 10, 5, 12);
+
+/**
+ * Daily with the re-reads mounted beside it, as `App` does since story 12.3:
+ * the hook no longer lives inside `DailyQuestion`.
+ */
+function DailyWithAppRereads() {
+  useDailyDayRereads();
+  return <DailyQuestion />;
+}
 
 const ok = (snapshot: ReturnType<typeof nudgesSnapshot>) => ({ status: 'ok' as const, snapshot });
 /** A refusal as `sendDailyNudge` throws it: the server's error is the cause. */
@@ -346,7 +356,7 @@ describe('DailyQuestion waiting card and nudge', () => {
   it('a return to the front re-reads the day: a button sent on another device shows as sent', async () => {
     fetchDailyDay.mockResolvedValue(ok(nudgesSnapshot()));
 
-    render(<DailyQuestion />);
+    render(<DailyWithAppRereads />);
     expect(await screen.findByTestId('daily-nudge')).toBeEnabled();
 
     fetchDailyDay.mockResolvedValue(ok(nudgesSnapshot({ button: true })));

@@ -369,3 +369,26 @@ describe('moodSyncService.announcePartnerLinked', () => {
     ]);
   });
 });
+
+describe('moodSyncService.announceNotificationsChanged', () => {
+  beforeEach(() => {
+    sentBroadcasts.length = 0;
+  });
+
+  it("sends the notifications-changed event, empty, on the partner's own mood topic", async () => {
+    const partnerId = fakeUuid(910003);
+
+    await moodSyncService.announceNotificationsChanged(partnerId);
+
+    expect(sentBroadcasts).toEqual([
+      { topic: `mood-updates:${partnerId}`, event: 'notifications_changed', payload: {} },
+    ]);
+  });
+
+  it('sends nothing without a partner', async () => {
+    await moodSyncService.announceNotificationsChanged(null);
+    await moodSyncService.announceNotificationsChanged(undefined);
+
+    expect(sentBroadcasts).toEqual([]);
+  });
+});

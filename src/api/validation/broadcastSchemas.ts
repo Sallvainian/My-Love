@@ -46,6 +46,16 @@ export const NEW_MOOD_EVENT = 'new_mood';
  */
 export const DATES_CHANGED_EVENT = 'dates_changed';
 
+/**
+ * Sent on `mood-updates:<partnerId>` by a device that just sent a love note or
+ * uploaded a photo (`moodSyncService.announceNotificationsChanged`), so the
+ * partner's open app re-reads the bell's lines (the server added one in the
+ * note's or photo's own insert).
+ * Like DATES_CHANGED_EVENT, the payload is empty and trusted for nothing: it
+ * only prompts a server re-read.
+ */
+export const NOTIFICATIONS_CHANGED_EVENT = 'notifications_changed';
+
 /** Every event the `mood-updates:<uuid>` channel binds, once each, when it is created. */
 export const PARTNER_EVENTS = [
   PARTNER_LINKED_EVENT,
@@ -53,6 +63,7 @@ export const PARTNER_EVENTS = [
   DAILY_NUDGE_EVENT,
   NEW_MOOD_EVENT,
   DATES_CHANGED_EVENT,
+  NOTIFICATIONS_CHANGED_EVENT,
 ] as const;
 
 export type PartnerEventName = (typeof PARTNER_EVENTS)[number];
@@ -63,7 +74,8 @@ export type PartnerEvent =
   | { event: typeof DAILY_PICK_EVENT; day_id: string }
   | { event: typeof DAILY_NUDGE_EVENT; day_id: string }
   | { event: typeof NEW_MOOD_EVENT; mood: SupabaseMood }
-  | { event: typeof DATES_CHANGED_EVENT };
+  | { event: typeof DATES_CHANGED_EVENT }
+  | { event: typeof NOTIFICATIONS_CHANGED_EVENT };
 
 /**
  * Wire validation for the two couple broadcast topics
@@ -71,7 +83,7 @@ export type PartnerEvent =
  * `love-notes:<uuid>` and `mood-updates:<uuid>` carry client-to-client
  * Realtime broadcasts. `mood-updates:<uuid>` carries one registry of partner
  * events (`PartnerEvent`: `partner_linked`, `daily_pick`, `daily_nudge`,
- * `new_mood`, `dates_changed`), and
+ * `new_mood`, `dates_changed`, `notifications_changed`), and
  * `parsePartnerEvent` is the one door each of them passes through.
  *
  * RLS on `realtime.messages` decides who may join and who may send, but it
@@ -297,8 +309,9 @@ function parseDayBroadcast(
 /**
  * Parse and authorize one partner broadcast, whichever event it is.
  *
- * - `partner_linked` and `dates_changed` are always returned: their bodies are
- *   trusted for nothing, they only prompt a server re-read.
+ * - `partner_linked`, `dates_changed` and `notifications_changed` are always
+ *   returned: their bodies are trusted for nothing, they only prompt a server
+ *   re-read.
  * - `new_mood` goes through `parseMoodBroadcast`.
  * - `daily_pick` and `daily_nudge` need a known partner (a channel whose account changed is
  *   muted that way) and a body of `{ day_id: uuid }`. It too only asks for a
@@ -320,6 +333,8 @@ export function parsePartnerEvent(
       return { event: PARTNER_LINKED_EVENT };
     case DATES_CHANGED_EVENT:
       return { event: DATES_CHANGED_EVENT };
+    case NOTIFICATIONS_CHANGED_EVENT:
+      return { event: NOTIFICATIONS_CHANGED_EVENT };
     case NEW_MOOD_EVENT: {
       const mood = parseMoodBroadcast(raw, identity);
       return mood ? { event: NEW_MOOD_EVENT, mood } : null;

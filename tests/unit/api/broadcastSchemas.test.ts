@@ -286,13 +286,14 @@ describe('parsePartnerEvent', () => {
   const known = { partnerId: PARTNER };
   const unknown = { partnerId: null };
 
-  it('names exactly the five events the channel binds', () => {
+  it('names exactly the six events the channel binds', () => {
     expect([...PARTNER_EVENTS]).toEqual([
       'partner_linked',
       'daily_pick',
       'daily_nudge',
       'new_mood',
       'dates_changed',
+      'notifications_changed',
     ]);
     expect(DAILY_PICK_EVENT).toBe('daily_pick');
     expect(DAILY_NUDGE_EVENT).toBe('daily_nudge');
@@ -307,6 +308,15 @@ describe('parsePartnerEvent', () => {
   it('returns dates_changed whatever the body and whoever the partner is', () => {
     expect(parsePartnerEvent('dates_changed', {}, unknown)).toEqual({ event: 'dates_changed' });
     expect(parsePartnerEvent('dates_changed', 'junk', known)).toEqual({ event: 'dates_changed' });
+  });
+
+  it('returns notifications_changed whatever the body and whoever the partner is', () => {
+    expect(parsePartnerEvent('notifications_changed', {}, unknown)).toEqual({
+      event: 'notifications_changed',
+    });
+    expect(parsePartnerEvent('notifications_changed', 'junk', known)).toEqual({
+      event: 'notifications_changed',
+    });
   });
 
   it("returns a partner's mood through parseMoodBroadcast", () => {

@@ -8,6 +8,7 @@ companions: ["_bmad-output/initiative-my-love/ux-live-update-prompt/DESIGN.md", 
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Every Notification in the Bell
@@ -64,7 +65,7 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 
 ## Notes
 
-- Code: the bell (`Navigation/NotificationsBell.tsx`) renders only under `Capacitor.isNativePlatform()`; the website keeps an empty span in that spot. It went iPhone-only because its one entry, "Update now", exists only there.
+- Code (before this epic): the bell (`Navigation/NotificationsBell.tsx`) rendered only under `Capacitor.isNativePlatform()`; the website kept an empty span in that spot. It went iPhone-only because its one entry, "Update now", exists only there.
 - Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as a line in the bell, which opens Past questions; the website gets the bell; the text has no exclamation mark.
 - Decision: 2026-11-29 (owner) the bell's list is a notification history. A new notification is a line with a red dot; the bell has a red dot while any line is unread, and opening the list keeps both. Tapping a line opens where the notification came from (a love note opens Love Notes), clears that line's dot and, with nothing else unread, the bell's; the line itself stays.
 - Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), Bell dot ("It shows while an update waits") and the Don't "or a dot to an entry" — the owner's history model above, where every unread line and the bell carry a dot.
@@ -90,3 +91,4 @@ R6 (owner 2026-11-29): A partner's answer to the question of a date the person h
 - Decision: 2026-11-29 (PO) the epic does not wait on epic 10: it adds no line for a mood or an interaction, so epic 10 has nothing of it to remove.
 - Decision: 2026-11-29 (owner) this epic is built before epic 13 (epic-backlog-fixes): story 3 adds the re-read at the person's midnight on every view, and story 13.3 (the dock's Daily flame) waits on it and reuses it.
 - Decision: 2026-11-29 (owner) backlog story 4, the update bell's red dot, joins the epic as story 5 and comes first; story 1 waits on it, as the lines' dots copy its red.
+- Decision: 2026-11-29 the epic is closed and its Done when accepted as met (owner). Every Done when line and R1 to R6 have evidence on PR #542's branch at `7cc933fe`, which holds the loop's five stories (`loop/integration` `45ef54f7`) and the retrospective's fixes, with all 24 checks green; no Boundary was broken. Shown by component, unit or database tests only, not end to end: the nudge line, the iPhone app's bell (no native code changed), a missed day rolling over (story 3) and a visit opened from a push (story 1). Nothing was dropped. The retrospective's verdict is accepted-with-open-items: actions 1 to 4, E5, E6 and Q1 landed on PR #542; actions 6 and 10 were settled by the owner; action 5 closed DW-580, DW-585 and DW-586 and filed DW-588 to DW-592, with DW-593 and DW-595 from PR #542's known limits (DW-594, filed the same day, was closed as a duplicate of DW-583); actions 7 and 8 are slicing rules in the initiative's Notes. EXPERIENCE.md now says the server writes the date-reminder lines and an earlier day's both-answered line opens Past questions. Record: `epic-notification-bell-retrospective.md`.

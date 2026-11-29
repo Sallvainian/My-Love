@@ -20,9 +20,13 @@ vi.mock('../../../hooks/useSideColumn', () => ({
   useSideColumn: () => sideColumn.current,
 }));
 
-// The bell is the native shell's alone; each test says which one it renders in.
+// The bell shows on every surface; only its "Update now" entry is the native
+// shell's, so a test says which one it renders in when that matters.
 const isNativePlatform = vi.hoisted(() => vi.fn(() => false));
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform } }));
+vi.mock('@capacitor/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@capacitor/core')>()),
+  Capacitor: { isNativePlatform },
+}));
 
 const DOCK_DESTINATIONS: ViewType[] = ['home', 'daily', 'notes', 'photos', 'partner'];
 const ALL_DESTINATIONS: ViewType[] = [...DOCK_DESTINATIONS, 'settings'];
@@ -60,12 +64,13 @@ describe('AppNavigation', () => {
   });
 
   describe('Chrome', () => {
-    it('shows only the wordmark and the gear in the top bar', () => {
+    it('shows only the bell, the wordmark and the gear in the top bar', () => {
       renderNavigation();
 
       const header = screen.getByTestId('app-header');
       expect(header).toHaveTextContent(/^My Love$/);
       expect(within(header).getAllByRole('button')).toEqual([
+        screen.getByTestId('nav-notifications'),
         screen.getByTestId('nav-settings'),
       ]);
     });
@@ -103,17 +108,19 @@ describe('AppNavigation', () => {
   });
 
   describe('Notifications bell', () => {
-    it('keeps the empty left slot and no bell on the website', () => {
+    // Epic 12 story 12.1 (R1) reverses the earlier "no bell on the website".
+    it('puts the bell in the left slot on the website, the gear still on the right', () => {
       renderNavigation();
 
-      const row = screen.getByTestId('app-header').firstElementChild as HTMLElement;
-      const slot = row.firstElementChild as HTMLElement;
-      expect(slot.tagName).toBe('SPAN');
-      expect(slot).toHaveAttribute('aria-hidden', 'true');
-      expect(slot).toHaveClass('min-h-11', 'min-w-11');
-      expect(slot).toBeEmptyDOMElement();
-      expect(screen.queryByTestId('nav-notifications')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Notifications' })).not.toBeInTheDocument();
+      const header = screen.getByTestId('app-header');
+      const row = header.firstElementChild as HTMLElement;
+      const bell = screen.getByRole('button', { name: 'Notifications' });
+      expect(row.firstElementChild).toBe(bell);
+      expect(within(header).getAllByRole('button')).toEqual([
+        bell,
+        screen.getByTestId('nav-settings'),
+      ]);
+      expect(bell).toHaveClass('min-h-11', 'min-w-11');
     });
 
     it('puts the bell in the left slot in the native shell, the gear still on the right', () => {
@@ -380,12 +387,15 @@ describe('AppNavigation', () => {
 
       expectOnePrimaryNav(DOCK_DESTINATIONS);
       const header = screen.getByTestId('app-header');
-      expect(within(header).getAllByRole('button')).toEqual([screen.getByTestId('nav-settings')]);
+      expect(within(header).getAllByRole('button')).toEqual([
+        screen.getByTestId('nav-notifications'),
+        screen.getByTestId('nav-settings'),
+      ]);
       expect(screen.getAllByTestId('nav-settings')).toHaveLength(1);
     });
 
     it.each(['left', 'right'] as const)(
-      'keeps one Primary nav of six labelled buttons, Settings last, and no header button (column %s)',
+      'keeps one Primary nav of six labelled buttons, Settings last, and only the bell in the header (column %s)',
       (side) => {
         sideColumn.current = side;
         renderNavigation();
@@ -393,16 +403,17 @@ describe('AppNavigation', () => {
         expectOnePrimaryNav(ALL_DESTINATIONS);
         expect(screen.getAllByTestId('nav-settings')).toHaveLength(1);
         const header = screen.getByTestId('app-header');
-        expect(within(header).queryAllByRole('button')).toEqual([]);
-        // Two gear-sized spacers flank the wordmark, so it stays centred.
+        expect(within(header).getAllByRole('button')).toEqual([
+          screen.getByTestId('nav-notifications'),
+        ]);
+        // The bell and a gear-sized spacer flank the wordmark, so it stays centred.
         const row = header.firstElementChild as HTMLElement;
-        const spacers = [row.firstElementChild, row.lastElementChild];
-        for (const spacer of spacers) {
-          expect(spacer?.tagName).toBe('SPAN');
-          expect(spacer).toHaveAttribute('aria-hidden', 'true');
-          expect(spacer).toHaveClass('min-h-11', 'min-w-11');
-          expect(spacer).toBeEmptyDOMElement();
-        }
+        expect(row.firstElementChild).toBe(screen.getByTestId('nav-notifications'));
+        const spacer = row.lastElementChild;
+        expect(spacer?.tagName).toBe('SPAN');
+        expect(spacer).toHaveAttribute('aria-hidden', 'true');
+        expect(spacer).toHaveClass('min-h-11', 'min-w-11');
+        expect(spacer).toBeEmptyDOMElement();
         expect(row.children[1]).toBe(screen.getByTestId('app-wordmark'));
         expect(row.children).toHaveLength(3);
       }

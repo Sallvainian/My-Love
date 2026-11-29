@@ -455,6 +455,46 @@ export type Database = {
           },
         ]
       }
+      date_reminder_lines_written: {
+        Row: {
+          line_text: string
+          local_day: string
+          partner_id: string
+          user_id: string
+          written_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          line_text: string
+          local_day: string
+          partner_id: string
+          user_id: string
+          written_at?: string
+        }
+        Update: {
+          line_text?: string
+          local_day?: string
+          partner_id?: string
+          user_id?: string
+          written_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "date_reminder_lines_written_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "date_reminder_lines_written_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
           created_at: string
@@ -700,6 +740,61 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notifications: {
+        Row: {
+          created_at: string
+          detail: string | null
+          id: string
+          kind: string
+          love_note_id: string | null
+          partner_id: string
+          read_at: string | null
+          read_batch: string | null
+          source_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind: string
+          love_note_id?: string | null
+          partner_id: string
+          read_at?: string | null
+          read_batch?: string | null
+          source_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          detail?: string | null
+          id?: string
+          kind?: string
+          love_note_id?: string | null
+          partner_id?: string
+          read_at?: string | null
+          read_batch?: string | null
+          source_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_love_note_id_fkey"
+            columns: ["love_note_id"]
+            isOneToOne: false
+            referencedRelation: "love_notes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_love_note_id_fkey"
+            columns: ["love_note_id"]
+            isOneToOne: false
+            referencedRelation: "love_notes_visible"
             referencedColumns: ["id"]
           },
         ]
@@ -1245,9 +1340,43 @@ export type Database = {
           to_user_id: string
         }[]
       }
+      get_notification_lines: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          detail: string
+          is_read: boolean
+          item_count: number
+          kind: string
+          latest_at: string
+          line_key: string
+          partner_id: string
+          partner_name: string
+          read_at: string
+        }[]
+      }
       mark_love_notes_read: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      mark_notification_item_read: {
+        Args: { p_item_id: string }
+        Returns: number
+      }
+      mark_notifications_read: {
+        Args: {
+          p_kind: string
+          p_partner_id?: string
+          p_seen_at?: string
+          p_visit_age_ms?: number
+        }
+        Returns: number
+      }
+      plan_date_reminder_lines: {
+        Args: { p_dates: Json; p_day: string; p_zone: string }
+        Returns: {
+          due_at: string
+          line_text: string
+        }[]
       }
       record_daily_nudge: {
         Args: { at: string; day_id: string; source: string; viewer: string }
@@ -1312,6 +1441,10 @@ export type Database = {
         Args: { day_id: string; that_text: string; this_text: string }
         Returns: Json
       }
+      trim_notification_history: {
+        Args: { p_partner: string; p_user: string }
+        Returns: undefined
+      }
       unread_love_note_count: { Args: { p_user_id: string }; Returns: number }
       unregister_all_push_devices: {
         Args: Record<PropertyKey, never>
@@ -1331,6 +1464,7 @@ export type Database = {
           user_id: string
         }[]
       }
+      write_date_reminder_lines: { Args: { at: string }; Returns: number }
     }
     Enums: {
       [_ in never]: never

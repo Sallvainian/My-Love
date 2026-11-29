@@ -14,12 +14,16 @@
  *   moment later for the badge (below);
  * - when the connection returns (a mark made offline sent no request).
  *
- * Marking never throws and shows nothing (`markLoveNotesRead`).
+ * Marking never throws and shows nothing (`markLoveNotesRead`). Every mark also
+ * reads the bell's love-note lines (`markBellKindRead`, epic 12): a visit by any
+ * route (the dock, a push, the bell) turns them read, and one made offline is
+ * kept with its own time. The Love Notes marker above is left as it was.
  */
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { markLoveNotesRead } from '../services/loveNotesReadService';
 import { clearAppBadge, onForegroundPush } from '../services/pushNotifications';
+import { useAppStore } from '../stores/useAppStore';
 import type { LoveNote } from '../types/models';
 
 /**
@@ -43,6 +47,13 @@ function newestPartnerNoteId(notes: LoveNote[], userId: string): string | null {
 }
 
 export function useLoveNotesReadMarker(notes: LoveNote[], userId: string): void {
+  const markBellKindRead = useAppStore((state) => state.markBellKindRead);
+  // One visit: the Love Notes marker (and the badge) and the bell's love-note
+  // lines. Stable, because the store's action is.
+  const markVisited = useCallback(() => {
+    void markLoveNotesRead();
+    void markBellKindRead('love_note');
+  }, [markBellKindRead]);
   const newestId = newestPartnerNoteId(notes, userId);
   // The newest partner note this mount has already accounted for; the mount's
   // own mark covers the one present then.
@@ -50,13 +61,13 @@ export function useLoveNotesReadMarker(notes: LoveNote[], userId: string): void 
 
   useEffect(() => {
     const markIfVisible = () => {
-      if (isVisible()) void markLoveNotesRead();
+      if (isVisible()) markVisited();
     };
 
     const reclears = new Set<ReturnType<typeof setTimeout>>();
     const onPush = () => {
       if (!isVisible()) return;
-      void markLoveNotesRead();
+      markVisited();
       const timer = setTimeout(() => {
         reclears.delete(timer);
         if (isVisible()) void clearAppBadge();
@@ -74,12 +85,12 @@ export function useLoveNotesReadMarker(notes: LoveNote[], userId: string): void 
       stopForegroundPush();
       reclears.forEach(clearTimeout);
     };
-  }, []);
+  }, [markVisited]);
 
   useEffect(() => {
     if (newestId === seenIdRef.current) return;
     seenIdRef.current = newestId;
     // Null means no partner note is left (all removed): nothing to read.
-    if (newestId !== null && isVisible()) void markLoveNotesRead();
-  }, [newestId]);
+    if (newestId !== null && isVisible()) markVisited();
+  }, [newestId, markVisited]);
 }

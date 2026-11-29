@@ -188,7 +188,8 @@ select is(
 select is(
   (select string_agg(t.tgname || ' ' || p.proname || ' ' || t.tgenabled::text || ' ' || t.tgtype::text, ', ' order by t.tgname)
      from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-    where t.tgrelid = 'public.daily_nudges'::regclass and not t.tgisinternal),
+    where t.tgrelid = 'public.daily_nudges'::regclass and not t.tgisinternal
+      and p.proname = 'notify_push'),
   'daily_nudges_push_after_insert notify_push O 5, daily_nudges_push_after_release notify_push O 17',
   'DAILY-NUDGE-008: daily_nudges carries exactly two notify_push triggers: AFTER INSERT and AFTER UPDATE, each FOR EACH ROW, enabled'
 );

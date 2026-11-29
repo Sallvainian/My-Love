@@ -73,7 +73,8 @@ values ('http://sender.test/send-push', 'daily-picks-test-secret');
 select is(
   (select string_agg(t.tgname || ' ' || p.proname || ' ' || t.tgenabled::text || ' ' || t.tgtype::text, ', ' order by t.tgname)
      from pg_trigger t join pg_proc p on p.oid = t.tgfoid
-    where t.tgrelid = 'public.daily_picks'::regclass and not t.tgisinternal),
+    where t.tgrelid = 'public.daily_picks'::regclass and not t.tgisinternal
+      and p.proname = 'notify_push'),
   'daily_picks_push_both_answered_after_insert notify_push O 5',
   'DAILY-PICK-001: daily_picks carries exactly the both-answered notify_push trigger, AFTER INSERT FOR EACH ROW, enabled'
 );
