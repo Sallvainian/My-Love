@@ -4694,7 +4694,9 @@ location: AGENTS.md (Maintained by hand: the data-model paragraph and the native
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: medium
 reason: Story 12.1 put the bell on every surface, but the "Maintained by hand" paragraph on the iOS shell still says "the header's native-only `Navigation/NotificationsBell.tsx`", and the data-model paragraph lists every local-copy kind without `bell-lines` (server answers of `get_notification_lines`) or `bell-pending-reads` (an offline visit's moment, kept until `mark_notifications_read` succeeds), and still says `daily-write-declined` and `daily-celebrated` are "the two kinds the server never fills" (`bell-pending-reads` is a third). An agent writing data-layer or bell code reads these as fact. The fix edits agent-context files, so it is deferred (follow-up review, blind hunter).
-status: open
+status: done 2026-11-29
+resolution: AGENTS.md names the bell on every surface and lists `bell-lines` and `bell-pending-reads`, with `bell-pending-reads` as the third kind the server never fills: `c91992ed` on `loop/integration`, `711b121f` on PR #542.
+decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
 
 ### DW-581: public.notifications has no index on love_note_id or partner_id, so a love-note or account delete scans the table for its cascade.
 origin: spec-deferred ae9bddf7f4c0
@@ -4736,7 +4738,9 @@ location: src/services/bellDateReminders.ts (dueDateReminders); supabase/migrati
 source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
 severity: low
 reason: Date reminders are planned on the devices, so the history gets a row only when some device is open at or after 9:00 and sends it (`sendDueDateReminders`: the launch refresh, a return to visible, `online`, and the 9:00 timer). The window is the device's local day (midnight up to now), so a reminder whose day passes with no device open is never written, and the next day's start does not look back. This is the design's choice (design notes: "a day on which no device opens the app gets no line"), recorded as a residual risk. A fix would send the last N days' due reminders and let the server's two-day window and unique index drop the repeats.
-status: open
+status: done 2026-11-29
+resolution: resolved on PR #542 (`f7edaf0e`): the server writes each date reminder's line at 9:00 in the person's time zone through the `date-reminder-lines` job (migration `20261129030000_server_date_reminder_lines.sql`), whether or not a device opens the app; the device writer `bellDateReminders.ts` and `add_date_reminder_notifications` are removed.
+decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
 
 ### DW-586: Devices in different time zones write one date reminder twice, because the dedupe key includes the due instant.
 origin: spec-deferred bb951a7370e6
@@ -4744,7 +4748,9 @@ location: supabase/migrations/20261129010000_notification_kinds.sql (notificatio
 source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
 severity: low
 reason: `add_date_reminder_notifications` stores one row per (user, text, due time) through a partial unique index. Two devices of the same person whose local 9:00 is a different instant (a phone and a laptop in different zones, or one with a wrong zone) send the same text with different due times, so the history shows the reminder twice. Same-zone devices (the normal case) send identical instants and collapse to one row. A fix would key on the text and the local calendar day the device planned for, sent with the reminder.
-status: open
+status: done 2026-11-29
+resolution: resolved on PR #542 (`f7edaf0e`, `39595f80`): devices no longer write reminders; the server does, and `date_reminder_lines_written` (migration `20261129060000_date_reminder_lines_once.sql`) records one per person and day, so a time-zone change never writes a reminder twice.
+decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
 
 ### DW-587: Tapping a late-answer bell line while already on Past questions pushes a second /partner/history history entry.
 origin: spec-deferred 12d6657d49b1
@@ -4752,4 +4758,68 @@ location: src/components/Navigation/NotificationsBell.tsx (handleLineTap, late-a
 source_spec: `tickets/epic-notification-bell/tickets/story-the-bell-says-when-the-partner-answered-an-earlier-day-s-que-plan.md`
 severity: low
 reason: `handleLineTap`'s late-answer branch always calls `openPartnerPage('history', ...)`, which always `pushState`s (`navigationSlice.ts` openPartnerPage). The app header, and so the bell, shows over `/partner/history` only while the partner is loading or failed to load (`App.tsx:917`, `hasPartnerOwnBar`), so a tap there adds a duplicate entry and Back lands on the same page once. Rare: needs a tap during the loading block or a load error. A fix needs a new store action that sets `partnerHistoryTarget` without pushing when `partnerPath` is already `history` (quick review, story 12.4).
+status: open
+
+### DW-588: The late-answer line stores its question's date with `::text`, whose format follows the session's DateStyle.
+origin: epic 12 retrospective, 2026-11-29
+location: supabase/migrations/20261129020000_late_answer_notification.sql:87
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
+severity: low
+reason: `add_late_answer_notification` writes `detail` as `v_day.day::text`. Its format follows the session's `DateStyle`, which is ISO on Supabase today, so the device reads YYYY-MM-DD. Under another DateStyle the device could not parse it: the line would read "{partner} answered an earlier question" and its tap would open Past questions at the top. `20261129050000_both_answered_question_date.sql` already writes the both-answered date with `to_char(..., 'YYYY-MM-DD')`; the same in a forward migration fixes this one. Retrospective finding E3.
+status: open
+
+### DW-589: A partner-request line stays after the request is declined or cancelled, and a repeated request adds another line.
+origin: epic 12 retrospective, 2026-11-29
+location: supabase/migrations/20261129010000_notification_kinds.sql:149-178 (add_partner_request_notification, partner_requests_notification_after_insert)
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
+severity: low
+reason: The trigger adds one item per pending `partner_requests` insert, keyed by the request's id, and only an insert fires it. Declining or cancelling the request leaves the line unread in New until a visit to Partner reads it, and a request sent again is a new row, so it adds a second line. Needs a declined, cancelled or repeated request, so rare. A fix would read or delete the line when its request leaves pending, and skip a new line while one from the same sender is unread. Retrospective finding E8.
+status: open
+
+### DW-590: Three parts of the bell's read logic have no unit test: a mark while a read is loading, the server marking 0 while a line shows unread, and a line newer than a kept visit.
+origin: epic 12 retrospective, 2026-11-29
+location: src/stores/slices/notificationsSlice.ts:404 (serializeBell), :715-716 (`marked > 0 || showsUnread`), :296-303 (a kept visit reads only lines up to its moment), line numbers at PR #542 `7cc933fe`; tests/unit/stores/notificationsSlice.bell.test.ts
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
+severity: low
+reason: No test runs a mark while a read is still in flight, so `serializeBell` could be deleted with every test green. No test covers a mark that the server answers with 0 while the screen still shows the kind unread (the `|| showsUnread` re-read), or a line newer than a kept visit staying unread when the visit is sent. One test story covers all three. Retrospective finding V1.
+status: open
+
+### DW-591: No end-to-end test covers the nudge line, the dock staying free of dots, or "Update now" leaving New once applied.
+origin: epic 12 retrospective, 2026-11-29
+location: tests/e2e/notes/notification-bell-kinds.spec.ts; supabase/tests/database/55_notification_kinds.sql (NOTIF-KIND-001 pins the trigger set); src/components/Navigation/AppNavigation.tsx:117,213 (badge code still present, `App.tsx` passes none)
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
+severity: low
+reason: The nudge line is shown by pgTAP and unit tests only. Nothing checks in a browser that the dock carries no dot or count (an epic 12 Boundary), and nothing checks that "Update now" leaves the list once the update is applied (R1). That the 8 PM reminder adds no line is shown only by NOTIF-KIND-001 pinning the exact trigger set. Retrospective finding V2.
+status: open
+
+### DW-592: The bell's notification kinds and where each one leads are written in four places, so a new kind must be added to each by hand.
+origin: epic 12 retrospective, 2026-11-29
+location: src/services/notificationHistoryService.ts:31 (NOTIFICATION_KINDS), :47 (isDateKind); src/components/Navigation/NotificationsBell.tsx:87 (LINE_TARGET); src/hooks/useBellVisitReads.ts:30-41 (VISIT_KINDS, PARTNER_HISTORY_KINDS); the database's kind check, re-created in each notification migration; line numbers at PR #542 `7cc933fe`
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
+severity: low
+reason: Refactor candidate. The list of kinds exists in the client and in the database check; the kind-to-place rule lives in `LINE_TARGET`, `VISIT_KINDS`/`PARTNER_HISTORY_KINDS`, `useLoveNotesReadMarker` and `isDateKind`, which mirrors the server's date-kind test. Read-marking is also written twice on each side (`markBellKindRead`/`markBellLineRead`; `mark_notifications_read`/`mark_notification_item_read`). One kind table driving the tap target, the visit reads and the date test would make the next kind one entry rather than new branches in `NotificationsBell.tsx` (462 lines after story 12.4). Retrospective findings G2 and G3.
+status: open
+
+### DW-593: The server's "added or last changed" check for a date reminder uses the whole row's updated_at, so an unrelated edit counts as a change to the date.
+origin: PR #542 known limits, 2026-11-29
+location: supabase/migrations/20261129060000_date_reminder_lines_once.sql:156 (couple_settings.updated_at), :159 and :168 (users.updated_at); supabase/migrations/20261129030000_server_date_reminder_lines.sql:263-275
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
+severity: low
+reason: The job skips a reminder whose 9:00 came before its date was added or last changed, and takes "changed" from the row's `updated_at`. The wedding date and the relationship start share one `couple_settings` row, so changing the wedding date counts as changing the relationship start; any profile edit on `users` counts as a birthday change. Since the job runs every 5 minutes, this drops a line only when the job runs more than 5 minutes late and the edit lands in that gap (PR #542). A fix would keep a changed-at per date, or compare the date's own value.
+status: open
+
+### DW-594: A kept bell visit still sends its device-clock moment, so a device clock running behind can leave a line the person saw unread.
+origin: PR #542 known limits, 2026-11-29
+location: src/stores/slices/notificationsSlice.ts:681 (`visitedAt` from the wall clock), :554-556 (a kept visit sent as `p_seen_at`); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:13-16, :44-49; line numbers at PR #542 `7cc933fe`
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
+severity: low
+reason: Since `20261129070000` an online mark sends the visit's age, measured on a steady clock, and the server marks up to its own now() minus that age. A visit kept offline, or an online mark that failed and was kept, still sends its wall-clock `p_seen_at`, because an age cannot be measured across a reload. With the device behind the server, lines created just before the visit's real moment stay unread on every device. This narrows DW-583 to the kept path; DW-583 and DW-579 still describe the online path as it was before PR #542. A fix would stamp the visit with an estimate of the server clock (the offset seen on the last server answer).
+status: open
+
+### DW-595: A bell visit kept before any partner is known is sent with no partner, so a re-link made elsewhere before it is sent can mark the new partner's lines.
+origin: PR #542 known limits, 2026-11-29
+location: src/stores/slices/notificationsSlice.ts:278-281 (keptVisitFate: no partner tag sends without one), :688-694 (the tag is left unset when neither the store nor the saved copy knows the partner); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:63 (the partner check runs only when `p_partner_id` is given); line numbers at PR #542 `7cc933fe`
+source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
+severity: low
+reason: A visit is tagged with the partner it was made with, from the store or, on a cold start, the saved partner copy. When neither knows the partner, the visit is kept untagged and sent with no `p_partner_id`, so the server skips its pairing check. If the person re-linked on another device before it is sent, it marks the new partner's lines of that kind up to the visit's moment. Rare: needs an offline cold start with no saved partner, a visit, and a re-link elsewhere. Keeping the visit was chosen over dropping it (PR #542).
 status: open
