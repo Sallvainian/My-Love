@@ -4718,7 +4718,7 @@ status: open
 
 ### DW-583: A device clock set behind leaves love notes the person saw during an offline visit unread once the visit is sent.
 origin: spec-deferred 19e06664c203
-location: src/stores/slices/notificationsSlice.ts (markBellKindRead visitedAt); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff)
+location: src/stores/slices/notificationsSlice.ts (markBellKindRead visitedAt); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff); at PR #542 `7cc933fe`: src/stores/slices/notificationsSlice.ts:681 (`visitedAt` from the wall clock), :554-556 (a kept visit sent as `p_seen_at`); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:13-16, :44-49
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
 reason: The mirror of DW-579. An offline visit, or an online one whose call failed, is kept with the device clock (`visitedAt` in `markBellKindRead`) and sent as `p_seen_at`; the server marks items with `created_at <= p_seen_at`. With the device N minutes behind, every note created in the N minutes before the visit's real moment stays unread on every device, though the person had Love Notes open. The online path sends no `p_seen_at` and is unaffected. Shares DW-579's fix: stamp the visit with an estimate of the server clock (follow-up review, edge-case hunter).
@@ -4814,7 +4814,9 @@ location: src/stores/slices/notificationsSlice.ts:681 (`visitedAt` from the wall
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
 severity: low
 reason: Since `20261129070000` an online mark sends the visit's age, measured on a steady clock, and the server marks up to its own now() minus that age. A visit kept offline, or an online mark that failed and was kept, still sends its wall-clock `p_seen_at`, because an age cannot be measured across a reload. With the device behind the server, lines created just before the visit's real moment stay unread on every device. This narrows DW-583 to the kept path; DW-583 and DW-579 still describe the online path as it was before PR #542. A fix would stamp the visit with an estimate of the server clock (the offset seen on the last server answer).
-status: open
+status: done 2026-11-29
+resolution: duplicate of DW-583, which covers the same kept visit (offline, or an online mark that failed) sent with its device-clock `p_seen_at`; its locations moved to DW-583's location line. DW-583's "the online path is unaffected" still holds now that an online mark sends the visit's age.
+decision: 2026-11-29 (owner) closed as a duplicate of DW-583
 
 ### DW-595: A bell visit kept before any partner is known is sent with no partner, so a re-link made elsewhere before it is sent can mark the new partner's lines.
 origin: PR #542 known limits, 2026-11-29
