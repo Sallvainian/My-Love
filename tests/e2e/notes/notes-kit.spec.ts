@@ -210,4 +210,75 @@ test.describe('Love Notes on the style kit', () => {
       expect(overflow).toBeLessThanOrEqual(0);
     });
   }
+
+  test('[P1] should lift the composer to just above the on-screen keyboard, and back down when it closes', async ({
+    page,
+  }) => {
+    // A browser here has no on-screen keyboard, so the visual viewport is
+    // replaced by one the test can shrink, as iOS shrinks it under a keyboard.
+    // iOS leaves the layout viewport (what the screen's `fixed inset-0` shell
+    // fills) at full height, so without the fix nothing moves.
+    await page.addInitScript(() => {
+      let covered = 0;
+      const viewport = Object.assign(new EventTarget(), {
+        offsetLeft: 0,
+        offsetTop: 0,
+        pageLeft: 0,
+        pageTop: 0,
+        scale: 1,
+      });
+      Object.defineProperties(viewport, {
+        width: { get: () => document.documentElement.clientWidth },
+        height: { get: () => document.documentElement.clientHeight - covered },
+      });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
+      (window as unknown as { setKeyboard: (height: number) => void }).setKeyboard = (height) => {
+        covered = height;
+        viewport.dispatchEvent(new Event('resize'));
+      };
+    });
+    const setKeyboard = (height: number) =>
+      page.evaluate(
+        (h) => (window as unknown as { setKeyboard: (height: number) => void }).setKeyboard(h),
+        height
+      );
+
+    await openNotes(page, 'light');
+    const input = page.getByLabel(/love note message input/i);
+    const partnerRow = page.getByTestId('notes-partner-row');
+    const before = await partnerRow.boundingBox();
+    if (!before) throw new Error('[notes-kit.spec] expected the partner row box');
+
+    // WHEN: A 320px keyboard opens (taller than the dock's 76px + its inset)
+    await input.click();
+    await setKeyboard(320);
+
+    // THEN: The composer ends just above the keyboard, its bottom pad the gap
+    const keyboardTop = 844 - 320;
+    await expect(async () => {
+      const box = await input.boundingBox();
+      if (!box) throw new Error('[notes-kit.spec] expected the input box');
+      const gap = keyboardTop - (box.y + box.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(COMPOSER_BOTTOM_PAD_PX + LAYOUT_TOLERANCE_PX);
+    }).toPass();
+    await expect(input).toBeInViewport();
+    await expect(page.getByLabel(/send message/i)).toBeInViewport();
+    // AND: The top of the screen stays put; only the end of the thread moves up
+    expect(await partnerRow.boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // WHEN: The keyboard closes
+    await setKeyboard(0);
+
+    // THEN: The composer is back just above the dock
+    await expect(async () => {
+      const box = await input.boundingBox();
+      const dockBox = await page.getByTestId('nav-dock').boundingBox();
+      if (!box || !dockBox) throw new Error('[notes-kit.spec] expected input and dock boxes');
+      const gap = dockBox.y - (box.y + box.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(COMPOSER_BOTTOM_PAD_PX + LAYOUT_TOLERANCE_PX);
+    }).toPass();
+  });
 });

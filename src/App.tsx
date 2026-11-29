@@ -913,7 +913,9 @@ function App() {
             needs a compensating top pad (Settings draws no app header; its own
             bar, inside <main>, takes the status bar's inset), and a fixed
             bottom dock, which layout cannot see -- hence <main>'s `--dock-clearance` bottom pad, or on
-            Love Notes `--dock-top`, which ends the view at the dock itself.
+            Love Notes `--dock-top`, which ends the view at the dock itself, or, while the
+            on-screen keyboard reaches higher, at the keyboard (`--keyboard-inset`,
+            useKeyboardInset).
             Where the dock is a capsule in a side column, those shrink to the
             home-indicator band and `--dock-left`/`--dock-right` end <main> at
             the column's edge instead (index.css). */}
@@ -940,7 +942,9 @@ function App() {
         <main
           id="main-content"
           className={`pr-(--dock-right) pl-(--dock-left) ${
-            isScreenView ? 'flex min-h-0 flex-1 flex-col pb-(--dock-top)' : 'pb-(--dock-clearance)'
+            isScreenView
+              ? 'flex min-h-0 flex-1 flex-col pb-[max(var(--dock-top),var(--keyboard-inset,0px))]'
+              : 'pb-(--dock-clearance)'
           }`}
         >
           {/* Home view - inline, not lazy-loaded, always works offline */}
