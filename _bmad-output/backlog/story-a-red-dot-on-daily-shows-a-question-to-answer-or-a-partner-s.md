@@ -43,7 +43,7 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 5. **Shared across the person's devices** (owner 2026-11-29, decision 2)
    **Given** the dot shows on the phone and on the website
    **When** the person answers, or opens Daily after the partner's answer, on the phone
-   **Then** the website shows no dot the next time it starts or comes back to the front
+   **Then** the website shows no dot once its page is reloaded, and it need not clear before that
    **And** a device signed in for the first time shows the dot only for a reason that still holds
 
 6. **The new question brings it back at midnight** (owner 2026-11-29, decision 6)
@@ -98,5 +98,5 @@ The dock's Daily button carries a red dot for two reasons: the person has not an
 - Decision: 2026-11-29 (owner) decisions 2 and 6, as written in story 4's Notes.
 - Waits on 4 because: story 4 draws the dock's red dot and changes the same dock button and sign-out reset this story extends.
 - Assumption: the partner-answer reason covers only the question of the person's current date. A partner can answer the person's previous date's question when they live in a time zone behind, or when an answer made before midnight waits offline and reaches the server after it; the not-answered dot for the new question is then already on, so no extra dot shows.
-- Open question: the same as story 4's, for Daily: a device left open on another screen while the person answers or opens Daily on another device — does its dot go by itself, or stay until Daily is opened on it?
+- Decision: 2026-11-29 (owner) a device left open on another screen keeps its Daily dot until its page is reloaded; it need not clear live.
 - Risk: medium because it adds server state and its access rules; a wrong rule could let another account read or clear it.

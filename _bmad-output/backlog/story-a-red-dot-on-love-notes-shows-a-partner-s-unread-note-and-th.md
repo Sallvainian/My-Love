@@ -38,7 +38,7 @@ The dock's buttons have never shown that something new is waiting. After this st
 4. **Opening Love Notes clears it on every device** (owner 2026-11-29, decision 1)
    **Given** the dot shows on the person's phone and on the website
    **When** they open Love Notes on the phone
-   **Then** the website shows no dot the next time it starts or comes back to the front
+   **Then** the website shows no dot once its page is reloaded, and it need not clear before that
    **And** a device signed in for the first time shows the dot only for partner notes newer than the person's last opening of Love Notes on any device
 
 5. **Offline and failed reads** (AGENTS.md, Known pitfalls: only a successful read overwrites)
@@ -105,7 +105,7 @@ The dock's buttons have never shown that something new is waiting. After this st
 - Decision: 2026-11-29 (owner) decision 3 settles the conflict above, and DESIGN.md was amended to match the same day (owner's request).
 - Decision: 2026-11-29 (PO) split into three backlog stories, this one (Love Notes and the bell), 7 (Daily's dot) and 8 (the Daily flame), rather than an epic: the owner asked for stories, and the one piece of shared work, learning of a partner's pick outside Daily, belongs to story 7, which story 8 waits on.
 - Decision: 2026-11-29 (owner) the dock's dot is a small red dot; a device left open on Love Notes shows no dot, since the person is reading the notes there.
-- Open question: the website sits open on Home showing the dot, and the person reads the note in Love Notes on the phone. Does the website's dot go by itself, or stay until Love Notes is opened on the website? The owner's answer of 2026-11-29 ("the dot should be there until Love Notes is opened again") does not yet say on which device.
+- Decision: 2026-11-29 (owner) a device left open on another screen keeps its dot until its page is reloaded; it need not clear live.
 - Decision: 2026-11-29 (owner) a partner note sent after an offline opening of Love Notes is unread and shows the dot once the phone gets it; the opening counts at the moment it happened, not when the connection returned.
 - Code: an offline opening is never sent today, and `mark_love_notes_read()` stamps the server's clock at the moment it is called, so sending the opening later needs the time it happened, as a daily pick already carries its own `picked_at`.
 - Risk: low because a wrong build shows or misses a dot; no note is lost or sent wrongly.
