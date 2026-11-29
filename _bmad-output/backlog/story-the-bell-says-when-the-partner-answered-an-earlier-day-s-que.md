@@ -73,8 +73,10 @@ A partner can answer a question after the person's day has moved on: their clock
 - Decision: 2026-11-29 (owner) the dock carries no dots; the bell is where every notification shows, and the Daily flame (story 8) shows whether the person has answered. Stories 4 and 7's dock dots are gone (7 dropped, 4 kept for the bell dot's red).
 - Decision: 2026-11-29 (owner) the Daily flame stays as story 8 is written (filled orange once both have answered, filled blue while frozen); the dock carries no dot.
 - Decision: 2026-11-29 (owner) an unanswered question is not a history line. One line, pinned at the top of the list, reads "You haven't answered today's question" with its red dot, which keeps the bell's dot on, while the person has not answered the question of their current date. Tapping it opens Daily; it does not go when tapped or when the list is opened. It goes, line and dot, once they answer, an answer waiting to send offline included. An unanswered day is simply missed: at midnight the same line stands for the new day's question.
-- Open question: the daily reminder push says the same as the pinned line; does it also add a history line, or does the pinned line stand for it?
-- Open question: when the person reads a notification's subject without tapping its line (opens Love Notes from the dock and reads the new note), does the line turn read too?
+- Decision: 2026-11-29 (owner) the pinned line appears at the person's midnight, when the new question begins, with no push. The 8 PM daily reminder push (sent only to whoever has not answered) stays as it is and opens Daily.
+- Assumption: the 8 PM reminder adds no history line of its own; the pinned line already says the same.
+- Decision: 2026-11-29 (owner) opening Love Notes from the dock clears the red dot on every unread love-note line in the bell; the lines stay.
+- Assumption: the same holds for every kind: opening the place a notification points to, by any route, clears that kind's dots (Photos for a photo line, Home for a date added, and so on); the pinned Daily line still goes only when the question is answered.
 - Unknown: this story now covers a whole notification centre (every push kind, a history kept per account on the server, read state, the bell on the website); it is to be re-sliced once Sally has designed the list.
 - Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
 - Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
