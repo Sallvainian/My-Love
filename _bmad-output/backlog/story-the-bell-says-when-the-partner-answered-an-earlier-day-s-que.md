@@ -14,37 +14,44 @@ risk: medium
 
 ## Description
 
-A partner can answer a question after the person's day has moved on: their clock is behind, or an answer made before midnight reached the server after it. Daily then shows the new day's question, so the person would never learn the earlier day's result is ready. After this story the header's bell lists "{partner} answered {Weekday}'s question" with its red dot, and a tap opens Past questions. The website gets the bell too; until now only the iPhone app had it.
+A partner can answer a question after the person's day has moved on: their clock is behind, or an answer made before midnight reached the server after it. Daily then shows the new day's question, so the person would never learn the earlier day's result is ready. After this story the header's bell holds a history of notifications. A new one is a line, "{partner} answered {Weekday}'s question", with a red dot marking it unread, and the bell carries a red dot while any line is unread. A tap on the line opens Past questions and marks it read; the line stays, so the history can be looked back on. The website gets the bell too; until now only the iPhone app had it.
 
 ## Requirements
 
 1. **The notice appears in the bell** (owner 2026-11-29)
    **Given** the person answered the question of an earlier date, and the partner had not
    **When** the partner's answer to it reaches the server after the person's date has moved past that date
-   **Then** the bell's list holds an entry reading "{partner's name} answered {weekday}'s question", with no exclamation mark
-   **And** the bell carries the red dot (story 4) while the entry is in the list
+   **Then** the bell's list holds a line reading "{partner's name} answered {weekday}'s question", with no exclamation mark, and a red dot on the line marks it unread
+   **And** the bell carries the red dot (story 4) while any line is unread
    **And** both appear without a reload while the app is open, and are there when it starts
 
-2. **A tap opens Past questions** (owner 2026-11-29)
-   **Given** the entry is in the list
+2. **Opening the list reads nothing** (owner 2026-11-29)
+   **Given** an unread line
+   **When** the person opens the bell's list and closes it again without tapping the line
+   **Then** the line's dot and the bell's dot both stay
+
+3. **A tap opens Past questions and marks the line read** (owner 2026-11-29)
+   **Given** an unread line
    **When** the person taps it
    **Then** the list closes and the Past questions page opens, showing that day with both answers
+   **And** the line's dot goes, and the bell's dot goes once no line is unread
+   **And** the line stays in the list, read, so the person can look back at it
 
-3. **The website has the bell** (owner 2026-11-29)
+4. **The website has the bell** (owner 2026-11-29)
    **Given** the person is on the website or the Home Screen web app
    **When** a view with the app header is on screen
    **Then** the bell sits in the header's top-left spot, as in the iPhone app, and lists the same entries
    **And** "Update now" still shows only in the iPhone app
 
-4. **No late-answer notice in Daily's dot** (owner 2026-11-29)
-   **Given** the entry is in the list
+5. **No late-answer notice in Daily's dot** (owner 2026-11-29)
+   **Given** an unread late-answer line
    **When** any view is on screen
    **Then** Daily's dock button carries no dot for this answer (story 7)
 
-5. **No partner, no notice; sign-out drops it** (owner 2026-11-29, decision 6; AGENTS.md, Known pitfalls: sign-out resets every piece of account state)
+6. **No partner, no notice; sign-out drops it** (owner 2026-11-29, decision 6; AGENTS.md, Known pitfalls: sign-out resets every piece of account state)
    **Given** no partner is linked, or the person signs out and another account signs in on that device
    **When** the bell is opened
-   **Then** it holds no late-answer entry from another pairing or account
+   **Then** it holds no line from another pairing or account
 
 ## Boundaries
 
@@ -63,8 +70,14 @@ A partner can answer a question after the person's day has moved on: their clock
 ## Notes
 
 - Code: the bell (`Navigation/NotificationsBell.tsx`) renders only under `Capacitor.isNativePlatform()`; the website keeps an empty span in that spot. It went native-only because its one entry, "Update now", exists only in the iPhone app (live-update story, R10).
-- Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as an entry in the bell, which opens Past questions; the website gets the bell; the bell carries its red dot while the entry waits; the text has no exclamation mark.
+- Decision: 2026-11-29 (owner) a partner's answer to an earlier day's question shows only as a line in the bell, which opens Past questions; the website gets the bell; the text has no exclamation mark.
+- Decision: 2026-11-29 (owner) the bell's list is a notification history. A new notification is a line with a red dot; the bell has a red dot while any line is unread, and opening the list keeps both. Tapping a line opens where the notification came from (a love note opens Love Notes), clears that line's dot and, with nothing else unread, the bell's; the line itself stays.
+- Source conflict: ux-live-update-prompt/DESIGN.md, Notification entry ("No chevron, no time stamp, no unread mark"), and EXPERIENCE.md ("Update now" leaves the list once the update is applied) — the owner's history model above.
 - Assumption: the entry names the partner, as the rest of the app does ("Waiting on {partner}"), rather than "Your partner".
 - Assumption: one entry per answered question, so two late answers give two entries.
-- Open question: when does the entry leave the list, and the bell's dot with it? When the person taps it, or also when they open Past questions some other way? And does it leave on every device at once (on the next reload of the others), as the dots do?
+- Open question: which kinds of notification go in the list? Only a late answer, or also love notes (the owner's example), a partner's answer to today's question, and others; and does a love note's line come with the Love Notes dock dot or instead of it?
+- Open question: does "Update now" keep its own rule (it leaves the list once the update is applied), or stay as a read line in the history?
+- Open question: how far back does the history go (for example the last 30 days, or the last 50 lines)?
+- Open question: does each line show when it happened (for example "Mon 11:40 PM")?
+- Open question: does tapping a line on the phone mark it read on the website too, once the website's page is refreshed, as the dots do?
 - Risk: medium because it brings the bell to the website's header and adds a shared notice; a wrong build could miss a late answer or keep a notice that never clears.
