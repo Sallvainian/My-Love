@@ -76,7 +76,7 @@ export function NotificationsBell({ currentView }: NotificationsBellProps) {
         <Bell className="h-5 w-5" />
         {updateReady && (
           <span
-            className="absolute top-2.5 right-2.75 h-2.5 w-2.5 rounded-full bg-fill ring-2 ring-glass"
+            className="absolute top-2.5 right-2.75 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-glass"
             data-testid="nav-notifications-dot"
             aria-hidden="true"
           />

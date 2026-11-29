@@ -106,7 +106,17 @@ describe('NotificationsBell', () => {
     act(() => store.set({ state: 'ready' }));
     const dot = screen.getByTestId('nav-notifications-dot');
     expect(bell()).toContainElement(dot);
-    expect(dot).toHaveClass('bg-fill', 'ring-glass');
+    // Danger red, not the fill pink; size, place and ring stay as they were.
+    expect(dot).toHaveClass(
+      'bg-danger',
+      'ring-2',
+      'ring-glass',
+      'h-2.5',
+      'w-2.5',
+      'top-2.5',
+      'right-2.75'
+    );
+    expect(dot).not.toHaveClass('bg-fill');
   });
 
   it('opens "No notifications" when nothing is waiting', async () => {
