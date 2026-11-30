@@ -252,7 +252,8 @@ test.describe('Daily push sender', () => {
     const bothAnswered = dailyPayload(
       'daily_both_answered',
       "You both answered today's question",
-      'Click to see what your partner answered!'
+      'Click to see what your partner answered!',
+      'default'
     );
 
     // ---- today's first pick (Alice): nobody is pushed, and no post of it records anything ----

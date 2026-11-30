@@ -101,6 +101,7 @@ test.describe('Love note push trigger', () => {
           alert: { title: sender?.display_name?.trim() || 'Your partner', body: 'Thinking of you' },
           'thread-id': 'love-notes',
           badge: expect.any(Number),
+          sound: 'default',
         },
       });
     }

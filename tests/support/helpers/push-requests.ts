@@ -82,10 +82,18 @@ export async function clientFor(
 
 export const newToken = () => `test-${randomUUID().replace(/-/g, '')}`;
 
-/** The R7 text each partner-activity push carries, and the `kind` the tap routes on (story 3.9). */
-export const partnerPayload = (kind: string, title: string, body: string) => ({
+/**
+ * The R7 text each partner-activity push carries, and the `kind` the tap routes on (story 3.9);
+ * every kind but mood, poke and kiss also asks for the default sound (story 13.2).
+ */
+export const partnerPayload = (kind: string, title: string, body: string, sound?: 'default') => ({
   kind,
-  aps: { alert: { title, body }, 'thread-id': 'partner-activity', badge: expect.any(Number) },
+  aps: {
+    alert: { title, body },
+    'thread-id': 'partner-activity',
+    badge: expect.any(Number),
+    ...(sound ? { sound } : {}),
+  },
 });
 
 /** Posts `{kind, id}` to the sender as the trigger does, with the secret from the settings row. */
