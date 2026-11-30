@@ -4833,4 +4833,5 @@ location: src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx:1
 source_spec: none
 severity: medium
 reason: The test builds its line with `kindLine`, whose `latestAt` is fixed at 2026-11-29 and whose `detail` is null, and it does not fake the clock. A both-answered line with no date is worded from the day it arrived, so from 2026-11-30 on it is an earlier day's line, which opens Past questions instead of Daily, and the test fails on every run, on main as well (`npm run test:unit`: 1 failed, 5916 passed). The describe below it fakes the clock with `vi.setSystemTime`; doing the same here, or giving the line today's `detail`, would fix it.
-status: open
+status: done 2026-11-30
+resolution: the test pins the clock to the line's arrival day with `vi.setSystemTime`, as the describe below it does.
