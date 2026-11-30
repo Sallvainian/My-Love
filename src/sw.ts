@@ -122,6 +122,8 @@ cleanupOutdatedCaches();
  * this build.
  */
 self.addEventListener('message', (event: ExtendableMessageEvent) => {
+  // Only this site's own pages can reach its worker; say so for the scanner too.
+  if (event.origin !== self.location.origin) return;
   const { type, script } = (event.data ?? {}) as { type?: string; script?: string };
   if (type !== 'TAKE_OVER' || typeof script !== 'string' || !script) return;
   if (!getCacheKeyForURL(script)) return;

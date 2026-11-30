@@ -38,12 +38,14 @@ const matchAll = vi.fn();
 let claimedClients = 0;
 
 /** Deliver a message to the worker and await the work it hands to waitUntil. */
-async function send(data: unknown): Promise<void> {
+async function send(data: unknown, origin: string = self.location.origin): Promise<void> {
   const event = new Event('message') as Event & {
     data: unknown;
+    origin: string;
     waitUntil: (promise: Promise<unknown>) => void;
   };
   event.data = data;
+  event.origin = origin;
   let work: Promise<unknown> = Promise.resolve();
   event.waitUntil = (promise) => {
     work = promise;
@@ -92,6 +94,13 @@ describe('service worker take-over', () => {
 
     await send({ type: 'TAKE_OVER', script: ownBuild });
 
+    expect(skipWaiting).not.toHaveBeenCalled();
+  });
+
+  it('[a message from another origin] is ignored', async () => {
+    await send({ type: 'TAKE_OVER', script: ownBuild }, 'https://other-site.invalid');
+
+    expect(matchAll).not.toHaveBeenCalled();
     expect(skipWaiting).not.toHaveBeenCalled();
   });
 
