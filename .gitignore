@@ -130,7 +130,6 @@ _bmad/*
 .security-key
 logs/security/
 CLAUDE.md
-AGENTS.md
 
 # Working directories (image generation, temp files)
 output/
