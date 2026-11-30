@@ -166,14 +166,25 @@ function newestShown(page: Page, newest: string): Promise<boolean> {
   }, newest);
 }
 
+/**
+ * The box on `content` is wholly in view once its row has finished rising: a
+ * row first shown by the scroll plays its 10 px entrance, so a box just inside
+ * the top edge can rise out of view after an earlier reading.
+ */
+async function boxSettledInView(page: Page, content: string): Promise<boolean> {
+  const row = messageOf(page, content);
+  if (await row.count()) await expect(row).toHaveCSS('transform', 'none');
+  return boxWhollyInView(page, content);
+}
+
 /** The reader scrolls by the wheel, up or down, until the box on `content` is wholly in view. */
 async function scrollToBox(page: Page, content: string, direction: 'up' | 'down' = 'up') {
   await threadScroller(page).hover();
-  for (let step = 0; step < 200 && !(await boxWhollyInView(page, content)); step++) {
+  for (let step = 0; step < 200 && !(await boxSettledInView(page, content)); step++) {
     await page.mouse.wheel(0, direction === 'up' ? -120 : 120);
     await frames(page);
   }
-  expect(await boxWhollyInView(page, content), 'premise: the box is in view').toBe(true);
+  expect(await boxSettledInView(page, content), 'premise: the box is in view').toBe(true);
   // Let the rows the scroll brought settle
   for (let frame = 0; frame < 12; frame++) await frames(page);
 }
