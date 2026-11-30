@@ -685,8 +685,15 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
     const rearm = () => {
       if (cancelled) return;
       if (!gaveUp) {
-        // Still retrying, or connected: remember it only while retrying.
-        if (retryCountRef.current > 0) signalWhileRetrying = true;
+        // Still retrying, or connected: remember it only while retrying. A
+        // retry that then joins was down just as long as a feed that gave up,
+        // and a note broadcast meanwhile (or a boot read that failed) is never
+        // re-sent, so its SUBSCRIBED catches up too. If the retries run out
+        // instead, the give-up re-arm below sets the same flag.
+        if (retryCountRef.current > 0) {
+          signalWhileRetrying = true;
+          catchUpOnJoin = true;
+        }
         return;
       }
       if (channelRef.current) return;
