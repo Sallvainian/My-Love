@@ -8,6 +8,7 @@ import { UpdateConfirmDialog } from './components/shared/UpdateConfirmDialog';
 import { UpdateToast } from './components/shared/UpdateToast';
 import './index.css';
 import { startNativeUpdates } from './services/nativeUpdates';
+import { startWebUpdates } from './services/webUpdates';
 import { markNativeShell } from './utils/nativeShell';
 import { logger } from './utils/logger';
 
@@ -19,25 +20,9 @@ markNativeShell(document.documentElement);
 if (Capacitor.isNativePlatform()) {
   void startNativeUpdates();
 } else if (import.meta.env.PROD) {
-  // PWA auto-update: Register service worker with aggressive update strategy
-  // Only register in production to prevent stale code issues in development
-  import('virtual:pwa-register').then(({ registerSW }) => {
-    const updateSW = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        // Auto-reload when new service worker is available
-        // This ensures users always get the latest code
-        logger.info('[SW] New version available, reloading...');
-        updateSW(true); // true = reload after update
-      },
-      onOfflineReady() {
-        logger.info('[SW] App ready to work offline');
-      },
-      onRegisterError(error) {
-        console.error('[SW] Registration error:', error);
-      },
-    });
-  });
+  // Only registered in production to prevent stale code issues in development.
+  // A new worker waits and never reloads this page; see services/webUpdates.ts.
+  startWebUpdates(import.meta.url);
 } else if ('serviceWorker' in navigator) {
   // In development: Unregister ALL service workers to prevent stale code
   navigator.serviceWorker.getRegistrations().then((registrations) => {

@@ -4825,3 +4825,19 @@ source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospectiv
 severity: low
 reason: A visit is tagged with the partner it was made with, from the store or, on a cold start, the saved partner copy. When neither knows the partner, the visit is kept untagged and sent with no `p_partner_id`, so the server skips its pairing check. If the person re-linked on another device before it is sent, it marks the new partner's lines of that kind up to the visit's moment. Rare: needs an offline cold start with no saved partner, a visit, and a re-link elsewhere. Keeping the visit was chosen over dropping it (PR #542).
 status: open
+
+### DW-596: NotificationsBell.kinds.test.tsx's "a tap on a daily_both_answered line reads its kind and opens daily" fails on main.
+origin: spec-deferred be078257d429
+location: src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx:189-204
+source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
+severity: medium
+reason: `npx vitest run src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx` fails 1 of 55 on 862c431ccfc15d5b34be9cdb63bfe9ef7507f851 with no changes applied (2026-11-30): `setView` is never called with 'daily'. 1a803406 made an earlier day's both-answered line open Past questions at that day, and the test's line fixture is likely dated to a day other than the host's today, so the expectation depends on the host clock.
+status: open
+
+### DW-597: A web page's take-over ask is sent once per waiting worker, so after a refusal it is never repeated and the page stays under the older worker until a refresh.
+origin: spec-deferred e6e0b683fcac
+location: src/services/webUpdates.ts
+source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
+severity: low
+reason: `src/services/webUpdates.ts` asks from `onNeedRefresh`, which vite-plugin-pwa calls once per waiting worker (workbox-window `waiting`). When the worker refuses because a second window is open, and that window later closes, nothing asks again; the newer build's page stays under the older worker, whose precache lacks the newer build's lazy views, so opening one offline fails until the next refresh. Unverified half: whether an ask sent at the 15 s `MAX_WAIT_MS` cap on a page that never goes quiet also stays waiting for good, as an ask during the startup burst did in Playwright's Chromium.
+status: open

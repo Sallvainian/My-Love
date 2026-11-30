@@ -15,6 +15,8 @@ vi.mock('workbox-core', () => ({ clientsClaim: vi.fn() }));
 vi.mock('workbox-expiration', () => ({ ExpirationPlugin: class {} }));
 vi.mock('workbox-precaching', () => ({
   cleanupOutdatedCaches: vi.fn(),
+  getCacheKeyForURL: vi.fn(),
+  matchPrecache: vi.fn(),
   precacheAndRoute: vi.fn(),
 }));
 vi.mock('workbox-routing', () => ({ NavigationRoute: class {}, registerRoute: vi.fn() }));
