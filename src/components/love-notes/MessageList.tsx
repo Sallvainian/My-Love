@@ -335,6 +335,34 @@ function rowHeightOf(
   return index === notes.length ? height + THREAD_END_INSET : height;
 }
 
+/** The top of row `index` in the thread. */
+function rowTopOf(
+  index: number,
+  notes: LoveNote[],
+  hasMore: boolean,
+  measured: ReadonlyMap<string, number>
+): number {
+  let top = 0;
+  for (let row = 0; row < index; row++) top += rowHeightOf(row, notes, hasMore, measured);
+  return top;
+}
+
+/** The first note not wholly above `scrollTop`, and its top's distance from it. */
+function anchorAt(
+  scrollTop: number,
+  notes: LoveNote[],
+  hasMore: boolean,
+  measured: ReadonlyMap<string, number>
+): { key: string; offset: number } | null {
+  let top = rowHeightOf(0, notes, hasMore, measured);
+  for (let index = 0; index < notes.length; index++) {
+    const bottom = top + rowHeightOf(index + 1, notes, hasMore, measured);
+    if (bottom > scrollTop) return { key: rowKeyOf(notes[index]), offset: top - scrollTop };
+    top = bottom;
+  }
+  return null;
+}
+
 /**
  * MessageList - Virtualized scrollable message container
  *
@@ -498,6 +526,13 @@ export function MessageList({
   const lastScrollTop = useRef(0);
   // The scroll a measurement calls for, applied once the new heights render
   const pendingScroll = useRef({ shift: 0, toEnd: false });
+  // The heights last applied by the scroll they called for
+  const appliedHeights = useRef<ReadonlyMap<string, number> | null>(null);
+  // The rows as last rendered: what the scroll offset is measured against
+  const renderedLayout = useRef({ notes, hasMore, measured: measuredHeights });
+  // The note the reader is on and how far its top is from the top of the
+  // view, as of the last scroll: an older page puts it back there.
+  const readerAnchor = useRef<{ key: string; offset: number } | null>(null);
 
   // Read on every scroll event and before every measurement, since a scroll
   // event arrives a frame after its scroll. Only the reader leaves the end:
@@ -517,7 +552,12 @@ export function MessageList({
     return pinnedToEnd.current;
   }, []);
   const onListScroll = useCallback(
-    (event: React.UIEvent<HTMLDivElement>) => readPinnedToEnd(event.currentTarget),
+    (event: React.UIEvent<HTMLDivElement>) => {
+      const list = event.currentTarget;
+      readPinnedToEnd(list);
+      const { notes: rendered, hasMore: renderedHasMore, measured } = renderedLayout.current;
+      readerAnchor.current = anchorAt(list.scrollTop, rendered, renderedHasMore, measured);
+    },
     [readPinnedToEnd]
   );
 
@@ -641,18 +681,30 @@ export function MessageList({
 
     if (olderAdded > 0) {
       // Keep what the reader sees where it was, to the pixel; without this the
-      // list stays at the top and asks again. The scroll offset has not moved,
-      // and everything from the old first note down has moved down by the rows
-      // put above it and any change in the header's height.
-      // The heights measured so far, some not rendered yet: the rows of the
-      // older page drawn at the old offset have already been measured.
-      let shift = -prevHeaderHeight;
-      for (let index = 0; index <= olderAdded; index++) {
-        shift += rowHeightOf(index, notes, hasMore, measuredRef.current);
-      }
-      anchorRow.current = Math.min(firstVisibleRow.current + olderAdded, totalRowCount - 1);
+      // list stays at the top and asks again. The note the reader was on goes
+      // back to where it was in the view, at its top as worked out from every
+      // row above it, measured so far or not: the rows of the older page, and
+      // notes the reader never scrolled past, are measured as the page first
+      // draws at the old offset, so this one position covers each row once.
+      // It replaces the scroll those measurements asked for.
       const element = listRef.current.element;
-      element?.scrollTo({ top: element.scrollTop + shift, behavior: 'instant' });
+      const anchor = readerAnchor.current;
+      const anchorIndex = anchor ? notes.findIndex((note) => rowKeyOf(note) === anchor.key) : -1;
+      let top: number;
+      if (anchor && anchorIndex >= 0) {
+        top = rowTopOf(anchorIndex + 1, notes, hasMore, measuredRef.current) - anchor.offset;
+      } else {
+        // No scroll seen yet: everything from the old first note down has
+        // moved down by the rows put above it and any change in the header
+        let shift = -prevHeaderHeight;
+        for (let index = 0; index <= olderAdded; index++) {
+          shift += rowHeightOf(index, notes, hasMore, measuredRef.current);
+        }
+        top = (element?.scrollTop ?? 0) + shift;
+      }
+      pendingScroll.current = { shift: 0, toEnd: false };
+      anchorRow.current = Math.min(firstVisibleRow.current + olderAdded, totalRowCount - 1);
+      element?.scrollTo({ top, behavior: 'instant' });
     }
 
     if (newMessage) {
@@ -664,6 +716,11 @@ export function MessageList({
   // Once new measurements have rendered, move the scroll as they called for:
   // to the end for a reader there, else by the change in the rows above.
   useLayoutEffect(() => {
+    renderedLayout.current = { notes, hasMore, measured: measuredHeights };
+    // Only once the heights it is for have rendered: a commit that brings an
+    // older page renders the old heights, and its own effect places the reader
+    if (appliedHeights.current === measuredHeights) return;
+    appliedHeights.current = measuredHeights;
     const { shift, toEnd } = pendingScroll.current;
     pendingScroll.current = { shift: 0, toEnd: false };
     // Before the list has its element, react-window opens it at the end itself
@@ -675,7 +732,7 @@ export function MessageList({
     } else if (shift !== 0) {
       list.element.scrollTo({ top: list.element.scrollTop + shift, behavior: 'instant' });
     }
-  }, [measuredHeights, listRef, totalRowCount]);
+  }, [measuredHeights, listRef, totalRowCount, notes, hasMore]);
 
   // Rows keep their note across an older page, and a sent note its row once
   // the server confirms it

@@ -245,70 +245,102 @@ test.describe('Love Notes rows are as tall as their notes', () => {
     }).toPass();
   });
 
-  test('[P1] loading older notes keeps the note the reader was on where it was', async ({
-    page,
-    supabaseAdmin,
-    cleanup,
-  }) => {
-    const stamp = randomUUID().slice(0, 8);
-    // More than one page (50), the older notes of mixed lengths, so measured
-    // heights differ from any guess
-    const seeds: Seed[] = Array.from({ length: 60 }, (_, index) => ({
-      content:
-        index < 10
-          ? `${stamp} older ${index} ${'and then some more words '.repeat(index % 4)}`.trim()
-          : `${stamp} page ${index}`,
-      mine: index % 2 === 0,
-    }));
-    await seedThread(supabaseAdmin, cleanup, seeds);
-
-    // Hold the older page until the reader's place is recorded
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let asked!: () => void;
-    const olderAsked = new Promise<void>((resolve) => (asked = resolve));
-    // playwright-utils deviation: interceptNetworkCall cannot hold a request until the test
-    // releases it.
-    await page.route(LOVE_NOTES_READ, async (route) => {
-      if (!route.request().url().includes('created_at=lt.')) return route.continue();
-      asked();
-      await released;
-      return route.continue();
-    });
-
-    await openAt(page, DUO.unfolded, seeds[59].content);
-
-    // WHEN: the reader scrolls to the top of the loaded page
-    const list = page.getByTestId('virtualized-list').locator('[role="list"]');
-    await list.hover();
-    await page.mouse.wheel(0, -100_000);
-    await olderAsked;
-    // The note's row, which react-window places: the bubble inside it rises
-    // into place as it first mounts, so its own box moves for a moment.
-    const anchor = page.locator('[aria-posinset]').filter({ hasText: `${stamp} page 12` });
-    await expect(anchor).toBeInViewport();
-    const before = (await anchor.boundingBox())!.y;
-    const threadHeight = () =>
-      page.getByTestId('thread-height').evaluate((el) => (el as HTMLElement).offsetHeight);
-    const heightBefore = await threadHeight();
-
-    // AND: the older page lands
-    const olderPage = page.waitForResponse(
-      (response) =>
-        response.url().includes('love_notes_visible') && response.url().includes('created_at=lt.')
+  /** Two animation frames: a wheel's scroll and the rows it brings have rendered. */
+  const frames = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     );
-    release();
-    expect((await olderPage).status()).toBe(200);
-    await expect
-      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notes.length))
-      .toBeGreaterThanOrEqual(60);
-    // The thread has rendered the older notes above the reader
-    await expect.poll(threadHeight).toBeGreaterThan(heightBefore);
 
-    // THEN: the note the reader was on has not moved
-    await expect(async () => {
-      const after = (await anchor.boundingBox())!.y;
-      expect(Math.abs(after - before)).toBeLessThanOrEqual(TOLERANCE);
-    }).toPass();
-  });
+  for (const where of ['at the top', 'a few rows below the top'] as const) {
+    test(`[P1] loading older notes keeps the reader's note where it was, ${where}`, async ({
+      page,
+      supabaseAdmin,
+      cleanup,
+    }) => {
+      const stamp = randomUUID().slice(0, 8);
+      // More than one page (50), the older notes of mixed lengths, so measured
+      // heights differ from any guess
+      const seeds: Seed[] = Array.from({ length: 60 }, (_, index) => ({
+        content:
+          index < 10
+            ? `${stamp} older ${index} ${'and then some more words '.repeat(index % 4)}`.trim()
+            : `${stamp} page ${index}`,
+        mine: index % 2 === 0,
+      }));
+      await seedThread(supabaseAdmin, cleanup, seeds);
+
+      // Hold the older page until the reader's place is recorded
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let asked = false;
+      // playwright-utils deviation: interceptNetworkCall cannot hold a request until the test
+      // releases it.
+      await page.route(LOVE_NOTES_READ, async (route) => {
+        if (!route.request().url().includes('created_at=lt.')) return route.continue();
+        asked = true;
+        await released;
+        return route.continue();
+      });
+
+      await openAt(page, DUO.unfolded, seeds[59].content);
+      const list = page.getByTestId('virtualized-list').locator('[role="list"]');
+      await list.hover();
+
+      // WHEN: the reader scrolls up until the list asks for the older page: all
+      // the way to the top, or only as far as it takes, which leaves them a few
+      // rows below the top (the loader asks within 10 rows of it)
+      if (where === 'at the top') {
+        await page.mouse.wheel(0, -100_000);
+        await expect.poll(() => asked).toBe(true);
+      } else {
+        for (let step = 0; step < 100 && !asked; step++) {
+          await page.mouse.wheel(0, -120);
+          await frames(page);
+        }
+        expect(asked, 'premise: the older page is asked for').toBe(true);
+      }
+      await frames(page);
+      const scrollTop = await list.evaluate((el) => el.scrollTop);
+      if (where === 'at the top') expect(scrollTop).toBe(0);
+      else expect(scrollTop, 'premise: rows are above the view').toBeGreaterThan(200);
+
+      // The first note row wholly in view. Its row, which react-window places:
+      // the bubble inside it rises into place as it first mounts.
+      const anchorText = await list.evaluate((el) => {
+        const top = el.getBoundingClientRect().top;
+        const row = [...el.querySelectorAll<HTMLElement>('[aria-posinset]')]
+          .filter((r) => r.querySelector('[data-testid="love-note-text"]'))
+          .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+          .find((r) => r.getBoundingClientRect().top >= top);
+        return row?.querySelector('[data-testid="love-note-text"]')?.textContent ?? '';
+      });
+      expect(anchorText, 'premise: a note is in view').toContain(stamp);
+      const anchor = page.locator('[aria-posinset]').filter({ hasText: anchorText });
+      const before = (await anchor.boundingBox())!.y;
+      const threadHeight = () =>
+        page.getByTestId('thread-height').evaluate((el) => (el as HTMLElement).offsetHeight);
+      const heightBefore = await threadHeight();
+
+      // AND: the older page lands
+      const olderPage = page.waitForResponse(
+        (response) =>
+          response.url().includes('love_notes_visible') &&
+          response.url().includes('created_at=lt.')
+      );
+      release();
+      expect((await olderPage).status()).toBe(200);
+      await expect
+        .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notes.length))
+        .toBeGreaterThanOrEqual(60);
+      // The thread has rendered the older notes above the reader
+      await expect.poll(threadHeight).toBeGreaterThan(heightBefore);
+
+      // THEN: the note the reader was on has not moved
+      await expect(async () => {
+        const after = (await anchor.boundingBox())!.y;
+        expect(Math.abs(after - before)).toBeLessThanOrEqual(TOLERANCE);
+      }).toPass();
+    });
+  }
 });

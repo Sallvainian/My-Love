@@ -223,6 +223,9 @@ test.describe('Love Notes on the style kit', () => {
     await openNotes(page, 'light');
     const input = page.getByLabel(/love note message input/i);
     const partnerRow = page.getByTestId('notes-partner-row');
+    // The row gains its "Connected" line once the live feed joins, a moment
+    // after the thread shows: its box is read after that, not before
+    await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
     const before = await partnerRow.boundingBox();
     if (!before) throw new Error('[notes-kit.spec] expected the partner row box');
 
