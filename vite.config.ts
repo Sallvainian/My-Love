@@ -73,7 +73,7 @@ export default defineConfig(() => ({
     react(),
     checker({ typescript: true }),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       injectRegister: 'auto',
       srcDir: 'src',
       filename: 'sw.ts',
@@ -81,11 +81,14 @@ export default defineConfig(() => ({
       // With injectManifest, THIS is where precache config goes (not workbox section)
       // All runtime caching is handled in sw.ts
       injectManifest: {
-        // Precache JS, CSS, and static assets — NOT HTML
-        // HTML must stay out so PrecacheRoute doesn't intercept navigation requests
-        // (NavigationRoute with NetworkFirst handles HTML instead)
-        globPatterns: ['**/*.{js,css,png,jpg,jpeg,svg,woff2,ico}'],
-        globIgnores: ['**/*.map', '**/*.html'],
+        // Precache JS, CSS, and static assets, plus the root index.html and no other HTML.
+        // index.html is the saved page the worker serves offline or after the 3 s
+        // network timeout: each worker's own copy always matches the files that
+        // worker holds. Online navigations still go to the network first, because
+        // the navigation route in sw.ts is registered before the precache route
+        // (see the comment there).
+        globPatterns: ['**/*.{js,css,png,jpg,jpeg,svg,woff2,ico}', 'index.html'],
+        globIgnores: ['**/*.map'],
       },
       devOptions: {
         enabled: false,
@@ -126,7 +129,10 @@ export default defineConfig(() => ({
       // All runtime caching behavior is controlled in sw.ts
     }),
     visualizer({
-      filename: 'dist/stats.html',
+      // Written into the build's own output folder (dist/ for `npm run build`), so a
+      // test build into another --outDir never touches dist/.
+      emitFile: true,
+      filename: 'stats.html',
       gzipSize: true,
       brotliSize: true,
     }),

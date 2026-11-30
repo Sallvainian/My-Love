@@ -8,9 +8,13 @@ const config: CapacitorConfig = {
   appName: 'My Love',
   webDir: 'dist',
   plugins: {
-    // R8: with the app in front a push shows no banner and plays no sound, but
-    // it still sets the badge. Unset, the plugin's willPresent returns no
-    // options, so iOS shows nothing and sets no badge in front.
+    // With the app in front, a shell built before story 13.2 shows a push badge-only
+    // from this value: no banner, no sound, but the badge still sets. Unset, the
+    // plugin's willPresent returns no options, so iOS shows nothing and sets no
+    // badge in front. A shell with the PushPresentation plugin
+    // (ios/App/App/PushPresentation.swift) decides each push itself and ignores
+    // this value; leave it, so an older shell and a wrapper-less path keep today's
+    // behaviour.
     PushNotifications: {
       presentationOptions: ['badge'],
     },

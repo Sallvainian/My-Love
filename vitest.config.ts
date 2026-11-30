@@ -8,6 +8,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // A Vite-build-only module from vite-plugin-pwa; see the stub's header.
+      'virtual:pwa-register': path.resolve(__dirname, './tests/support/stubs/pwa-register.ts'),
     },
   },
   define: {

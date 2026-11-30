@@ -603,6 +603,61 @@ describe('useRealtimeMessages', () => {
       hook.unmount();
     });
 
+    it.each([
+      ['catches up on the retried join when a sign-in renewal landed during the retries', true],
+      ['does not catch up on a retried join with no signal during the retries', false],
+    ])('%s', async (_label, renewed) => {
+      const { supabase } = await import('../../api/supabaseClient');
+      const callbacks: Array<(status: string, err?: Error) => void> = [];
+      vi.mocked(supabase.channel).mockImplementation(() => {
+        const channel = {
+          on: vi.fn().mockReturnThis(),
+          subscribe: vi.fn((callback?: (status: string, err?: Error) => void) => {
+            if (callback) callbacks.push(callback);
+            return channel;
+          }),
+        };
+        return channel as unknown as RealtimeChannel;
+      });
+
+      let hook!: ReturnType<typeof renderHook<ReturnType<typeof useRealtimeMessages>, unknown>>;
+      await act(async () => {
+        hook = renderHook(() => useRealtimeMessages());
+        await vi.runOnlyPendingTimersAsync();
+      });
+      expect(supabase.channel).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        emitStatus(callbacks.at(-1), 'CHANNEL_ERROR', new Error('Connection failed'));
+      });
+      expect(hook.result.current.status).toBe('reconnecting');
+      if (renewed) {
+        await act(async () => {
+          mocks.authListener?.('TOKEN_REFRESHED', { user: { id: USER_ID } });
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        // Still retrying: the renewal opens nothing of its own.
+        expect(supabase.channel).toHaveBeenCalledTimes(1);
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+      expect(supabase.channel).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        emitStatus(callbacks.at(-1), 'SUBSCRIBED');
+      });
+      expect(hook.result.current.status).toBe('connected');
+      if (renewed) {
+        expect(mocks.refreshLocalCopy).toHaveBeenCalledTimes(1);
+        expect(mocks.refreshLocalCopy).toHaveBeenCalledWith('love-notes');
+      } else {
+        expect(mocks.refreshLocalCopy).not.toHaveBeenCalled();
+      }
+
+      hook.unmount();
+    });
+
     it('removes both re-arm listeners when the feed unmounts', async () => {
       const added = vi.spyOn(window, 'addEventListener');
       const removed = vi.spyOn(window, 'removeEventListener');

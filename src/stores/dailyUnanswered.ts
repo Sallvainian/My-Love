@@ -2,8 +2,8 @@
  * Whether today's Daily question still waits for the person's answer.
  *
  * One rule, derived on the device and never stored, that the notification
- * bell's pinned line reads (story 12.3) and the dock's Daily flame can share
- * (story 13.3). `today` is the device's date as `YYYY-MM-DD` (`formatDateISO`).
+ * bell's pinned line reads (story 12.3). `today` is the device's date as
+ * `YYYY-MM-DD` (`formatDateISO`).
  *
  * It is true while a partner is linked and either
  *   - the shown day is the device's date and its state is `none` or `partner`

@@ -4835,3 +4835,116 @@ severity: medium
 reason: The test builds its line with `kindLine`, whose `latestAt` is fixed at 2026-11-29 and whose `detail` is null, and it does not fake the clock. A both-answered line with no date is worded from the day it arrived, so from 2026-11-30 on it is an earlier day's line, which opens Past questions instead of Daily, and the test fails on every run, on main as well (`npm run test:unit`: 1 failed, 5916 passed). The describe below it fakes the clock with `vi.setSystemTime`; doing the same here, or giving the line today's `detail`, would fix it.
 status: done 2026-11-30
 resolution: the test pins the clock to the line's arrival day with `vi.setSystemTime`, as the describe below it does.
+
+### DW-597: A web page's take-over ask is sent once per waiting worker, so after a refusal it is never repeated and the page stays under the older worker until a refresh.
+origin: spec-deferred e6e0b683fcac
+location: src/services/webUpdates.ts
+source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
+severity: low
+reason: `src/services/webUpdates.ts` asks from `onNeedRefresh`, which vite-plugin-pwa calls once per waiting worker (workbox-window `waiting`). When the worker refuses because a second window is open, and that window later closes, nothing asks again; the newer build's page stays under the older worker, whose precache lacks the newer build's lazy views, so opening one offline fails until the next refresh. Unverified half: whether an ask sent at the 15 s `MAX_WAIT_MS` cap on a page that never goes quiet also stays waiting for good, as an ask during the startup burst did in Playwright's Chromium.
+status: open
+
+### DW-598: AGENTS.md's pointer to the push-presentation test sits inside the managed bmad:context block, so the next context refresh deletes it.
+origin: spec-deferred 00813605592a
+location: AGENTS.md:40
+source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
+severity: low
+reason: Story 13.2 added the line under "Running and verifying" (AGENTS.md line 40), which lies between <!-- bmad:context --> (line 1) and <!-- /bmad:context --> (line 92); the block's header says edits inside it are replaced on refresh, and hand-kept rules belong under "Maintained by hand" (line 94). Moving it edits an agent-context file, which build-auto triage routes to defer.
+status: open
+
+### DW-599: supabase/functions/send-push/handler.test.ts is 1,792 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
+origin: spec-deferred 773ff9d3967f
+location: supabase/functions/send-push/handler.test.ts
+source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
+severity: low
+reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story.
+status: open
+
+### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
+origin: spec-deferred 321d844f48c5
+location: src/App.tsx (useDailyPickListener mount); src/components/DailyQuestion/DailyQuestion.tsx (useDailyPickListener(dropNudgeOffer))
+source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
+severity: low
+reason: Story 13.3 mounts useDailyPickListener() in App beside Daily's own mount (DailyQuestion.tsx useDailyPickListener(dropNudgeOffer)). Both handle daily_pick and daily_nudge with refreshDailyDay(day_id), which calls readDayById directly (dailyDaySlice.ts refreshDailyDay) and is not collapsed by createTrailingRead, so each signal reads the day twice and a failed re-read logs "[DailyQuestion] Failed to re-read a day:" twice. The result stays correct (mergeDailyDay never moves a day back). A fix lets Daily's mount subscribe for the onPartnerPick callback alone, leaving the re-reads to App's mount.
+status: open
+
+### DW-601: realtime-recovery-after-renewal.spec.ts DW-378-E2E-001 fails locally: a love-notes read starts on the receiver after the note is sent.
+origin: spec-deferred 8906596a126e
+location: tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383
+source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
+severity: medium
+reason: On 2026-11-30 the test failed 4 of 4 runs at tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383 ("no love-notes read may deliver the note instead": expected 0 extra reads, received 1). It also failed 3 of 3 with story 13.3's only behaviour change (the App mount of useDailyPickListener) commented out, and the rest of 13.3's diff changes icons and a colour rule only, so 13.3 does not cause it. Cause UNVERIFIED: which code starts the extra love-notes read is not yet traced. To settle it, run the test at main on a clean local stack and log the stack of the love-notes request that starts after the send. (declared severity: medium (unverified))
+status: done 2026-11-30
+resolution: the cause is a gap in `useRealtimeMessages`: a sign-in renewal landing while the love-notes channel retries never re-read the thread, which story 13.3's earlier startup reads exposed. Fixed on PR #549 by `bf70e55d`. Bisect, 5 runs each: `2cf9b5ed` (before 13.3) 5 pass, `ccce1e42` (with 13.3) 0 pass, `bf70e55d` 5 pass (epic 13 retrospective, P3).
+
+### DW-602: A love-note send that fails while Love Notes is closed loses its "Failed to send" text: the kept note shows again on return with no reason given.
+origin: spec-deferred b4f20b629c43
+location: src/components/love-notes/MessageInput.tsx:59
+source_spec: `tickets/epic-backlog-fixes/tickets/story-back-from-a-reply-s-question-keeps-the-half-written-love-note-plan.md`
+severity: low
+reason: `imageError` stays component state in MessageInput.tsx while the draft and in-flight flag moved to notesSlice. A generic failure that settles after the composer unmounted calls setImageError on the unmounted instance, so the remounted composer shows the kept text and picture with Send enabled and no message. Refusals still show in the page banner. Rare: it needs a picture send to fail during the seconds the person is on Daily or Past questions. Before story 13.4 the whole draft was dropped, so this is strictly better than before; the fix (move the error into the store, reset it on sign-out) adds a field and is more than a direct correction.
+status: open
+
+### DW-603: tests/unit/stores/signOutClearsAccountState.test.ts is 1,169 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
+origin: epic 13 retrospective (G1), 2026-11-30
+location: tests/unit/stores/signOutClearsAccountState.test.ts
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: The file was 1,162 lines on main before story 13.4, which added 7 lines for the composer's three new fields. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Story 13.4's plan named it only under Residual risks, with no ledger entry.
+status: open
+
+### DW-604: The Love Notes composer locator is copied into three specs instead of a shared helper.
+origin: epic 13 retrospective (G2), 2026-11-30
+location: tests/e2e/notes/love-notes-kept-draft.spec.ts:113, tests/e2e/notes/love-notes-picture-only.spec.ts:78, tests/e2e/offline/web-update-no-reload.spec.ts:200 (with its own openLoveNotes and typeNote helpers); line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: Each spec defines `page.getByLabel('Love note message input')` itself. AGENTS.md: a helper a sibling spec defines locally moves to `tests/support/helpers/` and both specs import it. Story 13.4's review moved only `boxOn` and `openNotes`.
+status: open
+
+### DW-605: The dock's Daily flame trusts a saved streak answer without checking its day, so after midnight with a failed re-read, or on an offline start, it stays orange on a day nobody has answered.
+origin: epic 13 retrospective (C1), 2026-11-30
+location: src/stores/dockDailyFlame.ts:15-22 (reads `today_state` with no date); line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: `dockDailyFlame` colours the flame from `coupleStreak.streak.today_state` alone, and a failed read keeps the last answer, so yesterday's orange or blue carries into a new day until a re-read succeeds. Daily's chip already had this staleness; story 13.3 shows it on every view. Not exercised by any test.
+status: open
+
+### DW-606: A love-note send that never settles keeps the composer locked, now across visits to Love Notes.
+origin: epic 13 retrospective (C2), 2026-11-30
+location: src/stores/slices/notesSlice.ts:142 (`noteComposerSending`), :159-165 (`beginNoteComposerSend`/`endNoteComposerSend`); line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: medium
+reason: Story 13.4 moved the in-flight flag into the store so it outlives the composer. The send path has no request timeout (none in notesSlice.ts and none in the client's fetch), so a send that hangs keeps Send disabled until the app restarts, including after leaving Love Notes and coming back. How often a send hangs is UNVERIFIED. (declared severity: medium (unverified))
+status: open
+
+### DW-607: Reported, not checked: a love-notes channel the server drops rejoins with no catch-up read, so notes sent during the gap may not show until the next read.
+origin: epic 13 retrospective (C7), 2026-11-30
+location: src/hooks/__tests__/useRealtimeMessages.retry.test.ts:607-609 (the `renewed=false` row asserts no catch-up); src/hooks/useRealtimeMessages.ts; line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: Reported by the PR #549 review and not re-checked against the code. `bf70e55d` re-reads the thread when a sign-in renewal lands during the retries; the test row "does not catch up on a retried join with no signal during the retries" asserts that a plain server drop gets no re-read. Whether notes can be missed that way is UNVERIFIED.
+status: open
+
+### DW-608: Reported, not checked: the shell counts Love Notes as on screen while a splash or a full-screen photo covers it, and the flag may survive a live-update bundle swap.
+origin: epic 13 retrospective (C7), 2026-11-30
+location: src/App.tsx:560 (`setLoveNotesOnScreen(currentView === 'notes')`); ios/App/App/PushPresentation.swift:32-57; line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: Reported by the PR #549 review and not re-checked. The flag follows `currentView` only, so a love note arriving while a splash or full-screen photo covers Love Notes would play its sound with no banner; and the native flag is not reset when the web bundle is swapped, so a stale `true` could hide a love note's banner on another screen. Both UNVERIFIED.
+status: open
+
+### DW-609: Reported, not checked: a half-written love note survives an unlink and a re-link, so it could be sent to a new partner.
+origin: epic 13 retrospective (C7), 2026-11-30
+location: src/stores/slices/notesSlice.ts:138-142 (`noteComposerText`, `noteComposerImage`); src/stores/slices/authSlice.ts:193-195 (reset only on sign-out); line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: Reported by the PR #549 review and not re-checked. Story 13.4 keeps the draft in the store and empties it on sign-out only; nothing found empties it on an unlink. Whether a person can unlink, re-link and still see the old draft is UNVERIFIED.
+status: open
+
+### DW-610: Reported, not checked: with two windows of the website open, a database schema bump in a newer build can break the older window's IndexedDB.
+origin: epic 13 retrospective (C7), 2026-11-30
+location: src/services/dbSchema.ts:569-681 (`onUpgradeBlocked`, the `blocking` handler); src/services/webUpdates.ts; line numbers at PR #549 `6d685d93`
+source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
+severity: low
+reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED.
+status: open

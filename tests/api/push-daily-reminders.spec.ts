@@ -161,7 +161,8 @@ test.describe('Daily reminders on each person\'s clock', () => {
       dailyPayload(
         'daily_both_answered',
         "You both answered today's question",
-        'Click to see what your partner answered!'
+        'Click to see what your partner answered!',
+        'default'
       )
     );
     // Altogether the pair was pushed twice: the reminder to Bob and both answered to Alice, and Alice's

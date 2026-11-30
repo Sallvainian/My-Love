@@ -38,6 +38,7 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
+import { boxOn, openNotes } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import {
@@ -120,21 +121,6 @@ const test = base.extend<{ thread: Thread }>({
     await use(thread);
   },
 });
-
-/** The box on the note whose text carries `content`. */
-function boxOn(page: Page, content: string) {
-  return page
-    .getByTestId('love-note-message')
-    .filter({ hasText: content })
-    .getByTestId('note-reply-box');
-}
-
-/** Open Love Notes from a fresh load and wait for the note's box. */
-async function openNotes(page: Page, content: string): Promise<void> {
-  await page.goto('/notes');
-  await expect(page.getByTestId('love-notes-view')).toBeVisible();
-  await expect(boxOn(page, content)).toBeVisible();
-}
 
 const rowOf = (page: Page, dayId: string) => page.locator(`[data-day-id="${dayId}"]`);
 

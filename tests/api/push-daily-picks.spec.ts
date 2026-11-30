@@ -103,7 +103,8 @@ test.describe('Daily pick pushes', () => {
     const bothAnswered = dailyPayload(
       'daily_both_answered',
       "You both answered today's question",
-      'Click to see what your partner answered!'
+      'Click to see what your partner answered!',
+      'default'
     );
 
     // ---- 1. yesterday: a late first pick records nothing, a late second pick says both answered ----

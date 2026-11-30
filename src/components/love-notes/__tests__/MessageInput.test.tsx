@@ -79,7 +79,12 @@ describe('MessageInput', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSendNote.mockResolvedValue(undefined);
-    useAppStore.setState({ noteReplyDraft: null });
+    useAppStore.setState({
+      noteReplyDraft: null,
+      noteComposerText: '',
+      noteComposerImage: null,
+      noteComposerSending: false,
+    });
   });
 
   describe('Reply bar', () => {

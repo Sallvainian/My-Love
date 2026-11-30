@@ -86,6 +86,7 @@ describe('DailyQuestion', () => {
       expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
       expect(screen.getByTestId('daily-streak-run')).toHaveTextContent('2 in a row');
       expect(chip.querySelector('svg.lucide-flame')).not.toBeNull();
+      expect(chip.querySelector('svg.lucide-flame')).not.toHaveClass('fill-current');
       expect(chip.querySelector('svg.lucide-snowflake')).toBeNull();
       expect(screen.getByTestId('daily-streak-week')).toBeInTheDocument();
       expect(screen.getAllByTestId('daily-streak-day')).toHaveLength(7);
@@ -105,7 +106,7 @@ describe('DailyQuestion', () => {
       expect(screen.queryByTestId('daily-streak-cold')).toBeNull();
     });
 
-    it('blue with one missed date: a blue chip with a snowflake and the "Yesterday was" banner', async () => {
+    it('blue with one missed date: a blue chip with a filled flame and the "Yesterday was" banner', async () => {
       fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
       fetchCoupleStreak.mockResolvedValue(
         okStreak({
@@ -122,8 +123,8 @@ describe('DailyQuestion', () => {
       const chip = await screen.findByTestId('daily-streak-chip');
       expect(chip).toHaveAttribute('data-state', 'blue');
       expect(chip).toHaveClass('bg-cold-tint', 'text-cold-ink');
-      expect(chip.querySelector('svg.lucide-snowflake')).not.toBeNull();
-      expect(chip.querySelector('svg.lucide-flame')).toBeNull();
+      expect(chip.querySelector('svg.lucide-flame')).toHaveClass('fill-current');
+      expect(chip.querySelector('svg.lucide-snowflake')).toBeNull();
       const banner = screen.getByTestId('daily-streak-cold');
       expect(banner).toHaveTextContent('Your streak went cold');
       expect(banner).toHaveTextContent(

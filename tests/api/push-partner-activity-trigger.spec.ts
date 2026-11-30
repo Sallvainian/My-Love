@@ -170,7 +170,9 @@ test.describe('Mood, photo, poke and kiss push', () => {
       .toBe(1);
     const [row] = await requestsFor(supabaseAdmin, photoId, 'photo_id');
     expect(row.token).toBe(token);
-    expect(row.payload).toEqual(partnerPayload('photo', sender?.display_name?.trim() || 'Your partner', 'Added a photo'));
+    expect(row.payload).toEqual(
+      partnerPayload('photo', sender?.display_name?.trim() || 'Your partner', 'Added a photo', 'default')
+    );
 
     const retry = await send();
     expect(retry.error).toBeNull();
@@ -449,7 +451,9 @@ test.describe('Partner request push', () => {
       ].sort()
     );
     for (const row of requestRows) {
-      expect(row.payload).toEqual(partnerPayload('partner_request', asker.name, 'Sent you a partner request'));
+      expect(row.payload).toEqual(
+        partnerPayload('partner_request', asker.name, 'Sent you a partner request', 'default')
+      );
     }
     expect(await requestsFor(supabaseAdmin, accepted, 'partner_accept_id')).toEqual([]);
 
@@ -476,7 +480,9 @@ test.describe('Partner request push', () => {
     expect(accept.error).toBeNull();
     const acceptRows = await awaitRequests(supabaseAdmin, accepted, 'partner_accept_id', 1);
     expect(acceptRows.map((r) => [r.token, r.environment, r.delivery])).toEqual([[askerPhone, 'sandbox', 'recorded']]);
-    expect(acceptRows[0].payload).toEqual(partnerPayload('partner_accept', asked.name, 'Accepted your partner request'));
+    expect(acceptRows[0].payload).toEqual(
+      partnerPayload('partner_accept', asked.name, 'Accepted your partner request', 'default')
+    );
 
     // A replayed acceptance is skipped.
     const acceptReplay = await postToSender(supabaseAdmin, { kind: 'partner_accept', id: accepted });

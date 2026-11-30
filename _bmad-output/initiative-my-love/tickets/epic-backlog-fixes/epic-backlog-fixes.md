@@ -8,6 +8,7 @@ companions: []
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Backlog Fixes
@@ -60,3 +61,5 @@ R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back f
 - Covers parent R9 because story 3 changes the dock's flame R9 kept plain (initiative Notes, Source conflict and Decision 2026-11-29).
 - Code: story 1 is `src/sw.ts` and `vite.config.ts`; story 2 `supabase/functions/send-push/payload.ts`, `capacitor.config.ts`, the shell's native code and `src/services/pushNotifications.ts`; story 3 the dock (`Navigation/AppNavigation.tsx`), the streak re-reads and `shared/StreakWeek.tsx`; story 4 `love-notes/MessageInput.tsx` and the store.
 - Decision: 2026-11-30 (owner) story 4 is split: it keeps only the half-written note and its picture and waits on nothing, so a stop in the Virtuoso switch (epic 14) never holds this epic back; Back returning the thread to the tapped reply, with the react-virtuoso #1405 check, is story 14.2, built right after story 14.1. Epic 14 is built after this epic. Story 14.2 now waits on story 4, which stays last here.
+- Decision: 2026-11-30 (owner) the week strip and Partner card draw flame icons with no circles, a missed day a filled blue flame (retrospective action 5). It landed on PR #549 as `0453cb66` instead of a new story; the owner checked its pictures.
+- Decision: 2026-11-30 the epic is closed and its Done when accepted as met (owner). R1 to R4 and every Done when line have evidence on PR #549's branch at `6d685d93`, which holds the loop's four stories (`loop/integration` `065babe0`) and the PR's fixes (`11d3a599`, `90b73f0e`, `1dcf6c79`, `bf70e55d`, `0453cb66`), with every check green; no Boundary was broken and nothing was dropped (story 4's thread return moved to story 14.2 earlier). Open after closure: the live-site and WebKit checks of R1 (retrospective action 6, C4 and C5). The retrospective's verdict is accepted-with-open-items: action 1 closed DW-601 and filed DW-603 to DW-610; action 5 landed as `0453cb66`. The code reaches main when PR #549 merges. Record: `epic-backlog-fixes-retrospective.md`.

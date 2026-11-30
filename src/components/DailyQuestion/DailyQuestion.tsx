@@ -26,7 +26,7 @@
  * The couple's streak shows above the card from the slice's `coupleStreak`
  * (`get_couple_streak`; nothing is counted here, only the sentence chosen): a
  * header with the snapshot's date and, when the streak is `ok`, a chip (held,
- * with `Flame`, or `Snowflake` when blue; "{run} in a row" under it), the week
+ * with an outline `Flame`, or a filled `Flame` when blue; "{run} in a row" under it), the week
  * strip shared with the Partner card, and, while `today_state` is blue, a cold
  * banner that says how many dates were missed. Once only the own pick is in
  * (`me`), a sentence says the streak lights up when the partner answers. A
@@ -107,7 +107,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Flame, Hourglass, Snowflake } from 'lucide-react';
+import { Bell, Flame, Hourglass } from 'lucide-react';
 import {
   type CoupleStreak,
   DAY_CHANGED_MESSAGE,
@@ -142,7 +142,7 @@ function pickedTime(iso: string): string {
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-/** The chip's classes by `today_state`: grey and orange hold a flame, blue a snowflake. */
+/** The chip's classes by `today_state`: an outline flame for grey and orange, filled for blue. */
 const CHIP_TONE: Record<CoupleStreak['today_state'], string> = {
   grey: 'bg-ash-tint text-ash-ink',
   orange: 'bg-fire-tint text-fire-ink',
@@ -165,7 +165,6 @@ function StreakHeader({
   /** The streak when `get_couple_streak` answered `ok`, else null. */
   streak: CoupleStreak | null;
 }) {
-  const Icon = streak?.today_state === 'blue' ? Snowflake : Flame;
   return (
     <div className="flex items-start justify-between gap-3 px-1" data-testid="daily-header">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -181,7 +180,10 @@ function StreakHeader({
             data-testid="daily-streak-chip"
             data-state={streak.today_state}
           >
-            <Icon className="h-4 w-4" aria-hidden="true" />
+            <Flame
+              className={`h-4 w-4 ${streak.today_state === 'blue' ? 'fill-current' : ''}`}
+              aria-hidden="true"
+            />
             <span data-testid="daily-streak-held">{streak.held}</span>
           </span>
           <p className="text-xs font-semibold text-muted" data-testid="daily-streak-run">

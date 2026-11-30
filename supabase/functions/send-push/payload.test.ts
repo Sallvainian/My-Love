@@ -5,7 +5,6 @@ import {
   buildDailyBothAnsweredPayload,
   buildDailyNudgePayload,
   buildDailyReminderPayload,
-  DAILY_SOUND,
   buildEventPayload,
   buildInteractionPayload,
   buildLoveNotePayload,
@@ -19,6 +18,7 @@ import {
   MOOD_LABELS,
   PARTNER_ACTIVITY_THREAD_ID,
   PICTURE_ONLY_BODY,
+  PUSH_SOUND,
   withBadge,
   withKind,
 } from './payload.ts';
@@ -28,6 +28,7 @@ Deno.test('a text note is titled with the sender and carries its text', () => {
     aps: {
       alert: { title: 'Casey', body: 'Thinking of you' },
       'thread-id': 'love-notes',
+      sound: 'default',
     },
   });
 });
@@ -53,10 +54,10 @@ Deno.test('a sender with no name falls back', () => {
   assertEquals(buildLoveNotePayload({ content: 'Hi', image_url: null }, '  ').aps.alert.title, FALLBACK_SENDER_NAME);
 });
 
-Deno.test('the payload carries no badge, sound or image', () => {
+Deno.test('the payload carries the default sound but no badge or image', () => {
   const payload = buildLoveNotePayload({ content: 'Hi', image_url: 'x.jpg' }, 'Casey');
   assertEquals(Object.keys(payload), ['aps']);
-  assertEquals(Object.keys(payload.aps).sort(), ['alert', 'thread-id']);
+  assertEquals(Object.keys(payload.aps).sort(), ['alert', 'sound', 'thread-id']);
   assertFalse('badge' in payload.aps);
 });
 
@@ -110,7 +111,7 @@ Deno.test('the 12 mood labels match MOOD_DISPLAY', () => {
 
 Deno.test('a photo, a poke and a kiss carry their R7 text on the partner thread', () => {
   assertEquals(buildPhotoPayload('Casey'), {
-    aps: { alert: { title: 'Casey', body: 'Added a photo' }, 'thread-id': thread },
+    aps: { alert: { title: 'Casey', body: 'Added a photo' }, 'thread-id': thread, sound: 'default' },
   });
   assertEquals(buildInteractionPayload('poke', 'Casey'), {
     aps: { alert: { title: 'Casey', body: 'Poked you' }, 'thread-id': thread },
@@ -121,7 +122,7 @@ Deno.test('a photo, a poke and a kiss carry their R7 text on the partner thread'
   assertEquals(buildInteractionPayload('fart', 'Casey'), null);
 });
 
-Deno.test('the partner payloads fall back to Your partner and carry no badge, sound or image', () => {
+Deno.test('the partner payloads fall back to Your partner and carry no badge or image; only the photo has a sound', () => {
   for (const payload of [
     buildMoodPayload({ mood_type: 'happy', mood_types: null }, null),
     buildPhotoPayload('  '),
@@ -129,9 +130,11 @@ Deno.test('the partner payloads fall back to Your partner and carry no badge, so
   ]) {
     assertEquals(payload.aps.alert.title, FALLBACK_SENDER_NAME);
     assertEquals(Object.keys(payload), ['aps']);
-    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'thread-id']);
-    assertFalse('badge' in payload.aps || 'sound' in payload.aps);
+    assertFalse('badge' in payload.aps);
   }
+  assertEquals(Object.keys(buildPhotoPayload('  ').aps).sort(), ['alert', 'sound', 'thread-id']);
+  assertEquals(Object.keys(buildMoodPayload({ mood_type: 'happy', mood_types: null }, null).aps).sort(), ['alert', 'thread-id']);
+  assertEquals(Object.keys(buildInteractionPayload('poke', null)!.aps).sort(), ['alert', 'thread-id']);
 });
 
 Deno.test('a mood\'s note is never part of the payload', () => {
@@ -143,7 +146,11 @@ Deno.test('a mood\'s note is never part of the payload', () => {
 
 Deno.test('a partner request says it was sent, titled with the asker or Someone', () => {
   assertEquals(buildPartnerRequestPayload('Riley'), {
-    aps: { alert: { title: 'Riley', body: 'Sent you a partner request' }, 'thread-id': thread },
+    aps: {
+      alert: { title: 'Riley', body: 'Sent you a partner request' },
+      'thread-id': thread,
+      sound: 'default',
+    },
   });
   assertEquals(buildPartnerRequestPayload(null).aps.alert.title, FALLBACK_REQUESTER_NAME);
   assertEquals(buildPartnerRequestPayload('  ').aps.alert.title, 'Someone');
@@ -151,16 +158,20 @@ Deno.test('a partner request says it was sent, titled with the asker or Someone'
 
 Deno.test('an acceptance says it was accepted, titled with the accepter or Your partner', () => {
   assertEquals(buildPartnerAcceptPayload('Quinn'), {
-    aps: { alert: { title: 'Quinn', body: 'Accepted your partner request' }, 'thread-id': thread },
+    aps: {
+      alert: { title: 'Quinn', body: 'Accepted your partner request' },
+      'thread-id': thread,
+      sound: 'default',
+    },
   });
   assertEquals(buildPartnerAcceptPayload(null).aps.alert.title, FALLBACK_SENDER_NAME);
 });
 
-Deno.test('the partner request payloads carry no badge, sound or image', () => {
+Deno.test('the partner request payloads carry the default sound but no badge or image', () => {
   for (const payload of [buildPartnerRequestPayload('Riley'), buildPartnerAcceptPayload('Quinn')]) {
     assertEquals(Object.keys(payload), ['aps']);
-    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'thread-id']);
-    assertFalse('badge' in payload.aps || 'sound' in payload.aps);
+    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'sound', 'thread-id']);
+    assertFalse('badge' in payload.aps);
   }
 });
 
@@ -183,14 +194,22 @@ Deno.test('a love note stacks on love-notes and every other kind on partner-acti
 
 Deno.test('an added event or anniversary names it, titled with the partner or Your partner', () => {
   assertEquals(buildEventPayload('Paris trip', 'Casey'), {
-    aps: { alert: { title: 'Casey', body: 'Added an event: Paris trip' }, 'thread-id': thread },
+    aps: {
+      alert: { title: 'Casey', body: 'Added an event: Paris trip' },
+      'thread-id': thread,
+      sound: 'default',
+    },
   });
   assertEquals(buildAnniversaryPayload('First date', 'Casey'), {
-    aps: { alert: { title: 'Casey', body: 'Added an anniversary: First date' }, 'thread-id': thread },
+    aps: {
+      alert: { title: 'Casey', body: 'Added an anniversary: First date' },
+      'thread-id': thread,
+      sound: 'default',
+    },
   });
   for (const payload of [buildEventPayload('Paris trip', null), buildAnniversaryPayload('First date', ' ')]) {
     assertEquals(payload.aps.alert.title, FALLBACK_SENDER_NAME);
-    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'thread-id']);
+    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'sound', 'thread-id']);
   }
 });
 
@@ -253,12 +272,13 @@ Deno.test('the 8 PM reminder is one wording with the default sound', () => {
   });
 });
 
-Deno.test('both answered is one wording with no sound, naming no count, partner or late tail', () => {
+Deno.test('both answered is one wording with the default sound, naming no count, partner or late tail', () => {
   const payload = buildDailyBothAnsweredPayload();
   assertEquals(payload, {
     aps: {
       alert: { title: "You both answered today's question", body: 'Click to see what your partner answered!' },
       'thread-id': PARTNER_ACTIVITY_THREAD_ID,
+      sound: 'default',
     },
   });
   const text = JSON.stringify(payload);
@@ -267,15 +287,30 @@ Deno.test('both answered is one wording with no sound, naming no count, partner 
   }
 });
 
-Deno.test('only the nudge and the 8 PM reminder carry a sound; the badge and kind are left to the handler', () => {
-  const both = buildDailyBothAnsweredPayload();
-  assertFalse('sound' in both.aps);
-  assertFalse('badge' in both.aps);
-  assertFalse('kind' in both);
-  for (const payload of [buildDailyNudgePayload('Casey'), buildDailyReminderPayload()]) {
-    assertEquals(payload.aps.sound, DAILY_SOUND);
-    assertEquals(DAILY_SOUND, 'default');
-    assertFalse('badge' in payload.aps);
-    assertFalse('kind' in payload);
+Deno.test('every push but mood, poke and kiss asks for the default sound; the badge and kind are left to the handler', () => {
+  assertEquals(PUSH_SOUND, 'default');
+  const withSound = {
+    'love note': buildLoveNotePayload({ content: 'Hi', image_url: null }, 'Casey'),
+    photo: buildPhotoPayload('Casey'),
+    'partner request': buildPartnerRequestPayload('Riley'),
+    'partner accept': buildPartnerAcceptPayload('Quinn'),
+    event: buildEventPayload('Paris trip', 'Casey'),
+    anniversary: buildAnniversaryPayload('First date', 'Casey'),
+    nudge: buildDailyNudgePayload('Casey'),
+    reminder: buildDailyReminderPayload(),
+    'both answered': buildDailyBothAnsweredPayload(),
+  };
+  for (const [name, payload] of Object.entries(withSound)) {
+    assertEquals(payload.aps.sound, 'default', name);
+    assertFalse('badge' in payload.aps, name);
+    assertFalse('kind' in payload, name);
+  }
+  const silent = {
+    mood: buildMoodPayload({ mood_type: 'happy', mood_types: ['happy'] }, 'Casey'),
+    poke: buildInteractionPayload('poke', 'Casey')!,
+    kiss: buildInteractionPayload('kiss', 'Casey')!,
+  };
+  for (const [name, payload] of Object.entries(silent)) {
+    assertFalse('sound' in payload.aps, name);
   }
 });

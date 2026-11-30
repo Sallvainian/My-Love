@@ -1,9 +1,10 @@
 /**
  * StreakRow -- the streak's row on Daily and the Partner card (story 11.3): the
- * server's calendar week, Sunday to Saturday, with weekday letters, the ring on
- * the viewer's date alone and one plain grey circle for every date that is not
- * done or missed; a streak saved before the calendar week falls back to `week`.
- * The +1 screen's row (`StreakWeek` with no `today`) is unchanged.
+ * server's calendar week, Sunday to Saturday, with weekday letters and a flame
+ * with no circle for every date (owner, 2026-11-30): filled orange for done,
+ * filled blue for missed, filled grey otherwise, and the viewer's date alone an
+ * outline, orange once done; a streak saved before the calendar week falls back
+ * to `week`. The +1 screen's row (`StreakWeek` with no `today`) keeps its circles.
  */
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -46,46 +47,71 @@ describe('StreakRow', () => {
     ['Sunday', 0],
     ['Thursday', 4],
     ['Saturday', 6],
-  ])("rings only the slot of the viewer's date: %s is slot %i", (_name, todayIndex) => {
+  ])("outlines only the flame of the viewer's date: %s is slot %i", (_name, todayIndex) => {
     renderRow(streakOn(todayIndex));
 
-    const ringed = slots().flatMap((slot, index) =>
+    const marked = slots().flatMap((slot, index) =>
       slot.getAttribute('data-today') === 'true' ? [index] : []
     );
-    expect(ringed).toEqual([todayIndex]);
-    // The ring is the outline on the dot's wrapper, on that slot alone.
-    const outlined = slots().flatMap((slot, index) =>
-      slot.querySelector('.outline-2') ? [index] : []
-    );
-    expect(outlined).toEqual([todayIndex]);
+    expect(marked).toEqual([todayIndex]);
+    // Every slot holds one flame; only today's is unfilled, and no slot has a ring.
+    const unfilled = slots().flatMap((slot, index) => {
+      const flame = slot.querySelector('svg.lucide-flame');
+      expect(flame).not.toBeNull();
+      return flame!.classList.contains('fill-current') ? [] : [index];
+    });
+    expect(unfilled).toEqual([todayIndex]);
+    expect(screen.getByTestId('daily-streak-week').querySelector('.outline-2')).toBeNull();
   });
 
-  it('draws every open and upcoming date as one grey circle, today included, no dashes', () => {
+  it('draws every open and upcoming date as a filled grey flame and today as a grey outline, with no circle', () => {
     renderRow(streakOn(4));
 
     const grey = slots().filter((slot) =>
       ['open', 'upcoming'].includes(slot.getAttribute('data-state')!)
     );
     expect(grey).toHaveLength(5);
-    const classes = grey.map(
-      (slot) => slot.querySelector('.rounded-full.bg-ash-ink\\/30')?.className
-    );
-    expect(classes.every((cls) => cls !== undefined)).toBe(true);
-    expect(new Set(classes).size).toBe(1);
-    expect(classes[0]).toContain('h-[26px]');
-    expect(classes[0]).toContain('w-[26px]');
-    for (const slot of grey) expect(slot.innerHTML).not.toContain('dashed');
+    const flames = grey.map((slot) => slot.querySelector('svg.lucide-flame')!);
+    const today = flames[grey.findIndex((slot) => slot.getAttribute('data-today') === 'true')];
+    for (const flame of flames) {
+      expect(flame).toHaveClass('h-[26px]', 'w-[26px]');
+      if (flame === today) {
+        expect(flame).toHaveClass('text-ash-ink');
+        expect(flame).not.toHaveClass('fill-current');
+      } else {
+        expect(flame).toHaveClass('fill-current', 'text-ash-ink/30');
+      }
+    }
+    for (const slot of grey) {
+      expect(slot.querySelector('.rounded-full')).toBeNull();
+      expect(slot.innerHTML).not.toContain('dashed');
+    }
   });
 
-  it('keeps the check on fire for a done date and the snowflake on cold for a missed one', () => {
+  it('draws a done date as a filled orange flame and a missed one as a filled blue flame, with no circle', () => {
     renderRow(streakOn(4));
 
     const done = slots()[1];
     const missed = slots()[2];
-    expect(done.querySelector('.bg-fire svg')?.getAttribute('class')).toContain('lucide-check');
-    expect(missed.querySelector('.bg-cold svg')?.getAttribute('class')).toContain(
-      'lucide-snowflake'
+    expect(done.querySelector('svg.lucide-flame')).toHaveClass('fill-current', 'text-fire');
+    expect(done.querySelector('svg.lucide-check')).toBeNull();
+    expect(missed.querySelector('svg.lucide-flame')).toHaveClass('fill-current', 'text-cold');
+    expect(missed.querySelector('svg.lucide-snowflake')).toBeNull();
+    for (const slot of [done, missed]) expect(slot.querySelector('.rounded-full')).toBeNull();
+  });
+
+  it('outlines today in orange once both answered it', () => {
+    renderRow(
+      coupleStreak({
+        week: weekEnding(DAYS[4]),
+        calendar_week: calendarWeek(4, { 4: 'done' }),
+      })
     );
+
+    const today = slots()[4];
+    expect(today).toHaveAttribute('data-today', 'true');
+    expect(today.querySelector('svg.lucide-flame')).toHaveClass('text-fire');
+    expect(today.querySelector('svg.lucide-flame')).not.toHaveClass('fill-current');
   });
 
   it('falls back to week for a streak saved before the calendar week, today last', () => {
@@ -123,5 +149,15 @@ describe('StreakWeek without today (the +1 screen)', () => {
     ]);
     expect(slots().every((slot) => slot.getAttribute('data-today') === null)).toBe(true);
     expect(slots()[0].innerHTML).toContain('border-dashed');
+  });
+
+  it('keeps its circles: a done date is a check on fire, a missed one a flame on cold', () => {
+    const week = weekEnding('2030-03-07');
+    week[4] = { ...week[4], state: 'done' };
+    week[5] = { ...week[5], state: 'missed' };
+    render(<StreakWeek week={week} testIdPrefix="daily-streak" labelClass="text-muted" />);
+
+    expect(slots()[4].querySelector('.bg-fire svg.lucide-check')).not.toBeNull();
+    expect(slots()[5].querySelector('.bg-cold svg.lucide-flame')).not.toBeNull();
   });
 });

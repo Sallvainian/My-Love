@@ -143,3 +143,18 @@ export async function deleteSentNote(
  * here so a spec does not load the slice.
  */
 export const NOTE_REFUSED_BANNER = "Something went wrong and this note couldn't be sent.";
+
+/** The box on the note whose text carries `content`. */
+export function boxOn(page: Page, content: string) {
+  return page
+    .getByTestId('love-note-message')
+    .filter({ hasText: content })
+    .getByTestId('note-reply-box');
+}
+
+/** Open Love Notes from a fresh load and wait for the note's box. */
+export async function openNotes(page: Page, content: string): Promise<void> {
+  await page.goto('/notes');
+  await expect(page.getByTestId('love-notes-view')).toBeVisible();
+  await expect(boxOn(page, content)).toBeVisible();
+}
