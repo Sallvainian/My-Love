@@ -44,9 +44,18 @@ const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp';
 export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerName?: string }) {
   const noteReplyDraft = useAppStore((state) => state.noteReplyDraft);
   const stopNoteReply = useAppStore((state) => state.stopNoteReply);
-  const [content, setContent] = useState('');
-  const [isSending, setIsSending] = useState(false);
-  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  // The half-written note lives in the store, not here: leaving Love Notes
+  // (a reply's question box opens Daily) unmounts this component, and Back
+  // must find the note as left. `isSending` is there too, so a composer
+  // remounted mid-send still shows the spinner and cannot send a second time.
+  const content = useAppStore((state) => state.noteComposerText);
+  const selectedImage = useAppStore((state) => state.noteComposerImage);
+  const isSending = useAppStore((state) => state.noteComposerSending);
+  const setContent = useAppStore((state) => state.setNoteComposerText);
+  const setSelectedImage = useAppStore((state) => state.setNoteComposerImage);
+  const beginNoteComposerSend = useAppStore((state) => state.beginNoteComposerSend);
+  const endNoteComposerSend = useAppStore((state) => state.endNoteComposerSend);
+  const clearNoteComposer = useAppStore((state) => state.clearNoteComposer);
   const [imageError, setImageError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -140,24 +149,29 @@ export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerNam
       }
     }
 
-    try {
-      setIsSending(true);
+    // Refused while a send is in flight, even one a previous mount started.
+    // The token names the session the send began in: after the awaits below, a
+    // changed user or sign-out count means the store holds another session's
+    // draft, and the slice then writes nothing.
+    const send = beginNoteComposerSend();
+    if (!send) return;
 
+    try {
       // Sanitize content to prevent XSS attacks
       const sanitizedContent = hasContent ? sanitizeMessageContent(content) : '';
 
       // Send message with optional image
       await sendNote(sanitizedContent, selectedImage || undefined);
 
+      // Clears the input and selected image, unless the session changed.
+      if (!endNoteComposerSend(send, true)) return;
+
       // Success vibration (single short pulse)
       vibrate(50, 'success');
-
-      // Clear input and selected image
-      setContent('');
-      setSelectedImage(null);
       setImageError(null);
     } catch (error) {
       console.error('Failed to send message:', error);
+      if (!endNoteComposerSend(send, false)) return;
 
       // A refusal (offline, or a picture note the database refused) already
       // shows its reason in the page banner, so the composer shows nothing of
@@ -168,8 +182,6 @@ export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerNam
 
       // Error vibration (double pulse pattern)
       vibrate([100, 50, 100], 'error');
-    } finally {
-      setIsSending(false);
     }
   };
 
@@ -187,8 +199,7 @@ export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerNam
     // Escape key clears input and image
     if (e.key === 'Escape') {
       e.preventDefault();
-      setContent('');
-      setSelectedImage(null);
+      clearNoteComposer();
       setImageError(null);
       return;
     }

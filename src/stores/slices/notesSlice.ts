@@ -83,6 +83,10 @@
  *   read leaves it unresolved until the next successful load. A note with a
  *   picture takes the day too (it needs a connection, so it is never queued):
  *   the failed note keeps `couple_day_id` and `replyDay` for Retry.
+ * - The composer's half-written note (`noteComposerText`, `noteComposerImage`,
+ *   `noteComposerSending`) lives here, not in `MessageInput`, so it outlives
+ *   the Love Notes view: a reply's question box opens Daily or Past questions
+ *   and Back finds the note as left. In memory only; a reload drops it.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
@@ -113,6 +117,12 @@ import type { LoveNote, NoteReplyDay, NoteReplyDraft } from '../../types/models'
 import { logger } from '../../utils/logger';
 import type { AppStateCreator } from '../types';
 
+/** The session a composer send began in; `endNoteComposerSend` checks it still holds. */
+export interface NoteComposerSendToken {
+  userId: string | null;
+  authSessionVersion: number;
+}
+
 export interface NotesSlice {
   // State
   notes: LoveNote[];
@@ -124,12 +134,35 @@ export interface NotesSlice {
   notesPendingRemoval: string[];
   /** The daily-question day the next note, text or picture, replies to; null shows no reply bar. Never persisted. */
   noteReplyDraft: NoteReplyDraft | null;
+  /** The composer's half-written text; outlives the Love Notes view. Never persisted. */
+  noteComposerText: string;
+  /** The composer's attached picture; outlives the Love Notes view. Never persisted. */
+  noteComposerImage: File | null;
+  /** True while the composer's send is in flight, so a remounted composer cannot send twice. */
+  noteComposerSending: boolean;
 
   // Actions
   /** Start replying to a day: the bar shows above the composer until a note (text or picture) is sent, X, or sign-out. */
   startNoteReply: (draft: NoteReplyDraft) => void;
   /** Stop replying (the bar's X): the next note is an ordinary one. */
   stopNoteReply: () => void;
+  setNoteComposerText: (text: string) => void;
+  setNoteComposerImage: (image: File | null) => void;
+  setNoteComposerSending: (sending: boolean) => void;
+  /** Empty the composer: text '' and no picture. */
+  clearNoteComposer: () => void;
+  /**
+   * Mark the composer's send as started. Returns the session it began in, or
+   * null (and changes nothing) when a send is already in flight, which is how a
+   * remounted composer is kept from sending the kept note twice.
+   */
+  beginNoteComposerSend: () => NoteComposerSendToken | null;
+  /**
+   * Mark the composer's send as settled: `sent` also empties it. Writes nothing
+   * and returns false when the session changed since `beginNoteComposerSend`
+   * (sign-out, or another account), so the new session's draft is never touched.
+   */
+  endNoteComposerSend: (token: NoteComposerSendToken, sent: boolean) => boolean;
   fetchNotes: (limit?: number, options?: { keepOlder?: boolean }) => Promise<void>;
   fetchOlderNotes: (limit?: number) => Promise<void>;
   addNote: (note: LoveNote) => void;
@@ -953,6 +986,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     sentMessageTimestamps: [],
     notesPendingRemoval: [],
     noteReplyDraft: null,
+    noteComposerText: '',
+    noteComposerImage: null,
+    noteComposerSending: false,
 
     // Actions
 
@@ -962,6 +998,41 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
     stopNoteReply: () => {
       set({ noteReplyDraft: null });
+    },
+
+    setNoteComposerText: (text) => {
+      set({ noteComposerText: text });
+    },
+
+    setNoteComposerImage: (image) => {
+      set({ noteComposerImage: image });
+    },
+
+    setNoteComposerSending: (sending) => {
+      set({ noteComposerSending: sending });
+    },
+
+    clearNoteComposer: () => {
+      set({ noteComposerText: '', noteComposerImage: null });
+    },
+
+    beginNoteComposerSend: () => {
+      const { noteComposerSending, userId, authSessionVersion } = get();
+      if (noteComposerSending) return null;
+      set({ noteComposerSending: true });
+      return { userId, authSessionVersion };
+    },
+
+    endNoteComposerSend: (token, sent) => {
+      const { userId, authSessionVersion } = get();
+      if (userId !== token.userId || authSessionVersion !== token.authSessionVersion) {
+        return false;
+      }
+      set({
+        noteComposerSending: false,
+        ...(sent && { noteComposerText: '', noteComposerImage: null }),
+      });
+      return true;
     },
 
     /**

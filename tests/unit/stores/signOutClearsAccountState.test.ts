@@ -82,6 +82,9 @@ const EXPECTED_RESET: Record<string, unknown> = {
   sentMessageTimestamps: [],
   notesPendingRemoval: [],
   noteReplyDraft: null,
+  noteComposerText: '',
+  noteComposerImage: null,
+  noteComposerSending: false,
   customMessages: [],
   customMessagesLoaded: false,
   favoriteError: null,
@@ -239,6 +242,10 @@ function seedSignedInSession(): void {
       myChoice: 'this',
       partnerChoice: 'that',
     },
+    // A half-written note is the previous account's private writing.
+    noteComposerText: 'half-written note',
+    noteComposerImage: new File(['x'], 'photo.jpg', { type: 'image/jpeg' }),
+    noteComposerSending: true,
 
     // A scroll target names the previous couple's day.
     partnerHistoryTarget: { dayId: 'day-1', day: '2026-11-05' },
