@@ -4,7 +4,7 @@ type: story
 title: "Back from a reply's question keeps the half-written love note and the place in the thread"
 parent: epic-backlog-fixes
 covers: ["R4"]
-after: []
+after: ["14.1"]
 refined: true
 hitl: false
 risk: low
@@ -66,4 +66,5 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - Decision: 2026-11-28 (owner) leaving Love Notes through the dock keeps the half-written note but reopens the thread at the newest notes, as iOS Messages does; only Back from a reply's question box returns to the tapped note.
 - Decision: 2026-11-28 (owner) a reload drops the kept note. Its pointer to backlog bug 2 for keeping the note across a reload no longer holds: bug 2, refined 2026-11-28, puts that out of its scope.
 - Decision: 2026-11-28 (PO) a backlog story rather than story 9.4, because epic 9 closes against its Done when, which this work is not part of.
+- Code: requirement 3 returns the thread to the tapped reply on the Virtuoso list story 14.1 builds, through Virtuoso's own saved position, never hand-written scroll code (epic 13 Notes, Decision 2026-11-30).
 - Risk: low because a wrong build loses a half-written note, as today; no sent note or pick is lost.

@@ -85,12 +85,19 @@ description = "Every notification shows as a line in the header's bell, on the w
 covers = []
 
 [[epic]]
+id = 14
+slug = "epic-love-notes-thread-on-virtuoso"
+title = "Love Notes Thread on Virtuoso"
+description = "The Love Notes thread opens, scrolls and keeps its place as today, built on react-virtuoso's free Virtuoso component, and the message list's hand-written height and scroll code is gone."
+covers = []
+
+[[epic]]
 id = 13
 slug = "epic-backlog-fixes"
 title = "Backlog Fixes"
 description = "Four settled backlog tickets ship: an open website never reloads by itself on a new build, every push the app still sends plays the default sound and shows its banner in the app, the dock's Daily flame shows the streak's state with a blue flame in place of the snowflake, and Back from a reply's question keeps the half-written love note."
 covers = ["R9"]
-after = [{ epic = 12, needs = "story 12.3: the midnight re-read on every view that story 13.3's flame reuses" }]
+after = [{ epic = 12, needs = "story 12.3: the midnight re-read on every view that story 13.3's flame reuses" }, { epic = 14, needs = "story 14.1: the thread on Virtuoso, whose saved position story 13.4's Back returns to" }]
 
 [[epic]]
 id = 10
@@ -98,4 +105,4 @@ slug = "epic-remove-moods-and-interactions"
 title = "Remove Moods and Poke/Kiss/Fart"
 description = "No mood or Poke/Kiss/Fart screen, code path, push kind, Settings switch, server row or device copy remains, while the shared Realtime registry and the partner-linked signal keep working."
 covers = ["R15", "R16", "R19"]
-after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }, { epic = 13, needs = "story 13.2: the default sound it gives every push builder in send-push/payload.ts, beside the mood, poke and kiss builders this epic deletes" }]
+after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }, { epic = 13, needs = "story 13.2: the default sound it gives every push builder in send-push/payload.ts, beside the mood, poke and kiss builders this epic deletes" }, { epic = 14, needs = "story 14.1: Love Notes off react-window, so the story that deletes the mood Timeline can uninstall react-window and react-window-infinite-loader" }]

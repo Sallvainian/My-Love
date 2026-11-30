@@ -14,7 +14,7 @@ risk: medium
 
 ## Description
 
-Four settled tickets that sat loose in the backlog, built here so the loop can take them (owner, 2026-11-29): the website stops reloading by itself when a new build arrives (story 1, once backlog bug 2); every push the app still sends plays a sound and shows its banner in the app (story 2, once backlog story 5); the dock's Daily flame shows the streak's state (story 3, once backlog story 8); and Back from a reply's question keeps the half-written love note (story 4, once backlog story 6). Each story's file holds its criteria; none needs another's work, and the loop builds them one at a time in order.
+Four settled tickets that sat loose in the backlog, built here so the loop can take them (owner, 2026-11-29): the website stops reloading by itself when a new build arrives (story 1, once backlog bug 2); every push the app still sends plays a sound and shows its banner in the app (story 2, once backlog story 5); the dock's Daily flame shows the streak's state (story 3, once backlog story 8); and Back from a reply's question keeps the half-written love note (story 4, once backlog story 6). Each story's file holds its criteria; none needs another of the four's work (story 3 waits on story 12.3 and story 4 on story 14.1), and the loop builds them one at a time in order.
 
 ## Outcome
 
@@ -58,4 +58,6 @@ R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back f
 - Decision: 2026-11-29 (PO) build order 1 to 4: bug 2 first, its plan already approved and its service-worker change the riskiest; story 2 next, since epic 10 waits on it; story 3 after story 12.3; story 4 last, as nothing waits on it.
 - Decision: 2026-11-29 (owner) the bell (epic 12) is built before this epic, so story 12.3 builds the every-view midnight re-read and story 3 reuses it; this replaces the same day's order, in which story 3 built it first and held epic 12 behind all four stories.
 - Covers parent R9 because story 3 changes the dock's flame R9 kept plain (initiative Notes, Source conflict and Decision 2026-11-29).
-- Code: story 1 is `src/sw.ts` and `vite.config.ts`; story 2 `supabase/functions/send-push/payload.ts`, `capacitor.config.ts`, the shell's native code and `src/services/pushNotifications.ts`; story 3 the dock (`Navigation/AppNavigation.tsx`), the streak re-reads and `shared/StreakWeek.tsx`; story 4 `love-notes/MessageInput.tsx` and the store.
+- Code: story 1 is `src/sw.ts` and `vite.config.ts`; story 2 `supabase/functions/send-push/payload.ts`, `capacitor.config.ts`, the shell's native code and `src/services/pushNotifications.ts`; story 3 the dock (`Navigation/AppNavigation.tsx`), the streak re-reads and `shared/StreakWeek.tsx`; story 4 `love-notes/MessageInput.tsx` and the store, and the thread's saved position on story 14.1's list.
+- Decision: 2026-11-30 (owner) story 4 waits on story 14.1 (epic-love-notes-thread-on-virtuoso), which moves the thread onto Virtuoso, so its requirement 3 (Back returns the thread to the tapped reply) uses Virtuoso's saved position instead of hand-written scroll code on react-window. Epic 14 is built before this epic.
+- Waits on epic 14 because: story 4 returns the thread to the tapped reply on the list story 14.1 builds.
