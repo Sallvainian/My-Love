@@ -36,6 +36,7 @@ import { test as base, expect } from '../../support/merged-fixtures';
 import {
   clearPairDays,
   readPairDayIdsByDate,
+  readPairDayWriter,
   seedPairDays,
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
@@ -214,6 +215,17 @@ test.describe('Love Notes: a half-written note is kept', () => {
       await page.getByTestId('daily-streak-up-continue').click();
     }
     await expect(page.getByTestId('daily-reveal')).toBeVisible();
+    // Today's writer gets the write-a-question sheet over the reveal once Daily's
+    // own read answers; Escape hides it for this visit and saves nothing.
+    const ownIsWriter =
+      (await readPairDayWriter(supabaseAdmin, pair, isoDateDaysFromNow(0, new Date()))) ===
+      pair.userId;
+    if (ownIsWriter) {
+      const writeSheet = page.getByTestId('daily-write-sheet');
+      await expect(writeSheet).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(writeSheet).toHaveCount(0);
+    }
 
     // Reply from the reveal: Love Notes opens with the reply bar, and the kept
     // note is still in the composer.
