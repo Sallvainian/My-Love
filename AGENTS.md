@@ -13,10 +13,6 @@ PWA for couples — a shared daily question, daily messages, mood tracking, phot
 - One gitignore mismatch is deliberate; never reconcile it: `.gitignore` lists `AGENTS.md` while it is tracked — `git rm --cached` there would delete the repo's only instructions (a plain `git check-ignore` reports tracked files as not ignored; `--no-index` shows the match). `AGENTS.md` is the repo's only instruction file: never add a `CLAUDE.md` or `CLAUDE.local.md`, because Claude Code reads either one in place of `AGENTS.md`.
 - Secrets are age-encrypted inline in the committed `fnox.toml`; never write a secret into `.env` or source. Local runs need `fnox exec -- <cmd>`; CI uses GitHub Secrets, not fnox.
 - Branch as `<type>/<description>` (`feature/`, `fix/`, `chore/`, `docs/`, `ci/`). Commit as `type(scope): description` — feat, fix, test, docs, chore, refactor, revert, deps, ci, perf, style. Documentation-only changes get their own commit. A follow-up to an open PR goes on that PR's branch, never a new branch or PR.
-- Answer the question asked — "should I do X?" is a question, not a request to do X.
-- Fix the cause rather than the symptom, and do not expand scope past it.
-- For migrations, mass renames and restructures: propose a config-level alternative first, get approval, then execute step by step. Never delete a source file before its replacement is confirmed working.
-- When fixing CI, check every failure mode — lint, typecheck, coverage, tests — before pushing.
 - bmad-loop `run`, `resume`, `resolve`, `sweep`, `stop` and `archive` are Sallvain's. Run one only when Sallvain names it in that session. Otherwise prepare the branch and hand over the plain command as one line, never wrapped in tmux; Sallvain attaches with `bmad-loop attach` or `bmad-loop tui`. Before each run or sweep, delete the local `loop/integration` branch — bmad-loop reuses an existing one as it is — and keep every `refs/loop-archive/*` ref.
 
 ## Where things are
