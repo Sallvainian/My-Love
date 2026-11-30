@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { BrowserContext, Page } from '@playwright/test';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
@@ -93,7 +93,11 @@ class CopyServer {
 }
 
 /**
- * Builds the site into `dir`; each build carries its own id, so every file name differs.
+ * Builds the site into `dir` under its own build id, so every file name differs.
+ *
+ * The id comes from GITHUB_SHA (vite.config.ts), which CI sets once for the
+ * whole job, so each copy is given its own value; otherwise A and B come out
+ * identical in CI and no newer worker is ever found.
  *
  * Vite refuses to run while another build of this project is running, and each
  * Playwright worker builds its own pair, so a refused build waits and tries again.
@@ -102,7 +106,7 @@ async function buildCopy(dir: string): Promise<void> {
   await expect(async () => {
     await run('npx', ['vite', 'build', '--mode', 'test', '--outDir', dir, '--emptyOutDir'], {
       cwd: process.cwd(),
-      env: process.env,
+      env: { ...process.env, GITHUB_SHA: `web-update-${basename(dir)}-${Date.now()}` },
       maxBuffer: 32 * 1024 * 1024,
     });
   }).toPass({ timeout: 120_000, intervals: [500, 1000] });
