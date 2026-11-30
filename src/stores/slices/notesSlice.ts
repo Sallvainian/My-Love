@@ -87,11 +87,18 @@
  *   `noteComposerSending`) lives here, not in `MessageInput`, so it outlives
  *   the Love Notes view: a reply's question box opens Daily or Past questions
  *   and Back finds the note as left. In memory only; a reload drops it.
+ * - The thread's place (`noteThreadPlace`) is Virtuoso's own snapshot
+ *   (`getState`), kept when a reply's question box is tapped. Love Notes takes
+ *   it on its next mount and hands it back as `restoreStateFrom`, so Back from
+ *   Daily or Past questions finds the tapped reply where it was. A view the
+ *   person picks (`setView` without `skipHistory`) and sign-out drop it. In
+ *   memory only; a reload opens at the newest notes.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
  */
 
+import type { StateSnapshot } from 'react-virtuoso';
 import { isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { moodSyncService } from '../../api/moodSyncService';
@@ -140,6 +147,8 @@ export interface NotesSlice {
   noteComposerImage: File | null;
   /** True while the composer's send is in flight, so a remounted composer cannot send twice. */
   noteComposerSending: boolean;
+  /** Virtuoso's snapshot of the thread, kept when a reply's box is tapped; null opens at the newest note. Never persisted. */
+  noteThreadPlace: StateSnapshot | null;
 
   // Actions
   /** Start replying to a day: the bar shows above the composer until a note (text or picture) is sent, X, or sign-out. */
@@ -151,6 +160,10 @@ export interface NotesSlice {
   setNoteComposerSending: (sending: boolean) => void;
   /** Empty the composer: text '' and no picture. */
   clearNoteComposer: () => void;
+  /** Keep the thread's place (Virtuoso's `getState`) for the Back that returns to Love Notes. */
+  keepNoteThreadPlace: (snapshot: StateSnapshot) => void;
+  /** Forget the kept place: Love Notes takes it at mount, a picked view and sign-out drop it. */
+  dropNoteThreadPlace: () => void;
   /**
    * Mark the composer's send as started. Returns the session it began in, or
    * null (and changes nothing) when a send is already in flight, which is how a
@@ -1016,6 +1029,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     noteComposerText: '',
     noteComposerImage: null,
     noteComposerSending: false,
+    noteThreadPlace: null,
 
     // Actions
 
@@ -1041,6 +1055,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
     clearNoteComposer: () => {
       set({ noteComposerText: '', noteComposerImage: null });
+    },
+
+    keepNoteThreadPlace: (snapshot) => {
+      set({ noteThreadPlace: snapshot });
+    },
+
+    dropNoteThreadPlace: () => {
+      if (get().noteThreadPlace !== null) set({ noteThreadPlace: null });
     },
 
     beginNoteComposerSend: () => {

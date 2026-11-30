@@ -5,16 +5,18 @@
  * day's date, the question, and both picks named from the reader's side
  * ("You: Coffee · Jessie: Tea"). With the day's id it is a button: today's day
  * opens Daily on top of Love Notes, any earlier day opens the Past questions
- * page scrolled to its row; either is a pushed entry, so Back returns here.
+ * page scrolled to its row; either is a pushed entry, so Back returns Love
+ * Notes with this note where it was (the thread's place is kept first).
  *
  * `PickChips` is shared with the reply bar above the composer.
  */
 
-import type { ReactElement } from 'react';
+import { useContext, type ReactElement } from 'react';
 import { formatReplyDay, pickText, questionLine } from '../../services/noteReply';
 import { useAppStore } from '../../stores/useAppStore';
 import type { NoteReplyDay } from '../../types/models';
 import { formatDateISO } from '../../utils/dateUtils';
+import { KeepThreadPlaceContext } from './threadPlace';
 
 /**
  * The reader's own pick, then the partner's. Each chip truncates, so the row
@@ -62,6 +64,7 @@ export function NoteReplyBox({
 }): ReactElement {
   const openViewAbove = useAppStore((state) => state.openViewAbove);
   const openPartnerPage = useAppStore((state) => state.openPartnerPage);
+  const keepThreadPlace = useContext(KeepThreadPlaceContext);
 
   const content = (
     <>
@@ -90,6 +93,8 @@ export function NoteReplyBox({
   }
 
   const open = () => {
+    // Back lands on Love Notes again; keep where the thread was for it.
+    keepThreadPlace?.();
     // The day Daily shows is the device's date; any other day is in Past questions.
     if (replyDay.day === formatDateISO(new Date())) {
       openViewAbove('daily');

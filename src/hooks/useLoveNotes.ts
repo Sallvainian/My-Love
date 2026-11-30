@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
+import { NOTES_CONFIG } from '../config/images';
 import { PARTNER_NOT_CONFIGURED } from '../stores/slices/notesSlice';
 import { useAppStore } from '../stores/useAppStore';
 import type { LoveNote } from '../types/models';
@@ -59,6 +60,8 @@ interface UseLoveNotesResult {
  * Automatically fetches notes on component mount.
  *
  * @param autoFetch - Whether to automatically fetch notes on mount (default: true)
+ * @param keepOlder - Whether the fetch on mount keeps the older pages already
+ *   loaded (a Back that restores the thread's place), instead of the newest page only
  * @returns UseLoveNotesResult object with state and actions
  *
  * @example
@@ -79,7 +82,7 @@ interface UseLoveNotesResult {
  * }
  * ```
  */
-export function useLoveNotes(autoFetch = true): UseLoveNotesResult {
+export function useLoveNotes(autoFetch = true, keepOlder = false): UseLoveNotesResult {
   // Select state from store
   const notes = useAppStore((state) => state.notes);
   const isLoading = useAppStore((state) => state.notesIsLoading);
@@ -97,8 +100,12 @@ export function useLoveNotes(autoFetch = true): UseLoveNotesResult {
 
   // Memoize fetch functions
   const fetchNotes = useCallback(async () => {
-    await fetchNotesAction();
-  }, [fetchNotesAction]);
+    if (keepOlder) {
+      await fetchNotesAction(NOTES_CONFIG.PAGE_SIZE, { keepOlder: true });
+    } else {
+      await fetchNotesAction();
+    }
+  }, [fetchNotesAction, keepOlder]);
 
   const fetchOlderNotes = useCallback(async () => {
     await fetchOlderNotesAction();
