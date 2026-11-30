@@ -85,6 +85,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   noteComposerText: '',
   noteComposerImage: null,
   noteComposerSending: false,
+  noteThreadPlace: null,
   customMessages: [],
   customMessagesLoaded: false,
   favoriteError: null,
@@ -246,6 +247,8 @@ function seedSignedInSession(): void {
     noteComposerText: 'half-written note',
     noteComposerImage: new File(['x'], 'photo.jpg', { type: 'image/jpeg' }),
     noteComposerSending: true,
+    // The thread's place points into the previous account's notes.
+    noteThreadPlace: { ranges: [{ startIndex: 0, endIndex: 9, size: 80 }], scrollTop: 640 },
 
     // A scroll target names the previous couple's day.
     partnerHistoryTarget: { dayId: 'day-1', day: '2026-11-05' },

@@ -30,7 +30,8 @@
  *   or `WALK_TIMEOUT_MS` ends it, so the dock never stays stuck (DW-441).
  *
  * Cross-slice dependencies:
- * - None (self-contained)
+ * - `setView` without `skipHistory` also clears notesSlice's `noteThreadPlace`,
+ *   so only Back (a history restore) finds the Love Notes thread where it was
  *
  * Persistence:
  * - NOT persisted (currentView is restored from URL on mount)
@@ -257,6 +258,7 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
             settingsFromHome: false,
             partnerPath: '',
             partnerHistoryTarget: null,
+            noteThreadPlace: null,
           }
     );
 

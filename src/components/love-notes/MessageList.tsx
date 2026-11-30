@@ -10,6 +10,9 @@
  * - Virtualized rendering (60fps with 1000+ messages)
  * - Infinite scroll pagination (loads older messages when scrolling up)
  * - Opens at the newest note and follows new messages while at the bottom
+ * - Opens where the reader left it when given a snapshot (`restoreFrom`, kept
+ *   when a reply's question box was tapped): Virtuoso's own `getState` and
+ *   `restoreStateFrom`, never an offset of ours
  * - Scroll position preservation during pagination (`firstItemIndex`)
  * - "New message" indicator when scrolled up
  * - "Beginning of conversation" indicator
@@ -22,16 +25,19 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, Heart, LoaderCircle } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Virtuoso,
   type Components,
   type ListRange,
+  type StateSnapshot,
   type VirtuosoHandle,
 } from 'react-virtuoso';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import { useAppStore } from '../../stores/useAppStore';
 import type { LoveNote } from '../../types/models';
 import { LoveNoteMessage } from './LoveNoteMessage';
+import { KeepThreadPlaceContext } from './threadPlace';
 
 export interface MessageListProps {
   /** Array of love notes to display */
@@ -58,6 +64,12 @@ export interface MessageListProps {
   onRetry?: (tempId: string) => void;
   /** Callback when the user asks to remove a message from their own history */
   onRequestRemove?: (note: LoveNote) => void;
+  /**
+   * The thread's place as Virtuoso gave it (`getState`) when a reply's question
+   * box was tapped. With it the list opens there instead of at the newest note;
+   * read at mount only.
+   */
+  restoreFrom?: StateSnapshot | null;
 }
 
 /**
@@ -244,18 +256,34 @@ export function MessageList({
   hasMore = false,
   onRetry,
   onRequestRemove,
+  restoreFrom,
 }: MessageListProps): ReactNode {
   const listRef = useRef<VirtuosoHandle>(null);
+  // The place the list opens at, when it opens restored. Fixed at mount: a
+  // thread emptied and filled again opens at its newest note (effect below).
+  const [restoreState, setRestoreState] = useState<StateSnapshot | null>(restoreFrom ?? null);
+  const restoring = restoreState !== null;
   // Whether the list has shown its last note since the thread appeared. It
   // opens scrolled to the newest note; older pages wait until the end has
-  // been seen, so a report of the top before that asks for nothing.
-  const hasShownEnd = useRef(false);
+  // been seen, so a report of the top before that asks for nothing. A
+  // restored list is not at the newest note, but its end has been seen.
+  const hasShownEnd = useRef(restoring);
+  // After a restore, the range is reported before or while the Back refresh
+  // holds `isLoading`, and nothing reports it again without a scroll: the one
+  // ask is made when that load settles (see the effect below), and no report
+  // asks before it.
+  const askWhenLoaded = useRef(restoring);
+  const sawLoad = useRef(false);
+  const rangeSeen = useRef(false);
   // How many rows the reader's view starts below the top of the thread, as
   // last reported
   const rowsFromTop = useRef(0);
 
   // Story 2.3: Track if user is at bottom and show new message indicator
-  const [isAtBottom, setIsAtBottom] = useState(true);
+  // (A restored list is not at the bottom: a note the Back refresh brings in
+  // shows the button instead of moving the list. Virtuoso's own report still
+  // applies if the restored place is the bottom.)
+  const [isAtBottom, setIsAtBottom] = useState(!restoring);
   const [showNewMessageIndicator, setShowNewMessageIndicator] = useState(false);
 
   // What the thread brought since the last render, worked out in the render
@@ -289,8 +317,19 @@ export function MessageList({
 
   // An emptied thread unmounts the list; a new one opens at its newest note again
   useEffect(() => {
-    if (notes.length === 0) hasShownEnd.current = false;
+    if (notes.length === 0) {
+      hasShownEnd.current = false;
+      askWhenLoaded.current = false;
+    }
   }, [notes.length]);
+  if (notes.length === 0 && restoreState !== null) setRestoreState(null);
+
+  // Tapping a reply's question box keeps the list's place, as Virtuoso gives
+  // it, for the Back that returns here
+  const keepNoteThreadPlace = useAppStore((state) => state.keepNoteThreadPlace);
+  const keepThreadPlace = useCallback(() => {
+    listRef.current?.getState(keepNoteThreadPlace);
+  }, [keepNoteThreadPlace]);
 
   // Calculate whether to show "Beginning of conversation"
   const showBeginning = !hasMore && notes.length > 0;
@@ -312,6 +351,9 @@ export function MessageList({
       setOlderAskedFrom(undefined);
       return;
     }
+    // A restored list waits for its refresh to settle before asking (the
+    // effect below), however early its range was reported
+    if (askWhenLoaded.current) return;
     if (
       hasShownEnd.current &&
       isOnline &&
@@ -327,8 +369,27 @@ export function MessageList({
 
   const onRangeChanged = (range: ListRange) => {
     rowsFromTop.current = range.startIndex - thread.firstItemIndex;
+    rangeSeen.current = true;
+    // The refresh settled before this first report: the one ask is made here,
+    // as the effect below would have made it
+    if (askWhenLoaded.current && sawLoad.current && !isLoading) askWhenLoaded.current = false;
     askForOlderNotes();
   };
+
+  // A restore's one ask for older notes, once the Back refresh has settled
+  // (see `askWhenLoaded`). Runs after every render; child effects run before
+  // the parent's fetch effect, so the first run sees no load yet and waits for
+  // the one it has not started.
+  useEffect(() => {
+    if (!askWhenLoaded.current) return;
+    if (isLoading) {
+      sawLoad.current = true;
+      return;
+    }
+    if (!sawLoad.current || !rangeSeen.current) return;
+    askWhenLoaded.current = false;
+    askForOlderNotes();
+  });
 
   const onAtBottomChange = (atBottom: boolean) => {
     setIsAtBottom(atBottom);
@@ -381,6 +442,10 @@ export function MessageList({
     );
   }
 
+  // A restored list keeps its place until Virtuoso reports it at the bottom:
+  // before that, a list that grew or gained a note must not follow its end
+  const holdPlace = restoring && !isAtBottom;
+
   const context: ThreadContext = {
     showBeginning,
     isLoading,
@@ -394,54 +459,63 @@ export function MessageList({
   };
 
   return (
-    <div className="relative flex-1 overflow-hidden" data-testid="virtualized-list">
-      {/* Story 2.3: AC-2.3.4 - New message indicator */}
-      <AnimatePresence>
-        {showNewMessageIndicator && (
-          <motion.button
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            onClick={scrollToBottom}
-            className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-fill px-4 py-2 text-white shadow-float transition-opacity hover:opacity-90"
-            aria-label="Scroll to new message"
-            data-testid="new-message-indicator"
-          >
-            <span className="text-sm font-medium">New message</span>
-            <ArrowDown className="h-4 w-4" />
-          </motion.button>
-        )}
-      </AnimatePresence>
+    <KeepThreadPlaceContext.Provider value={keepThreadPlace}>
+      <div className="relative flex-1 overflow-hidden" data-testid="virtualized-list">
+        {/* Story 2.3: AC-2.3.4 - New message indicator */}
+        <AnimatePresence>
+          {showNewMessageIndicator && (
+            <motion.button
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              onClick={scrollToBottom}
+              className="absolute bottom-8 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-fill px-4 py-2 text-white shadow-float transition-opacity hover:opacity-90"
+              aria-label="Scroll to new message"
+              data-testid="new-message-indicator"
+            >
+              <span className="text-sm font-medium">New message</span>
+              <ArrowDown className="h-4 w-4" />
+            </motion.button>
+          )}
+        </AnimatePresence>
 
-      {/* Story 2.4 - Task 1.2: Virtualized List */}
-      <Virtuoso
-        // Row sizes reach Virtuoso in the frame they change, not the next one: a
-        // picture or question box growing the newest note then reports its height
-        // before the list's at-bottom state turns, which is the order
-        // `autoscrollToBottom` below needs to catch it
-        skipAnimationFrameInResizeObserver
-        ref={listRef}
-        style={{ height: '100%' }}
-        data={notes}
-        context={context}
-        components={THREAD_COMPONENTS}
-        firstItemIndex={thread.firstItemIndex}
-        // Rows keep their note across an older page, and a sent note its row
-        // once the server confirms it
-        computeItemKey={(_index, note) => rowKeyOf(note)}
-        itemContent={renderNote}
-        // Opens at the newest note
-        initialTopMostItemIndex={{ index: 'LAST', align: 'end' }}
-        // A reader at the bottom stays there when a note arrives or the list
-        // loses height (the keyboard, the partner row's "Connected" line); a
-        // reader scrolled up stays where they are
-        followOutput={(atBottom) => (atBottom ? 'auto' : false)}
-        // A picture or a question box filling in grows the newest note after
-        // it shows: a reader at the bottom keeps it in view
-        totalListHeightChanged={() => listRef.current?.autoscrollToBottom()}
-        atBottomStateChange={onAtBottomChange}
-        rangeChanged={onRangeChanged}
-      />
-    </div>
+        {/* Story 2.4 - Task 1.2: Virtualized List */}
+        <Virtuoso
+          // Row sizes reach Virtuoso in the frame they change, not the next one: a
+          // picture or question box growing the newest note then reports its height
+          // before the list's at-bottom state turns, which is the order
+          // `autoscrollToBottom` below needs to catch it
+          skipAnimationFrameInResizeObserver
+          ref={listRef}
+          style={{ height: '100%' }}
+          data={notes}
+          context={context}
+          components={THREAD_COMPONENTS}
+          firstItemIndex={thread.firstItemIndex}
+          // Rows keep their note across an older page, and a sent note its row
+          // once the server confirms it
+          computeItemKey={(_index, note) => rowKeyOf(note)}
+          itemContent={renderNote}
+          // Opens where the reader left it (the snapshot carries the scroll
+          // position and the measured sizes; Virtuoso takes the position as its
+          // initial top item, so `initialTopMostItemIndex` is not passed beside
+          // it), else at the newest note
+          {...(restoreState
+            ? { restoreStateFrom: restoreState }
+            : { initialTopMostItemIndex: { index: 'LAST', align: 'end' } as const })}
+          // A reader at the bottom stays there when a note arrives or the list
+          // loses height (the keyboard, the partner row's "Connected" line); a
+          // reader scrolled up stays where they are
+          followOutput={(atBottom) => (atBottom && !holdPlace ? 'auto' : false)}
+          // A picture or a question box filling in grows the newest note after
+          // it shows: a reader at the bottom keeps it in view
+          totalListHeightChanged={() => {
+            if (!holdPlace) listRef.current?.autoscrollToBottom();
+          }}
+          atBottomStateChange={onAtBottomChange}
+          rangeChanged={onRangeChanged}
+        />
+      </div>
+    </KeepThreadPlaceContext.Provider>
   );
 }

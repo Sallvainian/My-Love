@@ -37,6 +37,8 @@ vi.mock('../../../hooks/useLoveNotes', () => ({
 const storeState = {
   userId: 'user-a',
   removeNote: vi.fn(),
+  noteThreadPlace: null,
+  dropNoteThreadPlace: vi.fn(),
   partner: null as { displayName: string } | null,
 };
 vi.mock('../../../stores/useAppStore', () => ({

@@ -1,0 +1,85 @@
+/**
+ * notesSlice: the thread's place (`noteThreadPlace`), Virtuoso's own snapshot.
+ *
+ * A reply's question box keeps it; only the Back that returns to Love Notes
+ * finds it. A view the person picks (`setView` without `skipHistory`) drops it;
+ * opening a view above, a Partner page or a history restore leaves it.
+ * Sign-out is covered by signOutClearsAccountState.test.ts.
+ */
+import type { StateSnapshot } from 'react-virtuoso';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAppStore } from '../../../src/stores/useAppStore';
+
+vi.mock('../../../src/utils/logger', () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const PLACE: StateSnapshot = { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 };
+
+const reset = () => {
+  window.history.replaceState(null, '', '/');
+  useAppStore.setState({
+    currentView: 'home',
+    partnerPath: '',
+    partnerHistoryTarget: null,
+    noteThreadPlace: null,
+  });
+};
+
+describe('notesSlice thread place', () => {
+  beforeEach(() => {
+    reset();
+    window.history.replaceState(null, '', '/notes');
+    useAppStore.setState({ currentView: 'notes' });
+  });
+  afterEach(reset);
+
+  it('starts with no place', () => {
+    reset();
+    expect(useAppStore.getState().noteThreadPlace).toBeNull();
+  });
+
+  it('keeps the snapshot it is given, and forgets it on drop', () => {
+    useAppStore.getState().keepNoteThreadPlace(PLACE);
+    expect(useAppStore.getState().noteThreadPlace).toBe(PLACE);
+
+    useAppStore.getState().dropNoteThreadPlace();
+    expect(useAppStore.getState().noteThreadPlace).toBeNull();
+  });
+
+  it('is dropped by a view the person picks', () => {
+    useAppStore.getState().keepNoteThreadPlace(PLACE);
+
+    useAppStore.getState().setView('notes');
+
+    expect(useAppStore.getState().noteThreadPlace).toBeNull();
+  });
+
+  it('is kept by a history restore (Back)', () => {
+    useAppStore.getState().keepNoteThreadPlace(PLACE);
+
+    useAppStore.getState().setView('notes', true);
+
+    expect(useAppStore.getState().noteThreadPlace).toBe(PLACE);
+  });
+
+  it('is kept by opening Daily above Love Notes', () => {
+    useAppStore.getState().keepNoteThreadPlace(PLACE);
+
+    useAppStore.getState().openViewAbove('daily');
+
+    expect(useAppStore.getState().currentView).toBe('daily');
+    expect(useAppStore.getState().noteThreadPlace).toBe(PLACE);
+  });
+
+  it('is kept by opening Past questions', () => {
+    useAppStore.getState().keepNoteThreadPlace(PLACE);
+
+    useAppStore
+      .getState()
+      .openPartnerPage('history', { scrollToDay: { dayId: 'day-1', day: '2026-11-05' } });
+
+    expect(useAppStore.getState().partnerPath).toBe('history');
+    expect(useAppStore.getState().noteThreadPlace).toBe(PLACE);
+  });
+});

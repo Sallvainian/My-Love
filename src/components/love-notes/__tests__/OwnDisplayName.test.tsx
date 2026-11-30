@@ -51,6 +51,8 @@ const storeState = {
   navigateHome: vi.fn(),
   userId: 'user-a',
   removeNote: vi.fn(),
+  noteThreadPlace: null,
+  dropNoteThreadPlace: vi.fn(),
   partner: null as { id: string } | null,
 };
 vi.mock('../../../stores/useAppStore', () => ({

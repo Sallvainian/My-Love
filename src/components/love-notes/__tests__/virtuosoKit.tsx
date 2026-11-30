@@ -23,7 +23,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import type { VirtuosoHandle } from 'react-virtuoso';
+import type { StateSnapshot, VirtuosoHandle } from 'react-virtuoso';
 import { vi } from 'vitest';
 
 // The real package, never the stand-in a spec mocks it with: this file is what
@@ -37,6 +37,7 @@ interface StandInProps {
   context?: unknown;
   firstItemIndex?: number;
   initialTopMostItemIndex?: unknown;
+  restoreStateFrom?: StateSnapshot;
   computeItemKey: (index: number, item: unknown, context: unknown) => string | number;
   itemContent: (index: number, item: unknown, context: unknown) => ReactNode;
   components?: {
@@ -51,6 +52,12 @@ interface StandInProps {
   rangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
 }
 
+/** The snapshot the stand-in's `getState` hands to its callback. */
+export const SNAPSHOT: StateSnapshot = {
+  ranges: [{ startIndex: 0, endIndex: 99, size: 80 }],
+  scrollTop: 1234,
+};
+
 /** What the stand-in recorded, shared with the test through `vi.hoisted`-free module state. */
 export const virtuoso = {
   /** The props the list was last rendered with */
@@ -62,6 +69,8 @@ export const virtuoso = {
   visibleItems: null as ((data: unknown[]) => number[]) | null,
   scrollToIndex: vi.fn(),
   autoscrollToBottom: vi.fn(),
+  /** The handle's `getState`: calls back with `SNAPSHOT`, as Virtuoso does with its own. */
+  getState: vi.fn((callback: (snapshot: StateSnapshot) => void) => callback(SNAPSHOT)),
 };
 
 /** Forget what the last test did. Call from `beforeEach`. */
@@ -70,6 +79,7 @@ export function resetVirtuoso() {
   virtuoso.visibleItems = null;
   virtuoso.scrollToIndex.mockReset();
   virtuoso.autoscrollToBottom.mockReset();
+  virtuoso.getState.mockClear();
 }
 
 const StandIn = forwardRef(function StandIn(props: StandInProps, ref: Ref<VirtuosoHandle>) {
@@ -80,6 +90,7 @@ const StandIn = forwardRef(function StandIn(props: StandInProps, ref: Ref<Virtuo
   useImperativeHandle(ref, () => ({
     scrollToIndex: virtuoso.scrollToIndex,
     autoscrollToBottom: virtuoso.autoscrollToBottom,
+    getState: virtuoso.getState,
   }) as unknown as VirtuosoHandle);
 
   const { data, context, firstItemIndex = 0, computeItemKey, itemContent, components = {} } = props;

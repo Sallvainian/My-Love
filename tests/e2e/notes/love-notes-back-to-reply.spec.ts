@@ -1,0 +1,444 @@
+/**
+ * E2E: Back from a reply's question box returns the Love Notes thread to the
+ * tapped reply (epic love-notes-thread-on-virtuoso, ticket 2).
+ *
+ * Tapping a reply's question box opens Daily (today's day) or Past questions
+ * (an earlier day). Love Notes unmounts there, and on Back its mount fetch keeps
+ * only the newest 50 notes. The place is kept as Virtuoso's own snapshot
+ * (`getState`) and handed back as `restoreStateFrom`; these specs measure that
+ * in a browser, since jsdom measures nothing.
+ *
+ * One fixture: today and two earlier days seeded with both picks (cleared before
+ * and after) and a thread of 80 notes, so the newest page (50) is notes 30-79
+ * and notes 0-29 are one older page. Replies naming a day sit at:
+ *   - 60 (today) and 55 (earlier day): on the newest page, far from its top;
+ *   - 31 (today): 1 row below the newest page's top (within the 10-row ask range);
+ *   - 27 (earlier day): on the older page.
+ *
+ * a. today's reply, scrolled off the bottom: box -> Daily -> Back.
+ * b. an earlier day's reply: box -> Past questions -> Back.
+ * c. a reply on the older page, after the older page loaded: box -> Back.
+ * d. #1405: Back puts a reply within 10 rows of the loaded top; the older page
+ *    asked for once the refresh settles lands above it and the reply stays.
+ * e. a partner note arrived while away: reply in place, New message button shows.
+ * f. the dock's Love Notes opens at the newest note, the place dropped.
+ *
+ * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
+ * pooled accounts cannot sign out in Playwright.
+ *
+ * playwright-utils deviation: the held and aborted reads use `page.route`, as
+ * `love-notes-place-keeping.spec.ts` does; `interceptNetworkCall` cannot hold or
+ * abort a read the test later lets through.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Page } from '@playwright/test';
+import { test as base, expect } from '../../support/merged-fixtures';
+import {
+  clearPairDays,
+  readPairDayIdsByDate,
+  readPairDayWriter,
+  seedPairDays,
+} from '../../support/factories/daily-question';
+import { resolveWorkerPairIds } from '../../support/factories/events';
+import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
+import { boxOn } from '../../support/helpers/love-notes';
+import {
+  DUO,
+  expectNear,
+  frames,
+  LAST_BUBBLE_TO_FIELD,
+  layout,
+  openAt,
+  seedThread,
+  threadScroller,
+  type Seed,
+} from '../../support/helpers/love-notes-thread';
+import { navigateTo } from '../../support/helpers/navigation';
+import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+
+const TOTAL = 80;
+const NEWEST_PAGE_FIRST = 30;
+const TODAY_REPLY = 60;
+const EARLIER_REPLY = 55;
+const NEAR_TOP_REPLY = 31;
+const OLDER_REPLY = 27;
+
+interface Fixture {
+  stamp: string;
+  newest: string;
+  today: string;
+  earlier: string;
+  nearTop: string;
+  older: string;
+  /** Today's day is the user's to write tomorrow's question from: Daily opens the write sheet. */
+  isTodayWriter: boolean;
+}
+
+const test = base.extend<{ fixture: Fixture }>({
+  fixture: async ({ page, supabaseAdmin, cleanup }, use, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    await clearPairDays(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+    await seedPairDays(
+      supabaseAdmin,
+      pair,
+      [0, 3, 4].map((daysAgo) => ({ daysAgo, picks: 'both' as const }))
+    );
+    const now = new Date();
+    const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
+    const dayId = (daysAgo: number): string => {
+      const id = ids[isoDateDaysFromNow(-daysAgo, now)];
+      expect(id, `premise: day ${daysAgo} is seeded`).toBeTruthy();
+      return id;
+    };
+
+    const stamp = randomUUID().slice(0, 8);
+    const replies = new Map<number, { name: string; dayId: string }>([
+      [TODAY_REPLY, { name: 'reply-today', dayId: dayId(0) }],
+      [EARLIER_REPLY, { name: 'reply-earlier', dayId: dayId(3) }],
+      [NEAR_TOP_REPLY, { name: 'reply-near-top', dayId: dayId(0) }],
+      [OLDER_REPLY, { name: 'reply-older', dayId: dayId(4) }],
+    ]);
+    const seeds: Seed[] = Array.from({ length: TOTAL }, (_, index) => {
+      const reply = replies.get(index);
+      return {
+        content: reply ? `${stamp} ${reply.name}` : `${stamp} note ${index}`,
+        mine: index % 2 === 0,
+        ...(reply && { dayId: reply.dayId }),
+      };
+    });
+    await seedThread(supabaseAdmin, cleanup, seeds);
+    await dismissWelcomeSplash(page);
+    await use({
+      stamp,
+      newest: seeds[TOTAL - 1].content,
+      today: `${stamp} reply-today`,
+      earlier: `${stamp} reply-earlier`,
+      nearTop: `${stamp} reply-near-top`,
+      older: `${stamp} reply-older`,
+      isTodayWriter:
+        (await readPairDayWriter(supabaseAdmin, pair, isoDateDaysFromNow(0, now))) === pair.userId,
+    });
+  },
+});
+
+/** Open Love Notes at the Duo's size and wait until the thread has settled at its newest note. */
+async function openThread(page: Page, newest: string) {
+  await openAt(page, DUO.unfolded, newest);
+  await expect(async () => {
+    const { notes, fieldTop } = await layout(page, [newest]);
+    expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+  }).toPass();
+}
+
+const messageOf = (page: Page, content: string) =>
+  page.getByTestId('love-note-message').filter({ hasText: content });
+
+/** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
+async function topOf(page: Page, content: string): Promise<number> {
+  return (await messageOf(page, content).boundingBox())!.y;
+}
+
+/** The box on `content` is wholly inside the thread's scroller. */
+function boxWhollyInView(page: Page, content: string): Promise<boolean> {
+  return threadScroller(page).evaluate((scroller, text) => {
+    const area = scroller.getBoundingClientRect();
+    const message = [
+      ...scroller.querySelectorAll<HTMLElement>('[data-testid="love-note-message"]'),
+    ].find((el) => el.textContent?.includes(text));
+    const box = message?.querySelector('[data-testid="note-reply-box"]')?.getBoundingClientRect();
+    return !!box && box.top >= area.top && box.bottom <= area.bottom;
+  }, content);
+}
+
+/** The newest note is in the thread's view. */
+function newestShown(page: Page, newest: string): Promise<boolean> {
+  return threadScroller(page).evaluate((scroller, text) => {
+    const area = scroller.getBoundingClientRect();
+    return [...scroller.querySelectorAll<HTMLElement>('[data-testid="love-note-text"]')].some(
+      (el) => {
+        const rect = el.getBoundingClientRect();
+        return el.textContent?.includes(text) && rect.bottom > area.top && rect.top < area.bottom;
+      }
+    );
+  }, newest);
+}
+
+/**
+ * The box on `content` is wholly in view once its row has finished rising: a
+ * row first shown by the scroll plays its 10 px entrance, so a box just inside
+ * the top edge can rise out of view after an earlier reading.
+ */
+async function boxSettledInView(page: Page, content: string): Promise<boolean> {
+  const row = messageOf(page, content);
+  if (await row.count()) await expect(row).toHaveCSS('transform', 'none');
+  return boxWhollyInView(page, content);
+}
+
+/** The reader scrolls by the wheel, up or down, until the box on `content` is wholly in view. */
+async function scrollToBox(page: Page, content: string, direction: 'up' | 'down' = 'up') {
+  await threadScroller(page).hover();
+  for (let step = 0; step < 200 && !(await boxSettledInView(page, content)); step++) {
+    await page.mouse.wheel(0, direction === 'up' ? -120 : 120);
+    await frames(page);
+  }
+  expect(await boxSettledInView(page, content), 'premise: the box is in view').toBe(true);
+  // Let the rows the scroll brought settle
+  for (let frame = 0; frame < 12; frame++) await frames(page);
+}
+
+/**
+ * The reader scrolls to the top, and if that did not make the list ask for the
+ * older page, down a little and up again, until `asked` is true.
+ */
+async function scrollToTopUntil(page: Page, asked: () => boolean | Promise<boolean>) {
+  await threadScroller(page).hover();
+  await expect(async () => {
+    // Away from the top first, so that each trip up is a scroll the list reports
+    await page.mouse.wheel(0, 200);
+    await frames(page);
+    await page.mouse.wheel(0, -100_000);
+    await frames(page);
+    expect(await asked(), 'the list asked for the older page').toBe(true);
+  }).toPass({ intervals: [100, 250, 500, 1000] });
+}
+
+/** The reader's note is where it was, and stays there. */
+async function expectStillAt(page: Page, content: string, before: number) {
+  await expect(async () => expectNear(await topOf(page, content), before)).toPass();
+  for (let frame = 0; frame < 12; frame++) await frames(page);
+  expectNear(await topOf(page, content), before);
+}
+
+/**
+ * Tap the box on `content` and wait for the page it opens to show: Back before
+ * a lazy page has loaded returns to the Love Notes still held under it, which
+ * is not what is under test.
+ */
+async function tapBox(page: Page, content: string, opens: 'daily' | 'history') {
+  await boxOn(page, content).click();
+  if (opens === 'daily') {
+    await expect(page).toHaveURL(/\/daily$/);
+    await expect(page.getByTestId('daily-reveal').or(page.getByTestId('daily-streak-up'))).toBeVisible();
+  } else {
+    await expect(page).toHaveURL(/\/partner\/history$/);
+    await expect(page.getByTestId('partner-history-title')).toBeVisible();
+  }
+}
+
+/** Back, and Love Notes shows with the note's box. */
+async function goBackToNotes(page: Page, content: string) {
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByTestId('love-notes-view')).toBeVisible();
+  await expect(boxOn(page, content)).toBeVisible();
+}
+
+test.describe('Back from a reply question returns the thread to the tapped reply', () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test("[P0] Back from Daily: today's reply is where it was, not the newest notes", async ({
+    page,
+    fixture,
+  }) => {
+    await openThread(page, fixture.newest);
+    await scrollToBox(page, fixture.today);
+    expect(await newestShown(page, fixture.newest), 'premise: scrolled off the newest note').toBe(
+      false
+    );
+    const before = await topOf(page, fixture.today);
+
+    await tapBox(page, fixture.today, 'daily');
+    await goBackToNotes(page, fixture.today);
+
+    await expectStillAt(page, fixture.today, before);
+    expect(await newestShown(page, fixture.newest), 'not at the newest notes').toBe(false);
+  });
+
+  test('[P0] Back from Past questions: an earlier day\'s reply is where it was', async ({
+    page,
+    fixture,
+  }) => {
+    await openThread(page, fixture.newest);
+    await scrollToBox(page, fixture.earlier);
+    expect(await newestShown(page, fixture.newest), 'premise: scrolled off the newest note').toBe(
+      false
+    );
+    const before = await topOf(page, fixture.earlier);
+
+    await tapBox(page, fixture.earlier, 'history');
+    await goBackToNotes(page, fixture.earlier);
+
+    await expectStillAt(page, fixture.earlier, before);
+    expect(await newestShown(page, fixture.newest), 'not at the newest notes').toBe(false);
+  });
+
+  test('[P0] a reply on a loaded older page: the older page is still loaded and the reply is where it was', async ({
+    page,
+    fixture,
+  }) => {
+    await openThread(page, fixture.newest);
+    const notesInStore = () =>
+      page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
+    expect(await notesInStore(), 'premise: only the newest page is loaded').toBeLessThan(TOTAL);
+
+    // The reader scrolls to the top, the older page lands, and the reader scrolls up to its reply
+    await scrollToTopUntil(page, async () => (await notesInStore()) === TOTAL);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (content) =>
+            window.__APP_STORE__?.getState().notes.find((note) => note.content === content)
+              ?.replyDay !== undefined,
+          fixture.older
+        )
+      )
+      .toBe(true);
+    // The older page lands above the reader; the reply is below the top of it
+    await page.mouse.wheel(0, -100_000);
+    await frames(page);
+    await scrollToBox(page, fixture.older, 'down');
+    const before = await topOf(page, fixture.older);
+
+    await tapBox(page, fixture.older, 'history');
+    await goBackToNotes(page, fixture.older);
+
+    await expectStillAt(page, fixture.older, before);
+    expect(await notesInStore(), 'the older page is still loaded').toBe(TOTAL);
+  });
+
+  test('[P1] #1405: near the loaded top after Back, the older page is asked for once and lands above without moving the reply', async ({
+    page,
+    cleanup,
+    fixture,
+  }) => {
+    // GIVEN: the older page's read is aborted until the box is tapped
+    let blocked = 0;
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (!route.request().url().includes('created_at=lt.')) return route.continue();
+      blocked += 1;
+      return route.abort();
+    });
+    await openThread(page, fixture.newest);
+    const notesInStore = () =>
+      page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
+    await scrollToTopUntil(page, () => blocked > 0);
+    for (let frame = 0; frame < 12; frame++) await frames(page);
+    expect(await notesInStore(), 'premise: the older page did not land').toBe(
+      TOTAL - NEWEST_PAGE_FIRST
+    );
+    expect(await boxWhollyInView(page, fixture.nearTop), 'premise: the reply is on screen').toBe(
+      true
+    );
+    const before = await topOf(page, fixture.nearTop);
+
+    // WHEN: the box is tapped, the older read is allowed again, and the Back
+    // refresh is held, so the list reports its range while that load is running
+    await tapBox(page, fixture.nearTop, 'daily');
+    await page.unroute(LOVE_NOTES_READ);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    cleanup.defer('release the held refresh', async () => release());
+    let olderReads = 0;
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (route.request().url().includes('created_at=lt.')) {
+        // The client retries a dropped read in the background, marking each retry
+        // (postgrest-js `X-Retry-Count`): those belong to the read aborted before the tap
+        if (route.request().headers()['x-retry-count']) return route.abort();
+        olderReads += 1;
+        return route.continue();
+      }
+      await released;
+      return route.continue();
+    });
+    await goBackToNotes(page, fixture.nearTop);
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
+      .toBe(true);
+    await expectStillAt(page, fixture.nearTop, before);
+    expect(olderReads, 'nothing asks for the older page while the refresh runs').toBe(0);
+
+    // THEN: once the refresh settles the older page is asked for, lands, and the reply has not moved
+    const olderRead = page.waitForResponse(
+      (response) =>
+        response.url().includes('love_notes_visible') && response.url().includes('created_at=lt.')
+    );
+    release();
+    expect((await olderRead).status()).toBe(200);
+    await expect.poll(notesInStore).toBe(TOTAL);
+    await expectStillAt(page, fixture.nearTop, before);
+  });
+
+  test('[P1] a note that arrived while away shows the New message button and the reply stays', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+    fixture,
+  }) => {
+    await openThread(page, fixture.newest);
+    await scrollToBox(page, fixture.today);
+    const before = await topOf(page, fixture.today);
+    await tapBox(page, fixture.today, 'daily');
+
+    // WHILE on Daily: the partner sends a note
+    const { userId, partnerId } = await resolveOwnPair(supabaseAdmin);
+    const arrived = `${fixture.stamp} arrived while away`;
+    const { error } = await supabaseAdmin.from('love_notes').insert({
+      from_user_id: partnerId,
+      to_user_id: userId,
+      content: arrived,
+      idempotency_key: randomUUID(),
+    });
+    expect(error).toBeNull();
+    cleanup.defer('delete the note that arrived', async () => {
+      const { error: deleteError } = await supabaseAdmin
+        .from('love_notes')
+        .delete()
+        .eq('content', arrived);
+      if (deleteError) throw deleteError;
+    });
+
+    await goBackToNotes(page, fixture.today);
+
+    await expect(page.getByTestId('new-message-indicator')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (content) =>
+            window.__APP_STORE__?.getState().notes.some((note) => note.content === content),
+          arrived
+        )
+      )
+      .toBe(true);
+    await expectStillAt(page, fixture.today, before);
+  });
+
+  test('[P1] Love Notes opened from the dock opens at the newest note, the kept place dropped', async ({
+    page,
+    fixture,
+  }) => {
+    await openThread(page, fixture.newest);
+    await scrollToBox(page, fixture.today);
+    await tapBox(page, fixture.today, 'daily');
+    if (fixture.isTodayWriter) {
+      // The write sheet covers the dock until it closes
+      await expect(page.getByTestId('daily-write-sheet')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('daily-write-sheet')).toHaveCount(0);
+    }
+
+    await navigateTo(page, 'notes');
+
+    await expect(page.getByTestId('love-notes-view')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().noteThreadPlace))
+      .toBeNull();
+    await expect(async () => {
+      const { notes, fieldTop } = await layout(page, [fixture.newest]);
+      expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+    }).toPass();
+    expect(await boxWhollyInView(page, fixture.today), 'the tapped reply is not kept').toBe(false);
+  });
+});

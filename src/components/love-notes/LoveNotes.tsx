@@ -40,6 +40,17 @@ const DEFAULT_PARTNER_NAME = 'Partner';
  * variables switch with the OS theme).
  */
 export function LoveNotes(): ReactElement {
+  // Where the thread was when a reply's question box was tapped, if this mount
+  // is the Back from it. Taken once: read at mount, cleared right after, so a
+  // later mount (or a second run of this effect under StrictMode) opens at the
+  // newest note.
+  const keptThreadPlace = useAppStore((state) => state.noteThreadPlace);
+  const [restoreFrom] = useState(keptThreadPlace);
+  const dropNoteThreadPlace = useAppStore((state) => state.dropNoteThreadPlace);
+  useEffect(() => {
+    dropNoteThreadPlace();
+  }, [dropNoteThreadPlace]);
+
   const {
     notes,
     isLoading,
@@ -50,7 +61,7 @@ export function LoveNotes(): ReactElement {
     retryFailedMessage,
     removeFailedMessage,
     realtimeStatus,
-  } = useLoveNotes();
+  } = useLoveNotes(true, restoreFrom !== null);
 
   /**
    * What to announce about the live feed, if anything.
@@ -295,6 +306,7 @@ export function LoveNotes(): ReactElement {
           hasMore={hasMore}
           onRetry={retryFailedMessage}
           onRequestRemove={setNotePendingRemoval}
+          restoreFrom={restoreFrom}
         />
       </div>
 
