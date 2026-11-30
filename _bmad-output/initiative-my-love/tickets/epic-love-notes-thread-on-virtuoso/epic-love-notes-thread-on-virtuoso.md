@@ -8,6 +8,7 @@ companions: []
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Love Notes Thread on Virtuoso
@@ -70,3 +71,4 @@ The couple's thread opens, scrolls and keeps its place as today, and Back from a
 - Decision: 2026-11-30 (PO) the move is one story: it is one change to one list and cannot be split into parts that each work on their own.
 - Waits on epic 13 because: story 2 extends how story 13.4 keeps Love Notes' state while it is closed to the thread's place.
 - Code: as of 2026-11-30 both library issues are open with no fixed release; #1538's proposed fix (PR #1544) did not help its reporter, and #1405 has a maintainer's acknowledgement only. `react-window` is also used by `src/components/MoodTracker/MoodHistoryTimeline.tsx`.
+- Decision: 2026-11-30 the epic is closed and its Done when accepted as met (owner). R1 to R5 and every Done when line have evidence at `loop/integration` `5a473674` and on PR #558's branch at `33cfc9d4`, which adds only two test fixes, with every check green; 14.1 is on main (`76b67a4c`). Caveats kept: the keyboard-up row-heights check measures only the newest note (14.1 plan); R5 is proven on the tested paths only; R4 holds under the plans' definition, with two fixed heights left and no automated guard. Broken boundary: every note fades in again on Back (retrospective S1), now backlog bug 9. Open after closure: Back landing a page too high while older notes load (retrospective R1, backlog bug 10); the 120 px header, not yet seen on screen (S2, DW-624); the retrospective's deferred findings, DW-614 to DW-623. Nothing was dropped. The code reaches main when PR #558 merges. Records: `epic-love-notes-thread-on-virtuoso-retrospective.md`, `adr-love-notes-thread-uses-free-react-virtuoso.md`.

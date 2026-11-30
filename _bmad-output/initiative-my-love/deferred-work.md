@@ -4972,3 +4972,91 @@ source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-back-from
 severity: low
 reason: Seen in the dev server's first run of love-notes-back-to-reply.spec.ts: with the Daily chunk not yet loaded, a box tap followed at once by Back did not remount Love Notes (its state, `restoreFrom` among it, was kept under the suspended boundary in App.tsx and its effects ran again), so the place kept by the tap was dropped by LoveNotes' effect and the list showed the newest note, not the tapped reply. The spec now waits for the opened page to show before pressing Back, so no test covers it. Needs a cold lazy chunk and a Back within its load time; production chunks are cached after the first visit. UNVERIFIED on a production build or a device.
 status: open
+
+### DW-614: The Back refresh fills question boxes whose first read failed above the restored reply, so the reply drifts down.
+origin: epic 14 retrospective (R2), 2026-11-30
+location: src/stores/slices/notesSlice.ts:1286 (`fetchNotes` with `keepOlder`); line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Plausible, not reproduced. The refresh after Back fills boxes whose first read failed, and each grows above the reader. This is the DW-577 movement on another path; story 14.1 accepted it only for a later load. Rare: needs a failed box read first.
+status: open
+
+### DW-615: A successful older Love Notes page clears `notesIsLoading` without checking the load ticket, so a Back refresh can look settled early.
+origin: epic 14 retrospective (R3), 2026-11-30
+location: src/stores/slices/notesSlice.ts:1422-1433; src/components/love-notes/MessageList.tsx:383-392; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Verified in the code; pre-existing (`76b67a4c~1` lines 1363–1367). The stale-thread branch checks `notesLoadTicket === loadTicket` before lowering the flag; the success branch does not. Story 14.2's one ask for older notes after Back reads that flag, so it can ask while another load still runs. No user-visible effect has been seen.
+status: open
+
+### DW-616: An older Love Notes page's question-box reads have no time limit, so one hung read keeps the spinner up and blocks further history.
+origin: epic 14 retrospective (R4), 2026-11-30
+location: src/stores/slices/notesSlice.ts:696-715 (`readPageReplyDays`); line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Plausible, not reproduced. Introduced by story 14.1, which makes a page wait for its box reads before it lands. A read that never answers holds the page and the spinner indefinitely.
+status: open
+
+### DW-617: After Back restores the thread at the bottom, following new notes waits on Virtuoso reporting the bottom, which no end-to-end test covers.
+origin: epic 14 retrospective (R5), 2026-11-30
+location: src/components/love-notes/MessageList.tsx:447 (`holdPlace`); src/components/love-notes/__tests__/MessageList.restore.test.tsx:191-199; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Test gap. The bottom report is tested only on the unit test's stand-in for Virtuoso, and no Playwright test restores at the bottom and then receives a note.
+status: open
+
+### DW-618: A width change between the reply tap and Back (folding, unfolding or rotating the Duo, the side column appearing) restores a scroll distance measured at the old width.
+origin: epic 14 retrospective (R6), 2026-11-30
+location: src/stores/slices/notesSlice.ts:1060-1062; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects backlog bug 10's fix (restore by note, not by distance) to cover it.
+status: open
+
+### DW-619: Picture notes above the restored reply remount on Back at their loading-box size and then grow, which can push the reply down.
+origin: epic 14 retrospective (R7), 2026-11-30
+location: src/components/love-notes/MessageList.tsx:503-505; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects backlog bug 10's fix to cover it.
+status: open
+
+### DW-620: Reported, not checked: three smaller Back and older-page miscounts in Love Notes.
+origin: epic 14 retrospective (R8), 2026-11-30
+location: src/components/love-notes/MessageList.tsx (`compareNotes`, `olderAdded`, the online re-ask); line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: From the retrospective's review (Adversarial #3, #7, #9), not re-checked: a failed or queued note moved to the end by the Back refresh shifts the kept rows by one; `olderAdded` miscounts when an unsent note came first; coming back online near the top asks for no older page until a scroll. All UNVERIFIED.
+status: open
+
+### DW-621: The Love Notes list solves "ask for older notes later" twice, and `askForOlderNotes` is called from three places.
+origin: epic 14 retrospective (G1), 2026-11-30
+location: src/components/love-notes/MessageList.tsx:270-277 (14.1's `hasShownEnd` re-ask) and :375-403 (14.2's `askWhenLoaded`/`sawLoad`/`rangeSeen`, an effect with no dependency list); line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Simplification: merge the two when the list is next touched.
+status: open
+
+### DW-622: Love Notes specs repeat the older-page read filter, `notesInStore` and the 40 px bubble check instead of sharing them.
+origin: epic 14 retrospective (G2), 2026-11-30
+location: tests/support/helpers/love-notes-thread.ts:4-5,201,235; tests/e2e/notes/love-notes-back-to-reply.spec.ts:272,309,314,335,355; tests/e2e/notes/love-notes-place-keeping.spec.ts:216; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: AGENTS.md: Supabase read globs are `*_READ` constants in `tests/support/helpers/reads.ts`, and a helper defined in a spec moves to `tests/support/helpers/`. The filter `created_at=lt.` is typed five times with no constant; `notesInStore` is defined three times, twice in one spec; the "bubble 40 px above the field" check is written four times; the helper's header names two importers, not three.
+status: open
+
+### DW-623: `readPageReplyDays` is a near-copy of `resolveReplyDays` in the notes store.
+origin: epic 14 retrospective (G3), 2026-11-30
+location: src/stores/slices/notesSlice.ts:662-673 and :696-712; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Both deduplicate day ids, read them all and drop failures. Merge into one helper.
+status: open
+
+### DW-624: Unchecked: the header above the oldest Love Note is now a fixed 120 px (80 px before epic 14 while more notes remained), and "This is the beginning of your love story" may overlap the first note.
+origin: epic 14 retrospective (S2), 2026-11-30
+location: src/components/love-notes/MessageList.tsx:181,206-214; line numbers at `loop/integration` `5a473674`
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+reason: Epic 14 ruled out any change to how the thread looks. Nobody has looked at it on screen. Settle it with Playwright screenshots of the thread's top, with the spinner and with the beginning text, on the Duo folded and unfolded, at `5a473674` and at `76b67a4c~1` (retrospective action 4). UNVERIFIED.
+status: open
