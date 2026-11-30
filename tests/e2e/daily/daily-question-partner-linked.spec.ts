@@ -26,6 +26,7 @@ import { readPairQuestionTexts } from '../../support/factories/daily-question';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { navigateTo } from '../../support/helpers/navigation';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import { DAILY_DAY_READ, SECOND_CONTEXT_READ_TIMEOUT } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
@@ -77,12 +78,9 @@ test.describe('Daily: the invitation to link gives way when the request is accep
     await signIn(page, a);
     await homeJoined;
     const joined = channelJoined(page).then(() => aReads.started());
-    const unlinkedRead = observeOn({
-      page,
-      method: 'POST',
-      url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
-    });
+    // A read Home queued behind its join can start just before this navigation
+    // cuts it off unanswered; take the loaded /daily document's own read
+    const unlinkedRead = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
     await page.goto('/daily');
     const unlinked = await unlinkedRead;
     expect(unlinked.status).toBe(200);
