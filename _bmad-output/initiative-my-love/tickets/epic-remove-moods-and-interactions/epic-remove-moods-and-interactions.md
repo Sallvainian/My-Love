@@ -14,7 +14,7 @@ risk: high
 
 ## Description
 
-Once Daily and the new Partner page have replaced them, the mood system and Poke/Kiss/Fart go entirely: the check-in, Timeline, Calendar, partner mood card and recent moods; the interaction tiles and history; mood realtime; the mood, poke and kiss pushes and Settings switches (R19's removal part; epic 8 adds the new ones); every stored mood and interaction row on the server; and each device's mood and interaction copies, unsent moods included. `moodSyncService` also carries the shared Realtime registry and the partner-linked signal, which keep working (C3). It runs after epics 6 to 9 and 11, which change the same screens, `send-push`, the Settings notifications page and the database types.
+Once Daily and the new Partner page have replaced them, the mood system and Poke/Kiss/Fart go entirely: the check-in, Timeline, Calendar, partner mood card and recent moods; the interaction tiles and history; mood realtime; the mood, poke and kiss pushes and Settings switches (R19's removal part; epic 8 adds the new ones); every stored mood and interaction row on the server; and each device's mood and interaction copies, unsent moods included. `moodSyncService` also carries the shared Realtime registry and the partner-linked signal, which keep working (C3). It runs after epics 6 to 9 and 11, which change the same screens, `send-push`, the Settings notifications page and the database types, after epic 13's story 2 (`send-push/payload.ts`), and after epic 14, which leaves the mood Timeline react-window's last user.
 
 ## Outcome
 

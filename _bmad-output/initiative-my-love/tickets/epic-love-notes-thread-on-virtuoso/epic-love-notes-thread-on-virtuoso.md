@@ -18,7 +18,7 @@ The Love Notes thread is built on react-window, which needs every row's height u
 
 ## Outcome
 
-The couple's thread opens, scrolls and keeps its place exactly as today, while a later fix to it no longer needs hand-built scroll code. Signal: PR #544's tests and the new library-bug tests pass, and the message list has no height or scroll code of its own.
+The couple's thread opens, scrolls and keeps its place as today, and Back from a reply's question returns to the tapped reply, while a later fix to it no longer needs hand-built scroll code. Signal: PR #544's tests, the new library-bug tests and the Back test pass, and the message list has no height or scroll code of its own.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ The couple's thread opens, scrolls and keeps its place exactly as today, while a
 - R2 (owner, 2026-11-30; react-virtuoso issues #1538 and #1405): loading older notes keeps the note the reader was on where it was, from the top and from a few rows below it, also on a slowed-down computer over repeated runs (#1538), and when the older notes land before the reader has scrolled (#1405), which first happens through story 2's Back. Met when those tests pass with no slip.
 - R3 (owner, 2026-11-30): a reader at the bottom of the thread stays at the bottom when a picture in a note finishes loading. Met when the newest note's bottom stays in view after the picture's height arrives.
 - R4 (owner, 2026-11-30): the message list's hand-written height and scroll code is removed, and Love Notes no longer uses react-window or react-window-infinite-loader. Met when the list keeps no height guesses, measurements or scroll offsets of its own.
-- R5 (epic 9 retrospective, finding R5 and action 4; owner, 2026-11-28 and 2026-11-30): Back from a reply's question box returns the thread to that reply, where it was on screen, while Love Notes opened from the dock still opens at the newest notes. Met when the tapped reply is on screen where it was after Back from Daily and from Past questions, and stays there when older notes land before the person scrolls.
+- R5 (epic 9 retrospective, finding R5 and action 4; owner, 2026-11-28 and 2026-11-30): Back from a reply's question box returns the thread to that reply, where it was on screen, while Love Notes opened from the dock still opens at the newest notes. Met when the tapped reply, an older page's included, is on screen where it was after Back from Daily and from Past questions, and stays there when older notes land before the person scrolls.
 
 ## Constraints
 
@@ -47,7 +47,7 @@ The couple's thread opens, scrolls and keeps its place exactly as today, while a
 - Out: uninstalling `react-window` and `react-window-infinite-loader`, which the mood Timeline still uses; epic 10 deletes the Timeline and uninstalls both.
 - Out: any change to how the thread looks.
 - Out: keeping a half-written note and its picture (story 13.4).
-- Must not change: everything the Love Notes thread does today besides its row heights and scrolling code (story 1, Boundaries).
+- Must not change: everything the Love Notes thread does today besides its row heights and scrolling code, and, from story 2, where Back from a reply's question box puts it (story 1, Boundaries).
 
 ## References
 

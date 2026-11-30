@@ -2,7 +2,8 @@
 # The four were open backlog tickets until 2026-11-29 (bug 2, stories 5, 8 and 6) and share no code with each other.
 # Story 2 comes before epic 10, which deletes beside it in send-push/payload.ts; story 3 waits on story 12.3,
 # whose every-view midnight re-read it reuses. Built one at a time in this order,
-# so no story's code changes under another's.
+# so no story's code changes under another's. Story 14.2 (epic 14) waits on story 4: it keeps the
+# thread's place while Love Notes is closed the way story 4 keeps the half-written note.
 
 [[entry]]
 id = 1
