@@ -77,9 +77,9 @@ jobs:
 
             ## Before reviewing
 
-            1. Read `AGENTS.md` (`CLAUDE.md` imports it, so it may already be in
-               your context). It is the authoritative statement of this repo's
-               policy, layout, conventions and known pitfalls.
+            1. Read `AGENTS.md` (it may already be in your context). It is the
+               authoritative statement of this repo's policy, layout, conventions
+               and known pitfalls.
             2. Run `gh pr diff ${{ github.event.pull_request.number }}` to get the full diff.
             3. Check if the diff ONLY contains lockfiles, markdown, version bumps, auto-generated files,
                or `database.types.ts`. If so, skip the review entirely and make your comment

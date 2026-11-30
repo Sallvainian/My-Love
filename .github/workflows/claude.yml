@@ -61,15 +61,14 @@ jobs:
 
           # Project rules are NOT duplicated here. The action's injected system
           # prompt already says "Always check for and follow the repository's
-          # CLAUDE.md file(s)", and CLAUDE.md imports AGENTS.md, so this prompt
-          # points at them instead. Inlining a copy means two places to keep in
-          # sync and one of them silently going stale.
+          # CLAUDE.md file(s)", but this repo keeps its rules in AGENTS.md alone,
+          # so this prompt points at it instead. Inlining a copy means two
+          # places to keep in sync and one of them silently going stale.
           prompt: |
             ## My Love
 
             Read `AGENTS.md` before changing behavior it covers. It is the single
-            source for this repo's policy, layout, conventions and known pitfalls,
-            and `CLAUDE.md` imports it.
+            source for this repo's policy, layout, conventions and known pitfalls.
 
             ### Before you claim it works
 
