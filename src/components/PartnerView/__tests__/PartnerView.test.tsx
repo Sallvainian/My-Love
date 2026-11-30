@@ -518,21 +518,27 @@ describe('PartnerView', () => {
       expect(screen.getByTestId('partner-streak-card')).toHaveAttribute('data-state', todayState);
     });
 
-    it('draws a filled flame for blue and an outline flame otherwise', () => {
+    it('draws a flame with no circle: filled blue, filled orange, a grey outline', () => {
       state = makeState({ coupleStreak: okStreak({ today_state: 'blue', missed: 1 }) });
       const { rerender } = render(<PartnerView />);
-      const tileIcon = () => screen.getByTestId('partner-streak-icon').querySelector('svg')!;
-      expect(tileIcon().getAttribute('class')).toContain('lucide-flame');
-      expect(tileIcon().getAttribute('class')).toContain('fill-current');
-      expect(
-        screen.getByTestId('partner-streak-icon').querySelector('svg.lucide-snowflake')
-      ).toBeNull();
+      const tile = () => screen.getByTestId('partner-streak-icon');
+      const tileIcon = () => tile().querySelector('svg')!;
+      expect(tileIcon()).toHaveClass('lucide-flame', 'fill-current', 'text-cold');
+      expect(tile().querySelector('svg.lucide-snowflake')).toBeNull();
 
-      for (const today_state of ['orange', 'grey'] as const) {
+      state = makeState({ coupleStreak: okStreak({ today_state: 'orange' }) });
+      rerender(<PartnerView />);
+      expect(tileIcon()).toHaveClass('lucide-flame', 'fill-current', 'text-fire');
+
+      state = makeState({ coupleStreak: okStreak({ today_state: 'grey' }) });
+      rerender(<PartnerView />);
+      expect(tileIcon()).toHaveClass('lucide-flame', 'text-ash-ink');
+      expect(tileIcon()).not.toHaveClass('fill-current');
+
+      for (const today_state of ['blue', 'orange', 'grey'] as const) {
         state = makeState({ coupleStreak: okStreak({ today_state }) });
         rerender(<PartnerView />);
-        expect(tileIcon().getAttribute('class')).toContain('lucide-flame');
-        expect(tileIcon().getAttribute('class')).not.toContain('fill-current');
+        expect(tile().className).not.toMatch(/rounded-full|\bbg-/);
       }
     });
 

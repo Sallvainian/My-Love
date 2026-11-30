@@ -14,6 +14,12 @@
  *    reload with no streak answer, then offline, still shows it blue from the
  *    saved copy.
  * C. No days: the plain flame, no `data-flame`.
+ * D. Yesterday and today done: the strip's done dates are filled orange flames,
+ *    today an orange outline, and the Partner card a filled orange flame.
+ *
+ * B and D save a picture of each new streak look (the strips and the Partner
+ * card, owner 2026-11-30: flames with no circles) under the test's output
+ * folder, for the review to open.
  *
  * Listeners, read trackers and aborted routes are attached before the
  * navigation they observe. The file keeps trace and video off for the offline
@@ -172,6 +178,17 @@ test.describe('Dock Daily flame', () => {
     await expect(missed).toHaveCount(missedInWeek);
     await expect(missed.locator('svg.lucide-flame')).toHaveCount(missedInWeek);
     await expect(page.locator('svg.lucide-snowflake')).toHaveCount(0);
+    if (missedInWeek > 0) {
+      await expect(missed.locator('svg')).toHaveClass(/fill-current/);
+      await expect(missed.locator('svg')).toHaveClass(/text-cold/);
+    }
+    const dailyToday = page.locator('[data-testid="daily-streak-day"][data-today="true"] svg');
+    await expect(dailyToday).toHaveClass(/lucide-flame/);
+    await expect(dailyToday).toHaveClass(/text-ash-ink/);
+    await expect(dailyToday).not.toHaveClass(/fill-current/);
+    await page
+      .getByTestId('daily-streak-week')
+      .screenshot({ path: testInfo.outputPath('daily-week-strip-frozen.png') });
 
     await log.step('Partner: the card tile and its missed date hold a flame');
     await navigateTo(page, 'partner');
@@ -184,6 +201,10 @@ test.describe('Dock Daily flame', () => {
       page.locator('[data-testid="partner-streak-day"][data-state="missed"] svg.lucide-flame')
     ).toHaveCount(missedInWeek);
     await expect(page.locator('svg.lucide-snowflake')).toHaveCount(0);
+    const frozenIcon = page.getByTestId('partner-streak-icon').locator('svg');
+    await expect(frozenIcon).toHaveClass(/fill-current/);
+    await expect(frozenIcon).toHaveClass(/text-cold/);
+    await card.screenshot({ path: testInfo.outputPath('partner-card-frozen.png') });
 
     await log.step('The streak is saved, then a reload gets no answer and the device goes offline');
     await navigateTo(page, 'home');
@@ -226,5 +247,65 @@ test.describe('Dock Daily flame', () => {
     await expect(daily).toBeVisible();
     await expect(daily).not.toHaveAttribute('data-flame');
     await expect(daily.locator('svg')).not.toHaveClass(/fill-current/);
+  });
+
+  test('[P1] done dates are filled orange flames and today an orange outline once both answer', async ({
+    page,
+    supabaseAdmin,
+    interceptNetworkCall,
+    cleanup,
+  }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    await clearPairDays(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+    await seedPairDays(supabaseAdmin, pair, [
+      { daysAgo: 1, picks: 'both' },
+      { daysAgo: 0, picks: 'both' },
+    ]);
+
+    // On a Sunday yesterday is in last week's strip.
+    const doneBeforeToday = new Date().getDay() === 0 ? 0 : 1;
+
+    const ownStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
+    await page.goto('/');
+    expect((await ownStreak).status).toBe(200);
+    await expect(page.getByTestId('nav-daily')).toHaveAttribute('data-flame', 'orange');
+
+    await log.step('Partner: the card is a filled orange flame with no circle');
+    await navigateTo(page, 'partner');
+    const card = page.getByTestId('partner-streak-card');
+    await expect(card).toHaveAttribute('data-state', 'orange');
+    const icon = page.getByTestId('partner-streak-icon').locator('svg');
+    await expect(icon).toHaveClass(/lucide-flame/);
+    await expect(icon).toHaveClass(/fill-current/);
+    await expect(icon).toHaveClass(/text-fire/);
+    await card.screenshot({ path: testInfo.outputPath('partner-card-done.png') });
+
+    // Daily goes last: with both answered it opens the write-a-question card,
+    // which covers the dock and the strip; "No thanks" closes it for the picture.
+    await log.step('Daily: yesterday is a filled orange flame, today an orange outline');
+    await navigateTo(page, 'daily');
+    await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
+    const dailyToday = page.locator('[data-testid="daily-streak-day"][data-today="true"]');
+    await expect(dailyToday).toHaveAttribute('data-state', 'done');
+    await expect(dailyToday.locator('svg')).toHaveClass(/lucide-flame/);
+    await expect(dailyToday.locator('svg')).toHaveClass(/text-fire/);
+    await expect(dailyToday.locator('svg')).not.toHaveClass(/fill-current/);
+    const doneBefore = page.locator(
+      '[data-testid="daily-streak-day"][data-state="done"]:not([data-today]) svg'
+    );
+    await expect(doneBefore).toHaveCount(doneBeforeToday);
+    if (doneBeforeToday > 0) {
+      await expect(doneBefore).toHaveClass(/lucide-flame/);
+      await expect(doneBefore).toHaveClass(/fill-current/);
+      await expect(doneBefore).toHaveClass(/text-fire/);
+    }
+    await expect(page.getByTestId('daily-streak-week').locator('svg.lucide-check')).toHaveCount(0);
+    await page.getByTestId('daily-write-decline').click();
+    await expect(page.getByTestId('daily-write-decline')).toBeHidden();
+    await page
+      .getByTestId('daily-streak-week')
+      .screenshot({ path: testInfo.outputPath('daily-week-strip-done.png') });
   });
 });

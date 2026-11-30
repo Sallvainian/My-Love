@@ -4,13 +4,14 @@
  * Daily's week strip (through `StreakRow`), the last seven dates on the +1
  * screen.
  *
- * Computes nothing: each entry's `state` is the server's. A done date is a
- * check on fire and a missed one a filled flame on cold. With `today` (the
- * calendar week) every other state, open or upcoming, is the same plain grey
- * circle, each slot reads its narrow weekday letter and only the slot of
- * `today` carries the ring (and `data-today`); nothing reads "Today". Without
- * `today` (the +1 screen) an open date is a dashed ring and the last entry is
- * today, ringed and reading "Today". The caller picks the test-id prefix
+ * Computes nothing: each entry's `state` is the server's. With `today` (the
+ * calendar week) every date is a flame with no circle: filled orange for done,
+ * filled blue for missed, filled grey for any other date, and the slot of
+ * `today` (which alone carries `data-today`) an outline, orange once done and
+ * grey until then; each slot reads its narrow weekday letter and nothing reads
+ * "Today". Without `today` (the +1 screen) a done date is a check on fire, a
+ * missed one a filled flame on cold, an open date a dashed ring, and the last
+ * entry is today, ringed and reading "Today". The caller picks the test-id prefix
  * (`<prefix>-week` for the grid, `<prefix>-day` for each date) and the label's
  * colour class.
  *
@@ -35,7 +36,26 @@ function weekdayLetter(day: string): string {
   return date ? date.toLocaleDateString('en-US', { weekday: 'narrow' }) : '';
 }
 
-function WeekDot({ state, plain }: { state: WeekState; plain: boolean }) {
+/** A calendar-week date: a flame alone, filled except on today. */
+function WeekFlame({ state, isToday }: { state: WeekState; isToday: boolean }) {
+  const colour =
+    state === 'done'
+      ? 'text-fire'
+      : state === 'missed'
+        ? 'text-cold'
+        : isToday
+          ? 'text-ash-ink'
+          : 'text-ash-ink/30';
+  return (
+    <Flame
+      className={`h-[26px] w-[26px] ${colour}${isToday ? '' : ' fill-current'}`}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** A +1 screen date: a check on fire, a flame on cold, or a dashed ring. */
+function WeekDot({ state }: { state: WeekState }) {
   if (state === 'done') {
     return (
       <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-fire text-black">
@@ -48,11 +68,6 @@ function WeekDot({ state, plain }: { state: WeekState; plain: boolean }) {
       <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-cold text-black">
         <Flame className="h-4 w-4 fill-current" aria-hidden="true" />
       </span>
-    );
-  }
-  if (plain) {
-    return (
-      <span className="flex h-[26px] w-[26px] rounded-full bg-ash-ink/30" />
     );
   }
   return (
@@ -75,8 +90,8 @@ export function StreakWeek({
   labelClass: string;
   /**
    * The viewer's date, which turns on the calendar-week look: weekday letters
-   * only, the ring on this date's slot alone and a plain grey circle for every
-   * state but done and missed. Omitted, the row draws as the +1 screen does.
+   * only and a flame for every date, outlined on this date alone. Omitted, the
+   * row draws as the +1 screen does.
    */
   today?: string;
   /** A date whose dot fills in with a scale and fade; none by default. */
@@ -91,6 +106,11 @@ export function StreakWeek({
       {week.map((entry, index) => {
         const isToday = today === undefined ? index === lastIndex : entry.day === today;
         const plain = today !== undefined;
+        const dot = plain ? (
+          <WeekFlame state={entry.state} isToday={isToday} />
+        ) : (
+          <WeekDot state={entry.state} />
+        );
         return (
           <div
             key={entry.day}
@@ -100,7 +120,9 @@ export function StreakWeek({
             data-today={plain && isToday ? 'true' : undefined}
           >
             <span
-              className={`${plain ? 'flex ' : ''}${isToday ? 'rounded-full outline-2 outline-offset-2 outline-ink' : ''}`}
+              className={
+                plain ? 'flex' : isToday ? 'rounded-full outline-2 outline-offset-2 outline-ink' : ''
+              }
             >
               {entry.day === fillDay && !reduceMotion ? (
                 <motion.span
@@ -110,10 +132,10 @@ export function StreakWeek({
                   transition={{ type: 'spring', stiffness: 400, damping: 18, delay: 0.95 }}
                   data-testid={`${testIdPrefix}-day-fill`}
                 >
-                  <WeekDot state={entry.state} plain={plain} />
+                  {dot}
                 </motion.span>
               ) : (
-                <WeekDot state={entry.state} plain={plain} />
+                dot
               )}
             </span>
             <span className={`text-[11px] font-semibold ${labelClass}`}>
