@@ -30,11 +30,15 @@ import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-
 import { log } from '@seontechnologies/playwright-utils';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
-import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
+import {
+  clearPairDays,
+  readPairDayWriter,
+  seedPairDays,
+} from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { abortReads } from '../../support/helpers/abort-reads';
-import { waitClearOfDailyTurns } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
@@ -263,6 +267,9 @@ test.describe('Dock Daily flame', () => {
       { daysAgo: 1, picks: 'both' },
       { daysAgo: 0, picks: 'both' },
     ]);
+    const ownIsWriter =
+      (await readPairDayWriter(supabaseAdmin, pair, isoDateDaysFromNow(0, new Date()))) ===
+      pair.userId;
 
     // On a Sunday yesterday is in last week's strip.
     const doneBeforeToday = new Date().getDay() === 0 ? 0 : 1;
@@ -282,8 +289,9 @@ test.describe('Dock Daily flame', () => {
     await expect(icon).toHaveClass(/text-fire/);
     await card.screenshot({ path: testInfo.outputPath('partner-card-done.png') });
 
-    // Daily goes last: with both answered it opens the write-a-question card,
-    // which covers the dock and the strip; "No thanks" closes it for the picture.
+    // Daily goes last: with both answered it opens the write-a-question card for
+    // the day's writer, which covers the dock and the strip; "No thanks" closes it
+    // for the picture.
     await log.step('Daily: yesterday is a filled orange flame, today an orange outline');
     await navigateTo(page, 'daily');
     await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
@@ -302,8 +310,10 @@ test.describe('Dock Daily flame', () => {
       await expect(doneBefore).toHaveClass(/text-fire/);
     }
     await expect(page.getByTestId('daily-streak-week').locator('svg.lucide-check')).toHaveCount(0);
-    await page.getByTestId('daily-write-decline').click();
-    await expect(page.getByTestId('daily-write-decline')).toBeHidden();
+    if (ownIsWriter) {
+      await page.getByTestId('daily-write-decline').click();
+      await expect(page.getByTestId('daily-write-decline')).toBeHidden();
+    }
     await page
       .getByTestId('daily-streak-week')
       .screenshot({ path: testInfo.outputPath('daily-week-strip-done.png') });
