@@ -8,7 +8,8 @@
  *
  * Story 3.4 adds the partner's mood, photo, poke and kiss. They share one
  * thread, `partner-activity`, so they stack apart from love notes; the title
- * is again the sender's display name; no image, no `sound`.
+ * is again the sender's display name; no image. Story 13.2: the mood, poke and kiss
+ * carry no `sound`; every other kind does (see below).
  *
  * Story 3.5 added a push for each date change; story 5.4 removed it. On
  * 2026-11-05 an added event or anniversary pushes again (`Added an event: Paris`,
@@ -35,11 +36,15 @@
  * Story 8.3 added five daily kinds; story 11.2 cut them to three (`daily_nudge`,
  * `daily_reminder`, `daily_both_answered`), pure copy from `push-copy.md`
  * (_bmad-output/initiative-my-love/tickets/epic-daily-pushes-and-nudge/). All three keep
- * `partner-activity`; only the nudge and the 8 PM reminder carry `aps.sound`
- * (`DAILY_SOUND`, the sound date reminders play); both answered, like every earlier
- * push, carries none. The reminder and both-answered wording is the same for every
+ * `partner-activity`. The reminder and both-answered wording is the same for every
  * recipient and day, so those builders take no argument. A payload carries no pick's
  * `choice`: no builder is given one.
+ *
+ * Story 13.2 gives every kind but three `aps.sound: 'default'` (`PUSH_SOUND`, the sound
+ * date reminders play): love note, photo, partner request, partner accept, event,
+ * anniversary, nudge, 8 PM reminder and both answered. The mood, poke and kiss stay
+ * soundless; epic 10 deletes them. The shell plays the sound in the app only when it
+ * also keeps `.sound` in its foreground choice (`PushPresentationRule.swift`).
  */
 
 export const LOVE_NOTES_THREAD_ID = 'love-notes';
@@ -58,8 +63,8 @@ export const EVENT_ADDED_PREFIX = 'Added an event';
 export const ANNIVERSARY_ADDED_PREFIX = 'Added an anniversary';
 /** Used when the asker has no display name: they are not a partner yet. */
 export const FALLBACK_REQUESTER_NAME = 'Someone';
-/** The sound the nudge and the 8 PM reminder play: `REMINDER_SOUND` of the date reminders. */
-export const DAILY_SOUND = 'default';
+/** The sound every push but mood, poke and kiss plays: `REMINDER_SOUND` of the date reminders. */
+export const PUSH_SOUND = 'default';
 export const DAILY_REMINDER_TITLE = "Time's running out!";
 export const DAILY_REMINDER_BODY = 'Answer your daily question before the day is over!';
 export const DAILY_BOTH_ANSWERED_TITLE = "You both answered today's question";
@@ -99,7 +104,7 @@ export interface ApnsPayload {
     'thread-id': string;
     /** The app icon's badge: the recipient's unread love notes. Set by `withBadge`. */
     badge?: number;
-    /** `default` for the daily nudge and 8 PM reminders only; every other push is silent. */
+    /** `default` for every push but mood, poke and kiss, which are silent. */
     sound?: string;
   };
 }
@@ -129,6 +134,7 @@ export function buildLoveNotePayload(note: PushNote, senderName: string | null):
     aps: {
       alert: { title, body },
       'thread-id': LOVE_NOTES_THREAD_ID,
+      sound: PUSH_SOUND,
     },
   };
 }
@@ -154,11 +160,16 @@ export function moodLabels(mood: PushMood): string[] {
   return valid.map((value) => MOOD_LABELS[value]);
 }
 
-function partnerActivityPayload(body: string, senderName: string | null): ApnsPayload {
+function partnerActivityPayload(
+  body: string,
+  senderName: string | null,
+  sound: boolean
+): ApnsPayload {
   return {
     aps: {
       alert: { title: senderName?.trim() || FALLBACK_SENDER_NAME, body },
       'thread-id': PARTNER_ACTIVITY_THREAD_ID,
+      ...(sound ? { sound: PUSH_SOUND } : {}),
     },
   };
 }
@@ -168,18 +179,19 @@ export function buildMoodPayload(mood: PushMood, senderName: string | null): Apn
   const labels = moodLabels(mood);
   return partnerActivityPayload(
     labels.length > 0 ? `${MOOD_BODY_PREFIX}: ${labels.join(', ')}` : MOOD_BODY_PREFIX,
-    senderName
+    senderName,
+    false
   );
 }
 
 export function buildPhotoPayload(senderName: string | null): ApnsPayload {
-  return partnerActivityPayload(PHOTO_BODY, senderName);
+  return partnerActivityPayload(PHOTO_BODY, senderName, true);
 }
 
 /** Null for a type that is not a push (only `poke` and `kiss` are). */
 export function buildInteractionPayload(type: string, senderName: string | null): ApnsPayload | null {
-  if (type === 'poke') return partnerActivityPayload(POKE_BODY, senderName);
-  if (type === 'kiss') return partnerActivityPayload(KISS_BODY, senderName);
+  if (type === 'poke') return partnerActivityPayload(POKE_BODY, senderName, false);
+  if (type === 'kiss') return partnerActivityPayload(KISS_BODY, senderName, false);
   return null;
 }
 
@@ -189,31 +201,32 @@ export function buildPartnerRequestPayload(askerName: string | null): ApnsPayloa
     aps: {
       alert: { title: askerName?.trim() || FALLBACK_REQUESTER_NAME, body: PARTNER_REQUEST_BODY },
       'thread-id': PARTNER_ACTIVITY_THREAD_ID,
+      sound: PUSH_SOUND,
     },
   };
 }
 
 /** `Accepted your partner request`, titled with the accepter's name or `Your partner`. */
 export function buildPartnerAcceptPayload(accepterName: string | null): ApnsPayload {
-  return partnerActivityPayload(PARTNER_ACCEPT_BODY, accepterName);
+  return partnerActivityPayload(PARTNER_ACCEPT_BODY, accepterName, true);
 }
 
 /** `Added an event: Paris trip`, titled with the partner's name. */
 export function buildEventPayload(label: string, senderName: string | null): ApnsPayload {
-  return partnerActivityPayload(`${EVENT_ADDED_PREFIX}: ${label}`, senderName);
+  return partnerActivityPayload(`${EVENT_ADDED_PREFIX}: ${label}`, senderName, true);
 }
 
 /** `Added an anniversary: First date`, titled with the partner's name. */
 export function buildAnniversaryPayload(label: string, senderName: string | null): ApnsPayload {
-  return partnerActivityPayload(`${ANNIVERSARY_ADDED_PREFIX}: ${label}`, senderName);
+  return partnerActivityPayload(`${ANNIVERSARY_ADDED_PREFIX}: ${label}`, senderName, true);
 }
 
-function dailyPayload(title: string, body: string, sound: boolean): ApnsPayload {
+function dailyPayload(title: string, body: string): ApnsPayload {
   return {
     aps: {
       alert: { title, body },
       'thread-id': PARTNER_ACTIVITY_THREAD_ID,
-      ...(sound ? { sound: DAILY_SOUND } : {}),
+      sound: PUSH_SOUND,
     },
   };
 }
@@ -225,18 +238,18 @@ function partnerName(name: string | null): string {
 /** `{From} nudged you` / `{From} answered the daily question and wants to know your answer!`. Plays the default sound. */
 export function buildDailyNudgePayload(fromName: string | null): ApnsPayload {
   const from = partnerName(fromName);
-  return dailyPayload(`${from} nudged you`, `${from} answered the daily question and wants to know your answer!`, true);
+  return dailyPayload(`${from} nudged you`, `${from} answered the daily question and wants to know your answer!`);
 }
 
 /** 8 PM, to whoever has not answered: `Time's running out!` / `Answer your daily question before the day is over!`. Plays the default sound. */
 export function buildDailyReminderPayload(): ApnsPayload {
-  return dailyPayload(DAILY_REMINDER_TITLE, DAILY_REMINDER_BODY, true);
+  return dailyPayload(DAILY_REMINDER_TITLE, DAILY_REMINDER_BODY);
 }
 
 /**
  * The partner answered second: `You both answered today's question` / `Click to see what your
- * partner answered!`, whatever the day or the streak. No sound, no choice.
+ * partner answered!`, whatever the day or the streak. Plays the default sound, no choice.
  */
 export function buildDailyBothAnsweredPayload(): ApnsPayload {
-  return dailyPayload(DAILY_BOTH_ANSWERED_TITLE, DAILY_BOTH_ANSWERED_BODY, false);
+  return dailyPayload(DAILY_BOTH_ANSWERED_TITLE, DAILY_BOTH_ANSWERED_BODY);
 }

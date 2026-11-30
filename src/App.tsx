@@ -37,6 +37,7 @@ import {
 import { refreshLocalCopies, refreshLocalCopy } from './services/localCopy';
 import {
   onPushTap,
+  setLoveNotesOnScreen,
   startPushRegistration,
   startPushRenewalOnForeground,
 } from './services/pushNotifications';
@@ -550,6 +551,13 @@ function App() {
       }),
     [setView]
   );
+
+  // Story 13.2: the shell decides a foreground push's banner by the screen up:
+  // a love note on Love Notes shows none, every other push shows one. A shell
+  // with no PushPresentation plugin, and the website, ignore the call.
+  useEffect(() => {
+    void setLoveNotesOnScreen(currentView === 'notes');
+  }, [currentView]);
 
   // A sent partner request accepted while this device is on any screen. Called
   // after the refresh above on purpose: that effect starts the partner load in

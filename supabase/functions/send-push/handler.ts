@@ -63,7 +63,7 @@
  * names no streak: its body is the same for every nudge, and a held one whose
  * `released_at` is still null is dropped the same way (the release posts it
  * again). The sender never selects a pick's `choice`, and no payload carries
- * one. Only the nudge and the 8 PM reminder carry `aps.sound`.
+ * one. Every kind but mood, poke and kiss carries `aps.sound`.
  *
  * ## The receiver's switches
  *

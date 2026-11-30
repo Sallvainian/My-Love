@@ -36,7 +36,7 @@ import type { ViewType } from '../stores/slices/navigationSlice';
  * Story 3.8 adds `clearAppBadge()` (the badge half of sign-out, reused by Love
  * Notes when it marks notes read) and `onForegroundPush(handler)`, which the
  * `pushNotificationReceived` listener fans out to: a push that arrives while
- * the app is in front. The shell shows it badge-only (`capacitor.config.ts`).
+ * the app is in front. An older shell shows it badge-only (`capacitor.config.ts`).
  *
  * Story 3.9 adds tap routing. The sender puts the push's kind in a top-level
  * `kind` key; `viewForPush(data)` maps a tapped payload to a `ViewType`, and the
@@ -48,6 +48,13 @@ import type { ViewType } from '../stores/slices/navigationSlice';
  * Story 4.6 reuses the same fan-out for a tapped date reminder:
  * `routeNotificationTap(view)` delivers a view to `onPushTap`'s handlers, or
  * holds it until one subscribes. `dateReminders.ts` calls it with `'home'`.
+ *
+ * Story 13.2: a shell with the `PushPresentation` plugin decides each foreground
+ * push's options itself (banner, list, sound and badge, or sound and badge only
+ * for a love note while Love Notes is on screen, or badge only for mood and
+ * interaction; `ios/App/App/PushPresentationRule.swift`). `setLoveNotesOnScreen`
+ * tells it which screen is up; App calls it whenever `currentView` enters or
+ * leaves `notes`.
  */
 
 type ApnsEnvironment = 'sandbox' | 'production';
@@ -65,6 +72,13 @@ interface AppBadgePlugin {
 }
 
 const AppBadge = registerPlugin<AppBadgePlugin>('AppBadge');
+
+/** `ios/App/App/PushPresentation.swift`: how a push shows while the app is in front. */
+interface PushPresentationPlugin {
+  setLoveNotesOnScreen(options: { on: boolean }): Promise<void>;
+}
+
+const PushPresentation = registerPlugin<PushPresentationPlugin>('PushPresentation');
 
 /**
  * localStorage key holding the APNs token this device last registered with.
@@ -550,5 +564,20 @@ export async function clearAppBadge(): Promise<void> {
     await AppBadge.clear();
   } catch (error) {
     console.error('[Push] Could not clear the badge:', error);
+  }
+}
+
+/**
+ * Tells the shell whether Love Notes is on screen, which decides if a love-note
+ * push shows a banner while the app is in front. Does nothing outside the native
+ * shell or in a shell with no `PushPresentation` plugin (one installed before
+ * story 13.2). Never throws; logs only failures.
+ */
+export async function setLoveNotesOnScreen(on: boolean): Promise<void> {
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('PushPresentation')) return;
+  try {
+    await PushPresentation.setLoveNotesOnScreen({ on });
+  } catch (error) {
+    console.error('[Push] Could not tell the shell which screen is up:', error);
   }
 }

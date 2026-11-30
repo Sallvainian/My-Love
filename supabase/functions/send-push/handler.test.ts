@@ -260,7 +260,7 @@ Deno.test('unconfigured: every device gets a recorded request and nothing is sen
   ]);
   assertEquals(claimed[0].payload, {
     kind: 'love_note',
-    aps: { alert: { title: 'Casey', body: 'Thinking of you' }, 'thread-id': 'love-notes', badge: 0 },
+    aps: { alert: { title: 'Casey', body: 'Thinking of you' }, 'thread-id': 'love-notes', sound: 'default', badge: 0 },
   });
 });
 
@@ -640,12 +640,13 @@ Deno.test('a mood records one request per partner device with the mood labels', 
 });
 
 Deno.test('a photo, a poke and a kiss record their R7 text', async () => {
-  const cases: [Record<string, unknown>, Parameters<typeof fakeDb>[0], string][] = [
-    [{ kind: 'photo', id: PHOTO_ID }, { photo }, 'Added a photo'],
-    [{ kind: 'interaction', id: INTERACTION_ID }, { interaction: poke }, 'Poked you'],
-    [{ kind: 'interaction', id: INTERACTION_ID }, { interaction: { ...poke, type: 'kiss' } }, 'Sent you a kiss'],
+  // A photo asks for the default sound; a poke and a kiss stay soundless.
+  const cases: [Record<string, unknown>, Parameters<typeof fakeDb>[0], string, { sound?: string }][] = [
+    [{ kind: 'photo', id: PHOTO_ID }, { photo }, 'Added a photo', { sound: 'default' }],
+    [{ kind: 'interaction', id: INTERACTION_ID }, { interaction: poke }, 'Poked you', {}],
+    [{ kind: 'interaction', id: INTERACTION_ID }, { interaction: { ...poke, type: 'kiss' } }, 'Sent you a kiss', {}],
   ];
-  for (const [body, options, text] of cases) {
+  for (const [body, options, text, sound] of cases) {
     const claimed: PushRequestRow[] = [];
     const response = await handleSendPush(request(body), {
       db: fakeDb({ ...options, devices: [TWO_DEVICES[0]], claimed }),
@@ -654,7 +655,7 @@ Deno.test('a photo, a poke and a kiss record their R7 text', async () => {
     assertEquals(await response.json(), { sent: 0, recorded: 1, skipped: 0, failed: 0, gone: 0 });
     assertEquals(claimed[0].payload, {
       kind: body.kind as string,
-      aps: { alert: { title: 'Casey', body: text }, 'thread-id': PARTNER_THREAD, badge: 0 },
+      aps: { alert: { title: 'Casey', body: text }, 'thread-id': PARTNER_THREAD, ...sound, badge: 0 },
     });
   }
 });
@@ -806,7 +807,12 @@ Deno.test('an added event and an added anniversary record their text on the owne
     ]);
     assertEquals(claimed[0].payload, {
       kind: body.kind as string,
-      aps: { alert: { title: 'Casey', body: text }, 'thread-id': PARTNER_THREAD, badge: 0 },
+      aps: {
+        alert: { title: 'Casey', body: text },
+        'thread-id': PARTNER_THREAD,
+        sound: 'default',
+        badge: 0,
+      },
     });
   }
 });
@@ -867,7 +873,7 @@ Deno.test('a partner request records the asker\'s name and R7 body on the asked 
   ]);
   assertEquals(claimed[0].payload, {
     kind: 'partner_request',
-    aps: { alert: { title: 'Casey', body: 'Sent you a partner request' }, 'thread-id': PARTNER_THREAD, badge: 0 },
+    aps: { alert: { title: 'Casey', body: 'Sent you a partner request' }, 'thread-id': PARTNER_THREAD, sound: 'default', badge: 0 },
   });
   // The asker is not a partner yet: no partner lookup, and only the asked person's devices.
   assertEquals(lookups, []);
@@ -883,7 +889,7 @@ Deno.test('a partner request from someone with no name is titled Someone', async
   assertEquals(claimed[0].payload.aps.alert.title, 'Someone');
 });
 
-Deno.test('a partner request pushes whatever its status, and carries no sound or image', async () => {
+Deno.test('a partner request pushes whatever its status, and carries the default sound but no image', async () => {
   for (const status of ['pending', 'accepted', 'declined']) {
     const claimed: PushRequestRow[] = [];
     await handleSendPush(request({ kind: 'partner_request', id: PARTNER_REQUEST_ID }), {
@@ -893,7 +899,7 @@ Deno.test('a partner request pushes whatever its status, and carries no sound or
     assertEquals(claimed.length, 1, status);
     const { payload } = claimed[0];
     assertEquals(Object.keys(payload).sort(), ['aps', 'kind']);
-    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'badge', 'thread-id']);
+    assertEquals(Object.keys(payload.aps).sort(), ['alert', 'badge', 'sound', 'thread-id']);
   }
 });
 
@@ -918,7 +924,7 @@ Deno.test('an acceptance records the accepter\'s name and R7 body on the asker\'
   ]);
   assertEquals(claimed[0].payload, {
     kind: 'partner_accept',
-    aps: { alert: { title: 'Casey', body: 'Accepted your partner request' }, 'thread-id': PARTNER_THREAD, badge: 0 },
+    aps: { alert: { title: 'Casey', body: 'Accepted your partner request' }, 'thread-id': PARTNER_THREAD, sound: 'default', badge: 0 },
   });
   assertEquals(lookups, []);
   assertEquals(listed, ['recipient']);
@@ -1323,7 +1329,7 @@ const REMOVED_POSTS = [
   { kind: 'daily_partner_picked', id: DAILY_PICK_ID },
 ];
 
-Deno.test('both answered tells the first picker, titled the same for everyone, with no sound and no choice', async () => {
+Deno.test('both answered tells the first picker, titled the same for everyone, with the default sound and no choice', async () => {
   const listed: string[] = [];
   const legacyReads: string[] = [];
   const { status, answer, claimed } = await postDaily(BOTH_POST, {
@@ -1344,10 +1350,10 @@ Deno.test('both answered tells the first picker, titled the same for everyone, w
     aps: {
       alert: { title: "You both answered today's question", body: 'Click to see what your partner answered!' },
       'thread-id': 'partner-activity',
+      sound: 'default',
       badge: 0,
     },
   });
-  assertFalse('sound' in claimed[0].payload.aps);
   assertFalse(JSON.stringify(claimed[0].payload).includes('choice'));
 });
 
@@ -1735,7 +1741,7 @@ Deno.test('a failed read of the day answers 500 and claims nothing', async () =>
   assertEquals(listed, []);
 });
 
-Deno.test('the sound and the kind reach APNs for a nudge and the reminder, and none for both answered', async () => {
+Deno.test('the sound and the kind reach APNs for a nudge, the reminder and both answered', async () => {
   const sent: { aps: { sound?: string }; kind?: string }[] = [];
   const apns: ApnsClient = {
     send: (_token, _environment, payload) => {
@@ -1757,13 +1763,13 @@ Deno.test('the sound and the kind reach APNs for a nudge and the reminder, and n
   assertEquals(sent.map((p) => [p.kind, p.aps.sound]), [
     ['daily_nudge', 'default'],
     ['daily_reminder', 'default'],
-    ['daily_both_answered', undefined],
+    ['daily_both_answered', 'default'],
   ]);
 });
 
-Deno.test('no daily payload carries a choice, and only the nudge and the 8 PM reminder carry a sound', async () => {
+Deno.test('no daily payload carries a choice, and every daily kind carries the default sound', async () => {
   const cases: [Record<string, string>, Parameters<typeof fakeDb>[0], string | undefined][] = [
-    [BOTH_POST, { dailyPick: secondPick }, undefined],
+    [BOTH_POST, { dailyPick: secondPick }, 'default'],
     [NUDGE_POST, { dailyNudge }, 'default'],
     [EVENING_POST, { dailyReminder: eveningSelf, partnerId: 'sender' }, 'default'],
   ];

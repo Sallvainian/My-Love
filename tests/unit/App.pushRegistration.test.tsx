@@ -20,6 +20,7 @@ const push = vi.hoisted(() => ({
   startPushRegistration: vi.fn(async () => 'registering' as const),
   stopRenewal: vi.fn(),
   startPushRenewalOnForeground: vi.fn((): (() => void) => push.stopRenewal),
+  setLoveNotesOnScreen: vi.fn(async (_on: boolean) => {}),
   tapHandler: null as ((view: ViewType) => void) | null,
   onPushTap: vi.fn((handler: (view: ViewType) => void) => {
     push.tapHandler = handler;
@@ -32,6 +33,7 @@ vi.mock('../../src/services/pushNotifications', () => ({
   startPushRegistration: push.startPushRegistration,
   startPushRenewalOnForeground: push.startPushRenewalOnForeground,
   onPushTap: push.onPushTap,
+  setLoveNotesOnScreen: push.setLoveNotesOnScreen,
   // The bell re-reads on a push that arrives in front.
   onForegroundPush: vi.fn(() => () => {}),
   // An account switch empties Notification Center (DW-408).
@@ -286,5 +288,18 @@ describe('App opens the view a tapped push is about', () => {
     cleanup();
 
     expect(push.tapHandler).toBeNull();
+  });
+});
+
+describe('App tells the shell when Love Notes is on screen', () => {
+  it('says off on start, on when Love Notes opens, and off again when it closes', async () => {
+    await renderApp();
+    expect(push.setLoveNotesOnScreen).toHaveBeenLastCalledWith(false);
+
+    await act(async () => push.tapHandler!('notes'));
+    expect(push.setLoveNotesOnScreen).toHaveBeenLastCalledWith(true);
+
+    await act(async () => useAppStore.getState().setView('home'));
+    expect(push.setLoveNotesOnScreen).toHaveBeenLastCalledWith(false);
   });
 });

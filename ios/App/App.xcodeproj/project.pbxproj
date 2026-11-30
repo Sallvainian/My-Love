@@ -17,6 +17,8 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		9582B6872FE9B0010072D4E8 /* PushEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6862FE9B0010072D4E8 /* PushEnvironment.swift */; };
 		9582B68B2FE9B0010072D4E8 /* AppBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B68A2FE9B0010072D4E8 /* AppBadge.swift */; };
+		9582B68D2FE9B0010072D4E8 /* PushPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B68C2FE9B0010072D4E8 /* PushPresentation.swift */; };
+		9582B68F2FE9B0010072D4E8 /* PushPresentationRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B68E2FE9B0010072D4E8 /* PushPresentationRule.swift */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		9582B6852FE9A0010072D4E8 /* NativeAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6842FE9A0010072D4E8 /* NativeAuth.swift */; };
 /* End PBXBuildFile section */
@@ -34,6 +36,8 @@
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		9582B6862FE9B0010072D4E8 /* PushEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushEnvironment.swift; sourceTree = "<group>"; };
 		9582B68A2FE9B0010072D4E8 /* AppBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBadge.swift; sourceTree = "<group>"; };
+		9582B68C2FE9B0010072D4E8 /* PushPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPresentation.swift; sourceTree = "<group>"; };
+		9582B68E2FE9B0010072D4E8 /* PushPresentationRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPresentationRule.swift; sourceTree = "<group>"; };
 		9582B6882FE9B0010072D4E8 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		9582B6842FE9A0010072D4E8 /* NativeAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAuth.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -75,6 +79,8 @@
 				9582B6842FE9A0010072D4E8 /* NativeAuth.swift */,
 				9582B6862FE9B0010072D4E8 /* PushEnvironment.swift */,
 				9582B68A2FE9B0010072D4E8 /* AppBadge.swift */,
+				9582B68C2FE9B0010072D4E8 /* PushPresentation.swift */,
+				9582B68E2FE9B0010072D4E8 /* PushPresentationRule.swift */,
 				9582B6882FE9B0010072D4E8 /* App.entitlements */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -174,6 +180,8 @@
 				9582B6852FE9A0010072D4E8 /* NativeAuth.swift in Sources */,
 				9582B6872FE9B0010072D4E8 /* PushEnvironment.swift in Sources */,
 				9582B68B2FE9B0010072D4E8 /* AppBadge.swift in Sources */,
+				9582B68D2FE9B0010072D4E8 /* PushPresentation.swift in Sources */,
+				9582B68F2FE9B0010072D4E8 /* PushPresentationRule.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
