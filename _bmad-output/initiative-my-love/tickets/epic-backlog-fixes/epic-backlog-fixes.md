@@ -14,7 +14,7 @@ risk: medium
 
 ## Description
 
-Four settled tickets that sat loose in the backlog, built here so the loop can take them (owner, 2026-11-29): the website stops reloading by itself when a new build arrives (story 1, once backlog bug 2); every push the app still sends plays a sound and shows its banner in the app (story 2, once backlog story 5); the dock's Daily flame shows the streak's state (story 3, once backlog story 8); and Back from a reply's question keeps the half-written love note (story 4, once backlog story 6). Each story's file holds its criteria; none needs another's work, and the loop builds them one at a time in order.
+Four settled tickets that sat loose in the backlog, built here so the loop can take them (owner, 2026-11-29): the website stops reloading by itself when a new build arrives (story 1, once backlog bug 2); every push the app still sends plays a sound and shows its banner in the app (story 2, once backlog story 5); the dock's Daily flame shows the streak's state (story 3, once backlog story 8); and Back from a reply's question keeps the half-written love note (story 4, once backlog story 6; returning the thread to the tapped reply moved to story 14.2). Each story's file holds its criteria; none needs another of the four's work (story 3 waits on story 12.3), and the loop builds them one at a time in order.
 
 ## Outcome
 
@@ -28,7 +28,7 @@ R2 (story-pushes-play-a-sound-and-show-a-banner-in-the-app): Every push the app 
 
 R3 (story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f): The dock's Daily flame is filled orange once both have answered and filled blue while the streak is frozen, from the server's streak and live on every view; a filled blue flame replaces the snowflake on the chip, the Partner card and the week strip. Met when each colour shows on the dock without a reload and no snowflake is drawn.
 
-R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back from a reply's question box, or leaving Love Notes through the dock and returning, keeps the half-written note and its picture, and Back returns the thread to the tapped reply. Met when the composer shows the same text and picture after each round trip and sign-out empties it.
+R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back from a reply's question box, or leaving Love Notes through the dock and returning, keeps the half-written note and its picture. Met when the composer shows the same text and picture after each round trip and sign-out empties it.
 
 ## Done when
 
@@ -59,3 +59,4 @@ R4 (story-back-from-a-reply-s-question-keeps-the-half-written-love-note): Back f
 - Decision: 2026-11-29 (owner) the bell (epic 12) is built before this epic, so story 12.3 builds the every-view midnight re-read and story 3 reuses it; this replaces the same day's order, in which story 3 built it first and held epic 12 behind all four stories.
 - Covers parent R9 because story 3 changes the dock's flame R9 kept plain (initiative Notes, Source conflict and Decision 2026-11-29).
 - Code: story 1 is `src/sw.ts` and `vite.config.ts`; story 2 `supabase/functions/send-push/payload.ts`, `capacitor.config.ts`, the shell's native code and `src/services/pushNotifications.ts`; story 3 the dock (`Navigation/AppNavigation.tsx`), the streak re-reads and `shared/StreakWeek.tsx`; story 4 `love-notes/MessageInput.tsx` and the store.
+- Decision: 2026-11-30 (owner) story 4 is split: it keeps only the half-written note and its picture and waits on nothing, so a stop in the Virtuoso switch (epic 14) never holds this epic back; Back returning the thread to the tapped reply, with the react-virtuoso #1405 check, is story 14.2, built right after story 14.1. Epic 14 is built after this epic. Story 14.2 now waits on story 4, which stays last here.
