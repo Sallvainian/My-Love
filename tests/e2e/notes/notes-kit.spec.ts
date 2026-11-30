@@ -12,6 +12,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import type { Locator, Page } from '@playwright/test';
 import { deleteSentNote } from '../../support/helpers/love-notes';
+import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
 
 type Scheme = 'light' | 'dark';
 
@@ -214,34 +215,10 @@ test.describe('Love Notes on the style kit', () => {
   test('[P1] should lift the composer to just above the on-screen keyboard, and back down when it closes', async ({
     page,
   }) => {
-    // A browser here has no on-screen keyboard, so the visual viewport is
-    // replaced by one the test can shrink, as iOS shrinks it under a keyboard.
-    // iOS leaves the layout viewport (what the screen's `fixed inset-0` shell
-    // fills) at full height, so without the fix nothing moves.
-    await page.addInitScript(() => {
-      let covered = 0;
-      const viewport = Object.assign(new EventTarget(), {
-        offsetLeft: 0,
-        offsetTop: 0,
-        pageLeft: 0,
-        pageTop: 0,
-        scale: 1,
-      });
-      Object.defineProperties(viewport, {
-        width: { get: () => document.documentElement.clientWidth },
-        height: { get: () => document.documentElement.clientHeight - covered },
-      });
-      Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
-      (window as unknown as { setKeyboard: (height: number) => void }).setKeyboard = (height) => {
-        covered = height;
-        viewport.dispatchEvent(new Event('resize'));
-      };
-    });
-    const setKeyboard = (height: number) =>
-      page.evaluate(
-        (h) => (window as unknown as { setKeyboard: (height: number) => void }).setKeyboard(h),
-        height
-      );
+    // A browser here has no on-screen keyboard: a stand-in visual viewport
+    // the test can shrink, as iOS shrinks it under a keyboard. iOS leaves the
+    // layout viewport at full height, so without the fix nothing moves.
+    await installFakeKeyboard(page);
 
     await openNotes(page, 'light');
     const input = page.getByLabel(/love note message input/i);
@@ -251,7 +228,7 @@ test.describe('Love Notes on the style kit', () => {
 
     // WHEN: A 320px keyboard opens (taller than the dock's 76px + its inset)
     await input.click();
-    await setKeyboard(320);
+    await setKeyboard(page, 320);
 
     // THEN: The composer ends just above the keyboard, its bottom pad the gap
     const keyboardTop = 844 - 320;
@@ -269,7 +246,7 @@ test.describe('Love Notes on the style kit', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
     // WHEN: The keyboard closes
-    await setKeyboard(0);
+    await setKeyboard(page, 0);
 
     // THEN: The composer is back just above the dock
     await expect(async () => {

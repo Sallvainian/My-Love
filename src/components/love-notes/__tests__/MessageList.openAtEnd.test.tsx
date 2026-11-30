@@ -78,7 +78,7 @@ vi.mock('react-window', () => ({
   },
 }));
 
-import { MessageList } from '../MessageList';
+import { MessageList, THREAD_END_INSET } from '../MessageList';
 
 const notes: LoveNote[] = Array.from({ length: 50 }, (_, i) => ({
   id: `note-${i}`,
@@ -172,16 +172,19 @@ describe('MessageList opening at the newest note', () => {
     const { rerender } = render(<MessageList {...props} notes={notes} hasMore />);
     await act(async () => {});
 
-    // The older-page row (80) and 50 short notes (124 each)
-    expect(screen.getByTestId('thread-height').style.height).toBe(`${80 + 50 * 124}px`);
+    // The older-page row (80), 50 short notes (124 each) and the space under
+    // the newest note
+    expect(screen.getByTestId('thread-height').style.height).toBe(
+      `${80 + 50 * 124 + THREAD_END_INSET}px`
+    );
 
     rerender(<MessageList {...props} notes={[...older, ...notes]} hasMore={false} />);
     await act(async () => {});
 
     // The beginning of the conversation (120), a long note (176), a note with
-    // a picture (380) and the 50 short notes
+    // a picture (380), the 50 short notes and the space under the newest
     expect(screen.getByTestId('thread-height').style.height).toBe(
-      `${120 + 176 + 380 + 50 * 124}px`
+      `${120 + 176 + 380 + 50 * 124 + THREAD_END_INSET}px`
     );
   });
 

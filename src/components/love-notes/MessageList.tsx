@@ -20,7 +20,15 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, Heart, LoaderCircle } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { List, useListRef } from 'react-window';
 import { useInfiniteLoader } from 'react-window-infinite-loader';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
@@ -44,6 +52,8 @@ interface MessageRowCustomProps {
   onRequestRemove?: (note: LoveNote) => void;
   /** Row keys of the notes whose bubbles play their entrance when they mount */
   enteringKeys: ReadonlySet<string>;
+  /** Ref callback on each note's sizing box: measures it now and whenever it resizes */
+  measureRow: (element: HTMLDivElement | null) => (() => void) | undefined;
 }
 
 /**
@@ -68,6 +78,7 @@ function MessageRow({
   onRetry,
   onRequestRemove,
   enteringKeys,
+  measureRow,
 }: {
   index: number;
   style: React.CSSProperties;
@@ -102,17 +113,27 @@ function MessageRow({
   const isOwnMessage = note.from_user_id === currentUserId;
   const senderName = isOwnMessage ? userName : partnerName;
 
+  // The row is the height MessageList gives it; the box inside is the note's
+  // own height, measured. `flow-root` keeps the note's bottom margin inside
+  // the box, so the measurement is the whole row the note needs.
   return (
     <div style={style} {...ariaAttributes}>
-      <LoveNoteMessage
-        message={note}
-        isOwnMessage={isOwnMessage}
-        senderName={senderName}
-        partnerName={replyPartnerName}
-        onRetry={onRetry}
-        onRequestRemove={onRequestRemove}
-        animateEntrance={enteringKeys.has(rowKeyOf(note))}
-      />
+      <div
+        ref={measureRow}
+        className="flow-root"
+        data-row-key={rowKeyOf(note)}
+        data-row-end={index === notes.length ? 'true' : undefined}
+      >
+        <LoveNoteMessage
+          message={note}
+          isOwnMessage={isOwnMessage}
+          senderName={senderName}
+          partnerName={replyPartnerName}
+          onRetry={onRetry}
+          onRequestRemove={onRequestRemove}
+          animateEntrance={enteringKeys.has(rowKeyOf(note))}
+        />
+      </div>
     </div>
   );
 }
@@ -242,8 +263,22 @@ const LOAD_THRESHOLD = 10;
 /** NoteReplyBox at its two-line maximum: 24 padding + 16 date + 4 + 40 question + 4 + 28 chips = 116, plus 6 under it, rounded up. */
 const REPLY_BOX_HEIGHT = 128;
 
+/** How far the newest bubble ends above the composer's text field, as in iOS Messages. */
+const LAST_BUBBLE_TO_FIELD = 40;
+/** A note's own bottom margin, `mb-3` in LoveNoteMessage, which its row includes. */
+const NOTE_BOTTOM_MARGIN = 12;
+/** The composer's top pad above its text field, `pt-2` in MessageInput. */
+const COMPOSER_TOP_PAD = 8;
+/** Space under the newest note, so its bubble ends LAST_BUBBLE_TO_FIELD above the field. */
+export const THREAD_END_INSET = LAST_BUBBLE_TO_FIELD - NOTE_BOTTOM_MARGIN - COMPOSER_TOP_PAD;
+
+/** A row is at the end of the thread when no more than this is left below the view. */
+const END_TOLERANCE = 1;
+
 /**
- * Calculate row height based on message content length and image presence
+ * A note's height until its row has been measured: from its length and
+ * whether it has a picture or a question box. Only a row never drawn yet uses
+ * it; a drawn row is the height the note measures (MessageList).
  * Story 2.4 - Task 1.3: Variable row height calculation
  */
 function calculateRowHeight(note: LoveNote | null, index: number): number {
@@ -273,10 +308,31 @@ function calculateRowHeight(note: LoveNote | null, index: number): number {
   }
 
   // The question box of a reply (NoteReplyBox): date, question and the pick
-  // chips, plus the gap under it. The question is clamped to two lines, which
-  // it can need at any length on a narrow row, so every box is budgeted at that.
+  // chips, plus the gap under it, at its two-line maximum until measured.
   const replyHeight = note.replyDay ? REPLY_BOX_HEIGHT : 0;
   return baseHeight + imageHeight + textHeight + replyHeight;
+}
+
+/**
+ * Row `index`'s height: the header row's fixed height, else the note's
+ * measured height (its estimate until measured), plus the thread's end inset
+ * on the last row.
+ */
+function rowHeightOf(
+  index: number,
+  notes: LoveNote[],
+  hasMore: boolean,
+  measured: ReadonlyMap<string, number>
+): number {
+  if (index === 0) {
+    // BeginningOfConversation height, or the older-page row's: the same
+    // whether or not its spinner shows, so the notes below do not move
+    return hasMore ? 80 : 120;
+  }
+  const note = notes[index - 1];
+  const measuredHeight = note ? measured.get(rowKeyOf(note)) : undefined;
+  const height = measuredHeight ?? calculateRowHeight(note ?? null, index - 1);
+  return index === notes.length ? height + THREAD_END_INSET : height;
 }
 
 /**
@@ -428,18 +484,99 @@ export function MessageList({
     [notes, infiniteLoaderCallback, totalRowCount, showNewMessageIndicator]
   );
 
-  // Variable row height function
-  const getRowHeight = useCallback(
-    (index: number): number => {
-      if (index === 0) {
-        // BeginningOfConversation height, or the older-page row's: the same
-        // whether or not its spinner shows, so the notes below do not move
-        return hasMore ? 80 : 120;
+  // Each note's measured height, by row key, so a note keeps it when an older
+  // page moves it to a new index. react-window's own useDynamicRowHeight keys
+  // its measurements by index and drops them all when its key changes, which
+  // an older page would need. The ref holds measurements not yet rendered.
+  const [measuredHeights, setMeasuredHeights] = useState<ReadonlyMap<string, number>>(
+    () => new Map()
+  );
+  const measuredRef = useRef(measuredHeights);
+  // Whether the reader is at the end of the thread: a note that grows or
+  // shrinks there keeps the end in view. It opens there.
+  const pinnedToEnd = useRef(true);
+  const lastScrollTop = useRef(0);
+  // The scroll a measurement calls for, applied once the new heights render
+  const pendingScroll = useRef({ shift: 0, toEnd: false });
+
+  // Read on every scroll event and before every measurement, since a scroll
+  // event arrives a frame after its scroll. Only the reader leaves the end:
+  // once they have touched the list (react-window cancels its own scrolling
+  // on the same inputs), a scroll up away from the end unpins it. A scroll the
+  // app makes, or the thread growing below the view, does not.
+  const readerTouched = useRef(false);
+  const onReaderInput = useCallback(() => {
+    readerTouched.current = true;
+  }, []);
+  const readPinnedToEnd = useCallback((list: HTMLElement): boolean => {
+    const { scrollHeight, scrollTop, clientHeight } = list;
+    const atEnd = scrollHeight - scrollTop - clientHeight <= END_TOLERANCE;
+    const leftEnd = readerTouched.current && scrollTop < lastScrollTop.current;
+    pinnedToEnd.current = atEnd || (pinnedToEnd.current && !leftEnd);
+    lastScrollTop.current = scrollTop;
+    return pinnedToEnd.current;
+  }, []);
+  const onListScroll = useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => readPinnedToEnd(event.currentTarget),
+    [readPinnedToEnd]
+  );
+
+  const recordHeight = useCallback(
+    (element: HTMLElement, height: number) => {
+      const key = element.dataset.rowKey;
+      if (!key || !(height > 0)) return;
+      const known = measuredRef.current.get(key);
+      if (known !== undefined && Math.abs(known - height) < 0.5) return;
+
+      // A row above the view that changes height moves everything the reader
+      // sees, so the scroll moves with it; at the end, the end stays in view.
+      const row = element.parentElement;
+      const list = listRef.current?.element;
+      if (row && list) {
+        const rowBox = row.getBoundingClientRect();
+        const inset = element.dataset.rowEnd === 'true' ? THREAD_END_INSET : 0;
+        if (readPinnedToEnd(list)) pendingScroll.current.toEnd = true;
+        else if (rowBox.top < list.getBoundingClientRect().top) {
+          pendingScroll.current.shift += height - (rowBox.height - inset);
+        }
       }
 
-      return calculateRowHeight(notes[index - 1], index - 1);
+      const next = new Map(measuredRef.current);
+      next.set(key, height);
+      measuredRef.current = next;
+      setMeasuredHeights(next);
     },
-    [notes, hasMore]
+    [listRef, readPinnedToEnd]
+  );
+
+  // Measures a note's row as it mounts, before the browser paints it, and
+  // again whenever it resizes (a question box or a picture filling in, the
+  // screen folding or unfolding).
+  const rowObserver = useRef<ResizeObserver | null>(null);
+  const measureRow = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return undefined;
+      recordHeight(element, element.getBoundingClientRect().height);
+      if (typeof ResizeObserver === 'undefined') return undefined;
+      rowObserver.current ??= new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+          recordHeight(entry.target as HTMLElement, height);
+        }
+      });
+      const observer = rowObserver.current;
+      observer.observe(element);
+      return () => observer.unobserve(element);
+    },
+    [recordHeight]
+  );
+  useEffect(() => () => rowObserver.current?.disconnect(), []);
+
+
+  // Variable row height function
+  const getRowHeight = useCallback(
+    (index: number): number => rowHeightOf(index, notes, hasMore, measuredHeights),
+    [notes, hasMore, measuredHeights]
   );
 
   // react-window sizes the thread from the rows it has worked out and an
@@ -507,8 +644,12 @@ export function MessageList({
       // list stays at the top and asks again. The scroll offset has not moved,
       // and everything from the old first note down has moved down by the rows
       // put above it and any change in the header's height.
+      // The heights measured so far, some not rendered yet: the rows of the
+      // older page drawn at the old offset have already been measured.
       let shift = -prevHeaderHeight;
-      for (let index = 0; index <= olderAdded; index++) shift += getRowHeight(index);
+      for (let index = 0; index <= olderAdded; index++) {
+        shift += rowHeightOf(index, notes, hasMore, measuredRef.current);
+      }
       anchorRow.current = Math.min(firstVisibleRow.current + olderAdded, totalRowCount - 1);
       const element = listRef.current.element;
       element?.scrollTo({ top: element.scrollTop + shift, behavior: 'instant' });
@@ -518,7 +659,23 @@ export function MessageList({
       // Show "new message" indicator if user scrolled up
       queueMicrotask(() => setShowNewMessageIndicator(true));
     }
-  }, [listRef, notes, isAtBottom, totalRowCount, getRowHeight]);
+  }, [listRef, notes, hasMore, isAtBottom, totalRowCount, getRowHeight]);
+
+  // Once new measurements have rendered, move the scroll as they called for:
+  // to the end for a reader there, else by the change in the rows above.
+  useLayoutEffect(() => {
+    const { shift, toEnd } = pendingScroll.current;
+    pendingScroll.current = { shift: 0, toEnd: false };
+    // Before the list has its element, react-window opens it at the end itself
+    // (defaultScrollOffset)
+    const list = listRef.current;
+    if (!list?.element) return;
+    if (toEnd) {
+      list.scrollToRow({ align: 'end', index: totalRowCount - 1 });
+    } else if (shift !== 0) {
+      list.element.scrollTo({ top: list.element.scrollTop + shift, behavior: 'instant' });
+    }
+  }, [measuredHeights, listRef, totalRowCount]);
 
   // Rows keep their note across an older page, and a sent note its row once
   // the server confirms it
@@ -595,6 +752,7 @@ export function MessageList({
     onRetry,
     onRequestRemove,
     enteringKeys: entrance.keys,
+    measureRow,
   };
 
   return (
@@ -624,6 +782,11 @@ export function MessageList({
         rowHeight={getRowHeight}
         onRowsRendered={onRowsRendered}
         onResize={keepEndInView}
+        onScroll={onListScroll}
+        onWheel={onReaderInput}
+        onTouchStart={onReaderInput}
+        onPointerDown={onReaderInput}
+        onKeyDown={onReaderInput}
         defaultHeight={600}
         // Opens at the newest note: an offset past the end is clamped to it.
         // react-window sizes the thread from the rows it has measured, and

@@ -4627,8 +4627,9 @@ location: src/components/love-notes/MessageList.tsx:243
 source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-from-the-reveal-shows-with-its-question-in-plan.md`
 severity: low
 reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
-status: open
+status: done 2026-11-30
 progress: 2026-11-28 epic 9 retrospective (R7 d): no test asserts the 128px a box adds to a row (MessageList.tsx:243, :278), so a measured row height, or a change to the budget, has nothing to hold it.
+resolution: fix(notes): size each love note by its measured height. MessageList measures every note's row (a ResizeObserver on a box inside the row, keyed by the note) and uses that height, so a reply's box adds only its real height; the 128px budget now seeds only a row never drawn. tests/e2e/notes/love-notes-row-heights.spec.ts checks a reply's row against its neighbour and the composer.
 
 ### DW-573: Past questions opened from a reply's box while offline can jump to that day's row later, when the connection returns, even after the reader scrolled.
 origin: spec-deferred e8dfddf8e4db
