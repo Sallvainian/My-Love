@@ -10,7 +10,7 @@
   ],
   "ignore": [
     "src/types/database.types.ts",
-    ".claude/hooks/tea-enforce.cjs",
+    ".claude/hooks/*.cjs",
     "supabase/functions/**"
   ],
   "ignoreBinaries": [
