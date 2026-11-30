@@ -17,7 +17,7 @@ PWA for couples — a shared daily question, daily messages, mood tracking, phot
 - Fix the cause rather than the symptom, and do not expand scope past it.
 - For migrations, mass renames and restructures: propose a config-level alternative first, get approval, then execute step by step. Never delete a source file before its replacement is confirmed working.
 - When fixing CI, check every failure mode — lint, typecheck, coverage, tests — before pushing.
-- bmad-loop `run`, `resume`, `resolve`, `sweep`, `stop` and `archive` are Sallvain's. Run one only when Sallvain names it in that session, and then in a tmux window Sallvain can attach to, never detached or under `nohup`: a detached engine answers every `[y/N]` prompt with no. Otherwise prepare the branch and hand over the command as one line. Before each run or sweep, delete the local `loop/integration` branch — bmad-loop reuses an existing one as it is — and keep every `refs/loop-archive/*` ref.
+- bmad-loop `run`, `resume`, `resolve`, `sweep`, `stop` and `archive` are Sallvain's. Run one only when Sallvain names it in that session. Otherwise prepare the branch and hand over the plain command as one line, never wrapped in tmux; Sallvain attaches with `bmad-loop attach` or `bmad-loop tui`. Before each run or sweep, delete the local `loop/integration` branch — bmad-loop reuses an existing one as it is — and keep every `refs/loop-archive/*` ref.
 
 ## Where things are
 
