@@ -23,7 +23,7 @@ The couple's thread opens, scrolls and keeps its place exactly as today, while a
 ## Requirements
 
 - R1 (owner, 2026-11-30; PR #544): the thread keeps PR #544's layout on Virtuoso: the newest bubble ends 40 px above the text field on the iPhone Duo folded and unfolded, keyboard up or down; notes are 12 px apart; no note overlaps another; a reply's question box adds only its own height. Met when every test in the row-heights spec passes.
-- R2 (owner, 2026-11-30; react-virtuoso issues #1538 and #1405): loading older notes keeps the note the reader was on where it was, from the top and from a few rows below it, also on a slowed-down computer over repeated runs (#1538) and when the older notes land before the reader has scrolled (#1405). Met when those tests pass with no slip.
+- R2 (owner, 2026-11-30; react-virtuoso issues #1538 and #1405): loading older notes keeps the note the reader was on where it was, from the top and from a few rows below it, also on a slowed-down computer over repeated runs (#1538), and when the older notes land before the reader has scrolled (#1405), which first happens through story 13.4's Back. Met when those tests pass with no slip.
 - R3 (owner, 2026-11-30): a reader at the bottom of the thread stays at the bottom when a picture in a note finishes loading. Met when the newest note's bottom stays in view after the picture's height arrives.
 - R4 (owner, 2026-11-30): the message list's hand-written height and scroll code is removed, and Love Notes no longer uses react-window or react-window-infinite-loader. Met when the list keeps no height guesses, measurements or scroll offsets of its own.
 
@@ -37,7 +37,7 @@ The couple's thread opens, scrolls and keeps its place exactly as today, while a
 
 - Every behaviour PR #544's tests cover passes on Virtuoso, with every check of it kept (R1, R2).
 - A Playwright test shows the thread staying at the bottom while a note's picture loads (R3).
-- Tests built on react-virtuoso issues #1538 and #1405 pass (R2).
+- A test built on react-virtuoso issue #1538 passes, and story 13.4's test built on #1405 passes on this list (R2).
 - The message list holds no hand-written height or scroll code and does not import react-window (R4).
 
 ## Boundaries
@@ -60,7 +60,8 @@ The couple's thread opens, scrolls and keeps its place exactly as today, while a
 ## Notes
 
 - Assumption: Virtuoso keeps a reader at the end in view when the keyboard shrinks the list (owner's input); R1's keyboard-up test proves it.
-- Decision: 2026-11-30 (owner, PO pick) a #1538 or #1405 test that fails may be fixed only through Virtuoso's own settings (for example drawing no extra notes above the view, which a commenter on #1538 found kept the note in place over 20 runs); if it still fails, the build stops and asks the owner rather than adding hand-written scroll code back. Declined: allowing a small workaround of the builder's own.
+- Decision: 2026-11-30 (owner, PO pick; widened the same day to any test in story 1, owner) a test that fails may be fixed only through Virtuoso's own settings (for example drawing no extra notes above the view, which a commenter on #1538 found kept the note in place over 20 runs); if it still fails, the build stops and asks the owner rather than adding hand-written scroll code back. Declined: allowing a small workaround of the builder's own.
 - Decision: 2026-11-30 (owner, PO pick) this epic is built before story 13.4, which waits on story 14.1, so Back returning to the tapped reply is built once on Virtuoso instead of hand-written on react-window and rewritten. Declined: building it after epic 13 and keeping 13.4's tests passing.
+- Decision: 2026-11-30 (owner, PO pick) the #1405 test lives in story 13.4's requirement 3: nothing in story 1 moves the thread near the top before the reader scrolls, so a test there would fake an unreachable state; 13.4's Back is the first real path. Declined: a test-only trigger in story 1.
 - Decision: 2026-11-30 (PO) one story: the move is one change to one list and cannot be split into parts that each work on their own, and an epic as the owner asked, so story 13.4 and epic 10 can wait on it by name.
 - Code: as of 2026-11-30 both library issues are open with no fixed release; #1538's proposed fix (PR #1544) did not help its reporter, and #1405 has a maintainer's acknowledgement only. `react-window` is also used by `src/components/MoodTracker/MoodHistoryTimeline.tsx`.

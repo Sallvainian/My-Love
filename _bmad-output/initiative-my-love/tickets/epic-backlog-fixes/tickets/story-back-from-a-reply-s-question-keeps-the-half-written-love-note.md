@@ -33,6 +33,7 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
    **Given** the person has scrolled up so that an older reply's box is on screen
    **When** they tap that box, then go Back
    **Then** that reply is on screen where it was, not the newest notes
+   **And** when older notes are asked for and land right after, before the person scrolls, that reply has not moved on screen (react-virtuoso issue #1405)
 
 4. **The kept note sends as one note** (R4)
    **Given** a kept note, with or without its picture and with or without a reply bar
@@ -57,6 +58,7 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - retrospective — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md, finding R5 and action item 4 (on PR #540's branch, `chore/loop-20261128-192526-3bba`)
 - epic — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/epic-reply-in-love-notes.md, Notes (Decision 2026-11-28, Back; Decision 2026-11-28, reply bar)
 - story — _bmad-output/initiative-my-love/tickets/epic-reply-in-love-notes/tickets/story-tapping-a-reply-s-question-opens-that-day-s-reveal.md, requirement 5
+- library-bug — https://github.com/petyosi/react-virtuoso/issues/1405
 
 ## Notes
 
@@ -67,4 +69,5 @@ Tapping a reply's question box in Love Notes opens Daily or the Past questions p
 - Decision: 2026-11-28 (owner) a reload drops the kept note. Its pointer to backlog bug 2 for keeping the note across a reload no longer holds: bug 2, refined 2026-11-28, puts that out of its scope.
 - Decision: 2026-11-28 (PO) a backlog story rather than story 9.4, because epic 9 closes against its Done when, which this work is not part of.
 - Code: requirement 3 returns the thread to the tapped reply on the Virtuoso list story 14.1 builds, through Virtuoso's own saved position, never hand-written scroll code (epic 13 Notes, Decision 2026-11-30).
+- Decision: 2026-11-30 (owner) requirement 3 carries the #1405 check, older notes landing before any scroll, because this Back is the first path that reaches it (epic 14 Notes); if the check fails with Virtuoso's own settings, the build stops and asks the owner rather than adding hand-written scroll code.
 - Risk: low because a wrong build loses a half-written note, as today; no sent note or pick is lost.
