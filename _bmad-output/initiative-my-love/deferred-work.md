@@ -4948,3 +4948,19 @@ source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
 reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED.
 status: open
+
+### DW-611: Scrolling up for an older Love Notes page no longer retries failed question-box reads elsewhere in the thread.
+origin: spec-deferred 1b0fcaa9425d
+location: src/stores/slices/notesSlice.ts (fetchOlderNotes)
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-the-love-notes-thread-runs-on-virtuoso-with-no-hand-written-plan.md`
+severity: low
+reason: 14.1 removed `void resolveReplyDays(userId, requestedInSession)` from `fetchOlderNotes` (src/stores/slices/notesSlice.ts, after `saveNotesCopy`). That call re-read every note in the whole thread whose box was still unresolved, so a reply note on the newest page whose box read failed at open used to fill in when the reader scrolled up; now it stays plain until the next `fetchNotes` (or `addNote`). Restoring the call would make a retried box grow above a stopped reader right after the page lands, which is the DW-577 movement this story removes, so it was not restored. Rare: needs a failed box read at open and no reload since. A fix would retry only notes outside the page, or retry on the next full load only. No test covers either behaviour.
+status: open
+
+### DW-612: Virtuoso's skipAnimationFrameInResizeObserver makes the Love Notes thread raise many "ResizeObserver loop completed with undelivered notifications" errors.
+origin: spec-deferred 789cf17a1c9f
+location: src/components/love-notes/MessageList.tsx:422
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-the-love-notes-thread-runs-on-virtuoso-with-no-hand-written-plan.md`
+severity: low
+reason: The 61-test Playwright run of 14.1's Verification list logged 240 `[vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.` lines from the dev server. `MessageList.tsx` sets `skipAnimationFrameInResizeObserver` (needed for the picture-at-bottom test), which delivers resize callbacks synchronously, the documented cause of this browser error. No test failed and the app has no window error handler, so no user-visible effect was seen. UNVERIFIED: whether the react-window thread at b4d97d57 raised the same errors (not run on the baseline), and whether any error monitor or the Vite overlay in dev surfaces them. Settle it by running love-notes-row-heights.spec.ts on the baseline and counting the line. (declared severity: low (unverified))
+status: open

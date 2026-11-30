@@ -1,0 +1,252 @@
+/**
+ * Love Notes thread helpers for the specs that measure where notes sit.
+ *
+ * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
+ * `love-notes-row-heights.spec.ts` and `love-notes-place-keeping.spec.ts`.
+ *
+ * Measured at the iPhone Duo's two sizes with its 84pt side column on the
+ * right. The thread runs on react-virtuoso: its scroller is
+ * `[data-testid="virtuoso-scroller"]` inside the `virtualized-list` wrapper and
+ * every note's row is a `[data-item-index]` element.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Locator, Page } from '@playwright/test';
+import { expect } from '../merged-fixtures';
+import type { TypedSupabaseClient } from '../factories';
+import type { Cleanup } from '../fixtures/cleanup';
+import { resolveOwnPair } from './events';
+import { LOVE_NOTES_READ } from './reads';
+
+/** The iPhone Duo in the shell, in CSS px, with its side column. */
+export const DUO = {
+  unfolded: { width: 962, height: 677 },
+  folded: { width: 476, height: 693 },
+} as const;
+export const SIDE_COLUMN = 84;
+
+/** Last bubble to the text field, as iOS Messages leaves it. */
+export const LAST_BUBBLE_TO_FIELD = 40;
+/** A note's bottom margin, `mb-3` in LoveNoteMessage: the whole gap between two notes. */
+export const NOTE_MARGIN = 12;
+/** Sub-pixel row positions and rounding. */
+export const TOLERANCE = 2;
+
+/** A note to seed; `dayId` makes it a reply to that day's question, `imagePath` gives it a picture. */
+export type Seed = { content: string; mine: boolean; dayId?: string; imagePath?: string };
+
+/**
+ * Put `seeds` in this worker's pair's thread, oldest first and newer than
+ * anything else there, and delete them at teardown.
+ */
+export async function seedThread(
+  supabaseAdmin: TypedSupabaseClient,
+  cleanup: Cleanup,
+  seeds: Seed[]
+) {
+  const { userId, partnerId } = await resolveOwnPair(supabaseAdmin);
+  const start = Date.now() - seeds.length * 1000;
+  const rows = seeds.map((seed, index) => ({
+    from_user_id: seed.mine ? userId : partnerId,
+    to_user_id: seed.mine ? partnerId : userId,
+    content: seed.content,
+    couple_day_id: seed.dayId ?? null,
+    image_url: seed.imagePath ?? null,
+    idempotency_key: randomUUID(),
+    created_at: new Date(start + index * 1000).toISOString(),
+  }));
+  const { data, error } = await supabaseAdmin.from('love_notes').insert(rows).select('id');
+  expect(error).toBeNull();
+  const ids = (data ?? []).map((row) => row.id);
+  expect(ids, 'premise: every note is seeded').toHaveLength(seeds.length);
+  cleanup.defer('delete the seeded notes', async () => {
+    const { error: deleteError } = await supabaseAdmin.from('love_notes').delete().in('id', ids);
+    if (deleteError) throw deleteError;
+  });
+}
+
+/** Open Love Notes at a Duo size with the side column, and wait for the newest note. */
+export async function openAt(page: Page, size: { width: number; height: number }, newest: string) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { left: 0, right: SIDE_COLUMN, top: 0, bottom: 0 },
+  });
+  await page.setViewportSize(size);
+  await page.goto('/notes');
+  await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+  await expect(page.getByTestId('love-note-text').filter({ hasText: newest })).toBeVisible();
+}
+
+/** The boxes of the notes carrying `contents`, in that order, and the text field's top. */
+export async function layout(page: Page, contents: string[]) {
+  return page.evaluate((wanted) => {
+    const messages = [
+      ...document.querySelectorAll<HTMLElement>('[data-testid="love-note-message"]'),
+    ];
+    const notes = wanted.map((content) => {
+      const message = messages.find(
+        (el) => el.querySelector('[data-testid="love-note-text"]')?.textContent === content
+      );
+      if (!message) throw new Error(`no note reads "${content}"`);
+      const bubble = message.querySelector('[data-testid="love-note-bubble"]')!;
+      return {
+        top: message.getBoundingClientRect().top,
+        bottom: message.getBoundingClientRect().bottom,
+        bubbleBottom: bubble.getBoundingClientRect().bottom,
+      };
+    });
+    const field = document
+      .querySelector('[aria-label="Love note message input"]')!
+      .getBoundingClientRect();
+    return { notes, fieldTop: field.top, fieldBottom: field.bottom };
+  }, contents);
+}
+
+/** `actual` is `target`, give or take TOLERANCE. */
+export function expectNear(actual: number, target: number) {
+  expect(actual).toBeGreaterThanOrEqual(target - TOLERANCE);
+  expect(actual).toBeLessThanOrEqual(target + TOLERANCE);
+}
+
+/** Every gap between consecutive notes in `notes`. */
+export function gapsBetween(notes: { top: number; bottom: number }[]): number[] {
+  return notes.slice(1).map((note, index) => note.top - notes[index].bottom);
+}
+
+/** Two animation frames: a wheel's scroll and the rows it brings have rendered. */
+export const frames = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  );
+
+/** The thread's scroller, which the reader's wheel scrolls. */
+export const threadScroller = (page: Page): Locator =>
+  page.getByTestId('virtualized-list').getByTestId('virtuoso-scroller');
+
+/**
+ * The text of the first note wholly in view in the thread, and that note's
+ * row: the box Virtuoso places, since the bubble inside it rises into place as
+ * it first mounts.
+ */
+export async function firstNoteInView(page: Page, stamp: string) {
+  const text = await threadScroller(page).evaluate((scroller) => {
+    const top = scroller.getBoundingClientRect().top;
+    const row = [...scroller.querySelectorAll<HTMLElement>('[data-item-index]')]
+      .filter((r) => r.querySelector('[data-testid="love-note-text"]'))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .find((r) => r.getBoundingClientRect().top >= top);
+    return row?.querySelector('[data-testid="love-note-text"]')?.textContent ?? '';
+  });
+  expect(text, 'premise: a note is in view').toContain(stamp);
+  return { text, row: page.locator('[data-item-index]').filter({ hasText: text }) };
+}
+
+/**
+ * Forget the saved copy of the thread (`local-copies`, kind `love-notes`), so a
+ * reload opens on the newest page the server gives rather than the older pages
+ * a previous run scrolled back through and the copy kept.
+ */
+export async function forgetSavedThread(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const userId = window.__APP_STORE__?.getState().userId;
+        const open = indexedDB.open('my-love-db');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!userId || !db.objectStoreNames.contains('local-copies')) {
+            db.close();
+            resolve();
+            return;
+          }
+          const tx = db.transaction('local-copies', 'readwrite');
+          tx.objectStore('local-copies').delete([userId, 'love-notes']);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      })
+  );
+}
+
+/** Where the reader is when the older page is asked for. */
+export type ReaderAt = 'at the top' | 'a few rows below the top';
+
+/**
+ * One run of the older page scenario: open the thread, scroll the reader up
+ * until it asks for the older page (all the way to the top, or only as far as
+ * it takes, which leaves them a few rows below the top: the list asks within 10
+ * rows of it), hold that page, then release it and let the rows settle.
+ * Returns the top of the reader's note (the first note wholly in view) before
+ * the page and after it landed.
+ *
+ * `open` opens a thread of `total` notes whose first page ends at the note
+ * `newest` reads.
+ */
+export async function olderPageShift(
+  page: Page,
+  options: { where: ReaderAt; stamp: string; total: number; open: () => Promise<void> }
+): Promise<{ before: number; after: number }> {
+  const { where, stamp, total, open } = options;
+  // Hold the older page until the reader's place is recorded
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let asked = false;
+  // playwright-utils deviation: interceptNetworkCall cannot hold a request until the test
+  // releases it.
+  await page.route(LOVE_NOTES_READ, async (route) => {
+    if (!route.request().url().includes('created_at=lt.')) return route.continue();
+    asked = true;
+    await released;
+    return route.continue();
+  });
+  try {
+    await open();
+    const list = threadScroller(page);
+    await list.hover();
+
+    // WHEN: the reader scrolls up until the list asks for the older page
+    if (where === 'at the top') {
+      await page.mouse.wheel(0, -100_000);
+      await expect.poll(() => asked).toBe(true);
+    } else {
+      for (let step = 0; step < 100 && !asked; step++) {
+        await page.mouse.wheel(0, -120);
+        await frames(page);
+      }
+      expect(asked, 'premise: the older page is asked for').toBe(true);
+    }
+    await frames(page);
+    const scrollTop = await list.evaluate((el) => el.scrollTop);
+    if (where === 'at the top') expect(scrollTop).toBe(0);
+    else expect(scrollTop, 'premise: rows are above the view').toBeGreaterThan(200);
+
+    const { row: anchor } = await firstNoteInView(page, stamp);
+    const before = (await anchor.boundingBox())!.y;
+    const scrollHeight = () => list.evaluate((el) => el.scrollHeight);
+    const heightBefore = await scrollHeight();
+
+    // AND: the older page lands
+    const olderPage = page.waitForResponse(
+      (response) =>
+        response.url().includes('love_notes_visible') && response.url().includes('created_at=lt.')
+    );
+    release();
+    expect((await olderPage).status()).toBe(200);
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notes.length))
+      .toBeGreaterThanOrEqual(total);
+    // The thread has rendered the older notes above the reader
+    await expect.poll(scrollHeight).toBeGreaterThan(heightBefore);
+    // Let every row the page brought settle: a late shift is a shift
+    for (let frame = 0; frame < 6; frame++) await frames(page);
+
+    return { before, after: (await anchor.boundingBox())!.y };
+  } finally {
+    release();
+    await page.unroute(LOVE_NOTES_READ);
+  }
+}

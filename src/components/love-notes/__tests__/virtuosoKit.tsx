@@ -1,0 +1,158 @@
+/**
+ * Shared react-virtuoso helpers for the Love Notes thread tests.
+ *
+ * Two ways to run `MessageList` without a browser:
+ *
+ * - The stand-in: `vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock)`.
+ *   It renders the rows through `itemContent` / `computeItemKey` and
+ *   `components` (Header, Footer, List, Item), records the props the list was
+ *   last given (`virtuoso.props`) and hands out the handle methods as `vi.fn`.
+ *   A scroll is a call to `reportRange`, and the list reaching or leaving the
+ *   bottom a call to `reportAtBottom`, as Virtuoso's `rangeChanged` and
+ *   `atBottomStateChange` would make it.
+ * - The real list in jsdom, which measures nothing: wrap it in
+ *   `<ThreadViewport>` (react-virtuoso's own `VirtuosoMockContext`) so rows render.
+ */
+/* eslint-disable react-refresh/only-export-components -- a test kit exports its stand-in beside its helpers; nothing hot-reloads it */
+import { act } from '@testing-library/react';
+import {
+  forwardRef,
+  useImperativeHandle,
+  useLayoutEffect,
+  type ComponentType,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import type { VirtuosoHandle } from 'react-virtuoso';
+import { vi } from 'vitest';
+
+// The real package, never the stand-in a spec mocks it with: this file is what
+// that mock is made from.
+const { VirtuosoMockContext } =
+  await vi.importActual<typeof import('react-virtuoso')>('react-virtuoso');
+
+/** The props of `Virtuoso` the stand-in reads and the tests call. */
+interface StandInProps {
+  data: unknown[];
+  context?: unknown;
+  firstItemIndex?: number;
+  initialTopMostItemIndex?: unknown;
+  computeItemKey: (index: number, item: unknown, context: unknown) => string | number;
+  itemContent: (index: number, item: unknown, context: unknown) => ReactNode;
+  components?: {
+    Header?: ComponentType<{ context: unknown }>;
+    Footer?: ComponentType<{ context: unknown }>;
+    List?: ComponentType<Record<string, unknown>>;
+    Item?: ComponentType<Record<string, unknown>>;
+  };
+  followOutput?: (atBottom: boolean) => 'auto' | 'smooth' | false;
+  totalListHeightChanged?: (height: number) => void;
+  atBottomStateChange?: (atBottom: boolean) => void;
+  rangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
+}
+
+/** What the stand-in recorded, shared with the test through `vi.hoisted`-free module state. */
+export const virtuoso = {
+  /** The props the list was last rendered with */
+  props: undefined as StandInProps | undefined,
+  /**
+   * The data indexes to render, from the data the list has; every row when
+   * unset. Rows outside it unmount, as Virtuoso's do once scrolled out of range.
+   */
+  visibleItems: null as ((data: unknown[]) => number[]) | null,
+  scrollToIndex: vi.fn(),
+  autoscrollToBottom: vi.fn(),
+};
+
+/** Forget what the last test did. Call from `beforeEach`. */
+export function resetVirtuoso() {
+  virtuoso.props = undefined;
+  virtuoso.visibleItems = null;
+  virtuoso.scrollToIndex.mockReset();
+  virtuoso.autoscrollToBottom.mockReset();
+}
+
+const StandIn = forwardRef(function StandIn(props: StandInProps, ref: Ref<VirtuosoHandle>) {
+  // Recorded after each render, which is when a test reads it
+  useLayoutEffect(() => {
+    virtuoso.props = props;
+  });
+  useImperativeHandle(ref, () => ({
+    scrollToIndex: virtuoso.scrollToIndex,
+    autoscrollToBottom: virtuoso.autoscrollToBottom,
+  }) as unknown as VirtuosoHandle);
+
+  const { data, context, firstItemIndex = 0, computeItemKey, itemContent, components = {} } = props;
+  const { Header, Footer } = components;
+  const List = components.List ?? 'div';
+  const Item = components.Item ?? 'div';
+  const shown = virtuoso.visibleItems?.(data) ?? data.map((_, index) => index);
+
+  return (
+    <div data-testid="virtuoso-stand-in">
+      {Header && <Header context={context} />}
+      <List>
+        {shown.map((dataIndex) => {
+          const index = firstItemIndex + dataIndex;
+          const item = data[dataIndex];
+          return (
+            <Item
+              key={computeItemKey(index, item, context)}
+              data-index={index}
+              data-item-index={index}
+              item={item}
+              context={context}
+            >
+              {itemContent(index, item, context)}
+            </Item>
+          );
+        })}
+      </List>
+      {Footer && <Footer context={context} />}
+    </div>
+  );
+});
+
+/** The module `vi.mock('react-virtuoso', ...)` returns. */
+export const virtuosoMock = { Virtuoso: StandIn };
+
+/**
+ * The reader's view now starts `row` rows below the oldest note (0 is the top),
+ * as Virtuoso reports a scroll with `rangeChanged`: indexes are absolute, so
+ * the first note's `firstItemIndex` is subtracted back out by the list.
+ */
+export function reportRange(row: number, rowsShown = 6) {
+  const { props } = virtuoso;
+  if (!props) throw new Error('the list has not rendered');
+  const startIndex = (props.firstItemIndex ?? 0) + row;
+  act(() => props.rangeChanged?.({ startIndex, endIndex: startIndex + rowsShown - 1 }));
+}
+
+/** The list reaches the bottom (true) or the reader leaves it (false). */
+export function reportAtBottom(atBottom: boolean) {
+  const { props } = virtuoso;
+  if (!props) throw new Error('the list has not rendered');
+  act(() => props.atBottomStateChange?.(atBottom));
+}
+
+/** What `followOutput` answers for a thread that is, or is not, at the bottom. */
+export function followOutputAt(atBottom: boolean) {
+  return virtuoso.props?.followOutput?.(atBottom);
+}
+
+/** `firstItemIndex` as the list last gave it to Virtuoso. */
+export function firstItemIndex(): number {
+  return virtuoso.props?.firstItemIndex ?? 0;
+}
+
+/**
+ * Gives the real `Virtuoso` a size in jsdom, which measures nothing: without it
+ * the list renders no rows.
+ */
+export function ThreadViewport({ children }: { children: ReactNode }) {
+  return (
+    <VirtuosoMockContext.Provider value={{ viewportHeight: 600, itemHeight: 100 }}>
+      {children}
+    </VirtuosoMockContext.Provider>
+  );
+}

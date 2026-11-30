@@ -1,21 +1,30 @@
 /**
  * MessageList — older pages load at the top, not the bottom (DW-221).
  *
- * Notes run oldest first, so an older page belongs above row 0. The list used
- * to put its only unloaded row past the newest note: the older page was asked
- * for at the bottom (on open, too), each page that arrived counted as a new
- * message and scrolled back down, and the loader asked again — paging through
- * the whole history.
+ * Notes run oldest first, so an older page belongs above the first note. The
+ * list used to ask for it at the bottom (on open, too), count each page that
+ * arrived as a new message and scroll back down, and ask again — paging
+ * through the whole history.
  *
- * The real loader runs here. react-window's List is stood in for by one that
- * renders every row and reports the visible range the test sets, when that
- * range or its callback changes, as the real List does.
+ * The real component runs against the kit's stand-in for Virtuoso: a scroll is
+ * a `rangeChanged` report, reaching the bottom an `atBottomStateChange` one.
+ * Keeping the reader's note where it was through an older page is Virtuoso's
+ * job given `firstItemIndex`, so these tests check the index drops by exactly
+ * the notes the page put above; a browser checks the note does not move
+ * (`tests/e2e/notes/love-notes-place-keeping.spec.ts`).
  */
 import { act, render, screen } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
-import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
+import {
+  firstItemIndex,
+  followOutputAt,
+  reportAtBottom,
+  reportRange,
+  resetVirtuoso,
+  virtuoso,
+} from './virtuosoKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -47,60 +56,7 @@ vi.mock('../LoveNoteMessage', () => ({
   ),
 }));
 
-const view = vi.hoisted(() => ({
-  visible: { startIndex: 0, stopIndex: 5 },
-  rowCount: 0,
-  defaultScrollOffset: undefined as number | undefined,
-  listRef: {
-    current: {
-      scrollToRow: vi.fn(),
-      // The scroll element: where the reader is, and the keep-place scroll
-      element: { scrollTop: 0, scrollTo: vi.fn() },
-    },
-  },
-}));
-
-vi.mock('react-window', () => ({
-  useListRef: () => view.listRef,
-  List: ({
-    rowCount,
-    onRowsRendered,
-    rowComponent: Row,
-    rowProps,
-    defaultScrollOffset,
-  }: {
-    rowCount: number;
-    onRowsRendered: (rows: { startIndex: number; stopIndex: number }) => void;
-    rowComponent: (props: Record<string, unknown>) => ReactNode;
-    rowProps: Record<string, unknown>;
-    defaultScrollOffset?: number;
-  }) => {
-    view.rowCount = rowCount;
-    view.defaultScrollOffset = defaultScrollOffset;
-    const startIndex = view.visible.startIndex;
-    const stopIndex = Math.min(view.visible.stopIndex, rowCount - 1);
-    useEffect(() => {
-      onRowsRendered({ startIndex, stopIndex });
-    }, [onRowsRendered, startIndex, stopIndex]);
-    return (
-      <>
-        {Array.from({ length: rowCount }, (_, index) => (
-          <Row
-            key={index}
-            index={index}
-            style={{}}
-            ariaAttributes={{
-              'aria-posinset': index + 1,
-              'aria-setsize': rowCount,
-              role: 'listitem',
-            }}
-            {...rowProps}
-          />
-        ))}
-      </>
-    );
-  },
-}));
+vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
 
 import { MessageList } from '../MessageList';
 
@@ -155,162 +111,174 @@ async function settle() {
 
 /** Opens 50 notes with more to load, scrolled to the newest note. */
 async function openAtNewest(onLoadMore: () => void) {
-  view.visible = { startIndex: 45, stopIndex: 50 };
   const rendered = render(list(notesBetween(51, 100), onLoadMore));
   await settle();
+  reportRange(44);
+  reportAtBottom(true);
   return rendered;
 }
 
-/** The reader scrolls so that rows `startIndex`..`stopIndex` are on screen. */
-async function showRows(
-  rerender: (ui: ReactNode) => void,
-  onLoadMore: () => void,
-  startIndex: number,
-  stopIndex: number
-) {
-  view.visible = { startIndex, stopIndex };
-  rerender(list(notesBetween(51, 100), onLoadMore));
-  await settle();
+/** The reader scrolls so that the view starts `row` rows below the oldest note. */
+function scrollTo(row: number) {
+  reportRange(row);
 }
 
 beforeEach(() => {
-  view.visible = { startIndex: 0, stopIndex: 5 };
-  view.rowCount = 0;
-  view.defaultScrollOffset = undefined;
-  view.listRef.current.scrollToRow.mockReset();
-  view.listRef.current.element.scrollTop = 0;
-  view.listRef.current.element.scrollTo.mockReset();
+  resetVirtuoso();
 });
-
-/** Every test note's row: "note n" is short text, so 76 + 48 */
-const NOTE_ROW = 124;
-/** The header row above the oldest note, while older pages remain */
-const OLDER_PAGE_ROW = 80;
 
 describe('MessageList older pages', () => {
   it('asks for nothing while the newest notes are on screen', async () => {
-    view.visible = { startIndex: 45, stopIndex: 50 };
     const onLoadMore = vi.fn();
     render(list(notesBetween(51, 100), onLoadMore));
     await settle();
+    reportRange(44);
+    reportAtBottom(true);
 
     expect(onLoadMore).not.toHaveBeenCalled();
   });
 
   it('asks for the older page once the top of the thread is on screen', async () => {
     const onLoadMore = vi.fn();
-    const { rerender } = await openAtNewest(onLoadMore);
+    await openAtNewest(onLoadMore);
 
-    await showRows(rerender, onLoadMore, 0, 5);
+    scrollTo(0);
 
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the older page from within 10 rows of the top, not from 11', async () => {
+    const onLoadMore = vi.fn();
+    await openAtNewest(onLoadMore);
+
+    scrollTo(11);
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    scrollTo(10);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
   it('asks for nothing until the thread has opened at the newest note', async () => {
-    // A report of the top before the list has reached its end.
-    view.visible = { startIndex: 0, stopIndex: 6 };
     const onLoadMore = vi.fn();
-    const { rerender } = render(list(notesBetween(51, 100), onLoadMore));
+    render(list(notesBetween(51, 100), onLoadMore));
     await settle();
+
+    // A report of the top before the list has reached its end.
+    reportRange(0);
     expect(onLoadMore).not.toHaveBeenCalled();
 
-    // The list opens at an offset past the end, which react-window clamps to
-    // the newest note, and that lands.
-    expect(view.defaultScrollOffset).toBe(Number.MAX_SAFE_INTEGER);
-    await showRows(rerender, onLoadMore, 45, 50);
+    // The list opens at the newest note, and that lands.
+    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 'LAST', align: 'end' });
+    scrollTo(44);
+    reportAtBottom(true);
     expect(onLoadMore).not.toHaveBeenCalled();
 
     // Scrolled back up to the top.
-    await showRows(rerender, onLoadMore, 0, 6);
+    scrollTo(0);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps what the reader sees to the pixel when the older page arrives', async () => {
+  it('asks at once when a thread shorter than the screen is at its end and its top', async () => {
+    const onLoadMore = vi.fn();
+    render(list(notesBetween(51, 53), onLoadMore));
+    await settle();
+
+    // The range is reported before the end is, as Virtuoso may
+    reportRange(0, 3);
+    expect(onLoadMore).not.toHaveBeenCalled();
+    reportAtBottom(true);
+
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the first note index so the reader keeps their place when the older page arrives', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    // The reader is 50px into row 3 (note 53): the top of it is cut off.
-    const readerAt = OLDER_PAGE_ROW + 2 * NOTE_ROW + 50;
-    view.listRef.current.element.scrollTop = readerAt;
-    await showRows(rerender, onLoadMore, 3, 8);
+    const before = firstItemIndex();
+    scrollTo(3);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
     rerender(list(notesBetween(51, 100), onLoadMore, { isLoading: true }));
     await settle();
+    expect(firstItemIndex()).toBe(before);
     rerender(list(notesBetween(1, 100), onLoadMore));
     await settle();
 
-    // 50 older notes now sit above note 51; the offset moves down by exactly
-    // their height, so note 53 is still cut off by the same 50px. Scrolling
-    // its row to the top instead dropped those 50px.
-    expect(view.listRef.current.element.scrollTo).toHaveBeenCalledTimes(1);
-    expect(view.listRef.current.element.scrollTo).toHaveBeenCalledWith({
-      top: readerAt + 50 * NOTE_ROW,
-      behavior: 'instant',
-    });
-    expect(view.listRef.current.scrollToRow).not.toHaveBeenCalled();
+    // 50 older notes now sit above note 51: every note keeps its index, which
+    // is what makes Virtuoso leave the reader's note where it was
+    expect(firstItemIndex()).toBe(before - 50);
+    expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
-    // The scroll lands there: still no further page.
-    view.visible = { startIndex: 53, stopIndex: 58 };
-    rerender(list(notesBetween(1, 100), onLoadMore));
-    await settle();
+    // The view still shows the same notes, so a report of them asks for nothing
+    // more: they are 53 rows from the top of the thread now
+    reportRange(53);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('counts the taller beginning of the conversation when the last page arrives', async () => {
+  it('keeps every note on the row it had when an older page lands', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    // The reader is 30px down the older-page row, above every note.
-    view.listRef.current.element.scrollTop = 30;
-    await showRows(rerender, onLoadMore, 0, 5);
-    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    const rowOf = (text: string) =>
+      screen.getByText(text).closest<HTMLElement>('[data-index]')?.dataset.index;
+    const index = rowOf('note 53');
 
-    // The last page: the header becomes the beginning of the conversation,
-    // 40px taller than the older-page row it replaces.
+    rerender(list(notesBetween(1, 100), onLoadMore));
+    await settle();
+
+    expect(rowOf('note 53')).toBe(index);
+    expect(rowOf('note 1')).toBe(String(firstItemIndex()));
+  });
+
+  it('lowers the first note index by the notes of the last page too, and shows the beginning', async () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = await openAtNewest(onLoadMore);
+    const before = firstItemIndex();
+    scrollTo(0);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('beginning-of-conversation')).toBeNull();
+
+    // The last page: the header becomes the beginning of the conversation
     rerender(list(notesBetween(1, 100), onLoadMore, { hasMore: false }));
     await settle();
 
-    expect(view.listRef.current.element.scrollTo).toHaveBeenCalledWith({
-      top: 30 + 50 * NOTE_ROW + (120 - OLDER_PAGE_ROW),
-      behavior: 'instant',
-    });
+    expect(firstItemIndex()).toBe(before - 50);
+    expect(screen.getByTestId('beginning-of-conversation')).toHaveTextContent(
+      'This is the beginning of your love story'
+    );
   });
 
-  it('asks for nothing more before the scroll back to the reader has landed', async () => {
+  it('shows the beginning of the conversation only once every note is loaded', async () => {
+    render(list(notesBetween(51, 100), vi.fn()));
+    await settle();
+
+    expect(screen.getAllByTestId('note')).toHaveLength(50);
+    expect(screen.queryByTestId('beginning-of-conversation')).toBeNull();
+  });
+
+  it('asks for nothing more once the older page has landed, until the reader is at the top again', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    await showRows(rerender, onLoadMore, 0, 5);
+    scrollTo(0);
     rerender(list(notesBetween(51, 100), onLoadMore, { isLoading: true }));
     await settle();
     rerender(list(notesBetween(1, 100), onLoadMore));
     await settle();
-    expect(view.listRef.current.element.scrollTo).toHaveBeenCalledWith({
-      top: 50 * NOTE_ROW,
-      behavior: 'instant',
-    });
 
-    // The real List renders again from the old scroll offset before the scroll
-    // event lands, and reports a slightly different range at the top.
-    view.visible = { startIndex: 0, stopIndex: 6 };
-    rerender(list(notesBetween(1, 100), onLoadMore));
-    await settle();
+    // The reader's notes are 50 rows from the top now: a report of them asks nothing
+    scrollTo(50);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
-    // The scroll lands; back at the top later, the next page is asked for.
-    view.visible = { startIndex: 51, stopIndex: 56 };
-    rerender(list(notesBetween(1, 100), onLoadMore));
-    await settle();
-    view.visible = { startIndex: 0, stopIndex: 5 };
-    rerender(list(notesBetween(1, 100), onLoadMore));
-    await settle();
+    // Scrolled up to the new top: the next page is asked for
+    scrollTo(0);
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
 
   it('asks once for a page that fails, and again after scrolling away and back', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    await showRows(rerender, onLoadMore, 0, 5);
+    scrollTo(0);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
     // The request runs and fails: no page, older pages still to come, and the
@@ -319,40 +287,78 @@ describe('MessageList older pages', () => {
     await settle();
     rerender(list(notesBetween(51, 100), onLoadMore));
     await settle();
-    await showRows(rerender, onLoadMore, 0, 5);
+    scrollTo(1);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
     // Away from the top, then back: one retry.
-    await showRows(rerender, onLoadMore, 20, 25);
+    scrollTo(20);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
-    await showRows(rerender, onLoadMore, 0, 5);
+    scrollTo(0);
     expect(onLoadMore).toHaveBeenCalledTimes(2);
   });
 
-  it('still scrolls to a new note arriving at the bottom', async () => {
-    view.visible = { startIndex: 45, stopIndex: 50 };
+  it('follows a new note arriving at the bottom, with no New message button', async () => {
     const onLoadMore = vi.fn();
-    const { rerender } = render(list(notesBetween(51, 100), onLoadMore));
-    await settle();
-    view.listRef.current.scrollToRow.mockClear();
+    const { rerender } = await openAtNewest(onLoadMore);
+    const before = firstItemIndex();
 
     rerender(list(notesBetween(51, 101), onLoadMore));
     await settle();
 
-    expect(view.listRef.current.scrollToRow).toHaveBeenCalledWith({
-      align: 'end',
-      index: view.rowCount - 1,
-    });
+    // Virtuoso follows a thread at the bottom when asked; the first note keeps its index
+    expect(followOutputAt(true)).toBe('auto');
+    expect(firstItemIndex()).toBe(before);
+    expect(screen.queryByTestId('new-message-indicator')).toBeNull();
+  });
+
+  it('does not follow a reader who has scrolled up, and shows the New message button instead', async () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = await openAtNewest(onLoadMore);
+    reportAtBottom(false);
+    scrollTo(20);
+
+    rerender(list(notesBetween(51, 101), onLoadMore));
+    await settle();
+
+    expect(followOutputAt(false)).toBe(false);
+    expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
+  });
+
+  it('takes the reader to the newest note, and hides the button, when it is tapped', async () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = await openAtNewest(onLoadMore);
+    reportAtBottom(false);
+    scrollTo(20);
+    rerender(list(notesBetween(51, 101), onLoadMore));
+    await settle();
+
+    act(() => screen.getByTestId('new-message-indicator').click());
+
+    expect(virtuoso.scrollToIndex).toHaveBeenCalledWith({ index: 'LAST', align: 'end' });
+    expect(screen.queryByTestId('new-message-indicator')).toBeNull();
+  });
+
+  it('hides the New message button once the reader scrolls to the bottom', async () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = await openAtNewest(onLoadMore);
+    reportAtBottom(false);
+    rerender(list(notesBetween(51, 101), onLoadMore));
+    await settle();
+    expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
+
+    reportAtBottom(true);
+
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
 
   it('counts a partner note arriving before an unsent note of mine as new', async () => {
-    view.visible = { startIndex: 20, stopIndex: 25 };
     const onLoadMore = vi.fn();
     const { rerender } = render(
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
+    reportAtBottom(true);
+    reportAtBottom(false);
 
     // A refresh puts the server's page first and the unconfirmed note last.
     rerender(list([...notesBetween(51, 101), unsent], onLoadMore, { hasMore: false }));
@@ -361,31 +367,32 @@ describe('MessageList older pages', () => {
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
   });
 
-  it('scrolls to a partner note arriving before an unsent note while at the bottom', async () => {
-    view.visible = { startIndex: 46, stopIndex: 51 };
+  it('shows no button for a partner note arriving before an unsent note while at the bottom', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = render(
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
-    view.listRef.current.scrollToRow.mockClear();
+    reportAtBottom(true);
+    const before = firstItemIndex();
 
     rerender(list([...notesBetween(51, 101), unsent], onLoadMore, { hasMore: false }));
     await settle();
 
-    expect(view.listRef.current.scrollToRow).toHaveBeenCalledWith({
-      align: 'end',
-      index: view.rowCount - 1,
-    });
+    expect(followOutputAt(true)).toBe('auto');
+    expect(firstItemIndex()).toBe(before);
+    expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
 
   it('does not count my note being confirmed by the server as new', async () => {
-    view.visible = { startIndex: 20, stopIndex: 25 };
     const onLoadMore = vi.fn();
     const { rerender } = render(
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
+    reportAtBottom(true);
+    reportAtBottom(false);
+    const before = firstItemIndex();
 
     const confirmed = {
       ...unsent,
@@ -398,6 +405,8 @@ describe('MessageList older pages', () => {
     await settle();
 
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
+    // Not an older page either: the first note keeps its index
+    expect(firstItemIndex()).toBe(before);
   });
 
   it('shows the loading spinner above every note while the older page loads', async () => {
@@ -410,5 +419,19 @@ describe('MessageList older pages', () => {
     expect(shown).toHaveLength(50);
     expect(shown[0]).toBe('note 51');
     expect(shown[49]).toBe('note 100');
+  });
+
+  it('shows the empty screen for a thread with no notes, and the spinner while the first load runs', async () => {
+    const { container, rerender } = render(list([], vi.fn()));
+    await settle();
+    expect(screen.getByText('No messages to show')).toBeInTheDocument();
+    expect(container.querySelector('.animate-spin')).toBeNull();
+    expect(virtuoso.props).toBeUndefined();
+
+    rerender(list([], vi.fn(), { isLoading: true }));
+    await settle();
+    expect(screen.queryByText('No messages to show')).toBeNull();
+    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(virtuoso.props).toBeUndefined();
   });
 });

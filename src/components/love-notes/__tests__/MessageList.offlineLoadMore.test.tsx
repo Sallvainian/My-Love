@@ -1,20 +1,18 @@
 /**
  * MessageList — older notes after an offline scroll (ticket 11).
  *
- * `react-window-infinite-loader` 2.0.1 remembers every row it has asked for in
- * a Set it rebuilds only when `isRowLoaded` or `loadMoreRows` changes
- * identity. Offline, the store answers a load-more with no change at all, so
- * without a new identity on reconnect the row stayed "asked for" and the next
- * scroll up never loaded the older page.
+ * Offline the store answers a load-more with no change at all, so a request
+ * made offline must not count as asked: back online, the next scroll up
+ * has to load the older page.
  *
- * The real loader runs here; only react-window's List is stood in for, by one
- * that reports the rendered range on every render, as a scroll would.
+ * The real component runs; Virtuoso is stood in for by the kit's, and a scroll
+ * is a `rangeChanged` report.
  */
 import { act, render } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
-import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
+import { reportAtBottom, reportRange, resetVirtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -25,25 +23,7 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
-const renderedRanges = vi.hoisted(() => [] as Array<{ startIndex: number; stopIndex: number }>);
-
-vi.mock('react-window', () => ({
-  useListRef: () => ({ current: null }),
-  List: ({
-    rowCount,
-    onRowsRendered,
-  }: {
-    rowCount: number;
-    onRowsRendered: (rows: { startIndex: number; stopIndex: number }) => void;
-  }) => {
-    useEffect(() => {
-      const rows = { startIndex: 0, stopIndex: rowCount - 1 };
-      renderedRanges.push(rows);
-      onRowsRendered(rows);
-    });
-    return null;
-  },
-}));
+vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
 
 import { MessageList } from '../MessageList';
 
@@ -73,7 +53,7 @@ let online = true;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  renderedRanges.length = 0;
+  resetVirtuoso();
   online = true;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
 });
@@ -87,11 +67,13 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     const { rerender } = render(list(onLoadMore));
+    reportAtBottom(true);
 
-    // The loader reached the unloaded row offline: no load, and a further
-    // scroll offline asks for nothing either.
-    expect(renderedRanges.length).toBeGreaterThan(0);
+    // The reader reached the top offline: no load, and a further scroll
+    // offline asks for nothing either.
+    reportRange(0);
     rerender(list(onLoadMore));
+    reportRange(1);
     expect(onLoadMore).not.toHaveBeenCalled();
 
     // Back online: the network status settles after its debounce.
@@ -101,14 +83,16 @@ describe('MessageList load-more across a reconnect', () => {
       await vi.runAllTimersAsync();
     });
     // The next scroll up.
-    rerender(list(onLoadMore));
+    reportRange(0);
 
-    expect(onLoadMore).toHaveBeenCalled();
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
   it('online, loads the older page as before', () => {
     const onLoadMore = vi.fn();
     render(list(onLoadMore));
+    reportAtBottom(true);
+    reportRange(0);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 });

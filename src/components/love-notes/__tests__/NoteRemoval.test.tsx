@@ -20,6 +20,7 @@ import type { LoveNote } from '../../../types/models';
 import { LoveNoteMessage } from '../LoveNoteMessage';
 import { MessageList } from '../MessageList';
 import { NoteRemoveConfirmation } from '../NoteRemoveConfirmation';
+import { ThreadViewport } from './virtuosoKit';
 
 // Most of these cases never exercise the fallback; they only need the prop to
 // satisfy the contract. The two that do exercise it pass a real ref.
@@ -523,7 +524,7 @@ describe('the wiring from list to dialog', () => {
   beforeEach(() => vi.clearAllMocks());
 
   // onRequestRemove is optional at every hop — MessageListProps, the MessageList
-  // destructure, the rowProps object, MessageRow, and LoveNoteMessage — so
+  // destructure, the context object, the row renderer, and LoveNoteMessage — so
   // dropping it anywhere typechecks, leaves both other suites green, and removes
   // the feature. This is the only test that notices.
   it('carries the request from a rendered row out to the caller', async () => {
@@ -531,17 +532,20 @@ describe('the wiring from list to dialog', () => {
     const onRequestRemove = vi.fn();
 
     render(
-      <MessageList
-        notes={[committed]}
-        currentUserId="user-a"
-        partnerName="Partner"
-        userName="You"
-        isLoading={false}
-        onRequestRemove={onRequestRemove}
-      />
+      <ThreadViewport>
+        <MessageList
+          notes={[committed]}
+          currentUserId="user-a"
+          partnerName="Partner"
+          userName="You"
+          isLoading={false}
+          onRequestRemove={onRequestRemove}
+        />
+      </ThreadViewport>
     );
 
-    await user.click(screen.getByTestId('note-remove-button'));
+    // Virtuoso draws its rows a tick after it mounts, once it has opened at the newest note
+    await user.click(await screen.findByTestId('note-remove-button'));
 
     expect(onRequestRemove).toHaveBeenCalledWith(committed);
   });

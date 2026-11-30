@@ -3,19 +3,20 @@
  * row mounts.
  *
  * The bubble's entrance (opacity 0, 10px low) plays when LoveNoteMessage
- * mounts. react-window mounts rows for other reasons: when an older page
- * lands it first renders the rows at the old scroll offset, which drops the
- * rows on screen, and mounts them again once the keep-place scroll lands. Every
- * note on screen faded in again.
+ * mounts. A virtualized list mounts rows for other reasons, whenever the
+ * reader scrolls them into range, and an older page puts more rows on the
+ * screen: going by the mount alone, every note scrolled into view fades in.
  *
- * react-window's List is stood in for by one that renders the rows the test
- * puts in view, keyed with the list's rowKey as the real List keys them, and
- * LoveNoteMessage by one that records each mount and whether it animates.
+ * Virtuoso is stood in for by the kit's, which renders the rows the test puts
+ * in view (`virtuoso.visibleItems`), keyed with the list's `computeItemKey` as
+ * Virtuoso keys them, and LoveNoteMessage by one that records each mount and
+ * whether it animates.
  */
 import { act, render } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
+import { resetVirtuoso, virtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -42,15 +43,8 @@ vi.mock('motion/react', () => {
 });
 
 const view = vi.hoisted(() => ({
-  visible: { startIndex: 0, stopIndex: 5 },
   /** Every LoveNoteMessage mount, in order */
   mounts: [] as Array<{ content: string; animateEntrance: boolean | undefined }>,
-  listRef: {
-    current: {
-      scrollToRow: vi.fn(),
-      element: { scrollTop: 0, scrollTo: vi.fn() },
-    },
-  },
 }));
 
 vi.mock('../LoveNoteMessage', async () => {
@@ -70,48 +64,7 @@ vi.mock('../LoveNoteMessage', async () => {
   return { LoveNoteMessage };
 });
 
-vi.mock('react-window', async () => {
-  const { useEffect } = await import('react');
-  return {
-    useListRef: () => view.listRef,
-    List: ({
-      rowCount,
-      onRowsRendered,
-      rowComponent: Row,
-      rowKey,
-      rowProps,
-    }: {
-      rowCount: number;
-      onRowsRendered: (rows: { startIndex: number; stopIndex: number }) => void;
-      rowComponent: (props: Record<string, unknown>) => ReactNode;
-      rowKey?: (index: number, rowProps: Record<string, unknown>) => string | number;
-      rowProps: Record<string, unknown>;
-    }) => {
-      const startIndex = Math.min(view.visible.startIndex, rowCount - 1);
-      const stopIndex = Math.min(view.visible.stopIndex, rowCount - 1);
-      useEffect(() => {
-        onRowsRendered({ startIndex, stopIndex });
-      }, [onRowsRendered, startIndex, stopIndex]);
-      const rows = [];
-      for (let index = startIndex; index <= stopIndex; index++) {
-        rows.push(
-          <Row
-            key={rowKey ? rowKey(index, rowProps) : index}
-            index={index}
-            style={{}}
-            ariaAttributes={{
-              'aria-posinset': index + 1,
-              'aria-setsize': rowCount,
-              role: 'listitem',
-            }}
-            {...rowProps}
-          />
-        );
-      }
-      return <>{rows}</>;
-    },
-  };
-});
+vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
 
 import { MessageList } from '../MessageList';
 
@@ -165,53 +118,61 @@ const sending: LoveNote = {
   sending: true,
 };
 
+/** Only the notes with these contents are on screen; the list mounts and unmounts rows to match. */
+function showOnly(...contents: string[]) {
+  virtuoso.visibleItems = (data) =>
+    (data as LoveNote[]).flatMap((note, index) => (contents.includes(note.content) ? [index] : []));
+}
+
+/** "note 96".."note 100" */
+const newest = ['note 96', 'note 97', 'note 98', 'note 99', 'note 100'];
+
 beforeEach(() => {
-  view.visible = { startIndex: 0, stopIndex: 5 };
+  resetVirtuoso();
   view.mounts = [];
-  view.listRef.current.scrollToRow.mockReset();
-  view.listRef.current.element.scrollTop = 0;
-  view.listRef.current.element.scrollTo.mockReset();
 });
 
 describe('MessageList entrance animation', () => {
   it('fades in the notes on screen when the thread appears', async () => {
-    view.visible = { startIndex: 46, stopIndex: 50 };
+    showOnly(...newest);
     render(list(notesBetween(51, 100)));
     await settle();
 
-    expect(mountsSince(0)).toEqual([
-      'note 96:true',
-      'note 97:true',
-      'note 98:true',
-      'note 99:true',
-      'note 100:true',
-    ]);
+    expect(mountsSince(0)).toEqual(newest.map((content) => `${content}:true`));
   });
 
-  it('does not fade in the notes on screen again when an older page lands', async () => {
-    view.visible = { startIndex: 46, stopIndex: 50 };
+  it('does not fade in the notes scrolled into view after an older page lands', async () => {
+    showOnly(...newest);
     const { rerender } = render(list(notesBetween(51, 100)));
     await settle();
-    // The reader scrolls up to notes 53..56 (rows 3..6).
-    view.visible = { startIndex: 3, stopIndex: 6 };
+    // The reader scrolls up to notes 53..56.
+    showOnly('note 53', 'note 54', 'note 55', 'note 56');
     rerender(list(notesBetween(51, 100)));
     await settle();
     const landed = view.mounts.length;
 
-    // The older page lands: the List first renders the rows at the old offset,
-    // now notes 3..6, and the rows on screen go.
+    // The older page lands: the rows on screen keep their notes and do not mount again
     rerender(list(notesBetween(1, 100)));
     await settle();
-    // The keep-place scroll lands on notes 53..56, now rows 53..56.
-    view.visible = { startIndex: 53, stopIndex: 56 };
-    rerender(list(notesBetween(1, 100)));
-    await settle();
+    expect(mountsSince(landed)).toEqual([]);
 
+    // The reader scrolls up into the older notes: they mount, and do not fade in.
+    showOnly('note 3', 'note 4', 'note 5', 'note 6');
+    rerender(list(notesBetween(1, 100)));
+    await settle();
     expect(mountsSince(landed)).toEqual([
       'note 3:false',
       'note 4:false',
       'note 5:false',
       'note 6:false',
+    ]);
+
+    // And back down to the notes the reader was on: mounted again, still no fade
+    const scrolledUp = view.mounts.length;
+    showOnly('note 53', 'note 54', 'note 55', 'note 56');
+    rerender(list(notesBetween(1, 100)));
+    await settle();
+    expect(mountsSince(scrolledUp)).toEqual([
       'note 53:false',
       'note 54:false',
       'note 55:false',
@@ -220,15 +181,13 @@ describe('MessageList entrance animation', () => {
   });
 
   it('fades in a note received while the reader is at the bottom', async () => {
-    view.visible = { startIndex: 46, stopIndex: 50 };
+    showOnly(...newest);
     const { rerender } = render(list(notesBetween(51, 100)));
     await settle();
     const before = view.mounts.length;
 
-    // The note arrives; the scroll to the bottom then puts its row in view.
-    rerender(list(notesBetween(51, 101)));
-    await settle();
-    view.visible = { startIndex: 47, stopIndex: 51 };
+    // The note arrives; following it puts its row in view.
+    showOnly(...newest.slice(1), 'note 101');
     rerender(list(notesBetween(51, 101)));
     await settle();
 
@@ -236,18 +195,15 @@ describe('MessageList entrance animation', () => {
   });
 
   it('fades in a note I send once, and keeps its row when the server confirms it', async () => {
-    view.visible = { startIndex: 46, stopIndex: 50 };
+    showOnly(...newest.slice(1), 'my note');
     const { rerender } = render(list(notesBetween(51, 100), { hasMore: false }));
     await settle();
     const before = view.mounts.length;
 
     rerender(list([...notesBetween(51, 100), sending], { hasMore: false }));
     await settle();
-    // Its send state changes before the scroll to the bottom lands.
+    // Its send state changes before the list has followed it to the bottom
     const queued = { ...sending, sending: false, queued: true };
-    rerender(list([...notesBetween(51, 100), queued], { hasMore: false }));
-    await settle();
-    view.visible = { startIndex: 47, stopIndex: 51 };
     rerender(list([...notesBetween(51, 100), queued], { hasMore: false }));
     await settle();
     // The committed row replaces it, carrying its tempId as idempotency_key.
@@ -266,14 +222,14 @@ describe('MessageList entrance animation', () => {
 
   it('fades in a partner note that arrives above an unsent note of mine', async () => {
     const unsent = { ...sending, sending: false, error: true };
-    view.visible = { startIndex: 47, stopIndex: 51 };
+    showOnly('note 99', 'note 100', 'my note');
     const { rerender } = render(list([...notesBetween(51, 100), unsent], { hasMore: false }));
     await settle();
     const before = view.mounts.length;
 
     // A refresh puts the server's page, now with note 101, ahead of the unsent
     // note; the unsent note keeps its row, the new one gets its own.
-    view.visible = { startIndex: 48, stopIndex: 52 };
+    showOnly('note 100', 'note 101', 'my note');
     rerender(list([...notesBetween(51, 101), unsent], { hasMore: false }));
     await settle();
 
