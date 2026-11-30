@@ -6,7 +6,7 @@ parent:
 covers: []
 after: []
 assignee: ""
-refined: false
+refined: true
 hitl: false
 risk: medium
 severity: P2
@@ -57,11 +57,12 @@ At the tap, the thread's place is kept as a scroll distance from the top of the 
 4. **Or: no change is needed, with proof**
    **Given** the test in criterion 3
    **When** it is run on the current code
-   **Then** the tapped reply is already where it was, with the test's result recorded in Notes and the test kept; this supersedes 1 and 2
+   **Then** the tapped reply is already where it was, with the test's result recorded in Notes and the test kept; this supersedes 1 to 3
 
 ## Boundaries
 
-- Must not change: how the thread looks, and that a library bug is worked around only through Virtuoso's own settings, never hand-written height or scroll code (epic 14, C2).
+- Must not change: how the thread looks.
+- Must not change: the thread's place is kept and restored only through Virtuoso's own settings and methods; the message list never reads or sets its scroll position, and keeps no height guesses or measurements of its own (epic 14, R4 and C2; story 14.2).
 
 ## References
 
@@ -75,6 +76,7 @@ At the tap, the thread's place is kept as a scroll distance from the top of the 
 ## Notes
 
 - Decision: 2026-11-30 (owner) recorded for later and does not hold epic 14; the work starts with a test that must fail first to prove the bug is real (epic 14 retrospective, Open questions 2).
+- Decision: 2026-11-30 (owner) acceptance criteria approved; nothing is fixed without a test that fails first.
 - Decision: 2026-11-30 (PO) risk medium: a wrong build moves where Back lands on every path story 14.2 covers, but loses no note.
 - Related, also unreproduced: a width change between the tap and Back (folding, unfolding or rotating the Duo) and pictures above the reply loading again on Back may move the reply the same way (retrospective R6 and R7, DW-618 and DW-619). The retrospective expects one fix to cover all three; they are not criteria here.
 - Code: the retrospective places the kept place in `src/stores/slices/notesSlice.ts` (`noteThreadPlace`) and the tap in `src/components/love-notes/MessageList.tsx`; line numbers at `loop/integration` `5a473674`.

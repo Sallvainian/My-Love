@@ -6,7 +6,7 @@ parent:
 covers: []
 after: []
 assignee: ""
-refined: false
+refined: true
 hitl: false
 risk: low
 severity: P3
@@ -40,20 +40,25 @@ The message list marks every note it holds as new when it first appears on scree
    **When** the person taps the reply's question box and then presses Back, from Daily and from Past questions
    **Then** the tapped reply and the notes around it are shown fully visible and in place from the first frame, with no fade or rise
 
-2. **A note sent or received after Back still plays its entrance**
+2. **A note that arrived while the person was away fades in on Back**
+   **Given** Love Notes with a reply to a daily question
+   **When** the person taps the reply's question box, a note from the partner arrives while they are on Daily (or Past questions), and they press Back, from each
+   **Then** that note plays its entrance, the New message button shows as it does today, and the notes already shown appear at once
+
+3. **A note sent or received after Back still plays its entrance**
    **Given** the thread restored by Back, as in criterion 1
    **When** a new note arrives from the partner, or the person sends one
    **Then** that note fades in as new notes do today, and the notes already shown do not move or fade
 
-3. **Tests cover the condition found and fixed**
+4. **Tests cover the condition found and fixed**
    **Given** the test suite
    **When** it runs
-   **Then** a Playwright test that fails while every note replays its entrance on Back, and passes on the fix, covers criteria 1 and 2
+   **Then** a Playwright test that fails while every note replays its entrance on Back, and passes on the fix, covers criteria 1, 2 and 3
 
-4. **Or: no change is needed, with proof**
+5. **Or: no change is needed, with proof**
    **Given** the reproduction
    **When** it is run on the current code
-   **Then** no note already shown plays its entrance, with the evidence recorded in Notes; this supersedes 1 to 3
+   **Then** no note already shown plays its entrance, with the evidence recorded in Notes; this supersedes 1 to 4
 
 ## Boundaries
 
@@ -72,5 +77,6 @@ The message list marks every note it holds as new when it first appears on scree
 
 - Decision: 2026-11-30 (owner) fix it: notes already shown must not fade in again when Back restores the thread (epic 14 retrospective, Open questions 1).
 - Decision: 2026-11-30 (PO) risk low: a wrong build changes only whether notes fade in, never which notes are shown or where.
-- Open question: a note that arrived while the person was on Daily or Past questions is new to the thread but not yet seen. Does it play its entrance after Back, or appear at once like the rest?
+- Decision: 2026-11-30 (owner) a note that arrived while the person was on Daily or Past questions plays its entrance on Back: they have not seen it yet, story 14.1's rule is that only new notes fade in, and it matches the New message button that shows for it.
+- Decision: 2026-11-30 (owner) acceptance criteria approved; the work starts with a test that must fail first.
 - Code: the retrospective places the marking in `src/components/love-notes/MessageList.tsx` (the starting set of new notes) and the entrance in `src/components/love-notes/LoveNoteMessage.tsx`; line numbers at `loop/integration` `5a473674`.
