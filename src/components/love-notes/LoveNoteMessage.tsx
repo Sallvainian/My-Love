@@ -317,9 +317,8 @@ function LoveNoteMessageComponent({
         {/* Sender name and timestamp caption */}
         {/*
           The control lives inside the existing caption line rather than in a row
-          of its own. MessageList.calculateRowHeight budgets this line at a fixed
-          20px and react-window positions every row from that number, so anything
-          that added height here would silently misplace the whole list. `h-4`
+          of its own, so it adds no height to the note: MessageList measures each
+          note's row, and a taller caption would push every note apart. `h-4`
           matches the caption's own 16px line box.
         */}
         <span
@@ -331,7 +330,7 @@ function LoveNoteMessageComponent({
             {senderName} · {formattedTime}
           </span>
           {canRemove && (
-            // The 16px box is what keeps calculateRowHeight's budget intact, but
+            // The 16px box keeps the caption line at its own height, but
             // 16px is under the WCAG 2.5.8 floor of 24px and far under what a
             // thumb needs on a phone. The ::after pseudo-element takes the hit
             // area to 32x24 without occupying any layout.
@@ -366,7 +365,7 @@ function LoveNoteMessageComponent({
 
         {/* Message bubble */}
         {/* Edges are outlines, not borders or rings: an outline adds no
-            height to calculateRowHeight's budget and paints above an image
+            height to the note and paints above an image
             child, where an inset ring would be covered. The partner hairline
             sits just inside the edge; a failed send swaps it (or nothing, for
             your own) for a `danger` outline outside the bubble, against the

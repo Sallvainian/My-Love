@@ -4627,8 +4627,9 @@ location: src/components/love-notes/MessageList.tsx:243
 source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-from-the-reveal-shows-with-its-question-in-plan.md`
 severity: low
 reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
-status: open
+status: done 2026-11-30
 progress: 2026-11-28 epic 9 retrospective (R7 d): no test asserts the 128px a box adds to a row (MessageList.tsx:243, :278), so a measured row height, or a change to the budget, has nothing to hold it.
+resolution: fix(notes): size each love note by its measured height. MessageList measures every note's row (a ResizeObserver on a box inside the row, keyed by the note) and uses that height, so a reply's box adds only its real height; the 128px budget now seeds only a row never drawn. tests/e2e/notes/love-notes-row-heights.spec.ts checks a reply's row against its neighbour and the composer.
 
 ### DW-573: Past questions opened from a reply's box while offline can jump to that day's row later, when the connection returns, even after the reader scrolled.
 origin: spec-deferred e8dfddf8e4db
@@ -4826,13 +4827,14 @@ severity: low
 reason: A visit is tagged with the partner it was made with, from the store or, on a cold start, the saved partner copy. When neither knows the partner, the visit is kept untagged and sent with no `p_partner_id`, so the server skips its pairing check. If the person re-linked on another device before it is sent, it marks the new partner's lines of that kind up to the visit's moment. Rare: needs an offline cold start with no saved partner, a visit, and a re-link elsewhere. Keeping the visit was chosen over dropping it (PR #542).
 status: open
 
-### DW-596: NotificationsBell.kinds.test.tsx's "a tap on a daily_both_answered line reads its kind and opens daily" fails on main.
-origin: spec-deferred be078257d429
-location: src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx:189-204
-source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
+### DW-596: A NotificationsBell unit test reads the real clock and has failed since midnight on 2026-11-30.
+origin: found while verifying PR #544, 2026-11-30
+location: src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx:189-204 ("a tap on a daily_both_answered line reads its kind and opens daily"); src/components/Navigation/__tests__/NotificationsBellKit.tsx:43 (bellLine's fixed `latestAt`)
+source_spec: none
 severity: medium
-reason: `npx vitest run src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx` fails 1 of 55 on 862c431ccfc15d5b34be9cdb63bfe9ef7507f851 with no changes applied (2026-11-30): `setView` is never called with 'daily'. 1a803406 made an earlier day's both-answered line open Past questions at that day, and the test's line fixture is likely dated to a day other than the host's today, so the expectation depends on the host clock.
-status: open
+reason: The test builds its line with `kindLine`, whose `latestAt` is fixed at 2026-11-29 and whose `detail` is null, and it does not fake the clock. A both-answered line with no date is worded from the day it arrived, so from 2026-11-30 on it is an earlier day's line, which opens Past questions instead of Daily, and the test fails on every run, on main as well (`npm run test:unit`: 1 failed, 5916 passed). The describe below it fakes the clock with `vi.setSystemTime`; doing the same here, or giving the line today's `detail`, would fix it.
+status: done 2026-11-30
+resolution: the test pins the clock to the line's arrival day with `vi.setSystemTime`, as the describe below it does.
 
 ### DW-597: A web page's take-over ask is sent once per waiting worker, so after a refusal it is never repeated and the page stays under the older worker until a refresh.
 origin: spec-deferred e6e0b683fcac

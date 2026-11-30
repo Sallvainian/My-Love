@@ -18,7 +18,7 @@ import { formatDateISO } from '../../utils/dateUtils';
 
 /**
  * The reader's own pick, then the partner's. Each chip truncates, so the row
- * keeps a fixed height whatever the picks say (MessageList budgets for it).
+ * keeps a fixed height whatever the picks say.
  */
 export function PickChips({
   replyDay,

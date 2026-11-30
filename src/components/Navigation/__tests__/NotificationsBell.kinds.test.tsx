@@ -193,14 +193,22 @@ describe('NotificationsBell: every kind of line (story 12.2)', () => {
     ['daily_nudge', 'daily'],
     ['daily_both_answered', 'daily'],
   ] as const)('a tap on a %s line reads its kind and opens %s', async (kind, view) => {
-    await openWith([kindLine({ kind })]);
+    // The day kindLine's line arrived (bellLine's latestAt), so a both-answered
+    // line is today's and opens Daily rather than Past questions.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-29T12:00:00.000Z'));
+    try {
+      await openWith([kindLine({ kind })]);
 
-    await userEvent.click(screen.getByTestId('notification-line'));
+      await userEvent.click(screen.getByTestId('notification-line'));
 
-    expect(list()).not.toBeInTheDocument();
-    expect(markBellKindRead).toHaveBeenCalledWith(kind);
-    expect(markBellLineRead).not.toHaveBeenCalled();
-    expect(setView).toHaveBeenCalledWith(view);
+      expect(list()).not.toBeInTheDocument();
+      expect(markBellKindRead).toHaveBeenCalledWith(kind);
+      expect(markBellLineRead).not.toHaveBeenCalled();
+      expect(setView).toHaveBeenCalledWith(view);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(['event', 'anniversary', 'date_reminder'] as const)(
