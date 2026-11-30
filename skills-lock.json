@@ -54,8 +54,8 @@
       "ref": "dev",
       "sourceType": "github",
       "skillPath": "skills/method/bmad-agent-po/SKILL.md",
-      "computedHash": "7d802f007d829da3d8b449662de88ebd4d651b09e674d806d2b7b8166a016763",
-      "commit": "e775ee90c145ea8a995cecd49aa57dbc40efc190"
+      "computedHash": "ab73398ac2f84bac35e7253b33666fee713159b5b1628c564a818c049f2ee494",
+      "commit": "8e8e038fd4f230be097ceff2721f0b4922eb1764"
     },
     "bmad-agent-ux-designer": {
       "source": "bmad-code-org/BMAD-METHOD",
@@ -305,16 +305,16 @@
       "ref": "dev",
       "sourceType": "github",
       "skillPath": "skills/core-tools/bmod-core-tools/SKILL.md",
-      "computedHash": "607987d091cec0dc67697e24d46d1ac5b4d853f54393389ff59f173df9d44c60",
-      "commit": "db99018d76c64fb561d7c9f56736a44a68664a27"
+      "computedHash": "f14c173b29cffc0f126e2e8180dc5a69f6c0213b612f7f9779f14e8e28d48431",
+      "commit": "8e8e038fd4f230be097ceff2721f0b4922eb1764"
     },
     "bmod-method": {
       "source": "bmad-code-org/BMAD-METHOD",
       "ref": "dev",
       "sourceType": "github",
       "skillPath": "skills/method/bmod-method/SKILL.md",
-      "computedHash": "03883366d91e761b6992102d447b59c4faa85f6ce901fb6b3fdd378639574274",
-      "commit": "db99018d76c64fb561d7c9f56736a44a68664a27"
+      "computedHash": "5fd7e9efe1c33d09dc965dcb353979e700f217397f7d69cac13e40f17d61f052",
+      "commit": "8e8e038fd4f230be097ceff2721f0b4922eb1764"
     },
     "bmod-tea": {
       "source": "bmad-code-org/bmad-method-test-architecture-enterprise",
@@ -328,8 +328,8 @@
       "ref": "dev",
       "sourceType": "github",
       "skillPath": "skills/toolsmith/bmod-toolsmith/SKILL.md",
-      "computedHash": "9c6b47a578dfb0c5f18aa2ffb628bf210e7f0ff437e6d699841e35fdd06ad20b",
-      "commit": "db99018d76c64fb561d7c9f56736a44a68664a27"
+      "computedHash": "bc27c3e0d447520e1d80e23978f94a7078e02760ce8c86f66574eea0818eaea5",
+      "commit": "8e8e038fd4f230be097ceff2721f0b4922eb1764"
     },
     "supabase": {
       "source": "supabase/agent-skills",
