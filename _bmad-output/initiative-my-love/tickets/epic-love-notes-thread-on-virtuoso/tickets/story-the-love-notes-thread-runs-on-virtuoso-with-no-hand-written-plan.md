@@ -3,7 +3,7 @@ title: 'The Love Notes thread runs on Virtuoso with no hand-written height or sc
 type: refactor
 ticket: '1'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: 203487ee26689e8ee6b1e29415759c2f228c07ed
 route: full
 route_source: auto
