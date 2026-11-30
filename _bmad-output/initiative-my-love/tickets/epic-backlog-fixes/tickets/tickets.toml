@@ -44,11 +44,11 @@ refine = true
 [[entry]]
 id = 4
 type = "story"
-title = "Back from a reply's question keeps the half-written love note and the place in the thread"
-description = "Back from a reply's question box, or leaving Love Notes through the dock and returning, keeps the half-written note and its picture, and Back returns the thread to the tapped reply."
-verify = "Playwright: a half-typed note with a picture survives Back from Daily and from Past questions and a trip through the dock, Back lands on the tapped reply and it stays put when older notes land before any scroll (react-virtuoso #1405), the kept note sends as one note, and sign-out leaves the composer empty."
+title = "Back from a reply's question keeps the half-written love note"
+description = "Back from a reply's question box, or leaving Love Notes through the dock and returning, keeps the half-written note and its picture."
+verify = "Playwright: a half-typed note with a picture survives Back from Daily and from Past questions and a trip through the dock, the kept note sends as one note, and sign-out leaves the composer empty."
 covers = ["R4"]
-after = ["14.1"]
+after = []
 hitl = false
 risk = "low"
 refine = true

@@ -9,3 +9,15 @@ after = []
 hitl = false
 risk = "medium"
 refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Back from a reply's question returns the thread to the tapped reply"
+description = "Back from a reply's question box brings Love Notes back with the tapped reply on screen where it was, through Virtuoso's own saved position, while Love Notes opened from the dock still opens at the newest notes."
+verify = "Playwright: after Back from Daily and from Past questions the tapped reply is where it was, it stays put when older notes land before any scroll (react-virtuoso #1405), the dock and sign-out still open at the newest notes."
+covers = ["R2", "R5"]
+after = [1, "13.4"]
+hitl = false
+risk = "low"
+refine = true

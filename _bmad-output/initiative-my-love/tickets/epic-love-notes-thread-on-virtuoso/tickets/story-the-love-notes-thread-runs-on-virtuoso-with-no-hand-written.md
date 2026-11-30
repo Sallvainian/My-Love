@@ -14,7 +14,7 @@ risk: medium
 
 ## Description
 
-The Love Notes thread moves from react-window to react-virtuoso's free `Virtuoso` component. To the couple nothing changes: the thread opens at the newest note, keeps its spacing, keeps the reader's place when older notes load, and stays at the bottom as notes and pictures arrive. The message list loses its own height guessing, measuring and scroll-keeping code, and tests prove open Virtuoso bug #1538 on place-keeping does not reach the thread; story 13.4 tests #1405 on the path that reaches it.
+The Love Notes thread moves from react-window to react-virtuoso's free `Virtuoso` component. To the couple nothing changes: the thread opens at the newest note, keeps its spacing, keeps the reader's place when older notes load, and stays at the bottom as notes and pictures arrive. The message list loses its own height guessing, measuring and scroll-keeping code, and tests prove open Virtuoso bug #1538 on place-keeping does not reach the thread; story 2 tests #1405 on the path that reaches it.
 
 ## Requirements
 
@@ -74,7 +74,7 @@ The Love Notes thread moves from react-window to react-virtuoso's free `Virtuoso
 - Must not change: how any note looks.
 - Out: uninstalling react-window and react-window-infinite-loader (epic 10).
 - Out: the commercial `@virtuoso.dev/message-list` (C1).
-- Out: Back returning the thread to the tapped reply (story 13.4, which builds it on this list).
+- Out: Back returning the thread to the tapped reply (story 2, which builds it on this list).
 
 ## References
 
@@ -86,7 +86,7 @@ The Love Notes thread moves from react-window to react-virtuoso's free `Virtuoso
 ## Notes
 
 - Decision: 2026-11-30 (owner) if any test in this story still fails after Virtuoso's own settings are tried, the build stops and asks the owner; it never adds hand-written scroll code back (epic Notes).
-- Decision: 2026-11-30 (owner) the #1405 test (older notes landing before the reader scrolls) is in story 13.4's requirement 3, because only 13.4's Back puts the thread near the top with no scroll; here it would need a faked state.
+- Decision: 2026-11-30 (owner) the #1405 test (older notes landing before the reader scrolls) is in story 2, because only its Back puts the thread near the top with no scroll; here it would need a faked state.
 - Code: the list is `src/components/love-notes/MessageList.tsx`; its unit tests are `src/components/love-notes/__tests__/MessageList.*.test.tsx`, and `NoteRemoval.test.tsx` and `FailedNoteRemoval.test.tsx` render it. The row-heights spec finds rows through react-window's `[role="list"]` and `[aria-posinset]` and the thread through the `thread-height` test id, which the move replaces. `tests/e2e/notes/love-notes.spec.ts:48` and `tests/e2e/navigation/theme-sweep.spec.ts:104` find the thread by the `virtualized-list` test id; `MessageList.openAtEnd.test.tsx` imports `THREAD_END_INSET`.
 - Code: requirement 8 settles ledger entry DW-577 (`_bmad-output/initiative-my-love/deferred-work.md`); the plan declares `closes_deferred: [DW-577]`.
 - Code: `autoscrollToBottom` on Virtuoso's handle and `followOutput` are what the owner named for requirement 5; `firstItemIndex` and `initialTopMostItemIndex` for requirements 3 and 4.
