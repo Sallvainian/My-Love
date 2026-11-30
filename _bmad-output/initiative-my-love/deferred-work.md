@@ -4859,3 +4859,19 @@ source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-s
 severity: low
 reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story.
 status: open
+
+### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
+origin: spec-deferred 321d844f48c5
+location: src/App.tsx (useDailyPickListener mount); src/components/DailyQuestion/DailyQuestion.tsx (useDailyPickListener(dropNudgeOffer))
+source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
+severity: low
+reason: Story 13.3 mounts useDailyPickListener() in App beside Daily's own mount (DailyQuestion.tsx useDailyPickListener(dropNudgeOffer)). Both handle daily_pick and daily_nudge with refreshDailyDay(day_id), which calls readDayById directly (dailyDaySlice.ts refreshDailyDay) and is not collapsed by createTrailingRead, so each signal reads the day twice and a failed re-read logs "[DailyQuestion] Failed to re-read a day:" twice. The result stays correct (mergeDailyDay never moves a day back). A fix lets Daily's mount subscribe for the onPartnerPick callback alone, leaving the re-reads to App's mount.
+status: open
+
+### DW-601: realtime-recovery-after-renewal.spec.ts DW-378-E2E-001 fails locally: a love-notes read starts on the receiver after the note is sent.
+origin: spec-deferred 8906596a126e
+location: tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383
+source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
+severity: medium
+reason: On 2026-11-30 the test failed 4 of 4 runs at tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383 ("no love-notes read may deliver the note instead": expected 0 extra reads, received 1). It also failed 3 of 3 with story 13.3's only behaviour change (the App mount of useDailyPickListener) commented out, and the rest of 13.3's diff changes icons and a colour rule only, so 13.3 does not cause it. Cause UNVERIFIED: which code starts the extra love-notes read is not yet traced. To settle it, run the test at main on a clean local stack and log the stack of the love-notes request that starts after the send. (declared severity: medium (unverified))
+status: open

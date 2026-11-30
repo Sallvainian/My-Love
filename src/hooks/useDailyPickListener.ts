@@ -3,9 +3,11 @@
  * today's day once a partner request is accepted, on an open Daily without a
  * reload (architecture AD-11).
  *
- * `DailyQuestion` mounts this. While the account is signed in and online it
- * holds one subscriber on the shared partner channel (the refcounted registry
- * in moodSyncService, never a channel of its own):
+ * `DailyQuestion` mounts this with `onPartnerPick`, and `App` mounts it once more
+ * with no callback (story 13.3), so a partner's pick re-reads the day and the
+ * streak on every view and the dock's Daily flame follows. While the account is
+ * signed in and online it holds one subscriber on the shared partner channel (the
+ * refcounted registry in moodSyncService, never a channel of its own):
  *
  *   - `daily_pick { day_id }` re-reads that one day (`refreshDailyDay`) and the
  *     streak (`loadCoupleStreak`): a partner's pick can finish a day. The

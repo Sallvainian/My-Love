@@ -126,7 +126,7 @@ async function openStubbedPartner(
   // last date, never the device clock, so the stub holds on every weekday. `week` ends on
   // Wednesday 2030-03-06 and `calendar_week` is that Sunday to Saturday. Done on Monday
   // and, when orange, on Wednesday; missed on Tuesday when blue; so the dark pass sees the
-  // check, snowflake and grey circle dots.
+  // check, filled flame and grey circle dots.
   const states: Record<string, string> = {
     '2030-03-04': 'done',
     '2030-03-05': todayState === 'blue' ? 'missed' : 'open',

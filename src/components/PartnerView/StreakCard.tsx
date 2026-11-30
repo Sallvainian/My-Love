@@ -5,13 +5,13 @@
  * the run since the last missed day, the calendar week, and how far the next
  * milestone (every 25 days) is. The card is orange when the viewer's date is
  * done (`today_state` orange), blue when a date was missed since (blue) and
- * grey otherwise. Plain `Flame` for grey and orange, `Snowflake` for blue. The
+ * grey otherwise. Outline `Flame` for grey and orange, a filled `Flame` for blue. The
  * week strip is the shared `StreakRow`, also used by Daily.
  *
  * @component
  */
 
-import { Flame, Snowflake } from 'lucide-react';
+import { Flame } from 'lucide-react';
 import type { CoupleStreak } from '../../api/dailyQuestionApi';
 import { StreakRow } from '../shared/StreakWeek';
 
@@ -49,7 +49,6 @@ const TONE: Record<TodayState, { card: string; tile: string; ink: string; soft: 
 
 export function StreakCard({ streak }: { streak: CoupleStreak }) {
   const tone = TONE[streak.today_state];
-  const Icon = streak.today_state === 'blue' ? Snowflake : Flame;
   const nextMilestone = (streak.milestones + 1) * MILESTONE_DAYS;
 
   return (
@@ -63,7 +62,10 @@ export function StreakCard({ streak }: { streak: CoupleStreak }) {
           className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full ${tone.tile}`}
           data-testid="partner-streak-icon"
         >
-          <Icon className="h-8 w-8" aria-hidden="true" />
+          <Flame
+            className={`h-8 w-8 ${streak.today_state === 'blue' ? 'fill-current' : ''}`}
+            aria-hidden="true"
+          />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p

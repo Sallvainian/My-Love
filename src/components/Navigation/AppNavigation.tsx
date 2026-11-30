@@ -42,6 +42,12 @@
  * and the column's Settings button is not active. The header stays hidden,
  * because it follows the view, not the highlight.
  *
+ * The Daily button's icon shows the couple's streak: a filled `text-fire` flame
+ * while today is done (`today_state` orange) and a filled `text-cold` flame while
+ * the streak is frozen (blue), with `data-flame` on the button for tests. It reads
+ * the store's `coupleStreak` through `dockDailyFlame` and nothing else; the
+ * button's tint, label and badge are unchanged.
+ *
  * Every colour is a style-kit token from index.css (`bg-glass`, `text-ink`,
  * `text-muted`, `bg-tint`/`text-accent`, `bg-fill`, `ring-line`,
  * `shadow-float`), matching the approved style kit. Each token switches with the
@@ -61,7 +67,9 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useLayoutEffect } from 'react';
 import { useSideColumn } from '../../hooks/useSideColumn';
+import { dockDailyFlame } from '../../stores/dockDailyFlame';
 import type { ViewType } from '../../stores/slices/navigationSlice';
+import { useAppStore } from '../../stores/useAppStore';
 import { NotificationsBell } from './NotificationsBell';
 
 interface Destination {
@@ -131,6 +139,7 @@ export function AppNavigation({
   const isSettings = currentView === 'settings';
   const activeView: ViewType = isSettings && settingsFromHome ? 'home' : currentView;
   const column = useSideColumn();
+  const dailyFlame = useAppStore(dockDailyFlame);
   // The column holds every destination; the bottom dock leaves Settings to the gear.
   const buttons = column ? [...DESTINATIONS, SETTINGS] : DESTINATIONS;
 
@@ -213,6 +222,7 @@ export function AppNavigation({
           const count = view === 'settings' ? 0 : (badgeCounts?.[view] ?? 0);
           // The column is too narrow for the active label: icons only there.
           const showLabel = isActive && !column;
+          const flame = view === 'daily' ? dailyFlame : null;
 
           return (
             <button
@@ -227,6 +237,7 @@ export function AppNavigation({
                     : 'h-11 w-11 shrink-0 text-muted hover:text-ink'
               }`}
               data-testid={`nav-${view}`}
+              data-flame={flame ?? undefined}
               // The label replaces the button's content as its accessible name,
               // so the badge count has to be folded in here to be announced.
               aria-label={count > 0 ? `${label}, ${pluralisedBadgeLabel(count)}` : label}
@@ -235,7 +246,7 @@ export function AppNavigation({
               <Icon
                 className={`shrink-0 ${showLabel ? 'h-5 w-5' : 'h-5.5 w-5.5'} ${
                   isActive && fillWhenActive ? 'fill-current' : ''
-                }`}
+                } ${flame ? `fill-current ${flame === 'orange' ? 'text-fire' : 'text-cold'}` : ''}`}
               />
               {showLabel && <span className="truncate whitespace-nowrap">{label}</span>}
               {/* No click handler of its own: the badge sits inside the button,

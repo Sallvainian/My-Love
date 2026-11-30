@@ -77,15 +77,16 @@ describe('StreakRow', () => {
     for (const slot of grey) expect(slot.innerHTML).not.toContain('dashed');
   });
 
-  it('keeps the check on fire for a done date and the snowflake on cold for a missed one', () => {
+  it('keeps the check on fire for a done date and a filled flame on cold for a missed one', () => {
     renderRow(streakOn(4));
 
     const done = slots()[1];
     const missed = slots()[2];
     expect(done.querySelector('.bg-fire svg')?.getAttribute('class')).toContain('lucide-check');
-    expect(missed.querySelector('.bg-cold svg')?.getAttribute('class')).toContain(
-      'lucide-snowflake'
-    );
+    const missedIcon = missed.querySelector('.bg-cold svg');
+    expect(missedIcon?.getAttribute('class')).toContain('lucide-flame');
+    expect(missedIcon?.getAttribute('class')).toContain('fill-current');
+    expect(missed.querySelector('svg.lucide-snowflake')).toBeNull();
   });
 
   it('falls back to week for a streak saved before the calendar week, today last', () => {

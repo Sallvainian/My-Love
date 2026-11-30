@@ -518,16 +518,21 @@ describe('PartnerView', () => {
       expect(screen.getByTestId('partner-streak-card')).toHaveAttribute('data-state', todayState);
     });
 
-    it('draws a snowflake for blue and a flame otherwise', () => {
+    it('draws a filled flame for blue and an outline flame otherwise', () => {
       state = makeState({ coupleStreak: okStreak({ today_state: 'blue', missed: 1 }) });
       const { rerender } = render(<PartnerView />);
       const tileIcon = () => screen.getByTestId('partner-streak-icon').querySelector('svg')!;
-      expect(tileIcon().getAttribute('class')).toContain('lucide-snowflake');
+      expect(tileIcon().getAttribute('class')).toContain('lucide-flame');
+      expect(tileIcon().getAttribute('class')).toContain('fill-current');
+      expect(
+        screen.getByTestId('partner-streak-icon').querySelector('svg.lucide-snowflake')
+      ).toBeNull();
 
       for (const today_state of ['orange', 'grey'] as const) {
         state = makeState({ coupleStreak: okStreak({ today_state }) });
         rerender(<PartnerView />);
         expect(tileIcon().getAttribute('class')).toContain('lucide-flame');
+        expect(tileIcon().getAttribute('class')).not.toContain('fill-current');
       }
     });
 

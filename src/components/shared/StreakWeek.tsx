@@ -5,7 +5,7 @@
  * screen.
  *
  * Computes nothing: each entry's `state` is the server's. A done date is a
- * check on fire and a missed one a snowflake on cold. With `today` (the
+ * check on fire and a missed one a filled flame on cold. With `today` (the
  * calendar week) every other state, open or upcoming, is the same plain grey
  * circle, each slot reads its narrow weekday letter and only the slot of
  * `today` carries the ring (and `data-today`); nothing reads "Today". Without
@@ -22,7 +22,7 @@
  */
 
 import { m as motion } from 'motion/react';
-import { Check, Snowflake } from 'lucide-react';
+import { Check, Flame } from 'lucide-react';
 import type { CoupleStreak } from '../../api/dailyQuestionApi';
 import { parseEventDate } from '../../services/eventsService';
 
@@ -46,7 +46,7 @@ function WeekDot({ state, plain }: { state: WeekState; plain: boolean }) {
   if (state === 'missed') {
     return (
       <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-cold text-black">
-        <Snowflake className="h-4 w-4" aria-hidden="true" />
+        <Flame className="h-4 w-4 fill-current" aria-hidden="true" />
       </span>
     );
   }

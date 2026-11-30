@@ -151,7 +151,10 @@ test.describe('Daily streak', () => {
       url: DAILY_DAY_READ,
       timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
-    await partnerPage.goto('/daily');
+    // Through the dock, not a page load: App re-reads the day when its partner
+    // channel joins, and a page load would cancel that read mid-flight, which
+    // the tracker above then reports as a request with no response.
+    await navigateTo(partnerPage, 'daily');
     expect((await partnerDay).status).toBe(200);
 
     // Today's day exists now, so its writer is known: the sheet that follows
