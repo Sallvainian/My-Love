@@ -1,0 +1,23 @@
+[[entry]]
+id = 1
+type = "story"
+title = "The Love Notes thread runs on Virtuoso with no hand-written height or scroll code"
+description = "The Love Notes thread looks, opens, scrolls and keeps its place as today, built on Virtuoso, and the message list's own height and scroll code is gone."
+verify = "Playwright: the row-heights spec passes with every check kept, a picture loading keeps the reader at the bottom, a test on react-virtuoso issue #1538 (slowed computer, repeated) keeps the reader's note in place, and question boxes filling in above the reader keep it too; the existing Love Notes unit and browser tests pass."
+covers = ["R1", "R2", "R3", "R4"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Back from a reply's question returns the thread to the tapped reply"
+description = "Back from a reply's question box brings Love Notes back with the tapped reply on screen where it was, through Virtuoso's own saved position, while Love Notes opened from the dock still opens at the newest notes."
+verify = "Playwright: after Back from Daily and from Past questions the tapped reply is where it was, an older page's reply included, it stays put when a note arrives meanwhile and when older notes land before any scroll (react-virtuoso #1405), the dock and sign-out still open at the newest notes."
+covers = ["R2", "R5"]
+after = [1, "13.4"]
+hitl = false
+risk = "medium"
+refine = true

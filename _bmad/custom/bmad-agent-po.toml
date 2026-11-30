@@ -1,0 +1,9 @@
+[agent]
+persistent_facts = [
+  "A story that changes how something looks (a colour, an icon, a size, a layout or a motion the person sees) carries an acceptance check that the Playwright test the story adds for that change saves a screenshot (`page.screenshot()` into `test-results/`) of each new look the story builds, and that the review opens every one of those pictures and checks it against the story's description and any mock-up it references before the story is done. Only the tests the story adds take these pictures, never the rest of the suite.",
+]
+
+[workflow]
+checks.ticket = [
+  "A story that changes how something looks has an acceptance check that the Playwright test it adds saves a screenshot of each new look and that the review opens and checks those pictures; flag a visual story without one.",
+]
