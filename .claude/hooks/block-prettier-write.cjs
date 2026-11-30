@@ -64,7 +64,7 @@ function main() {
   if (typeof command !== 'string') return;
   if (!blockedIn(command)) return;
   deny(
-    'Blocked prettier --write: most files here predate Prettier, so it rewrites code nobody touched. Match the surrounding style by hand, wrapping at the 100 columns .prettierrc sets.'
+    'Blocked prettier --write: most files here predate Prettier, so it rewrites code nobody touched. Match the surrounding style by hand, wrapping at the 100 columns .prettierrc.json sets.'
   );
 }
 
