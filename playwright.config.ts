@@ -50,7 +50,8 @@ try {
   // Detect HS256/ES256 mismatch: if GoTrue has GOTRUE_JWT_KEYS, re-sign tokens.
   try {
     // Double quotes, not single: cmd.exe does not treat ' as a quote character,
-    // so a single-quoted --format string arrives as separate argv entries there.
+    // so a single-quoted --format string arrives as separate argv entries there
+    // and the ES256 re-signing below is silently skipped.
     const jwtKeysRaw = execSync(
       'docker inspect supabase_auth_My-Love --format "{{range .Config.Env}}{{println .}}{{end}}"',
       execOpts
