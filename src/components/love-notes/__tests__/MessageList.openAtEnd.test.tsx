@@ -1,21 +1,30 @@
 /**
  * MessageList — the thread opens at the very bottom, and stays there.
  *
- * It used to open one scrollToRow a frame after mount. react-window sizes a
- * list with function row heights from the rows it has measured so far, and at
- * that point it had measured only the top rows and still took the list to be
- * its 600px default height; the browser clamped the scroll to that short
- * estimate, the rest of the rows were then counted, and the thread sat a note
- * or two above its end. The partner row's "Connected" line, which appears once
- * the feed joins, then took a few more pixels off the list.
+ * It used to open one scrollToRow a frame after mount against row heights
+ * that were guesses, and stopped a note or two short of the end. Virtuoso
+ * measures its rows itself, so the thread now asks it for three things and
+ * moves no other way: open at the newest note (`initialTopMostItemIndex`),
+ * follow a thread that is at the bottom (`followOutput`), and keep the bottom
+ * when the newest note grows (`totalListHeightChanged` calls
+ * `autoscrollToBottom`).
  *
- * react-window's List is stood in for by one that keeps the props this checks
- * and an element whose scroll metrics the test sets.
+ * react-virtuoso's `Virtuoso` is stood in for by the kit's, which records those
+ * props and the handle's calls. That Virtuoso then moves the list is its own
+ * business, and is checked in a browser: `tests/e2e/notes/love-notes-row-heights.spec.ts`
+ * and `love-notes-place-keeping.spec.ts`.
  */
 import { act, render, screen } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
+import {
+  followOutputAt,
+  reportAtBottom,
+  reportRange,
+  resetVirtuoso,
+  virtuoso,
+} from './virtuosoKit';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -26,57 +35,7 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
-type Size = { height: number; width: number };
-
-/** A scroll element with the given metrics; scrollTo clamps as a browser does. */
-function scroller(scrollHeight: number, scrollTop: number, clientHeight: number) {
-  const element = {
-    scrollHeight,
-    scrollTop,
-    clientHeight,
-    scrollTo({ top }: { top: number }) {
-      element.scrollTop = Math.max(0, Math.min(top, element.scrollHeight - element.clientHeight));
-    },
-  };
-  return element;
-}
-
-const view = vi.hoisted(() => ({
-  defaultScrollOffset: undefined as number | undefined,
-  onResize: undefined as ((size: Size, prevSize: Size) => void) | undefined,
-  onRowsRendered: undefined as
-    | ((visible: { startIndex: number; stopIndex: number }, all: { startIndex: number; stopIndex: number }) => void)
-    | undefined,
-  element: scroller(0, 0, 0),
-  scrollToRow: vi.fn(),
-}));
-
-vi.mock('react-window', () => ({
-  useListRef: () => ({
-    current: {
-      get element() {
-        return view.element;
-      },
-      scrollToRow: view.scrollToRow,
-    },
-  }),
-  List: ({
-    children,
-    defaultScrollOffset,
-    onResize,
-    onRowsRendered,
-  }: {
-    children?: ReactNode;
-    defaultScrollOffset?: number;
-    onResize?: (size: Size, prevSize: Size) => void;
-    onRowsRendered?: typeof view.onRowsRendered;
-  }) => {
-    view.defaultScrollOffset = defaultScrollOffset;
-    view.onResize = onResize;
-    view.onRowsRendered = onRowsRendered;
-    return <>{children}</>;
-  },
-}));
+vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
 
 import { MessageList, THREAD_END_INSET } from '../MessageList';
 
@@ -88,108 +47,76 @@ const notes: LoveNote[] = Array.from({ length: 50 }, (_, i) => ({
   created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
 }));
 
-async function open() {
-  render(
-    <MessageList
-      notes={notes}
-      currentUserId="me"
-      partnerName="Partner"
-      userName="Me"
-      isLoading={false}
-      hasMore
-    />
-  );
-  await act(async () => {});
-}
+const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false };
 
-/** The list's height goes from `from` to `to`, the scroll offset unchanged. */
-function resize(from: number, to: number) {
-  view.element.clientHeight = to;
-  act(() => view.onResize?.({ height: to, width: 393 }, { height: from, width: 393 }));
+async function open() {
+  const rendered = render(<MessageList {...props} notes={notes} hasMore />);
+  await act(async () => {});
+  return rendered;
 }
 
 beforeEach(() => {
-  view.defaultScrollOffset = undefined;
-  view.onResize = undefined;
-  view.onRowsRendered = undefined;
-  view.element = scroller(0, 0, 0);
-  view.scrollToRow.mockReset();
+  resetVirtuoso();
 });
 
 describe('MessageList opening at the newest note', () => {
-  it('opens at an offset past the end, which the list clamps to its last row', async () => {
+  it('opens at the last note, its bottom edge in view', async () => {
     await open();
 
-    expect(view.defaultScrollOffset).toBe(Number.MAX_SAFE_INTEGER);
+    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 'LAST', align: 'end' });
   });
 
-  it('does not scroll to the end again after mount against an unmeasured list', async () => {
+  it('does not scroll to the end again after mount', async () => {
     const frames = vi.spyOn(globalThis, 'requestAnimationFrame');
     await open();
     frames.mock.calls.forEach(([frame]) => act(() => frame(performance.now())));
     frames.mockRestore();
 
-    expect(view.scrollToRow).not.toHaveBeenCalled();
+    expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+    expect(virtuoso.autoscrollToBottom).not.toHaveBeenCalled();
   });
 
-  it('keeps a reader at the end there when the list loses height', async () => {
+  it('keeps a reader at the end there when the list loses height or a note arrives', async () => {
     await open();
-    view.element = scroller(6392, 5809, 583);
 
-    resize(583, 578);
-
-    // The end of a 6392px thread in a 578px list
-    expect(view.element.scrollTop).toBe(6392 - 578);
+    // The keyboard opening, the partner row's "Connected" line, a note
+    // arriving: Virtuoso asks followOutput and follows when the answer is a
+    // scroll behaviour
+    expect(followOutputAt(true)).toBe('auto');
   });
 
   it('leaves a reader who has scrolled up where they are', async () => {
     await open();
-    view.element = scroller(6392, 3000, 583);
 
-    resize(583, 578);
-
-    expect(view.element.scrollTop).toBe(3000);
+    expect(followOutputAt(false)).toBe(false);
   });
 
-  it('does not move on the first measurement, from no height at all', async () => {
+  it('leaves the space under the newest note that puts its bubble 40px above the field', async () => {
     await open();
-    view.element = scroller(6392, 0, 0);
 
-    resize(0, 600);
-
-    expect(view.element.scrollTop).toBe(0);
+    const footer = screen.getByTestId('virtuoso-stand-in').lastElementChild as HTMLElement;
+    expect(footer.style.height).toBe(`${THREAD_END_INSET}px`);
+    expect(THREAD_END_INSET).toBe(20);
   });
 
-  it('gives the thread the full height of its rows once an older page lands', async () => {
-    // react-window works out row heights only as far as the reader has been
-    // and averages the rest, so after an older page its height came up short
-    // and a jump to the newest note stopped that far above it
-    const older: LoveNote[] = [
-      { ...notes[0], id: 'older-long', content: 'x'.repeat(200) },
-      { ...notes[0], id: 'older-image', content: 'a photo', image_url: 'photo.jpg' },
-    ];
-    const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false };
-    const { rerender } = render(<MessageList {...props} notes={notes} hasMore />);
+  it('keeps one header height, so the last page turning the spinner into the beginning moves no note', async () => {
+    const { rerender } = render(<MessageList {...props} notes={notes} hasMore isLoading />);
+    await act(async () => {});
+    const headerHeight = () =>
+      (screen.getByTestId('virtuoso-stand-in').firstElementChild as HTMLElement).style.height;
+    const loading = headerHeight();
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+
+    rerender(<MessageList {...props} notes={notes} hasMore={false} isLoading={false} />);
     await act(async () => {});
 
-    // The older-page row (80), 50 short notes (124 each) and the space under
-    // the newest note
-    expect(screen.getByTestId('thread-height').style.height).toBe(
-      `${80 + 50 * 124 + THREAD_END_INSET}px`
-    );
-
-    rerender(<MessageList {...props} notes={[...older, ...notes]} hasMore={false} />);
-    await act(async () => {});
-
-    // The beginning of the conversation (120), a long note (176), a note with
-    // a picture (380), the 50 short notes and the space under the newest
-    expect(screen.getByTestId('thread-height').style.height).toBe(
-      `${120 + 176 + 380 + 50 * 124 + THREAD_END_INSET}px`
-    );
+    expect(screen.getByTestId('beginning-of-conversation')).toBeInTheDocument();
+    expect(headerHeight()).toBe(loading);
+    expect(loading).not.toBe('');
   });
 
   describe('a question box read after its note shows', () => {
-    const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false, hasMore: true };
+    const hasMoreProps = { ...props, hasMore: true };
     const reply: LoveNote = { ...notes[49], id: 'reply', couple_day_id: 'day-1' };
     const replyDay = {
       day: '2026-11-05',
@@ -198,28 +125,34 @@ describe('MessageList opening at the newest note', () => {
       partnerChoice: 'that',
     } as const;
 
-    it('keeps a reader at the end there when the box grows the newest note', async () => {
-      const { rerender } = render(<MessageList {...props} notes={[...notes, reply]} />);
+    it('asks Virtuoso to keep the bottom when the list grows, scrolling no other way', async () => {
+      const { rerender } = render(<MessageList {...hasMoreProps} notes={[...notes, reply]} />);
       await act(async () => {});
-      view.scrollToRow.mockClear();
+      reportAtBottom(true);
 
-      rerender(<MessageList {...props} notes={[...notes, { ...reply, replyDay }]} />);
+      rerender(<MessageList {...hasMoreProps} notes={[...notes, { ...reply, replyDay }]} />);
       await act(async () => {});
+      // The box grows the newest note, so the list is taller
+      act(() => virtuoso.props?.totalListHeightChanged?.(6600));
 
-      // The older-page row, then 51 notes: the reply is row 51
-      expect(view.scrollToRow).toHaveBeenCalledWith({ align: 'end', index: 51 });
+      expect(virtuoso.autoscrollToBottom).toHaveBeenCalledTimes(1);
+      expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
     });
 
-    it('leaves a reader who has scrolled up where they are', async () => {
-      const { rerender } = render(<MessageList {...props} notes={[...notes, reply]} />);
+    it('moves a reader who has scrolled up nowhere itself, and shows no New message button', async () => {
+      const { rerender } = render(<MessageList {...hasMoreProps} notes={[...notes, reply]} />);
       await act(async () => {});
-      act(() => view.onRowsRendered?.({ startIndex: 10, stopIndex: 20 }, { startIndex: 8, stopIndex: 22 }));
-      view.scrollToRow.mockClear();
+      reportAtBottom(true);
+      reportAtBottom(false);
+      reportRange(10);
 
-      rerender(<MessageList {...props} notes={[...notes, { ...reply, replyDay }]} />);
+      rerender(<MessageList {...hasMoreProps} notes={[...notes, { ...reply, replyDay }]} />);
       await act(async () => {});
 
-      expect(view.scrollToRow).not.toHaveBeenCalled();
+      // Whether a box filling in moves the reader is Virtuoso's, and is checked
+      // in a browser (love-notes-place-keeping.spec.ts); this list asks for no scroll
+      expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('new-message-indicator')).toBeNull();
     });
   });
 });

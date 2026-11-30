@@ -675,6 +675,33 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * The answers for the days an older page's notes name, for notes with no box
+   * yet: one read per distinct day. Answers that are not `undefined` only (a
+   * failed read leaves its notes plain). Empty, and no read made, when the page
+   * names no day or the device is known offline. Never throws.
+   */
+  const readPageReplyDays = async (
+    page: LoveNote[],
+    userId: string,
+    authSessionVersion: number
+  ) => {
+    const answers = new Map<string, NoteReplyDay | null>();
+    if (knownOffline()) return answers;
+    const dayIds = [
+      ...new Set(
+        page
+          .filter((note) => note.couple_day_id && note.replyDay === undefined)
+          .map((note) => note.couple_day_id as string)
+      ),
+    ];
+    const read = await Promise.all(
+      dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
+    );
+    for (const [dayId, answer] of read) if (answer !== undefined) answers.set(dayId, answer);
+    return answers;
+  };
+
+  /**
    * Which load last raised `notesIsLoading`. A load that drops its own answer
    * clears the flag only while it still holds it, so it never hides the
    * spinner of a load started after it. Per slice instance.
@@ -1333,10 +1360,27 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Reverse to maintain chat order (oldest first) and prepend to existing notes.
         // Same in-flight guard as fetchNotes: this page may have been requested
         // before a removal committed and so still contain the removed note.
+        const fetchedPage = ((data || []) as LoveNote[]).reverse();
+
+        // Read the page's question boxes before it joins the thread, so nothing
+        // above a reader grows once the page has landed (DW-577): a list keeps
+        // a reader's place for a page arriving, not for a row above them
+        // changing height afterwards. The spinner stays up meanwhile. A failed
+        // read (`undefined`) does not hold the page back; that note lands plain
+        // and its box fills on a later load. Never throws.
+        const replyDays = await readPageReplyDays(fetchedPage, userId, requestedInSession);
+
+        // Re-read after those awaits, as the guards below do: a removal may
+        // have started while the boxes were read.
         const pendingOlderRemoval = get().notesPendingRemoval;
-        const olderNotes = ((data || []) as LoveNote[])
+        const olderNotes = fetchedPage
           .filter((note) => !pendingOlderRemoval.includes(note.id))
-          .reverse();
+          .map((note) => {
+            const dayId = note.couple_day_id;
+            return dayId && note.replyDay === undefined && replyDays.has(dayId)
+              ? { ...note, replyDay: replyDays.get(dayId) }
+              : note;
+          });
 
         // Identity guard, as in fetchNotes above — but this one is worse than the
         // plain case. `notes` was destructured before both awaits, so writing it
@@ -1369,7 +1413,6 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         hasMoreFromServerFor = { userId, authSessionVersion: requestedInSession };
         // The copy keeps the whole confirmed thread, older pages included.
         await saveNotesCopy(userId, requestedInSession);
-        void resolveReplyDays(userId, requestedInSession);
 
         logger.debug('[NotesSlice] Fetched older notes:', olderNotes.length);
       } catch (error) {
