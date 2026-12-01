@@ -5010,7 +5010,7 @@ origin: epic 14 retrospective (R6), 2026-11-30
 location: src/stores/slices/notesSlice.ts:1060-1062; line numbers at `loop/integration` `5a473674`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects backlog bug 10's fix (restore by note, not by distance) to cover it.
+reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects the fix in epic 15 story 1, once backlog bug 10 (restore by note, not by distance), to cover it.
 status: open
 
 ### DW-619: Picture notes above the restored reply remount on Back at their loading-box size and then grow, which can push the reply down.
@@ -5018,7 +5018,7 @@ origin: epic 14 retrospective (R7), 2026-11-30
 location: src/components/love-notes/MessageList.tsx:503-505; line numbers at `loop/integration` `5a473674`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects backlog bug 10's fix to cover it.
+reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects the fix in epic 15 story 1, once backlog bug 10, to cover it.
 status: open
 
 ### DW-620: Reported, not checked: three smaller Back and older-page miscounts in Love Notes.
