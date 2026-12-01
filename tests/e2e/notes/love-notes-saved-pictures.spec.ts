@@ -98,6 +98,13 @@ const picturesOf = (fixture: Fixture) => ({
 /** Saved notes as the `love-notes` copy holds them. */
 type SavedNote = { content: string; reply_day?: unknown };
 
+/** Whether the thread is at its very top: the oldest note (0) is drawn and nothing is above it. */
+function atThreadTop(page: Page, fixture: Fixture) {
+  return async () =>
+    (await noteText(page, `${fixture.stamp} note 0`).isVisible()) &&
+    (await threadScroller(page).evaluate((el) => el.scrollTop === 0));
+}
+
 /**
  * Open Love Notes from a fresh load, scroll up until the older page has
  * landed, and wait until the device holds everything the ways below draw from:
@@ -111,8 +118,11 @@ async function prime(page: Page, fixture: Fixture) {
   await expect(boxOn(page, fixture.today)).toBeVisible();
   await expect(boxOn(page, fixture.earlier)).toBeVisible();
   await threadScroller(page).hover();
-  await scrollUntil(page, -240, () => noteText(page, a.content).isVisible());
+  // To the very top, past the older page: Virtuoso can draw a row for a
+  // moment outside the view, so "drawn" is no sign the scroll got there
+  await scrollUntil(page, -240, atThreadTop(page, fixture));
   await expect(noteText(page, a.content)).toBeVisible();
+  await expect(noteText(page, a.content)).toBeInViewport();
   for (const picture of [a, b, c]) {
     await expect
       .poll(() => imageCached(page, picture.path), `premise: ${picture.path} is cached`)
@@ -169,9 +179,10 @@ async function scrollThroughPictures(
       shot = true;
       await pictureShot(page, testInfo, way, b.content);
     }
-    return noteText(page, a.content).isVisible();
+    return atThreadTop(page, fixture)();
   });
   await expect(noteText(page, a.content)).toBeVisible();
+  await expect(noteText(page, a.content)).toBeInViewport();
   await scrollUntil(page, 240, () => noteText(page, fixture.newest).isVisible());
   await expect(noteText(page, fixture.newest)).toBeVisible();
   await letFramesPass(page, 30);
