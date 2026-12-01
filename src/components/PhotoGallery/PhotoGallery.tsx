@@ -1,6 +1,6 @@
 import { CircleAlert, Camera, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { getOwnDisplayName, getPartnerDisplayName } from '../../api/supabaseClient';
+import { UNNAMED_PARTNER_NAME } from '../../api/partnerService';
 import { PHOTOS_PER_PAGE } from '../../services/photoImageCache';
 import { useAppStore } from '../../stores/useAppStore';
 import { PhotoGridItem } from './PhotoGridItem';
@@ -60,10 +60,16 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
   // Story 6.4: Photo viewer state
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
 
-  // Owner badges and the subtitle: display names read once on mount. A null or
-  // failed read leaves the fallback ("Y" / "P", no "shared with ...").
-  const [ownName, setOwnName] = useState<string | null>(null);
-  const [partnerName, setPartnerName] = useState<string | null>(null);
+  // Owner badges and the subtitle: the names the store already holds (the saved
+  // `profile` and `partner` copies, then the refreshers' answers), so the first
+  // frame has them and a changed name follows. A missing name leaves the
+  // fallback ("Y" / "P", no "shared with ..."); the placeholder `partnerService`
+  // stores for a partner with no chosen name counts as missing.
+  const ownName = useAppStore((state) => state.ownProfile?.displayName?.trim() || null);
+  const partnerName = useAppStore((state) => {
+    const name = state.partner?.displayName?.trim();
+    return name && name !== UNNAMED_PARTNER_NAME ? name : null;
+  });
 
   // Intersection Observer ref for infinite scroll
   const observerTarget = useRef<HTMLDivElement>(null);
@@ -79,27 +85,6 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
       releasePhotoPages();
     };
   }, [releasePhotoPages]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadNames = async () => {
-      try {
-        const [own, partner] = await Promise.all([getOwnDisplayName(), getPartnerDisplayName()]);
-        if (cancelled) return;
-        setOwnName(own?.trim() || null);
-        setPartnerName(partner?.trim() || null);
-      } catch {
-        // Names are decoration here; the fallbacks already cover a failed read.
-      }
-    };
-
-    loadNames();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const ownInitial = initialOf(ownName, 'Y');
   const partnerInitial = initialOf(partnerName, 'P');

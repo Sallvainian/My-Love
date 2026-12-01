@@ -5144,3 +5144,11 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-show
 severity: low
 reason: Seen in story 15.4's verification, 2026-12-01: the first full run of the Verification Playwright set (38 tests, 2 workers) failed "[P0] Back from Past questions, after tapping an earlier day's reply" in tests/e2e/notes/love-notes-saved-pictures.spec.ts on `toBeInViewport`, and "[P1] with storage refused, the oldest image is left out and shows a placeholder offline" in tests/e2e/offline/photos-offline.spec.ts. Both passed in the next four runs (24, 38 and 60 tests, repeat-each up to 3). The later runs overwrote the failure artifacts, so the errors beyond the first line are lost. Cause UNVERIFIED: load on the shared local stack, or a timing gap in either spec. Would settle: a burn-in of both specs with `--repeat-each=20` keeping the traces of any failure. (declared severity: low (unverified))
 status: open
+
+### DW-635: A partner who chose the display name "Partner" loses "· shared with Partner" on Photos, because the store cannot tell that name from the placeholder.
+origin: spec-deferred c1d13d610e41
+location: src/components/PhotoGallery/PhotoGallery.tsx (partnerName); src/api/partnerService.ts (UNNAMED_PARTNER_NAME)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-y-and-p-and-no-partner-name-until-a-network-read-plan.md`
+severity: low
+reason: Found in story 15.5. `partnerService.getPartner` stores the literal `UNNAMED_PARTNER_NAME` ('Partner') as `displayName` for a partner with no chosen name, and Photos now reads the name from the store and counts that value as no name, so a partner who really chose "Partner" shows no "· shared with" (the badge is "P" either way). `displayNameRefusal` does not refuse the name "Partner". Harmless cosmetic loss; the fix would be a separate "named" flag on `PartnerInfo`, which this story's Never list rules out.
+status: open

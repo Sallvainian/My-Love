@@ -28,6 +28,10 @@ interface FakePhotoState {
   photos: PhotoWithUrls[];
   photosLoaded: boolean;
   photosLoadError: string | null;
+  /** The saved own profile (`profileSlice`); only the name is read here */
+  ownProfile: { displayName: string | null; birthday: string | null } | null;
+  /** The linked partner (`partnerSlice`); only the name is read here */
+  partner: { displayName: string } | null;
   loadPhotos: () => Promise<void>;
   deletePhoto: (photoId: string) => Promise<boolean>;
   holdPhotoPage: (from: number) => Promise<void>;
@@ -40,6 +44,8 @@ export const fakePhotoStore = create<FakePhotoState>()((set) => ({
   photos: [],
   photosLoaded: false,
   photosLoadError: null,
+  ownProfile: { displayName: 'Casey', birthday: null },
+  partner: { displayName: 'Riley' },
   loadPhotos: async () => {
     set({ photosLoadError: null });
     try {
@@ -59,7 +65,13 @@ export const fakePhotoStore = create<FakePhotoState>()((set) => ({
 }));
 
 export function resetFakePhotoStore(): void {
-  fakePhotoStore.setState({ photos: [], photosLoaded: false, photosLoadError: null });
+  fakePhotoStore.setState({
+    photos: [],
+    photosLoaded: false,
+    photosLoadError: null,
+    ownProfile: { displayName: 'Casey', birthday: null },
+    partner: { displayName: 'Riley' },
+  });
   listPhotos.mockReset();
   listPhotos.mockResolvedValue([]);
   deletePhotoOnServer.mockReset();

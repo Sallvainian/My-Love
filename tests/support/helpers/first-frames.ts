@@ -76,6 +76,8 @@ export interface FrameTile {
   image: TileImage;
   /** The `<img>`'s computed opacity, or null when the tile has none */
   opacity: number | null;
+  /** The owner badge's initial (`photo-grid-item-owner-initial`), or null when the tile has none */
+  initial: string | null;
 }
 
 /** What one animation frame showed. */
@@ -95,6 +97,8 @@ export interface Frame {
   photoGrid: boolean;
   /** The Photos skeleton (`photo-gallery-skeleton`) is drawn */
   photoSkeleton: boolean;
+  /** The Photos subtitle's text (`photo-gallery-subtitle`), or null when it is not in the page */
+  photoSubtitle: string | null;
   /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
   present: string[];
 }
@@ -264,10 +268,15 @@ export async function installFirstFrames(
                 caption: el.getAttribute('aria-label') ?? '',
                 image: tileImageOf(el),
                 opacity: img ? Number(getComputedStyle(img).opacity) : null,
+                initial:
+                  el.querySelector('[data-testid="photo-grid-item-owner-initial"]')?.textContent ??
+                  null,
               };
             }),
           photoGrid: drawn('[data-testid="photo-gallery-grid"]'),
           photoSkeleton: drawn('[data-testid="photo-gallery-skeleton"]'),
+          photoSubtitle:
+            document.querySelector('[data-testid="photo-gallery-subtitle"]')?.textContent ?? null,
           present: watch.filter((id) =>
             [...document.querySelectorAll(`[data-testid="${id}"]`)].some((el) => {
               const rect = el.getBoundingClientRect();
@@ -579,6 +588,57 @@ export function expectTilesShownAtOnce(
   expect(faults, 'every tile in view shows its photo at opacity 1 in every frame').toEqual([]);
   expect(
     options.captions.filter((caption) => !seen.has(caption)),
+    'every named photo was in view in a counted frame'
+  ).toEqual([]);
+}
+
+/**
+ * Photos opens with the saved names on it (story 15.5). From the first counted
+ * frame (the first frame after the action; the first frame with the dock for
+ * `reload`; frame 0 for a recording with no action), every frame shows
+ * `subtitle` as the gallery's subtitle, and every named tile in view carries its
+ * own initial on the owner badge (`initials`, keyed by the tile's caption): the
+ * fallbacks "Y" and "P" and a subtitle without "shared with" never show. Every
+ * caption in `initials` is in view in at least one counted frame.
+ */
+export function expectPhotoNamesAtOnce(
+  recording: Recording,
+  options: { subtitle: string; initials: Record<string, string>; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  const captions = Object.keys(options.initials);
+  expect(captions.length, 'premise: captions are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) return;
+    if (frame.photoSubtitle !== options.subtitle) {
+      faults.push(
+        `${at(index)}: the subtitle reads "${frame.photoSubtitle}", not "${options.subtitle}"`
+      );
+    }
+    for (const tile of frame.tiles) {
+      const want = options.initials[tile.caption];
+      if (want === undefined) continue;
+      seen.add(tile.caption);
+      if (tile.initial !== want) {
+        faults.push(`${at(index)}: "${tile.caption}" badge reads "${tile.initial}", not "${want}"`);
+      }
+    }
+  });
+  expect(faults, 'every frame shows the saved names on the subtitle and the badges').toEqual([]);
+  expect(
+    captions.filter((caption) => !seen.has(caption)),
     'every named photo was in view in a counted frame'
   ).toEqual([]);
 }

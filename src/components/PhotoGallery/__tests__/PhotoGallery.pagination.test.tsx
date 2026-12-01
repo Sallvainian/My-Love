@@ -31,10 +31,6 @@ vi.mock('motion/react', () => ({
   useMotionValue: () => ({ get: () => 0, set: () => {}, on: () => () => {} }),
 }));
 
-vi.mock('../../../api/supabaseClient', () => ({
-  getOwnDisplayName: async () => null,
-  getPartnerDisplayName: async () => null,
-}));
 vi.mock('../../../stores/useAppStore', async () => ({
   useAppStore: (await import('./fakePhotoStore')).fakePhotoStore,
 }));
@@ -120,6 +116,8 @@ beforeEach(() => {
   observers.length = 0;
   window.IntersectionObserver = ControlledObserver as unknown as typeof IntersectionObserver;
   resetFakePhotoStore();
+  // These tests are about the tiles and the count; no names keeps the subtitle to the count.
+  fakePhotoStore.setState({ ownProfile: null, partner: null });
 });
 
 afterEach(() => {

@@ -6,6 +6,12 @@
  * partner name; empty state without the header Upload; loading header + a
  * skeleton in the grid's exact layout; load error card with retry; owner
  * badges. The gallery renders the store's list (`fakePhotoStore`).
+ *
+ * The names come from the store (`ownProfile`, `partner`), saved "Casey" and
+ * "Riley" by default. The `supabaseClient` mock below still answers *different*
+ * names ("Jessie", "Harper"), as the gallery's own server read once did, so a
+ * gallery that went back to reading names from the server fails every name
+ * assertion here instead of passing on a coincidence.
  */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -31,7 +37,7 @@ vi.mock('../../../hooks/usePhotoImage', async () => ({
 }));
 
 import { PhotoGallery } from '../PhotoGallery';
-import { listPhotos, resetFakePhotoStore } from './fakePhotoStore';
+import { fakePhotoStore, listPhotos, resetFakePhotoStore } from './fakePhotoStore';
 
 function photo(index: number, isOwn = true): PhotoWithUrls {
   const owner = isOwn ? 'me' : 'partner';
@@ -77,7 +83,7 @@ describe('PhotoGallery grid', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Photos' })).toBeTruthy();
     expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
-      '12 photos · shared with Harper'
+      '12 photos · shared with Riley'
     );
   });
 
@@ -121,7 +127,7 @@ describe('PhotoGallery grid', () => {
 
     // The whole list is held, so the count is exact, never "20+".
     expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
-      '25 photos · shared with Harper'
+      '25 photos · shared with Riley'
     );
     expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(20);
   });
@@ -131,22 +137,77 @@ describe('PhotoGallery grid', () => {
     await renderGallery();
 
     expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
-      '1 photo · shared with Harper'
+      '1 photo · shared with Riley'
     );
   });
 
   it('drops the "shared with" clause when there is no partner name', async () => {
-    names.partner.mockResolvedValue(null);
+    fakePhotoStore.setState({ partner: null });
     listPhotos.mockResolvedValue(page(3));
     await renderGallery();
 
     expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe('3 photos');
   });
 
+  it.each([
+    ['the "Partner" placeholder', 'Partner'],
+    ['a blank name', '   '],
+  ])('drops the "shared with" clause for %s', async (_label, displayName) => {
+    fakePhotoStore.setState({ partner: { displayName } });
+    listPhotos.mockResolvedValue([photo(0, false)]);
+    await renderGallery();
+
+    expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe('1 photo');
+    const badge = screen.getByTestId('photo-grid-item-owner-badge');
+    expect(badge.textContent).toBe('PUploaded by your partner');
+  });
+
+  it('keeps the own badge "Y" when the own profile or its name is missing', async () => {
+    listPhotos.mockResolvedValue([photo(0, true)]);
+    fakePhotoStore.setState({ ownProfile: null });
+    await renderGallery();
+    expect(screen.getByTestId('photo-grid-item-owner-badge').textContent).toBe('YUploaded by you');
+
+    cleanup();
+    fakePhotoStore.setState({ ownProfile: { displayName: null, birthday: null } });
+    await renderGallery();
+    expect(screen.getByTestId('photo-grid-item-owner-badge').textContent).toBe('YUploaded by you');
+  });
+
+  it('shows the saved names and makes no server read for them', async () => {
+    listPhotos.mockResolvedValue([photo(0, true), photo(1, false)]);
+    render(<PhotoGallery onUploadClick={vi.fn()} />);
+    await act(async () => {});
+
+    expect(names.own).not.toHaveBeenCalled();
+    expect(names.partner).not.toHaveBeenCalled();
+    expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
+      '2 photos · shared with Riley'
+    );
+  });
+
+  it('follows a changed own or partner name while it is open', async () => {
+    listPhotos.mockResolvedValue([photo(0, true), photo(1, false)]);
+    await renderGallery();
+    const initials = () =>
+      screen.getAllByTestId('photo-grid-item-owner-initial').map((el) => el.textContent);
+    expect(initials()).toEqual(['C', 'R']);
+
+    act(() => {
+      fakePhotoStore.setState({
+        ownProfile: { displayName: 'Jordan', birthday: null },
+        partner: { displayName: 'Sam' },
+      });
+    });
+
+    expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
+      '2 photos · shared with Sam'
+    );
+    expect(initials()).toEqual(['J', 'S']);
+  });
+
   it('falls back when neither name is known', async () => {
-    // Both reads collapse "unset" and "failed" to null; they never reject.
-    names.own.mockResolvedValue(null);
-    names.partner.mockResolvedValue(null);
+    fakePhotoStore.setState({ ownProfile: null, partner: null });
     listPhotos.mockResolvedValue([photo(0, true), photo(1, false)]);
     await renderGallery();
 
@@ -165,27 +226,27 @@ describe('PhotoGallery owner badge', () => {
     const [own, partner] = screen.getAllByTestId('photo-grid-item-owner-badge');
 
     expect(own).toHaveClass('bg-fill', 'text-white', 'h-5', 'w-5', 'left-1.5', 'bottom-1.5');
-    expect(within(own).getByTestId('photo-grid-item-owner-initial').textContent).toBe('J');
+    expect(within(own).getByTestId('photo-grid-item-owner-initial').textContent).toBe('C');
     const ownText = within(own).getByTestId('photo-grid-item-owner-text');
     expect(ownText.textContent).toBe('Uploaded by you');
     expect(ownText).toHaveClass('sr-only');
 
     expect(partner).toHaveClass('bg-partner', 'text-card');
     expect(partner).not.toHaveClass(/text-white/);
-    expect(within(partner).getByTestId('photo-grid-item-owner-initial').textContent).toBe('H');
+    expect(within(partner).getByTestId('photo-grid-item-owner-initial').textContent).toBe('R');
     const partnerText = within(partner).getByTestId('photo-grid-item-owner-text');
-    expect(partnerText.textContent).toBe('Uploaded by Harper');
+    expect(partnerText.textContent).toBe('Uploaded by Riley');
     expect(partnerText).toHaveClass('sr-only');
 
     // The tile's aria-label wins over its content, so the uploader reaches
     // assistive tech through aria-describedby.
     const [ownTile, partnerTile] = screen.getAllByTestId('photo-grid-item');
     expect(ownTile).toHaveAccessibleDescription('Uploaded by you');
-    expect(partnerTile).toHaveAccessibleDescription('Uploaded by Harper');
+    expect(partnerTile).toHaveAccessibleDescription('Uploaded by Riley');
   });
 
   it('keeps a name that opens with an emoji whole on the badge', async () => {
-    names.partner.mockResolvedValue('🌸Harper');
+    fakePhotoStore.setState({ partner: { displayName: '🌸Riley' } });
     listPhotos.mockResolvedValue([photo(0, false)]);
     await renderGallery();
 
@@ -271,7 +332,7 @@ describe('PhotoGallery load error', () => {
 
     expect(screen.queryByTestId('photo-gallery-error-state')).toBeNull();
     expect(screen.getByTestId('photo-gallery-subtitle').textContent).toBe(
-      '12 photos · shared with Harper'
+      '12 photos · shared with Riley'
     );
   });
 });
