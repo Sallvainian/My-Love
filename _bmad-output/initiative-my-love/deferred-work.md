@@ -5060,3 +5060,11 @@ source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-
 severity: low
 reason: Epic 14 ruled out any change to how the thread looks. Nobody has looked at it on screen. Settle it with Playwright screenshots of the thread's top, with the spinner and with the beginning text, on the Duo folded and unfolded, at `5a473674` and at `76b67a4c~1` (retrospective action 4). UNVERIFIED.
 status: open
+
+### DW-625: A partner's note that reaches Love Notes in its first ~0.2 s shows fully, then dims as its fade finishes.
+origin: backlog bug 9 review (pass 1, finding 3), 2026-11-30
+location: src/components/love-notes/MessageList.tsx (`standInContext`, `enteringKeys: NO_KEYS`) and src/components/love-notes/ThreadStandIn.tsx
+source_spec: `backlog/bug-love-notes-shows-its-notes-late-and-fades-them-in-when-it-opens-plan.md`
+severity: low
+reason: While react-virtuoso hides its list for about 170 ms on opening, the stand-in draws every note with no entrance; a note the opening's refresh brings inside that window shows at full opacity there, while Virtuoso's hidden row starts its 200 ms fade, so at the swap the note dips to the fade's current opacity. The owner's rule is that such a note fades in. It needs a server answer carrying a new note inside the window; the fix (holding entrance keys until Virtuoso has placed the list) adds state and branches.
+status: open
