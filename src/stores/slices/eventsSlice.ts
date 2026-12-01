@@ -26,6 +26,11 @@
  *   without an error; offline with nothing it fails as before.
  * - The copy is filled only from a successful load or a confirmed add, edit or
  *   delete. A failed read keeps state and copy. Offline writes are refused.
+ * - `eventsSavedEmpty` is the one fact Home needs before any server answer:
+ *   this account's saved copy was read and holds no upcoming event, so its events slot
+ *   can show "No upcoming events yet" on the first frame. `showSavedEvents`
+ *   (awaited by `initializeApp`, a device read) and `loadEvents`' own copy read
+ *   set it; it never lays the saved rows into `events`.
  * - NOT persisted to localStorage: `partialize` in `useAppStore.ts` omits every
  *   key here. Sign-out deletes the outgoing account's copies
  *   (`deleteAccountCopies`), so a shared device never shows one couple's events
@@ -53,7 +58,7 @@ import type {
 } from '../../services/eventsService';
 import { eventsService, isEventIcon, parseEventDate } from '../../services/eventsService';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
-import { formatDateISO } from '../../utils/dateUtils';
+import { calendarDaysBetween, formatDateISO } from '../../utils/dateUtils';
 import { logger } from '../../utils/logger';
 import type { AppStateCreator } from '../types';
 
@@ -136,6 +141,16 @@ function parseSavedEvents(value: unknown): CoupleEvent[] | null {
 }
 
 /**
+ * The saved copy holds no upcoming event: none dated today or later. The copy
+ * saves past rows too, and Home lists only upcoming ones. Monotonic: an event
+ * only turns past, so a true answer stays true as days pass.
+ */
+function holdsNoUpcomingEvent(saved: CoupleEvent[]): boolean {
+  const now = new Date();
+  return !saved.some((event) => calendarDaysBetween(event.date, now) >= 0);
+}
+
+/**
  * The events the app last loaded for `userId` (the saved copy), or `null` when
  * there is none, it cannot be read or it is not in a shape the screens can use.
  * For readers that must not start a load of their own, such as the date reminders.
@@ -179,8 +194,23 @@ export interface EventsSlice {
    * while this is false.
    */
   eventsStale: boolean;
+  /**
+   * This account's saved `events` copy was read and holds no upcoming event (it
+   * is empty, or holds only past events). Home counts it as "the first load has
+   * settled", so the empty line shows from its first frame; the server's answer
+   * still replaces it. Set from each read of the saved copy; a server answer or
+   * a confirmed write leaves it as it is (Home lists `events` once it has rows,
+   * so a stale true is harmless). Stays false when there is no copy or it is
+   * malformed.
+   */
+  eventsSavedEmpty: boolean;
 
   // Actions
+  /**
+   * Read the saved copy into `eventsSavedEmpty` for the signed-in account, from
+   * the device only (start-up awaits it). Never throws, never lays events.
+   */
+  showSavedEvents: () => Promise<void>;
   loadEvents: () => Promise<EventLoadResult>;
   /**
    * Make sure the list holds one event, for an event page whose event lies
@@ -454,6 +484,7 @@ export const createEventsSlice: AppStateCreator<EventsSlice> = (set, get, _api) 
         const saved = parseSavedEvents(await readLocalCopy<unknown>(requestedBy, EVENTS_COPY_KIND));
         if (!ownsLoad()) return { status: 'stale' };
         if (saved) {
+          set({ eventsSavedEmpty: holdsNoUpcomingEvent(saved) });
           // A write confirmed during the read is newer than the copy.
           if (!isFresh(requestedBy, requestedInSession) && get().events.length === 0) {
             set({ events: sortByDate(saved) });
@@ -513,6 +544,19 @@ export const createEventsSlice: AppStateCreator<EventsSlice> = (set, get, _api) 
   eventsIsLoadingMore: false,
   eventsHistoryError: null,
   eventsStale: false,
+  eventsSavedEmpty: false,
+
+  showSavedEvents: async () => {
+    const { userId, authSessionVersion } = get();
+    if (!userId) return;
+    try {
+      const saved = parseSavedEvents(await readLocalCopy<unknown>(userId, EVENTS_COPY_KIND));
+      if (get().userId !== userId || get().authSessionVersion !== authSessionVersion) return;
+      if (saved && holdsNoUpcomingEvent(saved)) set({ eventsSavedEmpty: true });
+    } catch (error) {
+      console.error('[EventsSlice] Could not read the saved events:', error);
+    }
+  },
 
   // A refresh replaces the list with the server's rows, as deep as the shown
   // traversal had reached, and swaps the cursors only after success.

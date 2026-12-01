@@ -241,6 +241,7 @@ export function signedOutState() {
     eventsError: null,
     eventsPagination: null,
     eventsStale: false,
+    eventsSavedEmpty: false,
     eventsIsLoadingMore: false,
     eventsHistoryError: null,
 

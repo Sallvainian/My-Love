@@ -102,6 +102,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   eventsError: null,
   eventsPagination: null,
   eventsStale: false,
+  eventsSavedEmpty: false,
   eventsIsLoadingMore: false,
   eventsHistoryError: null,
   coupleSettings: null,

@@ -818,6 +818,33 @@ describe('Home event-load session ownership', () => {
   });
 });
 
+describe('Home with a saved events copy known to be empty', () => {
+  it('shows the empty line while the first load is pending, and nothing when the copy is not empty', async () => {
+    controlHomeLoads();
+    await renderHome();
+    expectUnsettled();
+
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: true }));
+    expect(screen.getByTestId('events-empty-placeholder')).toHaveTextContent('No upcoming events yet.');
+    expect(screen.queryByTestId('events-load-error')).not.toBeInTheDocument();
+
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: false }));
+    expectUnsettled();
+  });
+
+  it('replaces the line with the error line when the load fails', async () => {
+    const { requests } = controlHomeLoads();
+    await renderHome();
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: true }));
+    expect(screen.getByTestId('events-empty-placeholder')).toBeInTheDocument();
+
+    await act(async () => requests[0].resolve(failure));
+
+    expect(screen.getByTestId('events-load-error')).toHaveTextContent('Unable to load events');
+    expect(screen.queryByTestId('events-empty-placeholder')).not.toBeInTheDocument();
+  });
+});
+
 describe('Home lists anniversaries in Upcoming with the events', () => {
   it('shows an anniversary in Upcoming instead of the empty placeholder, and not below the daily message', async () => {
     const { requests } = controlHomeLoads();

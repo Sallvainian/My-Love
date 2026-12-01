@@ -32,7 +32,7 @@ import {
   seedPairDays,
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
-import { abortReads } from '../../support/helpers/abort-reads';
+import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   installFirstFrames,
@@ -80,28 +80,7 @@ async function interceptHistory(page: Page, mode: Mode): Promise<HistoryRead> {
   if (mode === 'aborted') {
     return { ...(await abortReads(page, DAILY_HISTORY_READ)), release: () => {} };
   }
-  let taken = 0;
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(DAILY_HISTORY_READ, async (route) => {
-    taken += 1;
-    await gate;
-    // The page may be gone when the gate opens at teardown
-    await route.continue().catch(() => {});
-  });
-  return { count: () => taken, release };
-}
-
-/** The route took more requests than `before`: the read really was held or aborted. */
-async function readsPast(read: HistoryRead, before: number) {
-  await recurseUntil(
-    async () => read.count(),
-    (count) => {
-      expect(count).toBeGreaterThan(before);
-    }
-  );
+  return holdReads(page, DAILY_HISTORY_READ);
 }
 
 const WAYS = ['dock tap', 'See all', 'reload on Partner', 'reload on Past questions'] as const;

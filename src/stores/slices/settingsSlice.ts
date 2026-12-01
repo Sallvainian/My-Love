@@ -19,8 +19,9 @@
  * - initializeApp coordinates with Messages slice (loadMessages, updateCurrentMessage)
  *   and awaits showSavedNotes (Notes), showSavedPartner (Partner),
  *   showSavedOwnProfile (Profile), showSavedDailyDay (Daily), showSavedStreak
- *   (Partner's streak), showSavedDailyHistory (Partner's past questions) and
- *   showSavedPhotos (Photos) before it clears the start-up screen
+ *   (Partner's streak), showSavedDailyHistory (Partner's past questions),
+ *   showSavedPhotos (Photos) and showSavedEvents (Home's empty events line)
+ *   before it clears the start-up screen
  *
  * Persistence:
  * - settings: Persisted to LocalStorage
@@ -147,7 +148,9 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
         // streak and past questions, so a reload onto Daily, Partner or Past
         // questions has no loading frame, and
         // the saved photo list (its first page's images held), so a reload onto
-        // Photos opens on the grid and not the skeleton. All
+        // Photos opens on the grid and not the skeleton, and whether the saved
+        // events hold no upcoming event, so a reload onto Home shows "No upcoming events yet"
+        // on its first frame. All
         // are device reads; none waits on the network.
         const [copy] =
           requestedBy && stillCurrent()
@@ -160,6 +163,7 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
                 get().showSavedStreak(),
                 get().showSavedDailyHistory(),
                 get().showSavedPhotos(),
+                get().showSavedEvents(),
               ])
             : [null];
 

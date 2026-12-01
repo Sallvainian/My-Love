@@ -127,6 +127,7 @@ function App() {
       authSessionVersion: s.authSessionVersion,
     }))
   );
+  const eventsSavedEmpty = useAppStore((s) => s.eventsSavedEmpty);
   const initializeApp = useAppStore((s) => s.initializeApp);
   const setView = useAppStore((s) => s.setView);
   const showSettingsPage = useAppStore((s) => s.showSettingsPage);
@@ -651,6 +652,9 @@ function App() {
   //
   // Store ownership changes synchronously at sign-out/account transitions;
   // same-session token refreshes leave it stable and do not reload events.
+  // A saved copy with no upcoming event (`eventsSavedEmpty`) also counts as
+  // settled for the slot, so it shows the line on Home's first frame; this
+  // flag stays the real settlement, which `eventsLoadFailed` keys on.
   const firstEventsLoadSettled =
     eventsSettlement !== null &&
     eventsSettlement.userId === authUserId &&
@@ -899,7 +903,9 @@ function App() {
   const eventsSlotView = getEventsSlotView(
     events.length + (anniversaries?.length ?? 0),
     upcomingCount,
-    firstEventsLoadSettled,
+    // A saved copy known to be empty counts as settled: the line shows from
+    // Home's first frame, and the server's answer still replaces it.
+    firstEventsLoadSettled || eventsSavedEmpty,
     eventsLoadFailed
   );
 

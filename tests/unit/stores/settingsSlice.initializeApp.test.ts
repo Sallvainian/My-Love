@@ -54,6 +54,8 @@ type TestState = SettingsSlice & {
   showSavedDailyHistory: () => Promise<void>;
   /** Stands in for the photos slice's action (the saved list, its first page held). */
   showSavedPhotos: () => Promise<void>;
+  /** Stands in for the events slice's action (Home's empty events line). */
+  showSavedEvents: () => Promise<void>;
 };
 
 /** A promise this test resolves by hand, so the account switch can land mid-flight */
@@ -106,6 +108,7 @@ const buildTestStore = async () => {
   const showSavedStreak = vi.fn(async () => {});
   const showSavedDailyHistory = vi.fn(async () => {});
   const showSavedPhotos = vi.fn(async () => {});
+  const showSavedEvents = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
     __isHydrated: true,
@@ -126,6 +129,7 @@ const buildTestStore = async () => {
     showSavedStreak,
     showSavedDailyHistory,
     showSavedPhotos,
+    showSavedEvents,
     setLoading: (loading) => {
       set({ isLoading: loading });
     },
@@ -195,6 +199,7 @@ const buildTestStore = async () => {
     showSavedStreak,
     showSavedDailyHistory,
     showSavedPhotos,
+    showSavedEvents,
   };
 };
 
@@ -339,7 +344,15 @@ describe('createSettingsSlice initializeApp', () => {
     expect(store.getState().isLoading).toBe(false);
   });
 
-  it.each(['partner', 'own profile', 'daily day', 'streak', 'past questions', 'photos'] as const)(
+  it.each([
+    'partner',
+    'own profile',
+    'daily day',
+    'streak',
+    'past questions',
+    'photos',
+    'events',
+  ] as const)(
     'holds the start-up screen while the saved %s read alone is still held',
     async (held) => {
       mockStorageService.init.mockResolvedValue(undefined);
@@ -353,6 +366,7 @@ describe('createSettingsSlice initializeApp', () => {
         streak: built.showSavedStreak,
         'past questions': built.showSavedDailyHistory,
         photos: built.showSavedPhotos,
+        events: built.showSavedEvents,
       };
       const heldRead = deferred<void>();
       // The other reads have already answered; only the held one is pending
