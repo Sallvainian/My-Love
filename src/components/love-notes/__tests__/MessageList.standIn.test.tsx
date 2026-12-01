@@ -122,6 +122,26 @@ describe('MessageList stand-in while Virtuoso places its list', () => {
     expect(standIn(container)).toBeNull();
   });
 
+  it('stays over a shown list until Virtuoso has put rows in it', async () => {
+    // On a slow device Virtuoso shows its list a render before the rows for the
+    // place it moved to, and that frame was painted with no note (CI burn-in)
+    virtuoso.listStyle = { visibility: 'hidden' };
+    const { container, rerender } = render(list());
+    await act(async () => {});
+    expect(standIn(container)).not.toBeNull();
+
+    virtuoso.listStyle = { boxSizing: 'border-box' };
+    virtuoso.visibleItems = () => [];
+    rerender(list());
+    await act(async () => {});
+    expect(standIn(container)).not.toBeNull();
+
+    virtuoso.visibleItems = null;
+    rerender(list());
+    await act(async () => {});
+    expect(standIn(container)).toBeNull();
+  });
+
   it('is not drawn over a list Virtuoso shows', async () => {
     const { container } = render(list());
     await act(async () => {});

@@ -59,10 +59,8 @@ import {
   type ReadTracker,
   trackReads,
 } from '../../support/helpers/request-tracker';
+import { REFRESH_ROUTE, pastExpiry } from '../../support/helpers/stored-session';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-/** The SDK's token refresh, the only request the test cuts off. */
-const REFRESH_ROUTE = '**/auth/v1/token?grant_type=refresh_token*';
 
 const isRefreshResponse = (response: Response) =>
   response.url().includes('/auth/v1/token') &&
@@ -74,9 +72,6 @@ const STORED_SESSION_WARNING = 'INITIAL_SESSION carried no session; using the st
 
 /** `useRealtimeMessages` reporting a join, as the sibling realtime specs read it. */
 const NOTES_SUBSCRIBED_LOG = /\[useRealtimeMessages\].*SUBSCRIBED/;
-
-/** Past `expires_at` by more than the SDK's 90 s expiry margin. */
-const EXPIRED_BY_SECONDS = 120;
 
 /** From load to the renewal: ~25 s of init retries, the 60 s cooldown, a 30 s tick. */
 const RENEWAL_TIMEOUT_MS = 240_000;
@@ -118,8 +113,6 @@ type ReceivingPage = {
 
 const storageKey = () =>
   `sb-${new URL(process.env.SUPABASE_URL!).hostname.split('.')[0]}-auth-token`;
-
-const pastExpiry = () => Math.floor(Date.now() / 1000) - EXPIRED_BY_SECONDS;
 
 /**
  * A context signed in as `email` on a fresh server session, stored with

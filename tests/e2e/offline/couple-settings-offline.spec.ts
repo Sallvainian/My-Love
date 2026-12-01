@@ -116,8 +116,8 @@ test.describe('Couple start date from the local copy', () => {
     await expect(page.getByTestId('time-together')).toContainText('10 days');
 
     // WHEN: the app opens again with the table unreachable, then offline.
-    // Settings is lazy and dev mode has no service worker, so its module is
-    // loaded while still online.
+    // Settings ships with the app (epic 15 story 3), so no module is left to
+    // load; the visit below is made while still online.
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
     await page.route('**/rest/v1/couple_settings**', (route) => route.abort());
     await page.reload();

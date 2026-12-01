@@ -40,7 +40,10 @@
  *   so one account's image is never cached or shown under another. Write under
  *   the CAPTURED `userId`.
  * - A Blob handed to `URL.createObjectURL` for display must be revoked by its
- *   consumer when no longer shown.
+ *   consumer when no longer shown. Love-note pictures are also held loaded in
+ *   memory by `heldImages.ts`, which owns the URLs it makes (one per account and
+ *   path, revoked on sign-out or when the note is removed). A row that fetched a
+ *   picture itself still shows it through its own URL and revokes that on unmount.
  */
 import type { IDBPDatabase } from 'idb';
 import type { MyLoveDBSchema } from './dbSchema';

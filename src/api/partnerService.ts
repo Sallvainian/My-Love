@@ -18,6 +18,13 @@ import { requireOnline } from '../services/accountDataError';
 import { toDateOnlyOrNull } from '../services/eventsService';
 import { isSeedFallbackName, sessionMismatch, supabase } from './supabaseClient';
 
+/**
+ * What `getPartner` stores as `displayName` for a partner with no chosen name.
+ * A reader that shows the name only when there is one (Photos) counts this
+ * value as no name.
+ */
+export const UNNAMED_PARTNER_NAME = 'Partner';
+
 export interface UserSearchResult {
   id: string;
   /** The address the caller typed, trimmed; the server never returns it. */
@@ -180,8 +187,8 @@ class PartnerService {
       // from the same stored row (DW-133). One predicate, shared with that
       // reader, is what keeps the two from disagreeing again.
       const partnerName = isSeedFallbackName(partnerRecord.display_name, partnerRecord.email)
-        ? 'Partner'
-        : (partnerRecord.display_name?.trim() ?? 'Partner');
+        ? UNNAMED_PARTNER_NAME
+        : (partnerRecord.display_name?.trim() ?? UNNAMED_PARTNER_NAME);
 
       return {
         status: 'linked',

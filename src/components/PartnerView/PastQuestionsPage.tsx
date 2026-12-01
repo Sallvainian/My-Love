@@ -11,9 +11,11 @@
  * row, watched by an `IntersectionObserver` with a 600px margin, asks the slice
  * for the next page (`loadMoreDailyHistory`) as the list nears its end.
  *
- * Without a day to show it never paints the title alone. A `null` history with
- * no failed read (the first read has not answered or started) counts as
- * loading, shown as a loading card; a read that answered with no day both
+ * Without a day to show it never paints the title alone. The saved done days
+ * are in the store from start-up (and the read lays them first), so with any
+ * saved the page opens on them. A `null` history with no failed read (nothing
+ * saved and the first read has not answered or started) counts as loading,
+ * shown as a loading card; a read that answered with no day both
  * partners picked shows a muted "No past questions yet" card (`[]` is none,
  * `null` is not loaded, which is why `PartnerView` passes the history through).
  * A first read that failed with no row to show gets the error box with a Retry

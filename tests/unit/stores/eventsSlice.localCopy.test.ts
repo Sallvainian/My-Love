@@ -45,6 +45,7 @@ import {
   type EventsSlice,
   type NewEventInput,
 } from '../../../src/stores/slices/eventsSlice';
+import { saved } from './eventsSliceFixture';
 import { setOnline } from './navigatorFixtures';
 
 const USER_A = 'USER-A-ID';
@@ -81,22 +82,6 @@ function event(id: string, isoDate: string, overrides: Partial<CoupleEvent> = {}
 /** What the events form submits to `addEvent`. */
 function eventInput(label = 'a', eventDate = '2026-10-01'): NewEventInput {
   return { label, eventDate, icon: 'calendar' };
-}
-
-/** The saved form: plain strings, exactly what the slice writes. */
-function saved(e: CoupleEvent) {
-  const [y, m, d] = [e.date.getFullYear(), e.date.getMonth() + 1, e.date.getDate()];
-  const row: Record<string, unknown> = {
-    id: e.id,
-    userId: e.userId,
-    label: e.label,
-    date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
-    createdAt: e.createdAt.toISOString(),
-    description: e.description,
-    icon: e.icon,
-  };
-  if (e.createdAtRaw !== undefined) row.createdAtRaw = e.createdAtRaw;
-  return row;
 }
 
 const key = (userId: string) => `${userId}|${EVENTS_COPY_KIND}`;

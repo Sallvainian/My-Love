@@ -203,6 +203,15 @@ export interface DailyDaySlice {
    */
   loadDailyDay: () => Promise<void>;
   /**
+   * Show the saved day for the device's date (with the declined write days and
+   * the queued picks) without asking the server: start-up calls it so a reload
+   * onto Daily opens on the day. A day already shown is kept (only the
+   * same day's higher state is merged in, never a day for another date laid
+   * over it); `dailyDayLoading` is not touched. Never throws, and nothing is
+   * written once the session or pair changed.
+   */
+  showSavedDailyDay: () => Promise<void>;
+  /**
    * Re-read one day by id (a partner's `daily_pick` named it) and merge the
    * answer into the saved days. It is shown only when it is the day on screen,
    * or today's with nothing on screen; any other day writes the copy alone.
@@ -550,6 +559,44 @@ export const createDailyDaySlice: AppStateCreator<DailyDaySlice> = (set, get, ap
   };
 
   /**
+   * Step 1 of a day read: the saved day for `today`, the declined write days
+   * and the queued picks, laid on the store while `isCurrent()`. The saved day
+   * is shown when nothing is; the higher state wins for the same day_id. With
+   * `replaceOtherDay` (a read that goes on to ask the server) a shown day for
+   * another date is replaced by the saved one too; without it (start-up, which
+   * may run beside a read that has already answered) a shown day is never
+   * replaced by one for another date. Device reads only.
+   */
+  const showSavedDayStep = async (
+    requestedBy: string,
+    today: string,
+    isCurrent: () => boolean,
+    replaceOtherDay: boolean
+  ): Promise<void> => {
+    const [saved, declined] = await Promise.all([
+      shownPartnerId(get, requestedBy).then((partnerId) =>
+        readSavedDailyDay(requestedBy, today, partnerId)
+      ),
+      readDeclinedWriteDays(requestedBy),
+      showQueuedPicks(requestedBy, isCurrent),
+    ]);
+    if (!isCurrent()) return;
+    set({ dailyWriteDeclined: declined });
+    if (saved) {
+      const shown = get().dailyDay;
+      const savedAnswer: DailyDayAnswer = { status: 'ok', snapshot: saved };
+      if (
+        shown === null ||
+        (replaceOtherDay && shown.status === 'ok' && shown.snapshot.day !== saved.day)
+      ) {
+        set({ dailyDay: savedAnswer });
+      } else if (shown.status === 'ok' && shown.snapshot.day_id === saved.day_id) {
+        set({ dailyDay: mergeAnswer(shown, savedAnswer) });
+      }
+    }
+  };
+
+  /**
    * One read: the saved day, then the server's answer. Never throws.
    */
   const readDayOnce = async (): Promise<void> => {
@@ -563,28 +610,10 @@ export const createDailyDaySlice: AppStateCreator<DailyDaySlice> = (set, get, ap
 
     set({ dailyDayLoading: true });
 
-    // 1. The saved day for the device's date, at once: shown when nothing is,
-    // or when the shown day is another one; the higher state wins for the
-    // same day_id.
+    // 1. The saved day for the device's date, at once.
     const today = formatDateISO(new Date());
-    const [saved, declined] = await Promise.all([
-      shownPartnerId(get, requestedBy).then((partnerId) =>
-        readSavedDailyDay(requestedBy, today, partnerId)
-      ),
-      readDeclinedWriteDays(requestedBy),
-      showQueuedPicks(requestedBy, isCurrent),
-    ]);
+    await showSavedDayStep(requestedBy, today, isCurrent, true);
     if (!isCurrent()) return;
-    set({ dailyWriteDeclined: declined });
-    if (saved) {
-      const shown = get().dailyDay;
-      const savedAnswer: DailyDayAnswer = { status: 'ok', snapshot: saved };
-      if (shown === null || (shown.status === 'ok' && shown.snapshot.day !== saved.day)) {
-        set({ dailyDay: savedAnswer });
-      } else if (shown.status === 'ok' && shown.snapshot.day_id === saved.day_id) {
-        set({ dailyDay: mergeAnswer(shown, savedAnswer) });
-      }
-    }
 
     try {
       // 2. The server's answer, merged into the copy and then shown.
@@ -687,6 +716,21 @@ export const createDailyDaySlice: AppStateCreator<DailyDaySlice> = (set, get, ap
     dailyQueuedPickSent: null,
 
     loadDailyDay: () => dayReads.call(),
+
+    showSavedDailyDay: async () => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const epoch = pairEpoch;
+      const isCurrent = () =>
+        get().userId === requestedBy &&
+        get().authSessionVersion === requestedInSession &&
+        pairEpoch === epoch;
+      try {
+        await showSavedDayStep(requestedBy, formatDateISO(new Date()), isCurrent, false);
+      } catch (error) {
+        console.error('[DailyQuestion] Failed to show the saved day:', error);
+      }
+    },
 
     refreshDailyDay: async (dayId) => {
       await readDayById(dayId);

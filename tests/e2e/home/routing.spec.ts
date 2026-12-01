@@ -4,7 +4,7 @@
  * Tests app-chrome visibility and basic navigation between views.
  * Moved from error-boundary.spec.ts (which now tests actual error recovery).
  *
- * "Navigation stays visible through a lazy load" is carried by the bottom dock,
+ * "Navigation stays visible while a view opens" is carried by the bottom dock,
  * so `nav-dock` is the element that has to survive.
  */
 import { test, expect } from '../../support/merged-fixtures';
@@ -23,7 +23,7 @@ test.describe('Navigation Routing', () => {
     // THEN: Navigation remains visible regardless of view state
     await expect(page.getByTestId('nav-dock')).toBeVisible();
 
-    // WHEN: User navigates to a lazy-loaded view
+    // WHEN: User navigates to a view that is not Home
     await navigateTo(page, 'photos');
 
     // THEN: Navigation is still visible

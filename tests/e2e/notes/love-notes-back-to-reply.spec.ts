@@ -12,7 +12,7 @@
  * and after) and a thread of 80 notes, so the newest page (50) is notes 30-79
  * and notes 0-29 are one older page. Replies naming a day sit at:
  *   - 60 (today) and 55 (earlier day): on the newest page, far from its top;
- *   - 31 (today): 1 row below the newest page's top (within the 10-row ask range);
+ *   - 31 (today) and 33 (earlier day): near the newest page's top (within the 10-row ask range);
  *   - 27 (earlier day): on the older page.
  *
  * a. today's reply, scrolled off the bottom: box -> Daily -> Back.
@@ -23,6 +23,10 @@
  * e. a partner note arrived while away: reply in place, New message button shows;
  *    that note plays its entrance and the notes around the reply do not (bug 9).
  * f. the dock's Love Notes opens at the newest note, the place dropped.
+ * g. epic 15 story 1: the box is tapped while the older page is loading, and the
+ *    page finishes before Back or as Back opens (from Daily and from Past
+ *    questions): the reply is where it was, and the older page is asked for
+ *    again and lands above it.
  *
  * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
  * pooled accounts cannot sign out in Playwright.
@@ -53,17 +57,18 @@ import {
 import { boxOn, tapBox } from '../../support/helpers/love-notes';
 import {
   DUO,
+  expectBubbleAtField,
   expectNear,
   frames,
-  LAST_BUBBLE_TO_FIELD,
   layout,
+  notesInStore,
   openAt,
   seedThread,
   threadScroller,
   type Seed,
 } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { isOlderNotesRead, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const TOTAL = 80;
@@ -71,6 +76,7 @@ const NEWEST_PAGE_FIRST = 30;
 const TODAY_REPLY = 60;
 const EARLIER_REPLY = 55;
 const NEAR_TOP_REPLY = 31;
+const NEAR_TOP_EARLIER_REPLY = 33;
 const OLDER_REPLY = 27;
 
 interface Fixture {
@@ -79,6 +85,7 @@ interface Fixture {
   today: string;
   earlier: string;
   nearTop: string;
+  nearTopEarlier: string;
   older: string;
   /** Today's day is the user's to write tomorrow's question from: Daily opens the write sheet. */
   isTodayWriter: boolean;
@@ -108,6 +115,7 @@ const test = base.extend<{ fixture: Fixture }>({
       [TODAY_REPLY, { name: 'reply-today', dayId: dayId(0) }],
       [EARLIER_REPLY, { name: 'reply-earlier', dayId: dayId(3) }],
       [NEAR_TOP_REPLY, { name: 'reply-near-top', dayId: dayId(0) }],
+      [NEAR_TOP_EARLIER_REPLY, { name: 'earlier-reply-near-top', dayId: dayId(3) }],
       [OLDER_REPLY, { name: 'reply-older', dayId: dayId(4) }],
     ]);
     const seeds: Seed[] = Array.from({ length: TOTAL }, (_, index) => {
@@ -126,6 +134,7 @@ const test = base.extend<{ fixture: Fixture }>({
       today: `${stamp} reply-today`,
       earlier: `${stamp} reply-earlier`,
       nearTop: `${stamp} reply-near-top`,
+      nearTopEarlier: `${stamp} earlier-reply-near-top`,
       older: `${stamp} reply-older`,
       isTodayWriter:
         (await readPairDayWriter(supabaseAdmin, pair, isoDateDaysFromNow(0, now))) === pair.userId,
@@ -138,7 +147,7 @@ async function openThread(page: Page, newest: string) {
   await openAt(page, DUO.unfolded, newest);
   await expect(async () => {
     const { notes, fieldTop } = await layout(page, [newest]);
-    expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+    expectBubbleAtField(notes[0], fieldTop);
   }).toPass();
 }
 
@@ -273,12 +282,11 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     fixture,
   }) => {
     await openThread(page, fixture.newest);
-    const notesInStore = () =>
-      page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
-    expect(await notesInStore(), 'premise: only the newest page is loaded').toBeLessThan(TOTAL);
+    const notesInPage = () => notesInStore(page);
+    expect(await notesInPage(), 'premise: only the newest page is loaded').toBeLessThan(TOTAL);
 
     // The reader scrolls to the top, the older page lands, and the reader scrolls up to its reply
-    await scrollToTopUntil(page, async () => (await notesInStore()) === TOTAL);
+    await scrollToTopUntil(page, async () => (await notesInPage()) === TOTAL);
     await expect
       .poll(() =>
         page.evaluate(
@@ -299,7 +307,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     await goBackToNotes(page, fixture.older);
 
     await expectStillAt(page, fixture.older, before);
-    expect(await notesInStore(), 'the older page is still loaded').toBe(TOTAL);
+    expect(await notesInPage(), 'the older page is still loaded').toBe(TOTAL);
   });
 
   test('[P1] #1405: near the loaded top after Back, the older page is asked for once and lands above without moving the reply', async ({
@@ -310,16 +318,15 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     // GIVEN: the older page's read is aborted until the box is tapped
     let blocked = 0;
     await page.route(LOVE_NOTES_READ, async (route) => {
-      if (!route.request().url().includes('created_at=lt.')) return route.continue();
+      if (!isOlderNotesRead(route.request().url())) return route.continue();
       blocked += 1;
       return route.abort();
     });
     await openThread(page, fixture.newest);
-    const notesInStore = () =>
-      page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
+    const notesInPage = () => notesInStore(page);
     await scrollToTopUntil(page, () => blocked > 0);
     for (let frame = 0; frame < 12; frame++) await frames(page);
-    expect(await notesInStore(), 'premise: the older page did not land').toBe(
+    expect(await notesInPage(), 'premise: the older page did not land').toBe(
       TOTAL - NEWEST_PAGE_FIRST
     );
     expect(await boxWhollyInView(page, fixture.nearTop), 'premise: the reply is on screen').toBe(
@@ -336,7 +343,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     cleanup.defer('release the held refresh', async () => release());
     let olderReads = 0;
     await page.route(LOVE_NOTES_READ, async (route) => {
-      if (route.request().url().includes('created_at=lt.')) {
+      if (isOlderNotesRead(route.request().url())) {
         // The client retries a dropped read in the background, marking each retry
         // (postgrest-js `X-Retry-Count`): those belong to the read aborted before the tap
         if (route.request().headers()['x-retry-count']) return route.abort();
@@ -354,15 +361,81 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     expect(olderReads, 'nothing asks for the older page while the refresh runs').toBe(0);
 
     // THEN: once the refresh settles the older page is asked for, lands, and the reply has not moved
-    const olderRead = page.waitForResponse(
-      (response) =>
-        response.url().includes('love_notes_visible') && response.url().includes('created_at=lt.')
-    );
+    const olderRead = page.waitForResponse((response) => isOlderNotesRead(response.url()));
     release();
     expect((await olderRead).status()).toBe(200);
-    await expect.poll(notesInStore).toBe(TOTAL);
+    await expect.poll(notesInPage).toBe(TOTAL);
     await expectStillAt(page, fixture.nearTop, before);
   });
+
+  for (const way of [
+    { opens: 'daily', from: 'Daily', reply: 'nearTop' },
+    { opens: 'history', from: 'Past questions', reply: 'nearTopEarlier' },
+  ] as const) {
+    for (const landing of ['before Back', 'as Back opens'] as const) {
+      test(`[P0] the box tapped while the older page loads, the page landing ${landing} from ${way.from}: the reply is where it was`, async ({
+        page,
+        cleanup,
+        fixture,
+      }) => {
+        const reply = fixture[way.reply];
+        // GIVEN: the older page's read is held, the reader at the top with it loading
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        cleanup.defer('release the held older read', async () => release());
+        let olderReads = 0;
+        await page.route(LOVE_NOTES_READ, async (route) => {
+          if (!isOlderNotesRead(route.request().url())) return route.continue();
+          olderReads += 1;
+          await released;
+          return route.continue();
+        });
+        await openThread(page, fixture.newest);
+        const notesInPage = () => notesInStore(page);
+        await scrollToTopUntil(page, () => olderReads > 0);
+        // Off the top by other than the 120 px header first (one wheel step is
+        // 120): Virtuoso saves a place exactly the header's height down as 0,
+        // which its restore takes as no place at all and opens at the top
+        await page.mouse.wheel(0, 150);
+        await frames(page);
+        await scrollToBox(page, reply, 'down');
+        await expect(
+          page.getByTestId('loading-spinner'),
+          'premise: the older page is loading'
+        ).toBeVisible();
+        expect(await notesInPage(), 'premise: the older page has not landed').toBe(
+          TOTAL - NEWEST_PAGE_FIRST
+        );
+        const before = await topOf(page, reply);
+
+        // WHEN: the box is tapped, and the held read finishes while Love Notes is
+        // closed, or as Back opens it and restores the place
+        await tapBox(page, reply, way.opens);
+        const olderRead = page.waitForResponse((response) => isOlderNotesRead(response.url()));
+        if (landing === 'before Back') {
+          release();
+          expect((await olderRead).status()).toBe(200);
+          await expect
+            .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading), {
+              message: 'the older load settled before Back',
+            })
+            .toBe(false);
+          await goBackToNotes(page, reply);
+        } else {
+          const back = goBackToNotes(page, reply);
+          release();
+          expect((await olderRead).status()).toBe(200);
+          await back;
+        }
+
+        // THEN: the reply is where it was, and the older page, asked for again,
+        // lands above it without moving it
+        await expectStillAt(page, reply, before);
+        await expect.poll(notesInPage).toBe(TOTAL);
+        await expectStillAt(page, reply, before);
+      });
+    }
+  }
 
   test('[P1] a note that arrived while away shows the New message button and the reply stays', async ({
     page,
@@ -401,7 +474,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     cleanup.defer('release the held refresh', async () => release());
     let refreshHeld = false;
     await page.route(LOVE_NOTES_READ, async (route) => {
-      if (route.request().url().includes('created_at=lt.')) return route.continue();
+      if (isOlderNotesRead(route.request().url())) return route.continue();
       refreshHeld = true;
       await released;
       return route.continue();
@@ -467,7 +540,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
       .toBeNull();
     await expect(async () => {
       const { notes, fieldTop } = await layout(page, [fixture.newest]);
-      expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+      expectBubbleAtField(notes[0], fieldTop);
     }).toPass();
     expect(await boxWhollyInView(page, fixture.today), 'the tapped reply is not kept').toBe(false);
   });

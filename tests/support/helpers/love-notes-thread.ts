@@ -2,7 +2,8 @@
  * Love Notes thread helpers for the specs that measure where notes sit.
  *
  * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
- * `love-notes-row-heights.spec.ts` and `love-notes-place-keeping.spec.ts`.
+ * the `love-notes-row-heights`, `love-notes-place-keeping`,
+ * `love-notes-back-to-reply` and `love-notes-first-frame` specs.
  *
  * Measured at the iPhone Duo's two sizes with its 84pt side column on the
  * right. The thread runs on react-virtuoso: its scroller is
@@ -15,7 +16,8 @@ import { expect } from '../merged-fixtures';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { resolveOwnPair } from './events';
-import { LOVE_NOTES_READ } from './reads';
+import { forgetSavedCopy } from './local-copy';
+import { isOlderNotesRead, LOVE_NOTES_READ } from './reads';
 
 /** The iPhone Duo in the shell, in CSS px, with its side column. */
 export const DUO = {
@@ -107,6 +109,16 @@ export function expectNear(actual: number, target: number) {
   expect(actual).toBeLessThanOrEqual(target + TOLERANCE);
 }
 
+/** The bubble of `note` (a `layout` box) ends LAST_BUBBLE_TO_FIELD above the text field's top. */
+export function expectBubbleAtField(note: { bubbleBottom: number }, fieldTop: number) {
+  expectNear(fieldTop - note.bubbleBottom, LAST_BUBBLE_TO_FIELD);
+}
+
+/** How many notes the store holds, loaded pages and unsent notes alike. */
+export function notesInStore(page: Page): Promise<number> {
+  return page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
+}
+
 /** Every gap between consecutive notes in `notes`. */
 export function gapsBetween(notes: { top: number; bottom: number }[]): number[] {
   return notes.slice(1).map((note, index) => note.top - notes[index].bottom);
@@ -147,29 +159,7 @@ export async function firstNoteInView(page: Page, stamp: string) {
  * a previous run scrolled back through and the copy kept.
  */
 export async function forgetSavedThread(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const userId = window.__APP_STORE__?.getState().userId;
-        const open = indexedDB.open('my-love-db');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          if (!userId || !db.objectStoreNames.contains('local-copies')) {
-            db.close();
-            resolve();
-            return;
-          }
-          const tx = db.transaction('local-copies', 'readwrite');
-          tx.objectStore('local-copies').delete([userId, 'love-notes']);
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onerror = () => reject(tx.error);
-        };
-      })
-  );
+  await forgetSavedCopy(page, 'love-notes');
 }
 
 /** Where the reader is when the older page is asked for. */
@@ -198,7 +188,7 @@ export async function olderPageShift(
   // playwright-utils deviation: interceptNetworkCall cannot hold a request until the test
   // releases it.
   await page.route(LOVE_NOTES_READ, async (route) => {
-    if (!route.request().url().includes('created_at=lt.')) return route.continue();
+    if (!isOlderNotesRead(route.request().url())) return route.continue();
     asked = true;
     await released;
     return route.continue();
@@ -230,15 +220,10 @@ export async function olderPageShift(
     const heightBefore = await scrollHeight();
 
     // AND: the older page lands
-    const olderPage = page.waitForResponse(
-      (response) =>
-        response.url().includes('love_notes_visible') && response.url().includes('created_at=lt.')
-    );
+    const olderPage = page.waitForResponse((response) => isOlderNotesRead(response.url()));
     release();
     expect((await olderPage).status()).toBe(200);
-    await expect
-      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notes.length))
-      .toBeGreaterThanOrEqual(total);
+    await expect.poll(() => notesInStore(page)).toBeGreaterThanOrEqual(total);
     // The thread has rendered the older notes above the reader
     await expect.poll(scrollHeight).toBeGreaterThan(heightBefore);
     // Let every row the page brought settle: a late shift is a shift

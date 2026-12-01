@@ -23,9 +23,9 @@ import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
 import {
   DUO,
+  expectBubbleAtField,
   expectNear,
   gapsBetween,
-  LAST_BUBBLE_TO_FIELD,
   layout,
   NOTE_MARGIN,
   olderPageShift,
@@ -67,7 +67,7 @@ test.describe('Love Notes rows are as tall as their notes', () => {
       // one-line note sits its margin below the one before
       await expect(async () => {
         const { notes, fieldTop } = await layout(page, lastFour);
-        expectNear(fieldTop - notes[3].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+        expectBubbleAtField(notes[3], fieldTop);
         for (const gap of gapsBetween(notes)) expectNear(gap, NOTE_MARGIN);
       }).toPass();
 
@@ -82,7 +82,7 @@ test.describe('Love Notes rows are as tall as their notes', () => {
       await expect(async () => {
         const { notes, fieldTop, fieldBottom } = await layout(page, [lastFour[3]]);
         expect(fieldBottom).toBeLessThanOrEqual(keyboardTop);
-        expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+        expectBubbleAtField(notes[0], fieldTop);
       }).toPass();
       await expect(page.getByText(lastFour[3])).toBeInViewport();
     });
@@ -124,7 +124,7 @@ test.describe('Love Notes rows are as tall as their notes', () => {
       const { notes, fieldTop } = await layout(page, lastTwo);
       const [gap] = gapsBetween(notes);
       expectNear(gap, NOTE_MARGIN);
-      expectNear(fieldTop - notes[1].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+      expectBubbleAtField(notes[1], fieldTop);
     }).toPass();
   });
 

@@ -11,7 +11,7 @@
  * `ownProfile` the save writes, a refused value never reaches the table, and a
  * page reached by a reload shows the page above it.
  */
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +97,7 @@ import { writeLocalCopy } from '../../../services/localCopy';
 import { PROFILE_COPY_KIND } from '../../../stores/slices/profileSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
+import { renderAt } from './settingsPageKit';
 import { onPopState } from './settingsStackKit';
 import { setOnline } from '../../../../tests/unit/stores/accountDataFixtures';
 
@@ -166,6 +167,8 @@ describe('Settings > Profile', () => {
     accountCounter += 1;
     useAppStore.setState({
       userId: `user-${accountCounter}`,
+      // What `App.tsx` puts in the store from the stored session at start-up
+      userEmail: EMAIL,
       authSessionVersion: accountCounter,
       ownProfile: null,
       ownProfileLoadFailed: false,
@@ -184,6 +187,7 @@ describe('Settings > Profile', () => {
     window.history.replaceState(null, '', '/');
     useAppStore.setState({
       userId: null,
+      userEmail: null,
       ownProfile: null,
       ownProfileLoadFailed: false,
       currentView: 'home',
@@ -340,7 +344,7 @@ describe('Settings > Profile', () => {
 
       const header = screen.getByTestId('settings-profile-header');
       expect(within(header).getByText('Jessie')).toBeInTheDocument();
-      expect((await screen.findByTestId('settings-email')).textContent).toBe(EMAIL);
+      expect(screen.getByTestId('settings-email').textContent).toBe(EMAIL);
       expect(screen.getByTestId('settings-avatar').textContent).toBe('J');
       expect(header).not.toHaveTextContent('Signed in');
     });
@@ -352,7 +356,7 @@ describe('Settings > Profile', () => {
 
       await openProfile(user);
 
-      expect((await screen.findByTestId('settings-email')).textContent).toBe(EMAIL);
+      expect(screen.getByTestId('settings-email').textContent).toBe(EMAIL);
       expect(screen.getByTestId('settings-avatar').textContent).toBe('P');
       expect(screen.queryByTestId('settings-profile-header-name')).not.toBeInTheDocument();
     });
@@ -367,23 +371,41 @@ describe('Settings > Profile', () => {
 
       await openProfile(user);
 
-      expect((await screen.findByTestId('settings-email')).textContent).toBe(EMAIL);
+      expect(screen.getByTestId('settings-email').textContent).toBe(EMAIL);
       expect(screen.getByTestId('settings-avatar').textContent).toBe(initial);
     });
 
-    it('renders no email line when the session has none', async () => {
+    it('renders no email line when the account has none', async () => {
       const user = userEvent.setup();
-      backend.getSession.mockResolvedValue({ user: { id: 'user-a' } });
+      useAppStore.setState({ userEmail: null });
       await renderSettings();
 
       await openProfile(user);
-      await act(async () => {
-        await backend.getSession.mock.results[0]?.value;
-      });
 
       expect(screen.queryByTestId('settings-email')).not.toBeInTheDocument();
       expect(screen.getByTestId('settings-view')).not.toHaveTextContent(EMAIL);
       expect(screen.getByTestId('settings-avatar').textContent).toBe('J');
+    });
+
+    it('shows the email on the first render, with the session read still unanswered', async () => {
+      const user = userEvent.setup();
+      backend.getSession.mockReturnValue(new Promise(() => {}));
+      await renderSettings();
+
+      await user.click(topRow());
+
+      // `getByTestId`, not `findBy`: the email is there when the header first appears.
+      expect(screen.getByTestId('settings-profile-header')).toBeInTheDocument();
+      expect(screen.getByTestId('settings-email').textContent).toBe(EMAIL);
+      expect(screen.getByTestId('settings-avatar').textContent).toBe('J');
+    });
+
+    it('shows the email on the first render of a reload at /settings/profile', async () => {
+      backend.getSession.mockReturnValue(new Promise(() => {}));
+      renderAt('profile');
+
+      expect(screen.getByTestId('settings-profile-header')).toBeInTheDocument();
+      expect(screen.getByTestId('settings-email').textContent).toBe(EMAIL);
     });
   });
 

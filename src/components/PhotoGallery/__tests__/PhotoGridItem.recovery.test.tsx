@@ -48,6 +48,7 @@ vi.mock('../../../stores/useAppStore', async () => {
 
 import { createPhotoWithUrls } from '../../../../tests/support/factories/photos';
 import { ERROR_RETRY_DELAYS_MS } from '../../../hooks/usePhotoImage';
+import { releaseAllImages } from '../../../services/heldImages';
 import { setPhotosOverMobileData } from '../../../services/photoDownloadPreference';
 import { requestPhotoImageFill } from '../../../services/photoImageCache';
 import type { PhotoWithUrls } from '../../../services/photoService';
@@ -110,6 +111,8 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   alive = true;
   setPhotosOverMobileData(false);
+  // The fill holds a first-page image it caches; nothing may carry into the next test.
+  releaseAllImages();
 });
 
 afterEach(() => {

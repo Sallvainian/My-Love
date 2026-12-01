@@ -43,6 +43,7 @@ vi.mock('../../../src/services/localCopy', () => ({
 const deletePhotoImages = vi.fn();
 const requestPhotoImageFill = vi.fn();
 vi.mock('../../../src/services/photoImageCache', () => ({
+  PHOTOS_PER_PAGE: 20,
   deletePhotoImages: (userId: string, paths: string[]) => deletePhotoImages(userId, paths),
   requestPhotoImageFill: (session: unknown) => requestPhotoImageFill(session),
 }));
@@ -361,7 +362,8 @@ describe('photosSlice local copy', () => {
 
       const inFlight = store.getState().loadPhotos();
       await copyReadSettled();
-      expect(store.getState().photos).toEqual([shown(row(9))]);
+      // The copy shows once its first page's images are held (a device read).
+      await vi.waitFor(() => expect(store.getState().photos).toEqual([shown(row(9))]));
       writeLocalCopy.mockClear();
       store.setState({ userId: USER_B, authSessionVersion: 2, photos: [] });
 

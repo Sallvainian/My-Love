@@ -13,8 +13,8 @@
  * Dev mode has no service worker, so a reload cannot happen while the context
  * is offline. The reload runs online with the `get_couple_streak` endpoint
  * aborted, so the session never gets a server answer, and the device then goes
- * offline. A test visits Partner online before going offline so its lazy chunk
- * is loaded.
+ * offline. A test visits Partner online before going offline (since epic 15
+ * story 3 that visit no longer loads code; Partner ships with the app).
  *
  * Accounts: this worker's pooled pair, whose days are cleared before each test
  * and again at teardown. Nothing links, unlinks or resets a pool account.

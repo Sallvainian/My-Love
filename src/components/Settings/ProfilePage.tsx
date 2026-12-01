@@ -5,7 +5,8 @@
  *
  * Everything reads the store's `ownProfile` (`profileSlice`, the same state
  * Home shares), so the top page's Profile row, the header and the Name row
- * agree and follow a save with no reload. Until the profile's first answer
+ * agree and follow a save with no reload. The header's email is the store's
+ * `userEmail`, so it shows on the first frame. Until the profile's first answer
  * (the saved copy or the server) the rows show no value and cannot be opened,
  * because their pages prefill from it; a failed read with nothing saved opens
  * them with an empty field. The pages are `OneFieldPage`s: Save is in the bar,
@@ -15,8 +16,6 @@
  */
 
 import { User } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { authService } from '../../api/authService';
 import { offlineMessage } from '../../services/accountDataError';
 import { useAppStore } from '../../stores/useAppStore';
 import { GROUP_ROW } from '../shared/kitClasses';
@@ -47,27 +46,11 @@ export function ProfileRow() {
   );
 }
 
-/** The signed-in account's email from the local session, which answers offline too. */
-function useSessionEmail(): string | null {
-  const [email, setEmail] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void authService.getSession().then((session) => {
-      if (!cancelled) setEmail(session?.user?.email ?? null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return email;
-}
-
 export function ProfilePage() {
   const ownProfile = useAppStore((s) => s.ownProfile);
   const loadFailed = useAppStore((s) => s.ownProfileLoadFailed);
-  const email = useSessionEmail();
+  // The account's email, which `App.tsx` holds from the stored session before any view renders.
+  const email = useAppStore((s) => s.userEmail);
 
   const displayName = ownProfile?.displayName?.trim() || null;
   // The avatar's letter: the chosen display name's, else the email's. First

@@ -35,19 +35,11 @@
  * which `interceptNetworkCall` cannot hold in place before a reload.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
-import {
-  clearPairDays,
-  readPairDayIdsByDate,
-  seedPairDays,
-} from '../../support/factories/daily-question';
-import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads } from '../../support/helpers/abort-reads';
-import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   expectNotesShownAtOnce,
-  installFirstFrames,
   letFramesPass,
   otherNotesMoving,
   playedEntrance,
@@ -59,93 +51,35 @@ import {
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { boxOn, tapBox } from '../../support/helpers/love-notes';
 import {
-  frames,
-  seedThread,
-  threadScroller,
-  type Seed,
-} from '../../support/helpers/love-notes-thread';
+  firstFrameShot,
+  homeShown,
+  noteText,
+  openingSettled,
+  partnerNameShown,
+  scrollOffNewest,
+  seedFirstFrameThread,
+  type Fixture,
+} from '../../support/helpers/love-notes-first-frame';
+import { frames, threadScroller } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
-import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 base.use({ trace: 'off', video: 'off' });
 
-const TOTAL = 60;
-const TODAY_REPLY = 56;
-const EARLIER_REPLY = 57;
-
-interface Fixture {
-  stamp: string;
-  userId: string;
-  partnerId: string;
-  oldest: string;
-  newest: string;
-  today: string;
-  earlier: string;
-}
-
 const test = base.extend<{ fixture: Fixture }>({
   fixture: async ({ page, supabaseAdmin, cleanup }, use, testInfo) => {
-    await waitClearOfDailyTurns(testInfo);
-    const pair = await resolveWorkerPairIds(supabaseAdmin);
-    await clearPairDays(supabaseAdmin, pair);
-    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
-    await seedPairDays(
-      supabaseAdmin,
-      pair,
-      [0, 3].map((daysAgo) => ({ daysAgo, picks: 'both' as const }))
+    await use(
+      await seedFirstFrameThread(page, supabaseAdmin, cleanup, testInfo, {
+        stampPrefix: 'E2E-FIRST-FRAME',
+      })
     );
-    const now = new Date();
-    const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
-    const dayId = (daysAgo: number): string => {
-      const id = ids[isoDateDaysFromNow(-daysAgo, now)];
-      expect(id, `premise: day ${daysAgo} is seeded`).toBeTruthy();
-      return id;
-    };
-
-    const stamp = `E2E-FIRST-FRAME-${randomUUID().slice(0, 8)}`;
-    // The notes a test adds (an arrival, a send) carry the stamp too. Closed
-    // first: the page can still be reading or sending.
-    cleanup.defer('delete the notes this test added', async () => {
-      await page.context().close();
-      const { error } = await supabaseAdmin
-        .from('love_notes')
-        .delete()
-        .like('content', `%${stamp}%`)
-        .in('from_user_id', [pair.userId, pair.partnerId]);
-      if (error) throw error;
-    });
-    const seeds: Seed[] = Array.from({ length: TOTAL }, (_, index) => {
-      if (index === TODAY_REPLY) {
-        return { content: `${stamp} reply-today`, mine: false, dayId: dayId(0) };
-      }
-      if (index === EARLIER_REPLY) {
-        return { content: `${stamp} reply-earlier`, mine: true, dayId: dayId(3) };
-      }
-      return { content: `${stamp} note ${index}`, mine: index % 2 === 0 };
-    });
-    await seedThread(supabaseAdmin, cleanup, seeds);
-    await dismissWelcomeSplash(page);
-    await installFirstFrames(page);
-    await use({
-      stamp,
-      userId: pair.userId,
-      partnerId: pair.partnerId,
-      oldest: seeds[0].content,
-      newest: seeds[TOTAL - 1].content,
-      today: `${stamp} reply-today`,
-      earlier: `${stamp} reply-earlier`,
-    });
   },
 });
 
 /** A note's send: the upsert into `love_notes` (the thread reads `love_notes_visible`). */
 const isNoteInsert = (url: URL) => url.pathname === '/rest/v1/love_notes';
-
-const noteText = (page: Page, content: string) =>
-  page.getByTestId('love-note-text').filter({ hasText: content });
 
 /** Saved notes as the `love-notes` copy holds them. */
 type SavedNote = { content: string; couple_day_id?: string; reply_day?: unknown };
@@ -168,49 +102,6 @@ async function saveThread(page: Page, fixture: Fixture) {
       return has(fixture.newest) && has(fixture.today, true) && has(fixture.earlier, true);
     })
     .toBe(true);
-}
-
-/** The app has finished starting and shows Home. */
-async function homeShown(page: Page) {
-  await expect(page.getByTestId('nav-dock')).toBeVisible();
-  await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
-  await expect(page).toHaveURL(/\/$/);
-}
-
-/** A screenshot of Love Notes as it first shows, for the review. */
-async function firstFrameShot(page: Page, testInfo: TestInfo, way: string) {
-  await expect(page.getByTestId('love-notes-view')).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${way}.png`) });
-}
-
-/**
- * The opening has finished: `shows` is in view, the opening's refresh has
- * settled, the feed line shows, and late frames are in.
- */
-async function openingSettled(page: Page, shows: string) {
-  await expect(noteText(page, shows)).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
-    .toBe(false);
-  await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
-  await letFramesPass(page, 30);
-}
-
-/** The partner's name in the partner row, once the opening has finished. */
-async function partnerNameShown(page: Page): Promise<string> {
-  return (await page.getByTestId('notes-partner-name').textContent()) ?? '';
-}
-
-/**
- * Scroll the thread up a little, so the reply's box stays in view but the
- * newest note does not: Back then restores a place that is not the end.
- */
-async function scrollOffNewest(page: Page, fixture: Fixture, reply: string) {
-  await threadScroller(page).hover();
-  await page.mouse.wheel(0, -200);
-  await letFramesPass(page, 10);
-  await expect(noteText(page, fixture.newest)).not.toBeInViewport();
-  await expect(boxOn(page, reply)).toBeInViewport({ ratio: 1 });
 }
 
 /** The six ways into Love Notes, as the [P0] tests above take them. */

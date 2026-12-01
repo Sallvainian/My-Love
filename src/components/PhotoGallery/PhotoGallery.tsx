@@ -1,6 +1,7 @@
 import { CircleAlert, Camera, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { getOwnDisplayName, getPartnerDisplayName } from '../../api/supabaseClient';
+import { UNNAMED_PARTNER_NAME } from '../../api/partnerService';
+import { PHOTOS_PER_PAGE } from '../../services/photoImageCache';
 import { useAppStore } from '../../stores/useAppStore';
 import { PhotoGridItem } from './PhotoGridItem';
 import { PHOTO_GRID_CLASS, PhotoGridSkeletonGrid } from './PhotoGridSkeleton';
@@ -16,8 +17,7 @@ interface PhotoGalleryProps {
   uploadButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
-// AC-4.2.4: Tiles revealed per scroll step
-const PHOTOS_PER_PAGE = 20;
+// AC-4.2.4: Tiles revealed per scroll step (`PHOTOS_PER_PAGE`)
 const SCROLL_THRESHOLD = 200; // pixels from bottom to trigger the next step
 
 // Subtitle while there is no count to show (loading, empty, error)
@@ -41,12 +41,18 @@ function initialOf(name: string | null, fallback: string): string {
  *   local copy, spec-unified-data-storage story 10), revealing 20 more tiles
  *   per scroll step with an Intersection Observer. It never calls the photo
  *   service itself: opening the gallery asks the store for a fresh read.
+ * - The first page's saved images are held in memory before the list shows
+ *   (the store does it), and each next page is held before it is revealed, one
+ *   reveal at a time, so a tile never shows grey or fades in a saved photo.
+ *   The pages after the first are released when the gallery unmounts.
  */
 export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryProps) {
   const photos = useAppStore((state) => state.photos);
   const photosLoaded = useAppStore((state) => state.photosLoaded);
   const photosLoadError = useAppStore((state) => state.photosLoadError);
   const loadPhotos = useAppStore((state) => state.loadPhotos);
+  const holdPhotoPage = useAppStore((state) => state.holdPhotoPage);
+  const releasePhotoPages = useAppStore((state) => state.releasePhotoPages);
 
   // AC-4.2.4: how many tiles are shown; grows one step per scroll trigger.
   const [visibleCount, setVisibleCount] = useState(PHOTOS_PER_PAGE);
@@ -54,34 +60,31 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
   // Story 6.4: Photo viewer state
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
 
-  // Owner badges and the subtitle: display names read once on mount. A null or
-  // failed read leaves the fallback ("Y" / "P", no "shared with ...").
-  const [ownName, setOwnName] = useState<string | null>(null);
-  const [partnerName, setPartnerName] = useState<string | null>(null);
+  // Owner badges and the subtitle: the names the store already holds (the saved
+  // `profile` and `partner` copies, then the refreshers' answers), so the first
+  // frame has them and a changed name follows. A missing name leaves the
+  // fallback ("Y" / "P", no "shared with ..."); the placeholder `partnerService`
+  // stores for a partner with no chosen name counts as missing.
+  const ownName = useAppStore((state) => state.ownProfile?.displayName?.trim() || null);
+  const partnerName = useAppStore((state) => {
+    const name = state.partner?.displayName?.trim();
+    return name && name !== UNNAMED_PARTNER_NAME ? name : null;
+  });
 
   // Intersection Observer ref for infinite scroll
   const observerTarget = useRef<HTMLDivElement>(null);
 
+  // A reveal waits for its page's images to be held; only one is in flight, and
+  // none lands after the gallery unmounted.
+  const revealing = useRef(false);
+  const mounted = useRef(false);
   useEffect(() => {
-    let cancelled = false;
-
-    const loadNames = async () => {
-      try {
-        const [own, partner] = await Promise.all([getOwnDisplayName(), getPartnerDisplayName()]);
-        if (cancelled) return;
-        setOwnName(own?.trim() || null);
-        setPartnerName(partner?.trim() || null);
-      } catch {
-        // Names are decoration here; the fallbacks already cover a failed read.
-      }
-    };
-
-    loadNames();
-
+    mounted.current = true;
     return () => {
-      cancelled = true;
+      mounted.current = false;
+      releasePhotoPages();
     };
-  }, []);
+  }, [releasePhotoPages]);
 
   const ownInitial = initialOf(ownName, 'Y');
   const partnerInitial = initialOf(partnerName, 'P');
@@ -107,8 +110,18 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
     const observer = new IntersectionObserver(
       (entries) => {
         // Reveal more when the scroll target is visible
-        if (entries[0].isIntersecting) {
-          setVisibleCount((count) => count + PHOTOS_PER_PAGE);
+        if (entries[0].isIntersecting && !revealing.current) {
+          revealing.current = true;
+          void holdPhotoPage(visibleCount).finally(() => {
+            revealing.current = false;
+            if (mounted.current) {
+              setVisibleCount((count) => count + PHOTOS_PER_PAGE);
+            } else {
+              // The gallery closed while this page was being held, after its
+              // unmount release ran: let the page go again.
+              releasePhotoPages();
+            }
+          });
         }
       },
       {
@@ -129,7 +142,7 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
       }
       observer.disconnect();
     };
-  }, [hasMore, visibleCount]);
+  }, [hasMore, visibleCount, holdPhotoPage, releasePhotoPages]);
 
   // Page header, shared by every state. The Upload pill replaces the old
   // floating FAB and only exists once there is a grid to add to -- the empty

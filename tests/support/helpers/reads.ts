@@ -44,6 +44,14 @@ export const PHOTOS_LIST_READ = '**/rest/v1/photos?*order=created_at.desc*';
 /** The love-notes thread (`notesSlice.fetchNotes`). */
 export const LOVE_NOTES_READ = '**/rest/v1/love_notes_visible?*';
 
+/** The filter only the thread's older-page read carries (`notesSlice.fetchOlderNotes`). */
+export const OLDER_NOTES_FILTER = 'created_at=lt.';
+
+/** Whether `url` is the thread's older-page read, not its newest page. */
+export function isOlderNotesRead(url: string): boolean {
+  return url.includes('love_notes_visible') && url.includes(OLDER_NOTES_FILTER);
+}
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
 export const LOVE_NOTE_SEND = '**/rest/v1/love_notes?*';
@@ -73,6 +81,14 @@ export const CUSTOM_MESSAGES_READ = '**/rest/v1/custom_messages?*';
 
 /** The account's favorite keys (`messageFavoritesApi.fetchFavoriteKeys`). */
 export const FAVORITES_READ = '**/rest/v1/message_favorites?select=message_key*';
+
+/** Every request to the `users` table, whatever its method: Love Notes' name
+ * reads, the own-profile and partner refreshers and the display-name gate, and
+ * also a name or birthday save (the PATCH to `users?id=eq.*`, the URL of
+ * {@link OWN_PROFILE_WRITE}). A spec that routes on it holds or aborts a profile
+ * save too. For a route that holds or aborts them all; a spec that waits on one
+ * read uses its own glob below. */
+export const USERS_READS = '**/rest/v1/users?*';
 
 /** The signed-in user's own profile (`profileService`). */
 export const OWN_PROFILE_READ = '**/rest/v1/users?select=display_name%2Cbirthday*';

@@ -9,8 +9,11 @@
  * Needs a real service worker, which the dev server does not run, so the spec
  * builds two copies of the site (A, B) and serves one at a time from a small
  * Node server on a free `localhost` port. Which worker is in charge shows
- * offline: every build names its lazy views differently, so a view the page has
- * not opened yet loads only from the precache of the worker that controls it.
+ * offline: every build names its lazy chunk differently, and Mood is the one
+ * view still loaded lazily (no dock button opens it), so Mood, which the page
+ * has not opened yet, loads only from the precache of the worker that controls
+ * it. Photos, Settings and the other dock views ship in the main chunk and
+ * prove nothing about which worker serves.
  *
  * Test data: this worker's own pool user signs in through the form. Nothing
  * shared is written; the typed note is never sent.
@@ -245,32 +248,29 @@ async function waitUntilPageQuiet(page: Page, quietMs: number): Promise<void> {
   }, quietMs);
 }
 
-/** Opens a view the page has not opened yet and expects it, not the error screen. */
-async function expectUnopenedViewsLoad(page: Page): Promise<void> {
-  await page.getByTestId('nav-settings').click();
-  await expect(page.getByTestId('settings-version')).toBeVisible();
-  await page.getByTestId('nav-photos').click();
-  await expect(
-    page
-      .getByTestId('photo-gallery')
-      .or(page.getByTestId('photo-gallery-empty-state'))
-      .or(page.getByTestId('photo-gallery-error-state'))
-  ).toBeVisible();
+/**
+ * Opens Mood, the one lazy view (its chunk is named per build), through the
+ * store, since no button opens it, and expects it, not the error screen.
+ */
+async function openMood(page: Page): Promise<void> {
+  await page.evaluate(() => window.__APP_STORE__?.getState().setView('mood'));
+  await expect(page.getByTestId('mood-tracker')).toBeVisible();
   await expect(page.getByTestId('error-boundary-fallback')).toHaveCount(0);
 }
 
-/** With the server stopped and the device offline, a view not opened yet still loads. */
+/**
+ * Opens a view the page has not opened yet (Mood, the lazy one) and expects it,
+ * not the error screen.
+ */
+async function expectUnopenedViewsLoad(page: Page): Promise<void> {
+  await openMood(page);
+}
+
+/** With the server stopped and the device offline, a view not opened yet (Mood) still loads. */
 async function expectOfflineViewLoads(page: Page): Promise<void> {
   await server.stop();
   await goOffline(page, true);
-  await page.getByTestId('nav-photos').click();
-  await expect(
-    page
-      .getByTestId('photo-gallery')
-      .or(page.getByTestId('photo-gallery-empty-state'))
-      .or(page.getByTestId('photo-gallery-error-state'))
-  ).toBeVisible();
-  await expect(page.getByTestId('error-boundary-fallback')).toHaveCount(0);
+  await openMood(page);
 }
 
 // Longer than the page's own quiet wait before it asks (QUIET_MS, 1 s) with margin to be answered.
@@ -399,16 +399,9 @@ test.describe('web update without a reload', () => {
     await goOffline(second, true);
     await second.reload();
 
-    // THEN: the saved page is A's own, so the app starts and A serves a view not opened yet.
+    // THEN: the saved page is A's own, so the app starts and A serves Mood, a view not opened yet.
     await expect(second.getByTestId('app-container')).toBeVisible();
-    await second.getByTestId('nav-photos').click();
-    await expect(
-      second
-        .getByTestId('photo-gallery')
-        .or(second.getByTestId('photo-gallery-empty-state'))
-        .or(second.getByTestId('photo-gallery-error-state'))
-    ).toBeVisible();
-    await expect(second.getByTestId('error-boundary-fallback')).toHaveCount(0);
+    await openMood(second);
   });
 
   test('[P0] a launch straight after a deploy is taken over without a reload', async ({

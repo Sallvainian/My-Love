@@ -5019,7 +5019,9 @@ location: src/components/love-notes/MessageList.tsx:503-505; line numbers at `lo
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects the fix in epic 15 story 1, once backlog bug 10, to cover it.
-status: open
+status: done 2026-12-01
+resolution: resolved by story 15.2
+resolution-undo: d544a6b2eabff02e4b73335e867f625ee6bf8a1c179c2e82184ea368e8a26b75 2026-12-01 7374617475733a206f70656e
 
 ### DW-620: Reported, not checked: three smaller Back and older-page miscounts in Love Notes.
 origin: epic 14 retrospective (R8), 2026-11-30
@@ -5043,7 +5045,9 @@ location: tests/support/helpers/love-notes-thread.ts:4-5,201,235; tests/e2e/note
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: AGENTS.md: Supabase read globs are `*_READ` constants in `tests/support/helpers/reads.ts`, and a helper defined in a spec moves to `tests/support/helpers/`. The filter `created_at=lt.` is typed five times with no constant; `notesInStore` is defined three times, twice in one spec; the "bubble 40 px above the field" check is written four times; the helper's header names two importers, not three.
-status: open
+status: done 2026-12-01
+resolution: resolved by story 15.1
+resolution-undo: e1b87295ac236a934be2566e29189369873a1b82c39aa4c0133524d091ca61cc 2026-12-01 7374617475733a206f70656e
 
 ### DW-623: `readPageReplyDays` is a near-copy of `resolveReplyDays` in the notes store.
 origin: epic 14 retrospective (G3), 2026-11-30
@@ -5067,4 +5071,124 @@ location: src/components/love-notes/MessageList.tsx (`standInContext`, `entering
 source_spec: `backlog/bug-love-notes-shows-its-notes-late-and-fades-them-in-when-it-opens-plan.md`
 severity: low
 reason: While react-virtuoso hides its list for about 170 ms on opening, the stand-in draws every note with no entrance; a note the opening's refresh brings inside that window shows at full opacity there, while Virtuoso's hidden row starts its 200 ms fade, so at the swap the note dips to the fade's current opacity. The owner's rule is that such a note fades in. It needs a server answer carrying a new note inside the window; the fix (holding entrance keys until Virtuoso has placed the list) adds state and branches.
+status: open
+
+### DW-626: Back from a reply's box opens Love Notes at the very top when the reader had scrolled exactly the 120 px header's height down at the tap.
+origin: spec-deferred 162389366884
+location: src/components/love-notes/MessageList.tsx:561-563 (restoreStateFrom); node_modules/react-virtuoso/dist/index.mjs:2119, :2137, :1232
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load-plan.md`
+severity: low
+reason: Found while building epic 15 story 1. react-virtuoso 4.18.24 saves a place as the scroll position minus the header's height (`getState`, dist/index.mjs:2119, `b -= C`) and restores it as `{ index: 0, align: 'start', offset: scrollTop }` (`ir`, :2137). A saved 0 matches `$e` (:1232), the "no initial location" check, so the restore never scrolls and the list opens at scroll 0, 120 px above the reply. The new Past questions test hit it because one wheel step is 120 px; the test now scrolls 150 px first. Rare: a finger scroll stops on an exact pixel only by chance. A fix must stay inside the epic 14 boundary (place kept only through Virtuoso's own settings), for example a header height Virtuoso cannot collide with, or a Virtuoso fix upstream.
+status: open
+
+### DW-627: An older page dropped because a reply's box was tapped is neither shown nor saved to the device, and is not asked for again if the device is offline at Back.
+origin: spec-deferred b1a32f1c46e8
+location: src/stores/slices/notesSlice.ts (fetchOlderNotes, the notesPlaceGen drop)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load-plan.md`
+severity: low
+reason: Found in epic 15 story 1's review. `fetchOlderNotes` returns before `saveNotesCopy` when `notesPlaceGen` moved, so the page read before the tap is thrown away and read again after Back. `askForOlderNotes` (MessageList.tsx) asks only online and within 10 rows of the top, so a device that goes offline between the tap and Back shows those older notes only once it is back online and the reader scrolls to the top. Before the fix the page was on screen and in the `love-notes` copy. Rare: it needs the connection to drop during the seconds on Daily or Past questions, and nothing is lost on the server. Keeping the page aside and landing it after Virtuoso has placed the restored list would fix it, which is more than a direct correction.
+status: open
+
+### DW-628: Start-up loads every saved love-note picture into memory and holds them all for the session, with no cap or eviction.
+origin: spec-deferred fce1b3bcf1ae
+location: src/services/heldImages.ts; src/stores/slices/notesSlice.ts (applySavedNotes, holdPicturesOf)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s-plan.md`
+severity: low
+reason: Found in story 15.2's review. `applySavedNotes` holds every picture in the `love-notes` copy, which keeps the whole confirmed thread (older pages included, `saveNotesCopy`); `heldImages.ts` never evicts before sign-out, and each entry keeps a blob URL and a loaded `HTMLImageElement` (pictures up to 2048 px). Start-up waits for the loads, bounded at 2 s (`HOLD_TIMEOUT_MS`). A row that fetched its picture itself makes a second URL for the same blob. Rare: it matters only for a thread with hundreds of saved pictures; for tens it costs milliseconds. A fix (hold only the newest page at start-up and the rest as their page draws, or an LRU cap) is more than a direct correction.
+status: open
+
+### DW-629: A removed note's picture can be held again, until sign-out, when a page's picture read was already running as the removal confirmed.
+origin: spec-deferred 2bb98080c4f6
+location: src/services/heldImages.ts (holdSavedImages); src/stores/slices/notesSlice.ts (removeNote)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s-plan.md`
+severity: low
+reason: Found in story 15.2's review. `removeNote` calls `releaseImages` then `deleteCachedImages`; a `holdSavedImages` started by `fetchNotes` or `fetchOlderNotes` that read the blob before the delete checks only `isCurrent()` and holds it again. The note is filtered out by `notesPendingRemoval`, so the picture is never shown; the leak is one blob URL until sign-out. Rare: it needs a removal confirmed during a page's picture read. The fix needs a removal guard in the hold, more than a direct correction.
+status: open
+
+### DW-630: The website's first load after a deploy (or a first visit) downloads a main chunk 97 kB gzip larger before the first screen.
+origin: spec-deferred 9fa9e510026e
+location: src/App.tsx:29-37
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photos-partner-and-settings-show-a-full-screen-spinner-plan.md`
+severity: low
+reason: Story 15.3 moved Daily, Photos, Partner, Settings and the shared useFocusTrap chunk into the main chunk: 217.48 kB (69.84 kB gzip) to 583.75 kB (166.83 kB gzip). Reloads served from the service worker's precache or the iOS shell's local bundle show no change: production build, CPU slowed 6x, 10 runs each twice, first screen median about 400 ms both, dock about 620-640 ms both. Only an uncached load on a slow link pays the download (the old worker does not hold the new build's hashed main chunk). Real but met only on slow connections right after a deploy; the alternative (preloading lazy chunks) contradicts the approach bug 9 set. Would settle: a throttled-network timing of the first load after a deploy, and an owner decision on the size budget.
+status: open
+
+### DW-631: AGENTS.md's view-registration line calls App.tsx's render chain "home, then the lazy views", but Daily, Photos, Partner, Settings and Love Notes are now static imports.
+origin: spec-deferred b0991921e18d
+location: AGENTS.md:20
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photos-partner-and-settings-show-a-full-screen-spinner-plan.md`
+severity: low
+reason: AGENTS.md:20 describes the `currentView ===` render chain in `src/App.tsx` as "(home, then the lazy views)". Since bug 9 (Love Notes) and story 15.3 (Daily, Photos, Partner, Settings) those views are static imports; only MoodTracker and AdminPanel stay lazy. An agent adding a view may copy the lazy pattern, bringing back the full-screen spinner on its first opening that epic 15 removed. The fix edits an agent-context file, so it needs its own documentation-only commit, not this build.
+status: open
+
+### DW-632: A Photos tile can start on a held image that has not finished loading, so it shows an empty card and then the photo with no fade, or a broken image if the load fails.
+origin: spec-deferred ea364e16c53a
+location: src/services/heldImages.ts (holdImage, heldImageUrl); src/components/PhotoGallery/PhotoGridItem.tsx
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
+severity: low
+reason: Found in story 15.4's review. `holdImage` (src/services/heldImages.ts) puts the entry in the map, so `heldImageUrl` answers with its URL, as soon as the blob is read, before its `Image` has loaded. A batch that passed `HOLD_TIMEOUT_MS`, or a hold made by `holdIfOnFirstPage` (src/services/photoImageCache.ts), can leave an entry still loading when a tile mounts; `PhotoGridItem` then treats it as held (opacity 1, no placeholder, hook off). If that load then fails, `forget()` revokes the URL and the tile keeps a broken image at opacity 1 and never shows "Not saved on this device", because its `onError` sets `loadedUrl` to the same null. Rare: it needs a tile to mount within the load time of an image held moments before, or a corrupt cached blob. The fix (answer `heldImageUrl` only for a loaded entry) changes the module story 15.2's love-note rows share and their tests, which is more than a direct correction.
+status: open
+
+### DW-633: Start-up and each photo-list answer now wait for the first page's saved images to be held (up to 2 s), and that wait was never measured.
+origin: spec-deferred 45ab39f3c0b4
+location: src/stores/slices/settingsSlice.ts:150-160; src/stores/slices/photosSlice.ts (showSavedPhotos, loadPhotos)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
+severity: medium
+reason: Found in story 15.4's review. `initializeApp` (src/stores/slices/settingsSlice.ts) now awaits `showSavedPhotos()`, which reads up to 20 cached images from IndexedDB and waits for them to load, capped at `HOLD_TIMEOUT_MS` (2 s), before the start-up screen clears, on every reload whatever the route. Each `loadPhotos` server answer (also the sign-in refresher) waits on `holdPage` before it is shown and saved, though already-held paths are skipped at once. The build measured only dock tap to Photos' first frame (no slower than the baseline). Unverified: medium if true. Would settle: reload-to-first-dock-frame timings on a production build with 20 seeded 2048x1536 JPEGs and the CPU slowed 4x, fix against baseline. (declared severity: medium (unverified))
+status: open
+
+### DW-634: Two e2e tests failed once in a full run and passed in four later runs: love-notes-saved-pictures Back from Past questions, and photos-offline with storage refused.
+origin: spec-deferred 977cf960fc0f
+location: tests/e2e/notes/love-notes-saved-pictures.spec.ts:245; tests/e2e/offline/photos-offline.spec.ts:137
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
+severity: low
+reason: Seen in story 15.4's verification, 2026-12-01: the first full run of the Verification Playwright set (38 tests, 2 workers) failed "[P0] Back from Past questions, after tapping an earlier day's reply" in tests/e2e/notes/love-notes-saved-pictures.spec.ts on `toBeInViewport`, and "[P1] with storage refused, the oldest image is left out and shows a placeholder offline" in tests/e2e/offline/photos-offline.spec.ts. Both passed in the next four runs (24, 38 and 60 tests, repeat-each up to 3). The later runs overwrote the failure artifacts, so the errors beyond the first line are lost. Cause UNVERIFIED: load on the shared local stack, or a timing gap in either spec. Would settle: a burn-in of both specs with `--repeat-each=20` keeping the traces of any failure. (declared severity: low (unverified))
+status: open
+
+### DW-635: A partner who chose the display name "Partner" loses "· shared with Partner" on Photos, because the store cannot tell that name from the placeholder.
+origin: spec-deferred c1d13d610e41
+location: src/components/PhotoGallery/PhotoGallery.tsx (partnerName); src/api/partnerService.ts (UNNAMED_PARTNER_NAME)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-y-and-p-and-no-partner-name-until-a-network-read-plan.md`
+severity: low
+reason: Found in story 15.5. `partnerService.getPartner` stores the literal `UNNAMED_PARTNER_NAME` ('Partner') as `displayName` for a partner with no chosen name, and Photos now reads the name from the store and counts that value as no name, so a partner who really chose "Partner" shows no "· shared with" (the badge is "P" either way). `displayNameRefusal` does not refuse the name "Partner". Harmless cosmetic loss; the fix would be a separate "named" flag on `PartnerInfo`, which this story's Never list rules out.
+status: open
+
+### DW-636: When more than 30 saved past questions show and the reader scrolls past the 30th before a full first page answers, the list shrinks to the server's 30 under them.
+origin: spec-deferred d1f09869244b
+location: src/stores/slices/dailyHistorySlice.ts (showSavedHistoryStep, loadDailyHistory)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: low
+reason: Found in story 15.6 (the exposure its plan names). The saved done days now show from the first frame, all of them (the copy has no cap and the background fill saves every older done day). A full first page replaces a list filled from the copy rather than merging with it, the rule a failed first read already used, so a reader who scrolled past the 30th saved row before the page answers sees the list cut to the server's 30 rows, paging on from there. Not measured: it needs more than 30 answered days and a slow first read. Would settle: merge by day_id and keep the saved rows older than the page's oldest once the copy is known to be complete.
+status: open
+
+### DW-637: partner-past-questions-offline's relink test fails often on a 409 from get_daily_day, with or without story 15.6's change.
+origin: spec-deferred 13faf782eecc
+location: tests/e2e/partner/partner-past-questions-offline.spec.ts:431
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: low
+reason: Seen in story 15.6's verification, 2026-12-01: run alone with --repeat-each=12 --workers=4, "a reload whose reads fail shows C's name..." failed 7 of 12 times with the change and 4 of 12 on the baseline slice and settings code, each time on the network-error monitor's "POST 409 .../rpc/get_daily_day". The test relinks throwaway A from B to C and reloads, so two Daily reads for the new pair may race on the server. Cause UNVERIFIED: the 409 body was not read. Would settle: read the 409 body in a trace and compare the two get_daily_day calls the reload makes. (declared severity: low (unverified))
+status: open
+
+### DW-638: After a start, a reply box's jump to a past question older than the 30 newest loses its row when the server's first page replaces the saved list.
+origin: spec-deferred c5546a44d5e2
+location: src/stores/slices/dailyHistorySlice.ts (loadDailyHistory, historyFromCopy); src/components/PartnerView/PastQuestionsPage.tsx:149-160
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: medium
+reason: Found in story 15.6's follow-up review. Start-up lays every saved done day on dailyHistory (historyFromCopy true). A reply box opening /partner/history with a target finds that row in the saved list, scrolls to it and clears the target (PastQuestionsPage's target effect runs before PartnerView's loadDailyHistory). The first full server page then replaces the list with the newest 30 (kept is empty after a copy fill), so a target older than those 30 is gone and nothing scrolls back to it. Needs only more than 30 answered days and a box tapped after a fresh start; no slow read or reader scroll, so it is wider than the scroll-past-30 entry above. Same root cause as that entry: the plan's intent replaces a copy fill and never merges. Holding the target until the first read settles is no trivial fix: a target opened from the bell on Partner starts no new read, so it would never clear. Would settle: the merge that entry names (keep saved rows older than the page once the copy is complete), or
+status: open
+
+### DW-639: Home's empty events line can flash before a saved anniversary's card if the anniversaries copy read lands after start-up ends.
+origin: spec-deferred fb559eb4fb17
+location: src/App.tsx (getEventsSlotView call); src/stores/slices/datesSlice.ts (loadAnniversariesFromServer)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-home-s-no-upcoming-events-yet-waits-for-the-server-although-the-plan.md`
+severity: low
+reason: Found in story 15.7's second review. `eventsSavedEmpty` knows only the events copy, but Home's Upcoming list also counts anniversaries (`getUpcomingDateCards`, `rawEventCount` adds `anniversaries.length`). Anniversaries are not persisted with `settings`; their saved copy is laid on the mirror by `loadAnniversariesFromServer`, which `refreshLocalCopies()` starts in an App effect, outside `initializeApp`'s `Promise.all`. For a couple with saved anniversaries and no upcoming events, a reload onto Home shows "No upcoming events yet" until that read lands, if it lands after start-up ends. In practice it lands first: it is one IndexedDB get started beside start-up, which first awaits `storageService.init`, the bundled-message read and nine copy reads. Not observed; users are unlikely to meet it. Would settle: lay the saved anniversaries in start-up (a `showSavedAnniversaries` beside `showSavedEvents`), or count the flag only once the anniversaries copy has been read.
+status: open
+
+### DW-640: Four first-frame checks still copy the first-counted-frame block that story 15.8 moved into firstCountedFrame in first-frames.ts.
+origin: spec-deferred 340958e6bb16
+location: tests/support/helpers/first-frames.ts
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-settings-profile-shows-the-email-a-moment-after-the-page-plan.md`
+severity: low
+reason: The same eight lines (reload: first frame with the dock; otherwise the first frame after actionAt, with the two premise checks) are copied in tests/e2e/home/events-empty-first-frame.spec.ts expectLineAtOnce, tests/e2e/navigation/views-first-frame.spec.ts expectOpenedAtOnce, tests/e2e/partner/partner-past-questions-first-frame.spec.ts expectSavedDaysAtOnce and tests/support/helpers/first-frames.ts expectNotesShownAtOnce. AGENTS.md's shared-helper rule asks for one copy; a change to what counts as the first frame would have to be made five times and the copies would diverge. Pre-existing: story 15.8 only stopped adding a fifth copy.
 status: open

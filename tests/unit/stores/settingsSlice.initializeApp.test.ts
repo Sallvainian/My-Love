@@ -47,6 +47,15 @@ type TestState = SettingsSlice & {
   /** Stand in for the partner and profile slices' actions. */
   showSavedPartner: () => Promise<void>;
   showSavedOwnProfile: () => Promise<void>;
+  /** Stand in for the Daily day and streak slices' actions. */
+  showSavedDailyDay: () => Promise<void>;
+  showSavedStreak: () => Promise<void>;
+  /** Stands in for the history slice's action (Partner's past questions). */
+  showSavedDailyHistory: () => Promise<void>;
+  /** Stands in for the photos slice's action (the saved list, its first page held). */
+  showSavedPhotos: () => Promise<void>;
+  /** Stands in for the events slice's action (Home's empty events line). */
+  showSavedEvents: () => Promise<void>;
 };
 
 /** A promise this test resolves by hand, so the account switch can land mid-flight */
@@ -95,6 +104,11 @@ const buildTestStore = async () => {
   const showSavedNotes = vi.fn(async () => {});
   const showSavedPartner = vi.fn(async () => {});
   const showSavedOwnProfile = vi.fn(async () => {});
+  const showSavedDailyDay = vi.fn(async () => {});
+  const showSavedStreak = vi.fn(async () => {});
+  const showSavedDailyHistory = vi.fn(async () => {});
+  const showSavedPhotos = vi.fn(async () => {});
+  const showSavedEvents = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
     __isHydrated: true,
@@ -111,6 +125,11 @@ const buildTestStore = async () => {
     showSavedNotes,
     showSavedPartner,
     showSavedOwnProfile,
+    showSavedDailyDay,
+    showSavedStreak,
+    showSavedDailyHistory,
+    showSavedPhotos,
+    showSavedEvents,
     setLoading: (loading) => {
       set({ isLoading: loading });
     },
@@ -176,6 +195,11 @@ const buildTestStore = async () => {
     showSavedNotes,
     showSavedPartner,
     showSavedOwnProfile,
+    showSavedDailyDay,
+    showSavedStreak,
+    showSavedDailyHistory,
+    showSavedPhotos,
+    showSavedEvents,
   };
 };
 
@@ -320,25 +344,42 @@ describe('createSettingsSlice initializeApp', () => {
     expect(store.getState().isLoading).toBe(false);
   });
 
-  it.each(['partner', 'own profile'] as const)(
+  it.each([
+    'partner',
+    'own profile',
+    'daily day',
+    'streak',
+    'past questions',
+    'photos',
+    'events',
+  ] as const)(
     'holds the start-up screen while the saved %s read alone is still held',
     async (held) => {
       mockStorageService.init.mockResolvedValue(undefined);
       mockStorageService.getAllMessages.mockResolvedValue([message(42, 'Daily')]);
-      const { store, showSavedPartner, showSavedOwnProfile } = await buildTestStore();
+      const built = await buildTestStore();
+      const { store } = built;
+      const reads = {
+        partner: built.showSavedPartner,
+        'own profile': built.showSavedOwnProfile,
+        'daily day': built.showSavedDailyDay,
+        streak: built.showSavedStreak,
+        'past questions': built.showSavedDailyHistory,
+        photos: built.showSavedPhotos,
+        events: built.showSavedEvents,
+      };
       const heldRead = deferred<void>();
-      // The other read has already answered; only the held one is pending
-      const [heldShow, answeredShow] =
-        held === 'partner'
-          ? [showSavedPartner, showSavedOwnProfile]
-          : [showSavedOwnProfile, showSavedPartner];
+      // The other reads have already answered; only the held one is pending
+      const heldShow = reads[held];
       heldShow.mockReturnValue(heldRead.promise);
 
       const inFlight = store.getState().initializeApp();
       // Called only once the IndexedDB reads before it have answered, so this
       // resumes on a later poll, after every read but the held one has settled
       await vi.waitFor(() => expect(heldShow).toHaveBeenCalledTimes(1));
-      expect(answeredShow).toHaveBeenCalledTimes(1);
+      for (const other of Object.values(reads)) {
+        if (other !== heldShow) expect(other).toHaveBeenCalledTimes(1);
+      }
       expect(mockReadMessageData).toHaveBeenCalledWith(SIGNED_IN_USER);
       expect(store.getState().isLoading).toBe(true);
 

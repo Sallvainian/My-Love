@@ -27,10 +27,22 @@
  *    spec's queries). A note playing its entrance (fade and rise,
  *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
  *    it inside the hidden list is caught too, since how much of it shows once
- *    the list is drawn depends on the display's frame rate.
+ *    the list is drawn depends on the display's frame rate. Each note also
+ *    carries its row's height and the state of its picture (`FrameNote.picture`);
+ *  - every Photos tile (`photo-grid-item`) in view, with its caption, the state
+ *    of its image (`FrameTile.image`) and the `<img>`'s computed opacity, and
+ *    whether the gallery's grid or its skeleton is drawn (story 15.4).
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
+
+/**
+ * The state of a note's picture in one frame: `shown` (an `<img>` that is
+ * complete and has a natural size), `pending` (an `<img>` not loaded yet),
+ * `loading` or `error` (the boxes that stand in for it), or null when the note
+ * has none of these, a text note or a picture note whose row has not drawn one.
+ */
+export type NotePicture = 'shown' | 'pending' | 'loading' | 'error' | null;
 
 /** One note in view in one frame. */
 export interface FrameNote {
@@ -42,8 +54,30 @@ export interface FrameNote {
   /** From the stand-in rather than Virtuoso's list */
   standIn: boolean;
   top: number;
+  /** The note's row height, in CSS px */
+  height: number;
+  picture: NotePicture;
   opacity: number;
   transform: string;
+}
+
+/**
+ * The state of a Photos tile's image in one frame: `shown` (an `<img>` that is
+ * complete and has a natural size), `pending` (an `<img>` not loaded yet, or
+ * with no source), `loading` or `not-saved` (the boxes that stand in for it),
+ * or null when the tile has none of these.
+ */
+export type TileImage = 'shown' | 'pending' | 'loading' | 'not-saved' | null;
+
+/** One Photos tile in view in one frame. */
+export interface FrameTile {
+  /** The tile's aria-label: its photo's caption */
+  caption: string;
+  image: TileImage;
+  /** The `<img>`'s computed opacity, or null when the tile has none */
+  opacity: number | null;
+  /** The owner badge's initial (`photo-grid-item-owner-initial`), or null when the tile has none */
+  initial: string | null;
 }
 
 /** What one animation frame showed. */
@@ -57,6 +91,16 @@ export interface Frame {
   partnerName: string | null;
   partnerRowHeight: number | null;
   notes: FrameNote[];
+  /** Every Photos tile in view */
+  tiles: FrameTile[];
+  /** The Photos grid (`photo-gallery-grid`) is drawn */
+  photoGrid: boolean;
+  /** The Photos skeleton (`photo-gallery-skeleton`) is drawn */
+  photoSkeleton: boolean;
+  /** The Photos subtitle's text (`photo-gallery-subtitle`), or null when it is not in the page */
+  photoSubtitle: string | null;
+  /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
+  present: string[];
 }
 
 /** What a recording holds: its frames and when the action's event arrived. */
@@ -87,10 +131,18 @@ const ON_LOAD_KEY = 'e2e-first-frames-on-load';
 /** At most this many frames are kept per recording (about 30 s at 60 fps). */
 const MAX_FRAMES = 1800;
 
-/** Install the recorder in every document this page loads. */
-export async function installFirstFrames(page: Page): Promise<void> {
+/**
+ * Install the recorder in every document this page loads. `watch`: test ids
+ * each frame reports in `present` when an element carrying one is drawn
+ * (in the page, with a size), for a spec that follows screens other than
+ * Love Notes.
+ */
+export async function installFirstFrames(
+  page: Page,
+  options: { watch?: string[] } = {}
+): Promise<void> {
   await page.addInitScript(
-    ({ onLoadKey, maxFrames }) => {
+    ({ onLoadKey, maxFrames, watch }) => {
       if (window.__firstFrames) return;
       // Keep each closed shadow root on its host, for the recorder alone
       const attachShadow = Element.prototype.attachShadow;
@@ -139,6 +191,27 @@ export async function installFirstFrames(page: Page): Promise<void> {
           );
         });
       };
+      const pictureOf = (el: Element): NotePicture => {
+        if (el.querySelector('[data-testid="love-note-image-error"]')) return 'error';
+        if (el.querySelector('[data-testid="love-note-image-loading"]')) return 'loading';
+        const img = el.querySelector('img');
+        if (!img) return null;
+        return img.complete && img.naturalWidth > 0 ? 'shown' : 'pending';
+      };
+      const tileImageOf = (el: Element): TileImage => {
+        if (el.querySelector('[data-testid="photo-grid-item-not-saved"]')) return 'not-saved';
+        if (el.querySelector('[data-testid="photo-grid-item-loading"]')) return 'loading';
+        const img = el.querySelector('[data-testid="photo-grid-item-image"]');
+        if (!(img instanceof HTMLImageElement)) return null;
+        return img.getAttribute('src') && img.complete && img.naturalWidth > 0
+          ? 'shown'
+          : 'pending';
+      };
+      const drawn = (selector: string) =>
+        [...document.querySelectorAll(selector)].some((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
       const sample = (): Frame => {
         const screen = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
         const view = document.querySelector('[data-testid="love-notes-view"]');
@@ -157,6 +230,8 @@ export async function installFirstFrames(page: Page): Promise<void> {
                     drawn: style.visibility === 'visible',
                     standIn: scope !== document,
                     top: Math.round(el.getBoundingClientRect().top * 10) / 10,
+                    height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+                    picture: pictureOf(el),
                     opacity: Number(style.opacity),
                     transform: style.transform,
                   };
@@ -185,6 +260,29 @@ export async function installFirstFrames(page: Page): Promise<void> {
             view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
           partnerRowHeight: partnerRow ? partnerRow.getBoundingClientRect().height : null,
           notes,
+          tiles: [...document.querySelectorAll('[data-testid="photo-grid-item"]')]
+            .filter((el) => inView(el, screen))
+            .map((el) => {
+              const img = el.querySelector('[data-testid="photo-grid-item-image"]');
+              return {
+                caption: el.getAttribute('aria-label') ?? '',
+                image: tileImageOf(el),
+                opacity: img ? Number(getComputedStyle(img).opacity) : null,
+                initial:
+                  el.querySelector('[data-testid="photo-grid-item-owner-initial"]')?.textContent ??
+                  null,
+              };
+            }),
+          photoGrid: drawn('[data-testid="photo-gallery-grid"]'),
+          photoSkeleton: drawn('[data-testid="photo-gallery-skeleton"]'),
+          photoSubtitle:
+            document.querySelector('[data-testid="photo-gallery-subtitle"]')?.textContent ?? null,
+          present: watch.filter((id) =>
+            [...document.querySelectorAll(`[data-testid="${id}"]`)].some((el) => {
+              const rect = el.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0;
+            })
+          ),
         };
       };
       const tick = () => {
@@ -215,7 +313,7 @@ export async function installFirstFrames(page: Page): Promise<void> {
         api.start();
       }
     },
-    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES }
+    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES, watch: options.watch ?? [] }
   );
 }
 
@@ -239,6 +337,24 @@ export async function stopRecording(page: Page): Promise<Recording> {
 /** Stop recording and return every frame since the start. */
 export async function stopFrames(page: Page): Promise<Frame[]> {
   return (await stopRecording(page)).frames;
+}
+
+/**
+ * The index of the first frame that counts: for a reload the first frame with
+ * the dock (start-up before it is not under test), otherwise the first frame
+ * after the action. Fails the test when the action or that frame is missing.
+ */
+export function firstCountedFrame(recording: Recording, reload: boolean): number {
+  const { frames, actionAt } = recording;
+  let first: number;
+  if (reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else {
+    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
+    first = frames.findIndex((frame) => frame.t > actionAt!);
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  return first;
 }
 
 /** Let `count` animation frames pass, so anything late lands in the recording. */
@@ -380,4 +496,167 @@ export function otherNotesMoving(frames: Frame[], except: string[] = []): string
     }
   }
   return [...moving];
+}
+
+/**
+ * Picture notes come into view with their picture loaded and never change
+ * height. From the first counted frame (the first frame after the action; the
+ * first frame with the dock for `reload`; frame 0 for a recording with no
+ * action, a scroll), every drawn note whose text carries one of `pictures`
+ * (the stand-in's rows included) is `shown`: no loading or error box, no
+ * `<img>` still loading, none missing. Its row keeps the height of the first
+ * frame it was drawn in (+-1 px), the stand-in giving way to Virtuoso's list
+ * included. Each named picture is drawn in at least one counted frame.
+ */
+export function expectPicturesShownAtOnce(
+  recording: Recording,
+  options: { pictures: string[]; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  expect(options.pictures.length, 'premise: pictures are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const heights = new Map<string, number>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) return;
+    for (const note of frame.notes) {
+      if (!note.drawn) continue;
+      const named = options.pictures.find((picture) => note.text.includes(picture));
+      if (!named) continue;
+      seen.add(named);
+      if (note.picture !== 'shown') {
+        const shows = note.picture ?? 'no picture';
+        faults.push(`${at(index)}: "${named}" shows ${shows}, not its picture`);
+      }
+      const was = heights.get(named);
+      if (was === undefined) heights.set(named, note.height);
+      else if (Math.abs(was - note.height) > STILL) {
+        faults.push(`${at(index)}: "${named}" changed height (${was} to ${note.height})`);
+      }
+    }
+  });
+  expect(faults, 'every picture note in view shows its picture at its final height').toEqual([]);
+  expect(
+    options.pictures.filter((picture) => !seen.has(picture)),
+    'every named picture was in view in a counted frame'
+  ).toEqual([]);
+}
+
+/**
+ * Photos opens with every saved photo showing (story 15.4). From the first
+ * counted frame (the first frame after the action; the first frame with the dock
+ * for `reload`; frame 0 for a recording with no action, a scroll), every frame
+ * has the gallery's grid and no skeleton, no spinner and no loading screen, and
+ * every tile in view is `shown` (a complete `<img>` with its natural size) at
+ * opacity 1: no grey or pulsing box, no placeholder, no fade. Every frame before
+ * the first counted one is the previous screen, with no spinner or loading
+ * screen replacing it (except for `reload`, whose start-up is not under test).
+ * Each caption in `captions` is in view in at least one counted frame.
+ */
+export function expectTilesShownAtOnce(
+  recording: Recording,
+  options: { captions: string[]; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  expect(options.captions.length, 'premise: captions are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) {
+      if (!options.reload && (frame.spinner || frame.loadingScreen || frame.photoSkeleton)) {
+        const cover = 'a spinner, skeleton or loading screen replaces the previous screen';
+        faults.push(`${at(index)}: ${cover}`);
+      }
+      return;
+    }
+    if (frame.spinner) faults.push(`${at(index)}: a spinner is visible`);
+    if (frame.loadingScreen) faults.push(`${at(index)}: the ${frame.loadingScreen} shows`);
+    if (frame.photoSkeleton) faults.push(`${at(index)}: the skeleton grid shows`);
+    if (!frame.photoGrid) faults.push(`${at(index)}: the Photos grid is not shown`);
+    for (const tile of frame.tiles) {
+      seen.add(tile.caption);
+      if (tile.image !== 'shown') {
+        const shows = tile.image ?? 'no image';
+        faults.push(`${at(index)}: "${tile.caption}" shows ${shows}, not its photo`);
+      } else if (tile.opacity !== 1) {
+        faults.push(`${at(index)}: "${tile.caption}" is at opacity ${tile.opacity}`);
+      }
+    }
+  });
+  expect(faults, 'every tile in view shows its photo at opacity 1 in every frame').toEqual([]);
+  expect(
+    options.captions.filter((caption) => !seen.has(caption)),
+    'every named photo was in view in a counted frame'
+  ).toEqual([]);
+}
+
+/**
+ * Photos opens with the saved names on it (story 15.5). From the first counted
+ * frame (the first frame after the action; the first frame with the dock for
+ * `reload`; frame 0 for a recording with no action), every frame shows
+ * `subtitle` as the gallery's subtitle, and every named tile in view carries its
+ * own initial on the owner badge (`initials`, keyed by the tile's caption): the
+ * fallbacks "Y" and "P" and a subtitle without "shared with" never show. Every
+ * caption in `initials` is in view in at least one counted frame.
+ */
+export function expectPhotoNamesAtOnce(
+  recording: Recording,
+  options: { subtitle: string; initials: Record<string, string>; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  const captions = Object.keys(options.initials);
+  expect(captions.length, 'premise: captions are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) return;
+    if (frame.photoSubtitle !== options.subtitle) {
+      faults.push(
+        `${at(index)}: the subtitle reads "${frame.photoSubtitle}", not "${options.subtitle}"`
+      );
+    }
+    for (const tile of frame.tiles) {
+      const want = options.initials[tile.caption];
+      if (want === undefined) continue;
+      seen.add(tile.caption);
+      if (tile.initial !== want) {
+        faults.push(`${at(index)}: "${tile.caption}" badge reads "${tile.initial}", not "${want}"`);
+      }
+    }
+  });
+  expect(faults, 'every frame shows the saved names on the subtitle and the badges').toEqual([]);
+  expect(
+    captions.filter((caption) => !seen.has(caption)),
+    'every named photo was in view in a counted frame'
+  ).toEqual([]);
 }

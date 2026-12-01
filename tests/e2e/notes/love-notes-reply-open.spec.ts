@@ -131,13 +131,13 @@ async function savedDayIds(page: Page): Promise<string[]> {
   ).map((entry) => entry.day_id);
 }
 
-/** Reload online with the thread and box reads aborted, load the Partner view's chunk, then go offline. */
+/** Reload online with the thread and box reads aborted, visit the Partner view, then go offline. */
 async function reloadFromCopyThenOffline(page: Page): Promise<void> {
   const notes = await abortReads(page, LOVE_NOTES_READ);
   await abortReads(page, DAILY_DAY_BY_ID_READ);
-  // The Partner view visited below must neither save the history nor fill the
-  // list from the copy (an aborted read would): its read never answers, so the
-  // list is still unloaded (null) when the offline tap's refused read fills it.
+  // The Partner view visited below must not save the history: its read never
+  // answers, so the list holds only the saved days start-up laid on it (story
+  // 15.6) when the offline tap opens the box's day.
   // playwright-utils deviation: a read held open has no interceptNetworkCall form; the route must be in place before the reload.
   await page.route(DAILY_HISTORY_READ, () => {});
   await abortReads(page, COUPLE_STREAK_READ);
@@ -149,8 +149,9 @@ async function reloadFromCopyThenOffline(page: Page): Promise<void> {
       expect(count).toBeGreaterThan(0);
     }
   );
-  // The Partner view is a lazy chunk and a reload drops it; load it while still
-  // online, as the offline Past questions specs do, then return to Love Notes.
+  // Open the Partner view while still online, as the offline Past questions specs
+  // do, then return to Love Notes (the visit no longer loads code: Partner ships
+  // with the app since epic 15 story 3).
   await navigateTo(page, 'partner');
   await expect(page.getByTestId('partner-view')).toBeVisible();
   await navigateTo(page, 'notes');
@@ -249,10 +250,14 @@ test.describe('Love Notes: tapping a reply question box', () => {
     );
     await reloadFromCopyThenOffline(page);
     await expect(boxOn(page, thread.near.content)).toBeVisible();
+    // Start-up lays the saved done days on the list (story 15.6), so the box opens a
+    // page that already holds its day; the offline read has nothing left to fill.
     expect(
-      await page.evaluate(() => window.__APP_STORE__?.getState().dailyHistory),
-      'premise: the list is unloaded, so the offline read fills it from the copy'
-    ).toBeNull();
+      await page.evaluate(
+        () => window.__APP_STORE__?.getState().dailyHistory?.map((row) => row.day_id) ?? null
+      ),
+      "premise: the list holds the saved days, the box's day among them"
+    ).toContain(thread.near.dayId);
 
     await log.step("The day's box opens its row from the saved history");
     await boxOn(page, thread.near.content).click();

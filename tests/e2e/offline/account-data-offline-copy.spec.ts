@@ -99,7 +99,9 @@ test.describe('Account data from the local copy', () => {
         response.request().method() === 'GET' &&
         response.url().includes('/rest/v1/anniversaries') &&
         response.status() === 200 &&
-        (await response.text()).includes(label)
+        // A body no longer available belongs to the Home document the goto
+        // below left, so it cannot be the Dates page's read
+        (await response.text().catch(() => '')).includes(label)
     );
     await page.goto('/settings/dates');
     const loaded = await settingsRead;
@@ -120,8 +122,8 @@ test.describe('Account data from the local copy', () => {
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
     await page.route('**/rest/v1/anniversaries**', (route) => route.abort());
     await page.reload();
-    // Settings is a lazy view: going offline before its module has loaded
-    // fails the import and shows the offline error screen instead.
+    // Settings ships with the app (epic 15 story 3), so going offline needs no
+    // module to be loaded first.
     await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
     await goOffline(page, true);
 

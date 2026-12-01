@@ -81,7 +81,9 @@ export type EventsSlotView = 'hidden' | 'empty' | 'list' | 'error';
  * that calls `loadEvents()` runs, which happens after Home's first paint —
  * so keying on it renders the placeholder, then a gap, then the cards on
  * every cold load. The caller tracks "this account's first load has
- * returned" instead, which is the state this decision actually needs.
+ * returned" instead, which is the state this decision actually needs. It may
+ * also count a saved copy known to be empty as settled, so the line shows from
+ * Home's first frame.
  */
 export function getEventsSlotView(
   rawEventCount: number,

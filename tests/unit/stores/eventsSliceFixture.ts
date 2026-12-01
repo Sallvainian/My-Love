@@ -53,6 +53,22 @@ export function pagination(hasMore = true): EventsPagination {
   };
 }
 
+/** The saved form of one event: plain strings, exactly what the slice writes. */
+export function saved(e: CoupleEvent) {
+  const [y, m, d] = [e.date.getFullYear(), e.date.getMonth() + 1, e.date.getDate()];
+  const row: Record<string, unknown> = {
+    id: e.id,
+    userId: e.userId,
+    label: e.label,
+    date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`,
+    createdAt: e.createdAt.toISOString(),
+    description: e.description,
+    icon: e.icon,
+  };
+  if (e.createdAtRaw !== undefined) row.createdAtRaw = e.createdAtRaw;
+  return row;
+}
+
 export function codedWriteError(code: EventWriteErrorCode, message: string): Error {
   return Object.assign(new Error(message), { code });
 }

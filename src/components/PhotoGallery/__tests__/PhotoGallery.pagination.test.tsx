@@ -31,10 +31,6 @@ vi.mock('motion/react', () => ({
   useMotionValue: () => ({ get: () => 0, set: () => {}, on: () => () => {} }),
 }));
 
-vi.mock('../../../api/supabaseClient', () => ({
-  getOwnDisplayName: async () => null,
-  getPartnerDisplayName: async () => null,
-}));
 vi.mock('../../../stores/useAppStore', async () => ({
   useAppStore: (await import('./fakePhotoStore')).fakePhotoStore,
 }));
@@ -46,7 +42,9 @@ import { PhotoGallery } from '../PhotoGallery';
 import {
   deletePhotoOnServer,
   fakePhotoStore,
+  holdPhotoPage,
   listPhotos,
+  releasePhotoPages,
   resetFakePhotoStore,
 } from './fakePhotoStore';
 
@@ -118,6 +116,8 @@ beforeEach(() => {
   observers.length = 0;
   window.IntersectionObserver = ControlledObserver as unknown as typeof IntersectionObserver;
   resetFakePhotoStore();
+  // These tests are about the tiles and the count; no names keeps the subtitle to the count.
+  fakePhotoStore.setState({ ownProfile: null, partner: null });
 });
 
 afterEach(() => {
@@ -236,6 +236,59 @@ describe('PhotoGallery: revealing the list', () => {
     expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(45);
     expect(screen.queryByTestId('photo-gallery-load-trigger')).toBeNull();
     expect(screen.getByTestId('photo-gallery-end-message')).toBeTruthy();
+  });
+
+  it('holds the next page before it reveals it, one reveal at a time', async () => {
+    listPhotos.mockResolvedValue(page(65));
+    await renderGallery();
+    let holdDone: () => void = () => {};
+    holdPhotoPage.mockReturnValueOnce(new Promise<void>((resolve) => (holdDone = resolve)));
+
+    // The trigger is reached twice while the first page's hold is pending
+    await scrollToTrigger();
+    await scrollToTrigger();
+
+    expect(holdPhotoPage).toHaveBeenCalledTimes(1);
+    expect(holdPhotoPage).toHaveBeenCalledWith(20);
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(20);
+
+    await act(async () => holdDone());
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(40);
+
+    // The next reveal holds the page after the one just revealed
+    await scrollToTrigger();
+    expect(holdPhotoPage).toHaveBeenLastCalledWith(40);
+    expect(holdPhotoPage).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(60);
+  });
+
+  it('reveals the page even when its hold gave up (the store resolves on a timeout)', async () => {
+    listPhotos.mockResolvedValue(page(30));
+    await renderGallery();
+    holdPhotoPage.mockResolvedValueOnce(undefined);
+
+    await scrollToTrigger();
+
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(30);
+  });
+
+  it('releases the later pages on unmount, and reveals nothing after it', async () => {
+    listPhotos.mockResolvedValue(page(65));
+    const view = render(<PhotoGallery onUploadClick={vi.fn()} />);
+    await act(async () => {});
+    let holdDone: () => void = () => {};
+    holdPhotoPage.mockReturnValueOnce(new Promise<void>((resolve) => (holdDone = resolve)));
+    await scrollToTrigger();
+    expect(releasePhotoPages).not.toHaveBeenCalled();
+
+    view.unmount();
+    expect(releasePhotoPages).toHaveBeenCalledTimes(1);
+    // The hold lands after the unmount: nothing is revealed, nothing throws,
+    // and the page it just held is released again
+    await act(async () => holdDone());
+    expect(releasePhotoPages).toHaveBeenCalledTimes(2);
+
+    expect(screen.queryByTestId('photo-gallery-grid')).toBeNull();
   });
 
   it('shows the saved list at once and keeps it when the refresh fails', async () => {

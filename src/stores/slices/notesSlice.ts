@@ -73,8 +73,12 @@
  *   checked nor counted. `retryFailedMessage` never throws; its errors show
  *   as `notesError`.
  * - Note images are cached separately, per account and storage path, by
- *   `LoveNoteMessage` through `services/imageCache.ts`. A confirmed
- *   `removeNote` deletes that note's cached image.
+ *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
+ *   memory by `services/heldImages.ts`. A note's saved picture is held before
+ *   the note enters the thread (`applySavedNotes`, a server page, an older
+ *   page), so its row draws the picture at its final size in its first frame.
+ *   A confirmed `removeNote` deletes that note's cached image and releases the
+ *   held one; sign-out releases them all (`discardAccountState`).
  * - A reply to a daily question: the reveal on Daily starts a draft
  *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above
  *   the composer until a note is sent (text or picture), X stops it, or the
@@ -94,9 +98,12 @@
  * - The thread's place (`noteThreadPlace`) is Virtuoso's own snapshot
  *   (`getState`), kept when a reply's question box is tapped. Love Notes takes
  *   it on its next mount and hands it back as `restoreStateFrom`, so Back from
- *   Daily or Past questions finds the tapped reply where it was. A view the
- *   person picks (`setView` without `skipHistory`) and sign-out drop it. In
- *   memory only; a reload opens at the newest notes.
+ *   Daily or Past questions finds the tapped reply where it was. An older
+ *   page asked for before the tap never lands (`fetchOlderNotes`), so the
+ *   thread Back restores is the one the snapshot was taken over; the restored
+ *   list asks for that page again near the top. A view the person picks
+ *   (`setView` without `skipHistory`) and sign-out drop it. In memory only; a
+ *   reload opens at the newest notes.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
@@ -111,6 +118,7 @@ import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { NOTES_CONFIG } from '../../config/images';
 import { AccountDataError, offlineMessage } from '../../services/accountDataError';
+import { holdSavedImages, releaseImages, unheldImagePaths } from '../../services/heldImages';
 import { deleteCachedImages } from '../../services/imageCache';
 import { imageCompressionService } from '../../services/imageCompressionService';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
@@ -727,6 +735,26 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * Hold the saved pictures of `notes` (`heldImages.ts`) before those notes
+   * enter the thread, so their rows draw the picture at its final size in
+   * their first frame. Null when every picture is held already or there is
+   * none, so a caller skips the await. Bounded by the hold's own timeout;
+   * never rejects.
+   */
+  const holdPicturesOf = (
+    notes: LoveNote[],
+    userId: string,
+    authSessionVersion: number
+  ): Promise<void> | null => {
+    const unheld = unheldImagePaths(
+      userId,
+      notes.map((note) => note.image_url)
+    );
+    if (unheld.length === 0) return null;
+    return holdSavedImages(userId, unheld, () => ownsSession(userId, authSessionVersion));
+  };
+
+  /**
    * Which load last raised `notesIsLoading`. A load that drops its own answer
    * clears the flag only while it still holds it, so it never hides the
    * spinner of a load started after it. Per slice instance.
@@ -756,6 +784,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   let notesThreadGen = 0;
 
   /**
+   * Counts the places kept (`keepNoteThreadPlace`, a reply's box tapped). An
+   * older page asked for before the latest one never lands: the kept place is
+   * Virtuoso's scroll distance from the top of the thread at the tap, and a
+   * page joining above it, while Love Notes is closed or as Back restores it,
+   * would put the reader about a page too high. Per slice instance.
+   */
+  let notesPlaceGen = 0;
+
+  /**
    * The auth lifetime whose `notesHasMore` was last set by a server read, not
    * guessed from the saved copy's length. Only a server answer is kept when a
    * refresh keeps older pages. Per slice instance.
@@ -782,7 +819,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     if (raw !== null && raw !== undefined && !saved) {
       console.error('[NotesSlice] Ignoring a malformed love-notes copy');
     }
-    if (saved && !isFresh(userId, authSessionVersion) && get().notes.length === 0) {
+    const canApply = () => !isFresh(userId, authSessionVersion) && get().notes.length === 0;
+    if (saved && canApply()) {
+      // The pictures are held before their notes show, so no row draws a
+      // loading box. Re-checked after the wait: a server answer, a confirmed
+      // change or a sign-out may have come first.
+      const holding = holdPicturesOf(saved, userId, authSessionVersion);
+      if (holding) {
+        await holding;
+        if (!ownsSession(userId, authSessionVersion) || !canApply()) return;
+      }
       const pendingRemoval = get().notesPendingRemoval;
       set({
         notes: saved.filter((note) => !pendingRemoval.includes(note.id)),
@@ -1118,6 +1164,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     },
 
     keepNoteThreadPlace: (snapshot) => {
+      notesPlaceGen += 1;
       set({ noteThreadPlace: snapshot });
     },
 
@@ -1250,6 +1297,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           return;
         }
 
+        // The page's saved pictures are held before it joins the thread, so no
+        // row draws a loading box. The state is read after this wait, below.
+        const holdingPage = holdPicturesOf(rows, userId, requestedInSession);
+        if (holdingPage) {
+          await holdingPage;
+          if (!ownsRequest()) {
+            set({ notesIsLoading: false });
+            return;
+          }
+        }
+
         // Reverse to show oldest first in UI (chat order)
         const pendingRemoval = get().notesPendingRemoval;
         const current = get().notes;
@@ -1371,6 +1429,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const loadTicket = ++notesLoadTicket;
         // Taken with `notes` above, before any await: the page joins onto them.
         const threadGen = notesThreadGen;
+        const placeGen = notesPlaceGen;
 
         if (!userId) {
           conclusiveError = true;
@@ -1427,7 +1486,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // changing height afterwards. The spinner stays up meanwhile. A failed
         // read (`undefined`) does not hold the page back; that note lands plain
         // and its box fills on a later load. Never throws.
-        const replyDays = await readPageReplyDays(fetchedPage, userId, requestedInSession);
+        // The page's saved pictures are held in parallel, for the same reason.
+        const [replyDays] = await Promise.all([
+          readPageReplyDays(fetchedPage, userId, requestedInSession),
+          holdPicturesOf(fetchedPage, userId, requestedInSession),
+        ]);
 
         // Re-read after those awaits, as the guards below do: a removal may
         // have started while the boxes were read.
@@ -1456,7 +1519,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // doubled page, so drop it. A removal does not count; the page still
         // joins onto what is left. The flag goes down only if no load has
         // raised it since this one; that load owns it now.
-        if (notesThreadGen !== threadGen) {
+        // A reply's box tapped since this page was asked for kept the place
+        // above which it would land (see `notesPlaceGen`): drop it. Once Back's
+        // refresh settles, the restored list asks again if its view is within
+        // 10 rows of the top and the device is online; otherwise the next
+        // scroll to the top asks.
+        if (notesThreadGen !== threadGen || notesPlaceGen !== placeGen) {
           if (notesLoadTicket === loadTicket) set({ notesIsLoading: false });
           return;
         }
@@ -2241,6 +2309,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // The removal is confirmed, so its image leaves this account's cache too.
       // Logged, never thrown: the removal itself has already succeeded.
       if (imagePath) {
+        releaseImages(userId, [imagePath]);
         deleteCachedImages(userId, [imagePath]).catch((cacheError: unknown) => {
           console.error('[NotesSlice] Failed to drop a removed note’s cached image:', cacheError);
         });

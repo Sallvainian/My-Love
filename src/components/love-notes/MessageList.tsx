@@ -26,6 +26,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, Heart, LoaderCircle } from 'lucide-react';
 import {
+  Children,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -228,13 +229,19 @@ function ThreadHeader({ context }: { context: ThreadContext }) {
  * The list Virtuoso renders the rows into. Virtuoso's `style` carries
  * `visibility: hidden` while it places the list at the opening note (see
  * `ThreadStandIn`); each render reports whether it still does, so the stand-in
- * is drawn until Virtuoso shows the list and removed in that same commit.
+ * is drawn until Virtuoso shows the list with its rows in it and removed in
+ * that same commit. Virtuoso can show the list a render before it puts in the
+ * rows for the place it moved to (on a slow device, a frame or two painted
+ * with no note), so the stand-in stays until the shown list has had rows once.
  */
 function ThreadList({ context, ...props }: ComponentProps<'div'> & { context?: ThreadContext }) {
-  const placing = props.style?.visibility === 'hidden';
+  const hidden = props.style?.visibility === 'hidden';
+  const hasRows = Children.count(props.children) > 0;
   const onPlacing = context?.onPlacing;
+  const placed = useRef(false);
   useLayoutEffect(() => {
-    onPlacing?.(placing);
+    if (!hidden && hasRows) placed.current = true;
+    onPlacing?.(hidden || !placed.current);
   });
   return <div {...props} role="list" />;
 }

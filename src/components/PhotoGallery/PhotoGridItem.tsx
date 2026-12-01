@@ -1,7 +1,9 @@
 import { ImageOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePhotoImage } from '../../hooks/usePhotoImage';
+import { heldImageUrl } from '../../services/heldImages';
 import type { PhotoWithUrls } from '../../services/photoService';
+import { useAppStore } from '../../stores/useAppStore';
 import { logger } from '../../utils/logger';
 
 interface PhotoGridItemProps {
@@ -27,6 +29,11 @@ interface PhotoGridItemProps {
  * - Click handler for photo selection
  * - Image from the per-account image cache, else downloaded by storage path
  *   (usePhotoImage); a placeholder when it is not saved on this device
+ * - A saved image already held in memory (`heldImages.ts`, which the store
+ *   holds for the gallery's pages before they show) is drawn from its first
+ *   render, at full opacity, with no placeholder, no fade and no cache read.
+ *   Only the signed-in account's held image is read, and only while it is
+ *   still held; otherwise the tile takes the path above.
  */
 export function PhotoGridItem({
   photo,
@@ -35,13 +42,24 @@ export function PhotoGridItem({
   partnerName,
   onPhotoClick,
 }: PhotoGridItemProps) {
+  const userId = useAppStore((state) => state.userId);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
-  const image = usePhotoImage(photo.storage_path, { enabled: isVisible });
-  const isLoaded = image.url !== null && loadedUrl === image.url;
+  // The held URL this tile started with. A later hold does not switch a tile
+  // that is already loading or fading in its own image.
+  const [startedHeld] = useState(() =>
+    userId ? heldImageUrl(userId, photo.storage_path) : null
+  );
+  const held =
+    startedHeld !== null &&
+    userId !== null &&
+    heldImageUrl(userId, photo.storage_path) === startedHeld;
+  const image = usePhotoImage(photo.storage_path, { enabled: isVisible && !held });
+  const imageUrl = held ? startedHeld : image.url;
+  const isLoaded = held || (image.url !== null && loadedUrl === image.url);
   // Not cached and not downloadable (offline, or the download failed).
-  const notSaved = image.status === 'unavailable' || image.status === 'error';
+  const notSaved = !held && (image.status === 'unavailable' || image.status === 'error');
 
   // AC-6.3.5: Lazy loading with IntersectionObserver
   useEffect(() => {
@@ -117,11 +135,13 @@ export function PhotoGridItem({
       {/* Photo thumbnail with lazy loading */}
       <img
         ref={imgRef}
-        src={image.url ?? undefined}
+        src={imageUrl ?? undefined}
         alt={photo.caption || 'Photo'}
         className="h-full w-full object-cover transition-opacity duration-300"
         style={{ opacity: isLoaded ? 1 : 0 }}
-        loading="lazy"
+        // A held picture is already loaded: draw it with the tile, not on a later frame.
+        decoding={held ? 'sync' : undefined}
+        loading={held ? undefined : 'lazy'}
         onLoad={() => setLoadedUrl(image.url)}
         onError={() => {
           console.error(`[PhotoGridItem] Failed to load image: ${photo.id}`);

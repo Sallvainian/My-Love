@@ -76,8 +76,12 @@ vi.mock('../../src/services/eventsService', async (importOriginal) => {
 vi.mock('../../src/components/DailyMessage/DailyMessage', () => ({
   DailyMessage: () => null,
 }));
-// App imports Love Notes eagerly (not a lazy view); nothing here opens it
+// App imports Love Notes and the other dock views eagerly (not lazy views); nothing here opens them
 vi.mock('../../src/components/love-notes', () => ({ LoveNotes: () => null }));
+vi.mock('../../src/components/DailyQuestion', () => ({ DailyQuestion: () => null }));
+vi.mock('../../src/components/PartnerView/PartnerView', () => ({ PartnerView: () => null }));
+vi.mock('../../src/components/PhotoGallery/PhotoGallery', () => ({ PhotoGallery: () => null }));
+vi.mock('../../src/components/Settings/Settings', () => ({ Settings: () => null }));
 vi.mock('../../src/components/Navigation/AppNavigation', () => ({
   AppNavigation: () => null,
 }));
@@ -811,6 +815,33 @@ describe('Home event-load session ownership', () => {
       '[App] Could not read the profile display name:',
       'Service unavailable'
     );
+  });
+});
+
+describe('Home with a saved events copy known to be empty', () => {
+  it('shows the empty line while the first load is pending, and nothing when the copy is not empty', async () => {
+    controlHomeLoads();
+    await renderHome();
+    expectUnsettled();
+
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: true }));
+    expect(screen.getByTestId('events-empty-placeholder')).toHaveTextContent('No upcoming events yet.');
+    expect(screen.queryByTestId('events-load-error')).not.toBeInTheDocument();
+
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: false }));
+    expectUnsettled();
+  });
+
+  it('replaces the line with the error line when the load fails', async () => {
+    const { requests } = controlHomeLoads();
+    await renderHome();
+    await act(async () => useAppStore.setState({ eventsSavedEmpty: true }));
+    expect(screen.getByTestId('events-empty-placeholder')).toBeInTheDocument();
+
+    await act(async () => requests[0].resolve(failure));
+
+    expect(screen.getByTestId('events-load-error')).toHaveTextContent('Unable to load events');
+    expect(screen.queryByTestId('events-empty-placeholder')).not.toBeInTheDocument();
   });
 });
 

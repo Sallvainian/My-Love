@@ -25,8 +25,10 @@
  * clears the old pair's streak and past questions (and starts the streak read
  * again for the new one) before this effect re-reads. The past questions are
  * read in the same effect, so on the same keys. Their pages are merged into the
- * `daily-days` copy, so after a failed first read with nothing shown (offline after a reload) the card shows
- * the current partner's saved done days; it hides when it holds nothing. The old mood view
+ * `daily-days` copy, and the slice shows the current partner's saved done days
+ * first (`initializeApp` reads them before the start-up screen ends, and the
+ * read lays them over nothing), so the card is up on its first frame; it hides
+ * when the copy holds nothing. The old mood view
  * (`PartnerMoodView`) is no longer routed; its code stays for epic 10.
  *
  * @component
@@ -83,10 +85,11 @@ export function PartnerView() {
   // again for a new partner. loadCoupleStreak shows the saved `daily-streak`
   // copy first; offline the read refuses and what is shown (the copy, if any)
   // stays. They are read offline too (not gated), and again when the device
-  // comes back online. The history shows no copy first: a refused first read
-  // fills it from the `daily-days` copy (all the saved rows when nothing is
-  // shown, the saved rows older than the oldest shown otherwise), and the next
-  // online read replaces that fill. An online first read of a full page also
+  // comes back online. The history shows the `daily-days` copy first (the
+  // current partner's saved rows, over nothing only), and the server's first
+  // page replaces it; a refused first read with rows shown appends the saved
+  // rows older than the oldest shown, and the next online read replaces that
+  // fill. An online first read of a full page also
   // pages the older done days into that copy in the background.
   const partnerId = partner?.id ?? null;
   useEffect(() => {
@@ -174,7 +177,10 @@ export function PartnerView() {
         {partner && !isLoadingPartner && (
           <>
             <header className="px-1 pt-1">
-              <h1 className="font-serif text-[30px] leading-[1.1] font-semibold wrap-break-word text-ink">
+              <h1
+                className="font-serif text-[30px] leading-[1.1] font-semibold wrap-break-word text-ink"
+                data-testid="partner-name"
+              >
                 {partner.displayName}
               </h1>
             </header>
