@@ -12,7 +12,7 @@ PWA for couples — a shared daily question, daily messages, mood tracking, phot
 - The repo is public. Never write a real email address, query output holding personal data, or a real credential into `_bmad-output/`, `.bmad-loop/` or a commit message; refer to people by role. Addresses at RFC 2606 reserved names (`example.com`, `example.org`, `example.net` and their subdomains, `*.test`, `*.example`, `*.invalid`) and the commit trailer's `noreply@anthropic.com` are allowed; any other address counts as real. On 2026-09-25 history was rewritten to replace the owner's and partner's names, emails, birthdays and dates with fictional values; test fixtures use those fictional values (`Casey`/`Jessie`, `Harper`), never real ones.
 - `AGENTS.md` is the repo's only instruction file: never add a `CLAUDE.md` or `CLAUDE.local.md`, because Claude Code reads either one in place of `AGENTS.md`.
 - Secrets are age-encrypted inline in the committed `fnox.toml`; never write a secret into `.env` or source. Local runs need `fnox exec -- <cmd>`; CI uses GitHub Secrets, not fnox.
-- Branch as `<type>/<description>` (`feature/`, `fix/`, `chore/`, `docs/`, `ci/`). Commit as `type(scope): description` — feat, fix, test, docs, chore, refactor, revert, deps, ci, perf, style. Documentation-only changes get their own commit. A follow-up to an open PR goes on that PR's branch, never a new branch or PR.
+- Branch as `<type>/<description>` (`feat/`, `fix/`, `chore/`, `docs/`, `ci/`). Commit as `type(scope): description` — feat, fix, test, docs, chore, refactor, revert, deps, ci, perf, style. Documentation-only changes get their own commit. A follow-up to an open PR goes on that PR's branch, never a new branch or PR.
 
 ## Where things are
 
