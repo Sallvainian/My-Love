@@ -339,6 +339,24 @@ export async function stopFrames(page: Page): Promise<Frame[]> {
   return (await stopRecording(page)).frames;
 }
 
+/**
+ * The index of the first frame that counts: for a reload the first frame with
+ * the dock (start-up before it is not under test), otherwise the first frame
+ * after the action. Fails the test when the action or that frame is missing.
+ */
+export function firstCountedFrame(recording: Recording, reload: boolean): number {
+  const { frames, actionAt } = recording;
+  let first: number;
+  if (reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else {
+    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
+    first = frames.findIndex((frame) => frame.t > actionAt!);
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  return first;
+}
+
 /** Let `count` animation frames pass, so anything late lands in the recording. */
 export async function letFramesPass(page: Page, count: number): Promise<void> {
   await page.evaluate(

@@ -5184,3 +5184,11 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-home-s-no-u
 severity: low
 reason: Found in story 15.7's second review. `eventsSavedEmpty` knows only the events copy, but Home's Upcoming list also counts anniversaries (`getUpcomingDateCards`, `rawEventCount` adds `anniversaries.length`). Anniversaries are not persisted with `settings`; their saved copy is laid on the mirror by `loadAnniversariesFromServer`, which `refreshLocalCopies()` starts in an App effect, outside `initializeApp`'s `Promise.all`. For a couple with saved anniversaries and no upcoming events, a reload onto Home shows "No upcoming events yet" until that read lands, if it lands after start-up ends. In practice it lands first: it is one IndexedDB get started beside start-up, which first awaits `storageService.init`, the bundled-message read and nine copy reads. Not observed; users are unlikely to meet it. Would settle: lay the saved anniversaries in start-up (a `showSavedAnniversaries` beside `showSavedEvents`), or count the flag only once the anniversaries copy has been read.
 status: open
+
+### DW-640: Four first-frame checks still copy the first-counted-frame block that story 15.8 moved into firstCountedFrame in first-frames.ts.
+origin: spec-deferred 340958e6bb16
+location: tests/support/helpers/first-frames.ts
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-settings-profile-shows-the-email-a-moment-after-the-page-plan.md`
+severity: low
+reason: The same eight lines (reload: first frame with the dock; otherwise the first frame after actionAt, with the two premise checks) are copied in tests/e2e/home/events-empty-first-frame.spec.ts expectLineAtOnce, tests/e2e/navigation/views-first-frame.spec.ts expectOpenedAtOnce, tests/e2e/partner/partner-past-questions-first-frame.spec.ts expectSavedDaysAtOnce and tests/support/helpers/first-frames.ts expectNotesShownAtOnce. AGENTS.md's shared-helper rule asks for one copy; a change to what counts as the first frame would have to be made five times and the copies would diverge. Pre-existing: story 15.8 only stopped adding a fifth copy.
+status: open
