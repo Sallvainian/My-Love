@@ -257,6 +257,14 @@ async function openLoveNotes(page: Page, fixture: Fixture, way: Way): Promise<st
     await expect.poll(reads.count, 'premise: the thread read was aborted').toBeGreaterThan(0);
   }
   await openingSettled(page, shows);
+  if (way === 'back-daily' || way === 'back-history') {
+    // The reply was tapped at the newest end, so Back reopens the thread there,
+    // and a note that arrives lands in view rather than below it
+    await expect(
+      noteText(page, fixture.newest),
+      'premise: Back reopened the thread at its newest note'
+    ).toBeInViewport({ ratio: 1 });
+  }
   // Realtime has joined, so a partner's broadcast is delivered
   await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
   return shows;

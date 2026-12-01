@@ -153,12 +153,30 @@ export function boxOn(page: Page, content: string) {
 }
 
 /**
- * Tap the box on `content` and wait for the page it opens to show: Back before
- * a lazy page has loaded returns to the Love Notes still held under it, which
- * is not what is under test.
+ * Tap the box on `content` where it shows in the thread, as a finger does, and
+ * wait for the page it opens to show: Back before a lazy page has loaded
+ * returns to the Love Notes still held under it, which is not what is under
+ * test.
+ *
+ * The tap lands in the middle of the part of the box in the thread's view and
+ * scrolls nothing. Playwright's own click scrolls a box cut off at the edge of
+ * the thread wholly into view first, and whether the list's kept place (taken
+ * at the tap) saw that scroll depends on whether a frame passed between the two:
+ * Back then reopened the thread at its newest note or 50 px above it.
  */
 export async function tapBox(page: Page, content: string, opens: 'daily' | 'history') {
-  await boxOn(page, content).click();
+  const box = boxOn(page, content);
+  await expect(box, 'premise: the box is on screen').toBeInViewport();
+  const position = await box.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const view =
+      el.closest('[data-testid="virtuoso-scroller"]')?.getBoundingClientRect() ??
+      new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+    const top = Math.max(rect.top, view.top);
+    const bottom = Math.min(rect.bottom, view.bottom);
+    return { x: rect.width / 2, y: (top + bottom) / 2 - rect.top };
+  });
+  await box.click({ position, scroll: 'none' });
   if (opens === 'daily') {
     await expect(page).toHaveURL(/\/daily$/);
     await expect(
