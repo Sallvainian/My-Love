@@ -41,7 +41,7 @@ import { abortReads } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
-import { goOffline } from '../../support/helpers/offline';
+import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
   COUPLE_STREAK_READ,
@@ -219,11 +219,7 @@ test.describe('Dock Daily flame', () => {
       }
     );
     const aborted = await abortReads(page, COUPLE_STREAK_READ);
-    // The last code start-up fetches: the closed photo-upload sheet, mounted once the
-    // dock shows. Offline before it arrives, its failed import replaces the whole app.
-    const photoUploadCode = page.waitForResponse((response) =>
-      /\/PhotoUpload[^/]*\.(tsx|js)(\?|$)/.test(response.url())
-    );
+    const codeLoaded = startUpCodeLoaded(page);
     await page.reload();
     await recurseUntil(
       async () => aborted.count(),
@@ -232,7 +228,7 @@ test.describe('Dock Daily flame', () => {
       }
     );
     await expect(page.getByTestId('nav-daily')).toHaveAttribute('data-flame', 'blue');
-    expect((await photoUploadCode).status()).toBeLessThan(400);
+    await codeLoaded;
     await goOffline(page, true);
 
     await log.step('The flame is still blue, from the saved copy');

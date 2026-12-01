@@ -17,7 +17,7 @@ import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { resolveOwnPair } from './events';
 import { savedLocalCopy } from './local-copy';
-import { goOffline } from './offline';
+import { goOffline, startUpCodeLoaded } from './offline';
 import { PNG_BYTES } from './love-notes';
 import { recurseUntil } from './recurse';
 import { deleteRowById } from './teardown';
@@ -134,6 +134,7 @@ export async function reloadWithoutServerThenGoOffline(page: Page) {
     return route.abort();
   });
   await page.route(STORAGE, (route) => route.abort());
+  const codeLoaded = startUpCodeLoaded(page);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Photos' })).toBeVisible();
   await recurseUntil(
@@ -142,5 +143,6 @@ export async function reloadWithoutServerThenGoOffline(page: Page) {
       expect(v).toBeGreaterThan(0);
     }
   );
+  await codeLoaded;
   await goOffline(page, true);
 }
