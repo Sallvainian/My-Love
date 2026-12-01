@@ -54,6 +54,7 @@ import {
   DAILY_HISTORY_READ,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { trackReads } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -479,6 +480,7 @@ test.describe('Past questions offline, after a relink', () => {
     await link(supabaseAdmin, a.userId, c.userId);
     const abortedHistory = await abortReads(page, DAILY_HISTORY_READ);
     const abortedStreak = await abortReads(page, COUPLE_STREAK_READ);
+    const dayReads = trackReads(page, DAILY_DAY_READ.replace('**', ''), 'POST');
     await page.reload();
 
     await log.step("THEN Partner shows C's name, the streak error, and nothing of A and B");
@@ -496,6 +498,22 @@ test.describe('Past questions offline, after a relink', () => {
     for (const text of oldTexts) {
       await expect(page.getByTestId('partner-view')).not.toContainText(text);
     }
+
+    // The relink re-reads the day for A and C. Cleanup deletes the three
+    // accounts as the test ends, and a read still in flight then fails on a
+    // missing account (a 409), so the test ends once those reads are done
+    await recurseUntil(
+      async () => ({
+        started: dayReads.started(),
+        inFlight: dayReads.inFlight(),
+        withC: (await savedDays(page)).filter((entry) => entry.partner_id === c.userId).length,
+      }),
+      ({ started, inFlight, withC }) => {
+        expect(started).toBeGreaterThan(0);
+        expect(inFlight).toBe(0);
+        expect(withC).toBeGreaterThan(0);
+      }
+    );
 
     await log.step("AND the copy still holds the A-B streak, tagged with B");
     expect(
