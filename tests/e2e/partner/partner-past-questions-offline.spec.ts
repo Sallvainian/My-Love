@@ -355,10 +355,8 @@ test.describe('Past questions offline, after a relink', () => {
     expect(oldTexts.length).toBeGreaterThanOrEqual(3);
 
     await log.step('WHEN an admin relinks A to C and B to D, and A loads Partner and Daily online');
-    for (const id of [a.userId, b.userId, c.userId, d.userId]) {
-      const { error } = await supabaseAdmin.from('users').update({ partner_id: null }).eq('id', id);
-      if (error) throw new Error(`unlink: ${error.message}`);
-    }
+    // Straight from B to C: a day read while A had no partner would be answered
+    // "unlinked", which rightly empties A's saved days
     await link(supabaseAdmin, a.userId, c.userId);
     await link(supabaseAdmin, b.userId, d.userId);
 
@@ -473,11 +471,14 @@ test.describe('Past questions offline, after a relink', () => {
     );
 
     await log.step('WHEN an admin relinks A to C and A reloads with both reads aborted');
-    for (const id of [a.userId, b.userId, c.userId]) {
-      const { error } = await supabaseAdmin.from('users').update({ partner_id: null }).eq('id', id);
-      if (error) throw new Error(`unlink: ${error.message}`);
-    }
+    // Straight from B to C: a day read while A had no partner would be answered
+    // "unlinked", which rightly deletes the saved streak this test keeps
     await link(supabaseAdmin, a.userId, c.userId);
+    const { error: unlinkError } = await supabaseAdmin
+      .from('users')
+      .update({ partner_id: null })
+      .eq('id', b.userId);
+    if (unlinkError) throw new Error(`unlink: ${unlinkError.message}`);
     const abortedHistory = await abortReads(page, DAILY_HISTORY_READ);
     const abortedStreak = await abortReads(page, COUPLE_STREAK_READ);
     const dayReads = trackReads(page, DAILY_DAY_READ.replace('**', ''), 'POST');
