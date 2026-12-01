@@ -450,6 +450,8 @@ test.describe('Past questions offline, after a relink', () => {
 
     await log.step("GIVEN A's Partner page showed the A-B streak and past questions online");
     await dismissWelcomeSplash(page);
+    // Before sign-in, so a read the reload below cuts short is seen start as well as fail
+    const dayReads = trackReads(page, DAILY_DAY_READ.replace('**', ''), 'POST');
     await signIn(page, a);
     const history = interceptNetworkCall({ method: 'POST', url: DAILY_HISTORY_READ });
     const streak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
@@ -481,7 +483,7 @@ test.describe('Past questions offline, after a relink', () => {
     if (unlinkError) throw new Error(`unlink: ${unlinkError.message}`);
     const abortedHistory = await abortReads(page, DAILY_HISTORY_READ);
     const abortedStreak = await abortReads(page, COUPLE_STREAK_READ);
-    const dayReads = trackReads(page, DAILY_DAY_READ.replace('**', ''), 'POST');
+    const readsBeforeReload = dayReads.started();
     // The partner channel's join re-reads the day too, late in the start
     const joined = page.waitForEvent('console', {
       predicate: (message) => MOOD_SUBSCRIBED_LOG.test(message.text()),
@@ -520,7 +522,7 @@ test.describe('Past questions offline, after a relink', () => {
         const steady = started === startedBefore;
         startedBefore = started;
         expect(withC).toBeGreaterThan(0);
-        expect(started).toBeGreaterThan(0);
+        expect(started).toBeGreaterThan(readsBeforeReload);
         expect(inFlight).toBe(0);
         expect(steady, 'no day read started since the last poll').toBe(true);
       },
