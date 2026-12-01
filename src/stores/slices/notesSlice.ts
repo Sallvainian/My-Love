@@ -94,9 +94,12 @@
  * - The thread's place (`noteThreadPlace`) is Virtuoso's own snapshot
  *   (`getState`), kept when a reply's question box is tapped. Love Notes takes
  *   it on its next mount and hands it back as `restoreStateFrom`, so Back from
- *   Daily or Past questions finds the tapped reply where it was. A view the
- *   person picks (`setView` without `skipHistory`) and sign-out drop it. In
- *   memory only; a reload opens at the newest notes.
+ *   Daily or Past questions finds the tapped reply where it was. An older
+ *   page asked for before the tap never lands (`fetchOlderNotes`), so the
+ *   thread Back restores is the one the snapshot was taken over; the restored
+ *   list asks for that page again near the top. A view the person picks
+ *   (`setView` without `skipHistory`) and sign-out drop it. In memory only; a
+ *   reload opens at the newest notes.
  * - NOT persisted to localStorage. Sign-out deletes the outgoing account's
  *   copies and cached images, and `signedOutState()` resets the state. Its
  *   queued notes stay, and send when that account signs back in.
@@ -756,6 +759,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   let notesThreadGen = 0;
 
   /**
+   * Counts the places kept (`keepNoteThreadPlace`, a reply's box tapped). An
+   * older page asked for before the latest one never lands: the kept place is
+   * Virtuoso's scroll distance from the top of the thread at the tap, and a
+   * page joining above it, while Love Notes is closed or as Back restores it,
+   * would put the reader about a page too high. Per slice instance.
+   */
+  let notesPlaceGen = 0;
+
+  /**
    * The auth lifetime whose `notesHasMore` was last set by a server read, not
    * guessed from the saved copy's length. Only a server answer is kept when a
    * refresh keeps older pages. Per slice instance.
@@ -1118,6 +1130,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     },
 
     keepNoteThreadPlace: (snapshot) => {
+      notesPlaceGen += 1;
       set({ noteThreadPlace: snapshot });
     },
 
@@ -1371,6 +1384,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const loadTicket = ++notesLoadTicket;
         // Taken with `notes` above, before any await: the page joins onto them.
         const threadGen = notesThreadGen;
+        const placeGen = notesPlaceGen;
 
         if (!userId) {
           conclusiveError = true;
@@ -1456,7 +1470,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // doubled page, so drop it. A removal does not count; the page still
         // joins onto what is left. The flag goes down only if no load has
         // raised it since this one; that load owns it now.
-        if (notesThreadGen !== threadGen) {
+        // A reply's box tapped since this page was asked for kept the place
+        // above which it would land (see `notesPlaceGen`): drop it. Once Back's
+        // refresh settles, the restored list asks again if its view is within
+        // 10 rows of the top and the device is online; otherwise the next
+        // scroll to the top asks.
+        if (notesThreadGen !== threadGen || notesPlaceGen !== placeGen) {
           if (notesLoadTicket === loadTicket) set({ notesIsLoading: false });
           return;
         }

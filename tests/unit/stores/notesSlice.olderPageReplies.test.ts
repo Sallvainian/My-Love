@@ -4,7 +4,9 @@
  * `fetchOlderNotes` reads the reply day of every note in the page that names
  * one before the page goes into `notes`, so no row above a reader grows after
  * the page has landed (the list keeps a reader's place for a page arriving,
- * not for a row above them changing height afterwards). Same fakes as
+ * not for a row above them changing height afterwards). A page asked for
+ * before a reply's box kept the thread's place is dropped, whether it finishes
+ * before Back or after (epic 15 story 1). Same fakes as
  * `notesSlice.reply.test.ts`; only Supabase, the broadcast and the day read
  * are faked.
  */
@@ -199,6 +201,51 @@ describe('notesSlice an older page lands with its question boxes filled', () => 
     await load;
 
     expect(store.getState().notes.map((n) => n.id)).toEqual(['fresh']);
+  });
+
+  it('a place kept during the read (a reply box tapped) drops the page, which a later ask lands', async () => {
+    const release = holdTheRead();
+    const store = threadWithOlderPage([replyRow('o1', DAY_ID, '2026-11-05T10:00:00.000000+00:00')]);
+
+    const load = store.getState().fetchOlderNotes();
+    await vi.waitFor(() => expect(fetchDailyDayById).toHaveBeenCalled());
+    store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 900 });
+    release();
+    await load;
+
+    expect(store.getState().notes.map((n) => n.id), 'nothing lands above the kept place').toEqual([
+      'newer',
+    ]);
+    expect(store.getState().notesIsLoading).toBe(false);
+    expect(store.getState().notesHasMore, 'the page is still there to ask for').toBe(true);
+
+    // Back: Love Notes takes the place, and the restored list asks again
+    store.getState().dropNoteThreadPlace();
+    answerWith();
+    await store.getState().fetchOlderNotes();
+
+    expect(store.getState().notes.map((n) => n.id)).toEqual(['o1', 'newer']);
+    expect(store.getState().notes[0].replyDay).toEqual(READER_BOX);
+  });
+
+  it('a page asked for before the tap, landing after Back has taken the place, is dropped too', async () => {
+    const release = holdTheRead();
+    const store = threadWithOlderPage([replyRow('o1', DAY_ID, '2026-11-05T10:00:00.000000+00:00')]);
+
+    const load = store.getState().fetchOlderNotes();
+    await vi.waitFor(() => expect(fetchDailyDayById).toHaveBeenCalled());
+    store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 900 });
+    // Back: Love Notes mounts and takes the place before the page lands
+    store.getState().dropNoteThreadPlace();
+    release();
+    await load;
+
+    expect(
+      store.getState().notes.map((n) => n.id),
+      'nothing lands above the restored place'
+    ).toEqual(['newer']);
+    expect(store.getState().notesIsLoading).toBe(false);
+    expect(store.getState().notesHasMore).toBe(true);
   });
 
   it('a note removed while its page was read does not land', async () => {

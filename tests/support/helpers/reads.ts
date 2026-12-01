@@ -44,6 +44,14 @@ export const PHOTOS_LIST_READ = '**/rest/v1/photos?*order=created_at.desc*';
 /** The love-notes thread (`notesSlice.fetchNotes`). */
 export const LOVE_NOTES_READ = '**/rest/v1/love_notes_visible?*';
 
+/** The filter only the thread's older-page read carries (`notesSlice.fetchOlderNotes`). */
+export const OLDER_NOTES_FILTER = 'created_at=lt.';
+
+/** Whether `url` is the thread's older-page read, not its newest page. */
+export function isOlderNotesRead(url: string): boolean {
+  return url.includes('love_notes_visible') && url.includes(OLDER_NOTES_FILTER);
+}
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
 export const LOVE_NOTE_SEND = '**/rest/v1/love_notes?*';

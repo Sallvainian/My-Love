@@ -36,12 +36,12 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   DUO,
-  expectNear,
+  expectBubbleAtField,
   firstNoteInView,
   forgetSavedThread,
   frames,
-  LAST_BUBBLE_TO_FIELD,
   layout,
+  notesInStore,
   olderPageShift,
   openAt,
   seedThread,
@@ -156,7 +156,7 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
     // Premise: while it loads the newest bubble is already 40px above the field
     await expect(async () => {
       const { notes, fieldTop } = await layout(page, [caption]);
-      expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+      expectBubbleAtField(notes[0], fieldTop);
     }).toPass();
     const loadingBox = (await page.getByTestId('love-note-image-loading').boundingBox())!;
 
@@ -173,7 +173,7 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
     // THEN: the newest note's bottom is in view and its bubble 40px above the field
     await expect(async () => {
       const { notes, fieldTop } = await layout(page, [caption]);
-      expectNear(fieldTop - notes[0].bubbleBottom, LAST_BUBBLE_TO_FIELD);
+      expectBubbleAtField(notes[0], fieldTop);
     }).toPass();
     await expect(page.getByText(caption)).toBeInViewport();
   });
@@ -213,8 +213,6 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
       return route.continue();
     });
     cleanup.defer('release the held question reads', async () => release());
-    const notesInStore = () =>
-      page.evaluate(() => window.__APP_STORE__?.getState().notes.length ?? 0);
     const boxes = () =>
       page.evaluate(
         () => window.__APP_STORE__?.getState().notes.filter((note) => note.replyDay).length
@@ -229,7 +227,7 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
 
     // THEN: the page has not landed and the spinner shows
     await expect(page.getByTestId('loading-spinner')).toBeVisible();
-    expect(await notesInStore(), 'the older page is held back').toBeLessThan(seeds.length);
+    expect(await notesInStore(page), 'the older page is held back').toBeLessThan(seeds.length);
 
     // AND: the reader stops; no wheel or scroll from here to the measurement, so
     // the list's scrolling-up compensation (which ends 50ms after the last
@@ -240,7 +238,7 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
 
     // WHEN: the boxes are read and the page lands
     release();
-    await expect.poll(notesInStore).toBeGreaterThanOrEqual(seeds.length);
+    await expect.poll(() => notesInStore(page)).toBeGreaterThanOrEqual(seeds.length);
     // THEN: it landed with its boxes on its notes
     expect(await boxes(), 'every reply landed with its box').toBe(10);
     await expect(page.getByTestId('loading-spinner')).toHaveCount(0);
