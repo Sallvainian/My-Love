@@ -83,8 +83,8 @@ test.describe('Events from the local copy', () => {
     });
     cleanup.defer('delete the seeded event', () => deleteRowById(supabaseAdmin, 'events', eventId));
 
-    // GIVEN: Home loads online, which saves the copy. Settings is lazy and
-    // dev mode has no service worker, so its module is loaded while online.
+    // GIVEN: Home loads online, which saves the copy. Settings ships with the
+    // app (epic 15 story 3), so no module is left to load while online.
     const upcomingRead = interceptNetworkCall({ method: 'GET', url: UPCOMING_EVENTS_READ });
     await page.goto('/');
     const upcoming = await upcomingRead;

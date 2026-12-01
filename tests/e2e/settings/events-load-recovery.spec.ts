@@ -126,12 +126,10 @@ test.describe('A failed Dates list events load recovers on reconnect (DE.5-COMP-
       await page.goto('/');
       await expect(page.getByTestId('events-load-error')).toBeVisible();
 
-      await log.step('Load the lazy Settings chunk while the browser is online');
-      // Settings is lazy-loaded. If the browser goes offline before this chunk
-      // has ever been fetched, navigation fails at the module boundary and the
-      // events load this test targets never runs. Visit and leave it once while
-      // online so the later failure belongs to loadEvents, not Vite's module
-      // request.
+      await log.step('Visit Settings once while the browser is online');
+      // Settings ships with the app (epic 15 story 3), so this visit no longer
+      // loads any code; it only opens the Dates page once while online, before
+      // the later failure that belongs to loadEvents.
       await navigateTo(page, 'settings');
       await expect(page.getByTestId('settings-view')).toBeVisible();
       await page.getByTestId('settings-dates-row').click();

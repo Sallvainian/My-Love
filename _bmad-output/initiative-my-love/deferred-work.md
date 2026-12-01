@@ -5104,3 +5104,19 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note
 severity: low
 reason: Found in story 15.2's review. `removeNote` calls `releaseImages` then `deleteCachedImages`; a `holdSavedImages` started by `fetchNotes` or `fetchOlderNotes` that read the blob before the delete checks only `isCurrent()` and holds it again. The note is filtered out by `notesPendingRemoval`, so the picture is never shown; the leak is one blob URL until sign-out. Rare: it needs a removal confirmed during a page's picture read. The fix needs a removal guard in the hold, more than a direct correction.
 status: open
+
+### DW-630: The website's first load after a deploy (or a first visit) downloads a main chunk 97 kB gzip larger before the first screen.
+origin: spec-deferred 9fa9e510026e
+location: src/App.tsx:29-37
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photos-partner-and-settings-show-a-full-screen-spinner-plan.md`
+severity: low
+reason: Story 15.3 moved Daily, Photos, Partner, Settings and the shared useFocusTrap chunk into the main chunk: 217.48 kB (69.84 kB gzip) to 583.75 kB (166.83 kB gzip). Reloads served from the service worker's precache or the iOS shell's local bundle show no change: production build, CPU slowed 6x, 10 runs each twice, first screen median about 400 ms both, dock about 620-640 ms both. Only an uncached load on a slow link pays the download (the old worker does not hold the new build's hashed main chunk). Real but met only on slow connections right after a deploy; the alternative (preloading lazy chunks) contradicts the approach bug 9 set. Would settle: a throttled-network timing of the first load after a deploy, and an owner decision on the size budget.
+status: open
+
+### DW-631: AGENTS.md's view-registration line calls App.tsx's render chain "home, then the lazy views", but Daily, Photos, Partner, Settings and Love Notes are now static imports.
+origin: spec-deferred b0991921e18d
+location: AGENTS.md:20
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photos-partner-and-settings-show-a-full-screen-spinner-plan.md`
+severity: low
+reason: AGENTS.md:20 describes the `currentView ===` render chain in `src/App.tsx` as "(home, then the lazy views)". Since bug 9 (Love Notes) and story 15.3 (Daily, Photos, Partner, Settings) those views are static imports; only MoodTracker and AdminPanel stay lazy. An agent adding a view may copy the lazy pattern, bringing back the full-screen spinner on its first opening that epic 15 removed. The fix edits an agent-context file, so it needs its own documentation-only commit, not this build.
+status: open

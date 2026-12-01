@@ -69,6 +69,8 @@ export interface Frame {
   partnerName: string | null;
   partnerRowHeight: number | null;
   notes: FrameNote[];
+  /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
+  present: string[];
 }
 
 /** What a recording holds: its frames and when the action's event arrived. */
@@ -99,10 +101,18 @@ const ON_LOAD_KEY = 'e2e-first-frames-on-load';
 /** At most this many frames are kept per recording (about 30 s at 60 fps). */
 const MAX_FRAMES = 1800;
 
-/** Install the recorder in every document this page loads. */
-export async function installFirstFrames(page: Page): Promise<void> {
+/**
+ * Install the recorder in every document this page loads. `watch`: test ids
+ * each frame reports in `present` when an element carrying one is drawn
+ * (in the page, with a size), for a spec that follows screens other than
+ * Love Notes.
+ */
+export async function installFirstFrames(
+  page: Page,
+  options: { watch?: string[] } = {}
+): Promise<void> {
   await page.addInitScript(
-    ({ onLoadKey, maxFrames }) => {
+    ({ onLoadKey, maxFrames, watch }) => {
       if (window.__firstFrames) return;
       // Keep each closed shadow root on its host, for the recorder alone
       const attachShadow = Element.prototype.attachShadow;
@@ -206,6 +216,12 @@ export async function installFirstFrames(page: Page): Promise<void> {
             view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
           partnerRowHeight: partnerRow ? partnerRow.getBoundingClientRect().height : null,
           notes,
+          present: watch.filter((id) =>
+            [...document.querySelectorAll(`[data-testid="${id}"]`)].some((el) => {
+              const rect = el.getBoundingClientRect();
+              return rect.width > 0 && rect.height > 0;
+            })
+          ),
         };
       };
       const tick = () => {
@@ -236,7 +252,7 @@ export async function installFirstFrames(page: Page): Promise<void> {
         api.start();
       }
     },
-    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES }
+    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES, watch: options.watch ?? [] }
   );
 }
 

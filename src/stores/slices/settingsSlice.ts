@@ -17,8 +17,9 @@
  *
  * Cross-slice dependencies:
  * - initializeApp coordinates with Messages slice (loadMessages, updateCurrentMessage)
- *   and awaits showSavedNotes (Notes), showSavedPartner (Partner) and
- *   showSavedOwnProfile (Profile) before it clears the start-up screen
+ *   and awaits showSavedNotes (Notes), showSavedPartner (Partner),
+ *   showSavedOwnProfile (Profile), showSavedDailyDay (Daily) and showSavedStreak
+ *   (Partner's streak) before it clears the start-up screen
  *
  * Persistence:
  * - settings: Persisted to LocalStorage
@@ -141,8 +142,9 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
         // Love Notes' saved thread and the saved partner and own profile are
         // read into the store beside it, so they are there before the start-up
         // screen ends and Love Notes opens on its notes and both names (a
-        // reload on /notes, the dock right after). All are device reads; none
-        // waits on the network.
+        // reload on /notes, the dock right after). So are the saved day and
+        // streak, so a reload onto Daily or Partner has no loading frame. All
+        // are device reads; none waits on the network.
         const [copy] =
           requestedBy && stillCurrent()
             ? await Promise.all([
@@ -150,6 +152,8 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
                 get().showSavedNotes(),
                 get().showSavedPartner(),
                 get().showSavedOwnProfile(),
+                get().showSavedDailyDay(),
+                get().showSavedStreak(),
               ])
             : [null];
 

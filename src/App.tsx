@@ -26,10 +26,15 @@ import {
 } from './api/supabaseClient';
 import { DisplayNameSetup } from './components/DisplayNameSetup';
 import { LoginScreen } from './components/LoginScreen';
-// Love Notes ships with the app rather than as a lazy chunk like the other
-// views: fetched on first open, its code kept a full-screen spinner up where
-// the saved notes should show at once (backlog bug 9).
+// The dock's views and Settings ship with the app rather than as lazy chunks:
+// fetched on first open, each one's code kept a full-screen spinner up where
+// its saved data should show at once, and offline the fetch failed (backlog
+// bug 9 for Love Notes, epic 15 story 3 for the rest).
+import { DailyQuestion } from './components/DailyQuestion';
 import { LoveNotes } from './components/love-notes';
+import { PartnerView } from './components/PartnerView/PartnerView';
+import { PhotoGallery } from './components/PhotoGallery/PhotoGallery';
+import { Settings } from './components/Settings/Settings';
 import { NetworkStatusIndicator, SyncToast, type SyncResult } from './components/shared';
 import { isServiceWorkerSupported } from './utils/backgroundSync';
 import { listenForReminderTaps } from './services/dateReminders';
@@ -64,28 +69,13 @@ import { stripBasePath, withBasePath } from './utils/basePath';
 import { logger } from './utils/logger';
 import { logStorageQuota } from './utils/storageMonitor';
 
-// Lazy load route components for code splitting (all but Love Notes, imported above)
-const PhotoGallery = lazy(() =>
-  import('./components/PhotoGallery/PhotoGallery').then((m) => ({ default: m.PhotoGallery }))
-);
+// Lazy load the views no dock button opens (the dock's views and Settings are
+// imported above)
 const MoodTracker = lazy(() =>
   import('./components/MoodTracker/MoodTracker').then((m) => ({ default: m.MoodTracker }))
 );
-const PartnerView = lazy(() =>
-  import('./components/PartnerView/PartnerView').then((m) => ({ default: m.PartnerView }))
-);
-const DailyQuestion = lazy(() =>
-  import('./components/DailyQuestion').then((m) => ({ default: m.DailyQuestion }))
-);
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel/AdminPanel').then((m) => ({ default: m.AdminPanel }))
-);
-
-// Story 4 (dynamic events): Settings is the app's only sign-out and, from
-// story 5, the home of events CRUD. It was unreachable dead code until the
-// navigation tray gave it a destination.
-const Settings = lazy(() =>
-  import('./components/Settings/Settings').then((m) => ({ default: m.Settings }))
 );
 
 // Lazy load modal/conditional components to reduce initial bundle
@@ -972,7 +962,7 @@ function App() {
         >
           {/* Home view - inline, not lazy-loaded, always works offline */}
           {currentView === 'home' && (
-            <div className="mx-auto max-w-4xl space-y-4 px-4 pt-3 pb-4">
+            <div className="mx-auto max-w-4xl space-y-4 px-4 pt-3 pb-4" data-testid="home-view">
               {/* Time Together - replaces Day 37 Together header */}
               <TimeTogether />
 
@@ -1056,7 +1046,7 @@ function App() {
             </div>
           )}
 
-          {/* Lazy-loaded views wrapped in ViewErrorBoundary to keep navigation visible on errors */}
+          {/* The other views, wrapped in ViewErrorBoundary to keep navigation visible on errors */}
           {currentView !== 'home' && (
             <ViewErrorBoundary viewName={currentView} onNavigateHome={() => setView('home')}>
               <Suspense fallback={<LoadingSpinner />}>

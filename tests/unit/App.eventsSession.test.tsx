@@ -76,8 +76,12 @@ vi.mock('../../src/services/eventsService', async (importOriginal) => {
 vi.mock('../../src/components/DailyMessage/DailyMessage', () => ({
   DailyMessage: () => null,
 }));
-// App imports Love Notes eagerly (not a lazy view); nothing here opens it
+// App imports Love Notes and the other dock views eagerly (not lazy views); nothing here opens them
 vi.mock('../../src/components/love-notes', () => ({ LoveNotes: () => null }));
+vi.mock('../../src/components/DailyQuestion', () => ({ DailyQuestion: () => null }));
+vi.mock('../../src/components/PartnerView/PartnerView', () => ({ PartnerView: () => null }));
+vi.mock('../../src/components/PhotoGallery/PhotoGallery', () => ({ PhotoGallery: () => null }));
+vi.mock('../../src/components/Settings/Settings', () => ({ Settings: () => null }));
 vi.mock('../../src/components/Navigation/AppNavigation', () => ({
   AppNavigation: () => null,
 }));

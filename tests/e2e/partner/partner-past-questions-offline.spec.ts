@@ -25,8 +25,8 @@
  * Dev mode has no service worker, so a reload cannot happen while the context
  * is offline. Each reload runs online with the reads aborted (`abortReads`),
  * so the session never gets a server answer, and the device then goes offline.
- * A test visits Daily and Partner online before going offline so their lazy
- * chunks are loaded.
+ * A test visits Daily and Partner online before going offline (since epic 15
+ * story 3 those visits no longer load code; both views ship with the app).
  *
  * Accounts: items 1-3 use this worker's pooled pair, whose days are cleared
  * before each test and again at teardown. Items 4 and 5 make throwaway accounts
@@ -402,7 +402,8 @@ test.describe('Past questions offline, after a relink', () => {
         expect(count).toBeGreaterThan(0);
       }
     );
-    // The reload dropped Daily's lazy chunk: load it while still online, then come back.
+    // Open Daily while still online, then come back (the visit no longer loads
+    // code: Daily ships with the app since epic 15 story 3).
     await navigateTo(page, 'daily');
     await expect(page.getByTestId('daily-question')).toBeVisible();
     await navigateTo(page, 'partner');

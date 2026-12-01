@@ -90,6 +90,12 @@ export interface DailyStreakSlice {
   /** Read the couple's streak from the server. Never throws; a failure keeps what is shown. */
   loadCoupleStreak: () => Promise<void>;
   /**
+   * Show the saved streak without asking the server, over nothing only:
+   * start-up calls it so a reload onto Partner opens on the streak. Never
+   * throws, and nothing is written once the session or pair changed.
+   */
+  showSavedStreak: () => Promise<void>;
+  /**
    * The old pair's streak is gone and its read in flight writes nothing; a
    * streak that was shown or being read is read again for the new partner.
    * Called only by `dailyDaySlice`'s pair-change subscriber.
@@ -126,6 +132,20 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   // started for the new pair never joins one started for the old pair.
   let pairEpoch = 0;
 
+  /** Step 1 of a streak read: the saved streak, laid over nothing only, while `isCurrent()`. */
+  const showSavedStreakStep = async (
+    requestedBy: string,
+    isCurrent: () => boolean
+  ): Promise<void> => {
+    const savedFor = await shownPartnerId(get, requestedBy);
+    if (!isCurrent()) return;
+    const saved = await readSavedStreak(requestedBy, savedFor);
+    if (!isCurrent()) return;
+    if (saved && get().coupleStreak === null) {
+      set({ coupleStreak: { status: 'ok', streak: saved } });
+    }
+  };
+
   /** One read: the saved streak, then the server's answer. Never throws. */
   const readStreakOnce = async (trailingRequested: () => boolean): Promise<void> => {
     const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
@@ -139,13 +159,8 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
     set({ coupleStreakLoading: true });
 
     // 1. The saved streak, at once, over nothing only.
-    const savedFor = await shownPartnerId(get, requestedBy);
+    await showSavedStreakStep(requestedBy, isCurrent);
     if (!isCurrent()) return;
-    const saved = await readSavedStreak(requestedBy, savedFor);
-    if (!isCurrent()) return;
-    if (saved && get().coupleStreak === null) {
-      set({ coupleStreak: { status: 'ok', streak: saved } });
-    }
 
     try {
       // 2. The server's answer, shown and then saved.
@@ -195,6 +210,21 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
     coupleStreakError: null,
 
     loadCoupleStreak: () => streakReads.call(),
+
+    showSavedStreak: async () => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const epoch = pairEpoch;
+      const isCurrent = () =>
+        get().userId === requestedBy &&
+        get().authSessionVersion === requestedInSession &&
+        pairEpoch === epoch;
+      try {
+        await showSavedStreakStep(requestedBy, isCurrent);
+      } catch (error) {
+        console.error('[DailyQuestion] Failed to show the saved streak:', error);
+      }
+    },
 
     resetCoupleStreakForNewPair: () => {
       // Daily's read effect does not re-run on a partner change, so a streak that

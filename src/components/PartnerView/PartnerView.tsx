@@ -174,7 +174,10 @@ export function PartnerView() {
         {partner && !isLoadingPartner && (
           <>
             <header className="px-1 pt-1">
-              <h1 className="font-serif text-[30px] leading-[1.1] font-semibold wrap-break-word text-ink">
+              <h1
+                className="font-serif text-[30px] leading-[1.1] font-semibold wrap-break-word text-ink"
+                data-testid="partner-name"
+              >
                 {partner.displayName}
               </h1>
             </header>

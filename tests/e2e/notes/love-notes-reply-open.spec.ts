@@ -131,7 +131,7 @@ async function savedDayIds(page: Page): Promise<string[]> {
   ).map((entry) => entry.day_id);
 }
 
-/** Reload online with the thread and box reads aborted, load the Partner view's chunk, then go offline. */
+/** Reload online with the thread and box reads aborted, visit the Partner view, then go offline. */
 async function reloadFromCopyThenOffline(page: Page): Promise<void> {
   const notes = await abortReads(page, LOVE_NOTES_READ);
   await abortReads(page, DAILY_DAY_BY_ID_READ);
@@ -149,8 +149,9 @@ async function reloadFromCopyThenOffline(page: Page): Promise<void> {
       expect(count).toBeGreaterThan(0);
     }
   );
-  // The Partner view is a lazy chunk and a reload drops it; load it while still
-  // online, as the offline Past questions specs do, then return to Love Notes.
+  // Open the Partner view while still online, as the offline Past questions specs
+  // do, then return to Love Notes (the visit no longer loads code: Partner ships
+  // with the app since epic 15 story 3).
   await navigateTo(page, 'partner');
   await expect(page.getByTestId('partner-view')).toBeVisible();
   await navigateTo(page, 'notes');

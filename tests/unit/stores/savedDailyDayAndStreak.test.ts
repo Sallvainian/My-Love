@@ -1,0 +1,274 @@
+/**
+ * `showSavedDailyDay` and `showSavedStreak` on the composed `useAppStore`: the
+ * saved day and streak laid on the store at start-up, with no server read, so a
+ * reload onto Daily or Partner has no loading frame. Real fake-indexeddb; only
+ * the Supabase client and the API module are mocked.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import 'fake-indexeddb/auto';
+
+const fetchDailyDay = vi.fn();
+const fetchCoupleStreak = vi.fn();
+
+vi.mock('../../../src/api/supabaseClient', () => ({
+  supabase: { from: vi.fn(), auth: {}, channel: vi.fn(), removeChannel: vi.fn() },
+  getPartnerId: vi.fn(),
+  lookupPartnerId: vi.fn(),
+  isSeedFallbackName: () => false,
+}));
+
+vi.mock('../../../src/api/dailyQuestionApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/api/dailyQuestionApi')>()),
+  fetchDailyDay: (...args: unknown[]) => fetchDailyDay(...args),
+  fetchCoupleStreak: (...args: unknown[]) => fetchCoupleStreak(...args),
+}));
+
+// Call-through spies on the sign-out deletes and cancel, so afterEach can wait for them.
+vi.mock('../../../src/services/localCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/services/localCopy')>();
+  return { ...actual, deleteAccountCopies: vi.fn(actual.deleteAccountCopies) };
+});
+vi.mock('../../../src/services/imageCache', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/services/imageCache')>();
+  return { ...actual, deleteAccountImages: vi.fn(actual.deleteAccountImages) };
+});
+vi.mock('../../../src/services/dateReminders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/services/dateReminders')>();
+  return { ...actual, cancelDateReminders: vi.fn(actual.cancelDateReminders) };
+});
+
+import { cancelDateReminders } from '../../../src/services/dateReminders';
+import { DAILY_DAYS_COPY_KIND } from '../../../src/services/dailyDaysCopy';
+import { DAILY_STREAK_COPY_KIND } from '../../../src/services/dailyStreakCopy';
+import { DAILY_WRITE_DECLINED_KIND } from '../../../src/services/dailyWriteDeclined';
+import { openMyLoveDB } from '../../../src/services/dbSchema';
+import { deleteAccountImages } from '../../../src/services/imageCache';
+import { deleteAccountCopies, writeLocalCopy } from '../../../src/services/localCopy';
+import { moodService } from '../../../src/services/moodService';
+import { useAppStore } from '../../../src/stores/useAppStore';
+import { accountDeletesSettled, setOnline } from './accountDataFixtures';
+import {
+  coupleStreak,
+  dailySnapshot,
+  knownPartnerState,
+  waitingSnapshot,
+} from './dailyQuestionFixture';
+
+const A = 'USER-A-ID';
+const PARTNER_B = 'PARTNER-B';
+const PARTNER_C = 'PARTNER-C';
+const SAME_DAY = new Date(2026, 10, 5, 12);
+
+function state() {
+  return useAppStore.getState();
+}
+
+async function clearCopies(): Promise<void> {
+  const db = await openMyLoveDB();
+  try {
+    await db.clear('local-copies');
+  } finally {
+    db.close();
+  }
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  fetchDailyDay.mockReset();
+  fetchCoupleStreak.mockReset();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(moodService, 'deleteSyncedForUser');
+  setOnline(true);
+  // Only Date: Testing Library recognises Jest fake timers alone (AGENTS user-event note).
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(SAME_DAY);
+  useAppStore.setState({ partner: null, partnerKnown: false });
+  state().clearAuth();
+  state().setAuthUser(A);
+  // After the identity setup: clearAuth's copy deletion is fire-and-forget.
+  await clearCopies();
+});
+
+afterEach(async () => {
+  await accountDeletesSettled(
+    vi.mocked(deleteAccountCopies),
+    vi.mocked(deleteAccountImages),
+    vi.mocked(moodService.deleteSyncedForUser),
+    vi.mocked(cancelDateReminders)
+  );
+  useAppStore.setState({ partner: null, partnerKnown: false });
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await clearCopies();
+});
+
+describe('showSavedDailyDay', () => {
+  const savedDay = (partner: string | null = null) => ({
+    [dailySnapshot().day_id]: { ...waitingSnapshot('this'), partner_id: partner },
+  });
+
+  it('shows the saved day with no server read and leaves the loading flag alone', async () => {
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay());
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toEqual({ status: 'ok', snapshot: waitingSnapshot('this') });
+    expect(state().dailyDayLoading).toBe(false);
+    expect(fetchDailyDay).not.toHaveBeenCalled();
+  });
+
+  it('shows the declined write days with the day', async () => {
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay());
+    await writeLocalCopy(A, DAILY_WRITE_DECLINED_KIND, ['2026-11-05']);
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyWriteDeclined).toEqual(['2026-11-05']);
+  });
+
+  it('shows nothing when no day is saved', async () => {
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toBeNull();
+  });
+
+  it("shows only the current partner's day", async () => {
+    useAppStore.setState(knownPartnerState(PARTNER_B));
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay('PARTNER-OLD'));
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toBeNull();
+  });
+
+  it('never lays the saved copy over a higher state of the same day', async () => {
+    const answered = { status: 'ok' as const, snapshot: dailySnapshot({ state: 'both' }) };
+    useAppStore.setState({ dailyDay: answered });
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay());
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toEqual(answered);
+  });
+
+  it('writes nothing when the session ends mid-read', async () => {
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay());
+
+    const inFlight = state().showSavedDailyDay();
+    // A same-account re-login: the version moves, the saved copy stays
+    useAppStore.setState({ authSessionVersion: state().authSessionVersion + 1 });
+    await inFlight;
+
+    expect(state().dailyDay).toBeNull();
+  });
+
+  it('never lays the saved day over a shown day for another date', async () => {
+    // A server answer ahead of the device's date, shown before the device reads end
+    const ahead = {
+      status: 'ok' as const,
+      snapshot: dailySnapshot({
+        day: '2026-11-06',
+        day_id: '00000000-0000-4000-8000-0000000000d2',
+      }),
+    };
+    useAppStore.setState({ dailyDay: ahead });
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay());
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toEqual(ahead);
+  });
+
+  it('writes nothing when the partner changes mid-read', async () => {
+    useAppStore.setState(knownPartnerState(PARTNER_B));
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, savedDay(PARTNER_B));
+
+    const inFlight = state().showSavedDailyDay();
+    // A different partner after a known one: the old pair's day is not shown
+    useAppStore.setState(knownPartnerState(PARTNER_C));
+    await inFlight;
+
+    expect(state().dailyDay).toBeNull();
+  });
+
+  it('does nothing when signed out', async () => {
+    state().clearAuth();
+
+    await state().showSavedDailyDay();
+
+    expect(state().dailyDay).toBeNull();
+  });
+});
+
+describe('showSavedStreak', () => {
+  const savedStreak = (partner: string | null = null) => ({
+    ...coupleStreak({ held: 9 }),
+    partner_id: partner,
+  });
+
+  it('shows the saved streak with no server read', async () => {
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: coupleStreak({ held: 9 }) });
+    expect(state().coupleStreakLoading).toBe(false);
+    expect(fetchCoupleStreak).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing when no streak is saved', async () => {
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toBeNull();
+  });
+
+  it("shows only the current partner's streak", async () => {
+    useAppStore.setState(knownPartnerState(PARTNER_B));
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak('PARTNER-OLD'));
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toBeNull();
+  });
+
+  it('never lays the saved copy over an answer already shown', async () => {
+    const shown = { status: 'ok' as const, streak: coupleStreak({ held: 20 }) };
+    useAppStore.setState({ coupleStreak: shown });
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toEqual(shown);
+  });
+
+  it('writes nothing when the session ends mid-read', async () => {
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    const inFlight = state().showSavedStreak();
+    // A same-account re-login: the version moves, the saved copy stays
+    useAppStore.setState({ authSessionVersion: state().authSessionVersion + 1 });
+    await inFlight;
+
+    expect(state().coupleStreak).toBeNull();
+  });
+
+  it('writes nothing when the partner changes mid-read', async () => {
+    useAppStore.setState(knownPartnerState(PARTNER_B));
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak(PARTNER_B));
+
+    const inFlight = state().showSavedStreak();
+    // A different partner after a known one: the old pair's streak is not shown
+    useAppStore.setState(knownPartnerState(PARTNER_C));
+    await inFlight;
+
+    expect(state().coupleStreak).toBeNull();
+  });
+
+  it('does nothing when signed out', async () => {
+    state().clearAuth();
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toBeNull();
+  });
+});

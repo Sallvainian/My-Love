@@ -98,7 +98,7 @@ interface ViewErrorBoundaryState {
 }
 
 /**
- * Error boundary specifically for lazy-loaded views.
+ * Error boundary around every non-Home view (a lazy view's failed chunk load included).
  * - Shows inline error UI (doesn't hide navigation)
  * - Resets when viewName changes (user navigates away)
  * - Detects offline/chunk errors for appropriate messaging

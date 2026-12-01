@@ -120,8 +120,8 @@ test.describe('Account data from the local copy', () => {
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
     await page.route('**/rest/v1/anniversaries**', (route) => route.abort());
     await page.reload();
-    // Settings is a lazy view: going offline before its module has loaded
-    // fails the import and shows the offline error screen instead.
+    // Settings ships with the app (epic 15 story 3), so going offline needs no
+    // module to be loaded first.
     await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
     await goOffline(page, true);
 
