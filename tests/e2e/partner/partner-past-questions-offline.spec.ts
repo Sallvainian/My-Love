@@ -54,7 +54,7 @@ import {
   DAILY_HISTORY_READ,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { trackReads } from '../../support/helpers/request-tracker';
+import { MOOD_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -481,6 +481,10 @@ test.describe('Past questions offline, after a relink', () => {
     const abortedHistory = await abortReads(page, DAILY_HISTORY_READ);
     const abortedStreak = await abortReads(page, COUPLE_STREAK_READ);
     const dayReads = trackReads(page, DAILY_DAY_READ.replace('**', ''), 'POST');
+    // The partner channel's join re-reads the day too, late in the start
+    const joined = page.waitForEvent('console', {
+      predicate: (message) => MOOD_SUBSCRIBED_LOG.test(message.text()),
+    });
     await page.reload();
 
     await log.step("THEN Partner shows C's name, the streak error, and nothing of A and B");
@@ -499,20 +503,27 @@ test.describe('Past questions offline, after a relink', () => {
       await expect(page.getByTestId('partner-view')).not.toContainText(text);
     }
 
-    // The relink re-reads the day for A and C. Cleanup deletes the three
-    // accounts as the test ends, and a read still in flight then fails on a
-    // missing account (a 409), so the test ends once those reads are done
+    // The relink re-reads the day for A and C (start-up, the new pair, the
+    // partner channel's join, and a read queued behind another). Cleanup
+    // deletes the three accounts as the test ends, and a read still in flight
+    // then fails on a missing account (a 409), so the test ends once the join
+    // is made and no day read has started or is running across a whole poll
+    await joined;
+    let startedBefore = -1;
     await recurseUntil(
-      async () => ({
-        started: dayReads.started(),
-        inFlight: dayReads.inFlight(),
-        withC: (await savedDays(page)).filter((entry) => entry.partner_id === c.userId).length,
-      }),
-      ({ started, inFlight, withC }) => {
+      async () => {
+        const withC = (await savedDays(page)).filter((entry) => entry.partner_id === c.userId);
+        return { withC: withC.length, started: dayReads.started(), inFlight: dayReads.inFlight() };
+      },
+      ({ withC, started, inFlight }) => {
+        const steady = started === startedBefore;
+        startedBefore = started;
+        expect(withC).toBeGreaterThan(0);
         expect(started).toBeGreaterThan(0);
         expect(inFlight).toBe(0);
-        expect(withC).toBeGreaterThan(0);
-      }
+        expect(steady, 'no day read started since the last poll').toBe(true);
+      },
+      { interval: 250 }
     );
 
     await log.step("AND the copy still holds the A-B streak, tagged with B");
