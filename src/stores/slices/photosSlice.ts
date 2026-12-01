@@ -32,6 +32,16 @@
  *   fill is requested (`services/photoImageCache.ts`). Images are kept in the
  *   per-account `image-cache`, keyed by storage path; the gallery shows them
  *   through `usePhotoImage`, never through a signed URL.
+ * - Held images (`services/heldImages.ts`). The saved images of the gallery's
+ *   first page (`PHOTOS_PER_PAGE` tiles) are loaded into memory BEFORE the list
+ *   that shows them enters the store (the copy in `loadPhotos` and
+ *   `showSavedPhotos`, a server answer), so a tile draws its photo in its first
+ *   frame, with no grey box and no fade. `holdPhotoPage(from)` holds each next
+ *   page before the gallery reveals it and `releasePhotoPages()` lets go of the
+ *   pages after the first when it unmounts. A hold re-checks the session and
+ *   that the path is still in the list right before holding, and waits at most
+ *   `HOLD_TIMEOUT_MS`; it never throws and never blocks the list for longer.
+ *   A photo whose image is not saved is not held and keeps its own loading path.
  * - A confirmed upload prepends to state and the copy; a confirmed delete
  *   removes the row from both and deletes its cached image. Upload and delete
  *   still need a connection; nothing is queued.
@@ -41,8 +51,13 @@
  */
 
 import { moodSyncService } from '../../api/moodSyncService';
+import { holdSavedImages, releaseImages } from '../../services/heldImages';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
-import { deletePhotoImages, requestPhotoImageFill } from '../../services/photoImageCache';
+import {
+  deletePhotoImages,
+  PHOTOS_PER_PAGE,
+  requestPhotoImageFill,
+} from '../../services/photoImageCache';
 import type { PhotoUploadInput, PhotoWithUrls, SupabasePhoto } from '../../services/photoService';
 import { photoService } from '../../services/photoService';
 import type { AppStateCreator } from '../types';
@@ -135,6 +150,19 @@ export interface PhotosSlice {
   // Actions
   uploadPhoto: (input: PhotoUploadInput) => Promise<PhotoUploadResult>;
   loadPhotos: () => Promise<void>;
+  /**
+   * Show the saved `photos` copy (first page held first) when the list is empty
+   * and this session has no server answer yet. Reads the device only; never
+   * throws. Start-up awaits it so a reload onto Photos opens on the grid.
+   */
+  showSavedPhotos: () => Promise<void>;
+  /**
+   * Hold the saved images of `photos.slice(from, from + PHOTOS_PER_PAGE)`;
+   * resolves once they are held or the wait timed out. Never rejects.
+   */
+  holdPhotoPage: (from: number) => Promise<void>;
+  /** Release the held images of every photo after the first page. */
+  releasePhotoPages: () => void;
   deletePhoto: (photoId: string) => Promise<boolean>;
   clearError: () => void;
   clearStorageWarning: () => void;
@@ -188,6 +216,72 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
     } catch (error) {
       console.error('[PhotosSlice] Failed to delete cached photo images:', error);
     }
+  };
+
+  /**
+   * Hold the saved images of the page of `list()` starting at `from`, before
+   * that list is (or while it is) on screen. A path is held only while the
+   * session is the signed-in one and `list()` still has it. Resolves with the
+   * paths it tried; never rejects.
+   */
+  const holdPage = async (
+    userId: string,
+    authSessionVersion: number,
+    list: () => readonly PhotoWithUrls[],
+    from: number
+  ): Promise<string[]> => {
+    const paths = list()
+      .slice(from, from + PHOTOS_PER_PAGE)
+      .map((photo) => photo.storage_path);
+    // Until the awaited hold returns, a path is wanted while `list()` has it. A
+    // read that lands after it (the wait timed out) is wanted only while the
+    // store's own list has it, so a photo deleted or pruned meanwhile, or a
+    // list that was never shown, is not held.
+    let settled = false;
+    try {
+      await holdSavedImages(
+        userId,
+        paths,
+        (path) =>
+          ownsSession(userId, authSessionVersion) &&
+          (settled ? get().photos : list()).some((photo) => photo.storage_path === path)
+      );
+    } catch (error) {
+      console.error('[PhotosSlice] Failed to hold the photo images:', error);
+    }
+    settled = true;
+    return paths;
+  };
+
+  /**
+   * Let go of the held images among `paths` that the list now on screen no
+   * longer has: a list that was held for and then not shown, or one that lost
+   * a photo while its page was held.
+   */
+  const releaseStrays = (userId: string, authSessionVersion: number, paths: string[]) => {
+    if (!ownsSession(userId, authSessionVersion)) return;
+    const kept = new Set(get().photos.map((photo) => photo.storage_path));
+    releaseImages(
+      userId,
+      paths.filter((path) => !kept.has(path))
+    );
+  };
+
+  /**
+   * Put `saved` on screen when the list is empty and this session has no server
+   * answer, its first page held first. Re-checks after the hold, which awaits.
+   */
+  const applySavedPhotos = async (
+    userId: string,
+    authSessionVersion: number,
+    saved: PhotoWithUrls[]
+  ) => {
+    const held = await holdPage(userId, authSessionVersion, () => saved, 0);
+    if (!ownsSession(userId, authSessionVersion)) return;
+    if (!isFresh(userId, authSessionVersion) && get().photos.length === 0) {
+      set({ photos: saved, photosLoaded: true });
+    }
+    releaseStrays(userId, authSessionVersion, held);
   };
 
   /** Start (or re-run) the background image fill for this session's list. */
@@ -356,9 +450,9 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
           }
           if (saved) {
             for (const photo of saved) previousPaths.add(photo.storage_path);
-            if (!isFresh(requestedBy, requestedInSession) && get().photos.length === 0) {
-              set({ photos: saved, photosLoaded: true });
-            }
+            // The first page's images are held before the list shows.
+            await applySavedPhotos(requestedBy, requestedInSession, saved);
+            if (!owns()) return;
           }
         }
 
@@ -382,7 +476,12 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
         // must not put the previous session's data back.
         if (!owns()) return;
 
-        let photos = rows.map((row) => toGalleryPhoto(row, requestedBy));
+        const answered = rows.map((row) => toGalleryPhoto(row, requestedBy));
+        // The first page's saved images are held before the answer shows, so a
+        // list that replaces the copy draws every photo as it enters.
+        const heldPaths = await holdPage(requestedBy, requestedInSession, () => answered, 0);
+        if (!owns()) return;
+        let photos = answered;
         for (const change of confirmedDuringLoads.slice(changesBefore)) {
           if (change.userId !== requestedBy || change.authSessionVersion !== requestedInSession) {
             continue;
@@ -397,6 +496,8 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
 
         set({ photos, photosLoaded: true, photosLoadError: null });
         photosFreshFor = { userId: requestedBy, authSessionVersion: requestedInSession };
+        // A photo deleted while its page was held leaves nothing held.
+        releaseStrays(requestedBy, requestedInSession, heldPaths);
         await savePhotosCopy(requestedBy, requestedInSession);
 
         // Photos gone from the server take their cached images with them.
@@ -412,6 +513,38 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
         activeLoads -= 1;
         if (activeLoads === 0) confirmedDuringLoads = [];
       }
+    },
+
+    showSavedPhotos: async () => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      try {
+        if (isFresh(userId, authSessionVersion) || get().photos.length > 0) return;
+        const raw = await readLocalCopy<unknown>(userId, PHOTOS_COPY_KIND);
+        if (!ownsSession(userId, authSessionVersion)) return;
+        const saved = parseSavedPhotos(raw);
+        if (raw !== null && raw !== undefined && !saved) {
+          console.error('[PhotosSlice] Ignoring a malformed photos copy');
+        }
+        if (saved) await applySavedPhotos(userId, authSessionVersion, saved);
+      } catch (error) {
+        console.error('[PhotosSlice] Failed to show the saved photos:', error);
+      }
+    },
+
+    holdPhotoPage: async (from: number) => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      await holdPage(userId, authSessionVersion, () => get().photos, from);
+    },
+
+    releasePhotoPages: () => {
+      const { userId, photos } = get();
+      if (!userId) return;
+      releaseImages(
+        userId,
+        photos.slice(PHOTOS_PER_PAGE).map((photo) => photo.storage_path)
+      );
     },
 
     /**

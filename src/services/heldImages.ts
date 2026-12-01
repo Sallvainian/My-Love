@@ -1,5 +1,5 @@
 /**
- * Held images — the love-note pictures kept loaded in memory for the session.
+ * Held images — the love-note and Photos pictures kept loaded in memory.
  *
  * A picture note's row used to start with no image, show a 192 px loading box,
  * read the blob from the image cache (IndexedDB), make a fresh blob URL and let
@@ -22,7 +22,9 @@
  *   without repeats. Synchronous, so a caller can skip an `await` when none.
  * - `holdSavedImages(userId, paths, isCurrent)` — read the image cache for the
  *   unheld `paths` and hold what it has, waiting for the loads under one
- *   timeout. Never throws.
+ *   timeout. `isCurrent(path)` says whether the caller's session is still the
+ *   signed-in one and `path` is still wanted (a love-note caller's
+ *   zero-argument function fits). Never throws.
  * - `releaseImages(userId, paths)` — revoke and forget those pictures.
  * - `releaseAllImages()` — revoke and forget every picture, whatever the
  *   account: sign-out and account switch (`discardAccountState`).
@@ -30,13 +32,15 @@
  * ## Rules
  *
  * - IDENTITY. An entry is keyed by `userId` and path, and a row reads only the
- *   signed-in `userId`'s. `holdSavedImages` re-checks `isCurrent()` after its
- *   cache read and before every hold, so a read that settles after a sign-out
- *   holds nothing.
+ *   signed-in `userId`'s. `holdSavedImages` re-checks `isCurrent(path)` after
+ *   its cache read and before every hold, so a read that settles after a
+ *   sign-out, or for a photo that has left the list, holds nothing.
  * - OWNERSHIP. This module owns every URL it makes (see `imageCache.ts`'s
  *   rule): a row never revokes one. They are revoked by `releaseImages` and
  *   `releaseAllImages`, and when the warm-up load of a blob fails.
- * - Photos' tiles do not use this module (`photoImageCache.ts`).
+ * - PHOTOS. Photos' tiles use it too, for the gallery's first page and each
+ *   page it reveals (`photosSlice.ts`); `photoImageCache.ts` holds a first-page
+ *   image as it is cached and releases it with the cache entry.
  */
 import { logger } from '../utils/logger';
 import { readCachedImage } from './imageCache';
@@ -114,14 +118,15 @@ export function unheldImagePaths(
 /**
  * Hold the images the cache has for `paths` (those not held already), and wait
  * for them to load, but no longer than `HOLD_TIMEOUT_MS` for the whole batch.
- * `isCurrent` says whether the caller's session is still the signed-in one; it
- * is re-checked before each hold. Never throws: a cache read that fails, or a
- * picture that does not load, only leaves that picture unheld.
+ * `isCurrent(path)` says whether the caller's session is still the signed-in
+ * one and the path still wanted; it is re-checked before each hold. Never
+ * throws: a cache read that fails, or a picture that does not load, only leaves
+ * that picture unheld.
  */
 export async function holdSavedImages(
   userId: string,
   paths: ReadonlyArray<string | null | undefined>,
-  isCurrent: () => boolean
+  isCurrent: (path: string) => boolean
 ): Promise<void> {
   const todo = unheldImagePaths(userId, paths);
   if (todo.length === 0) return;
@@ -130,7 +135,7 @@ export async function holdSavedImages(
     todo.map(async (path) => {
       try {
         const blob = await readCachedImage(userId, path);
-        if (!blob || !isCurrent()) return;
+        if (!blob || !isCurrent(path)) return;
         await holdImage(userId, path, blob).loaded;
       } catch (error) {
         logger.debug('[heldImages] Could not hold a saved picture', path, error);

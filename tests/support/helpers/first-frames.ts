@@ -28,7 +28,10 @@
  *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
  *    it inside the hidden list is caught too, since how much of it shows once
  *    the list is drawn depends on the display's frame rate. Each note also
- *    carries its row's height and the state of its picture (`FrameNote.picture`).
+ *    carries its row's height and the state of its picture (`FrameNote.picture`);
+ *  - every Photos tile (`photo-grid-item`) in view, with its caption, the state
+ *    of its image (`FrameTile.image`) and the `<img>`'s computed opacity, and
+ *    whether the gallery's grid or its skeleton is drawn (story 15.4).
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
@@ -58,6 +61,23 @@ export interface FrameNote {
   transform: string;
 }
 
+/**
+ * The state of a Photos tile's image in one frame: `shown` (an `<img>` that is
+ * complete and has a natural size), `pending` (an `<img>` not loaded yet, or
+ * with no source), `loading` or `not-saved` (the boxes that stand in for it),
+ * or null when the tile has none of these.
+ */
+export type TileImage = 'shown' | 'pending' | 'loading' | 'not-saved' | null;
+
+/** One Photos tile in view in one frame. */
+export interface FrameTile {
+  /** The tile's aria-label: its photo's caption */
+  caption: string;
+  image: TileImage;
+  /** The `<img>`'s computed opacity, or null when the tile has none */
+  opacity: number | null;
+}
+
 /** What one animation frame showed. */
 export interface Frame {
   /** `performance.now()` at the frame */
@@ -69,6 +89,12 @@ export interface Frame {
   partnerName: string | null;
   partnerRowHeight: number | null;
   notes: FrameNote[];
+  /** Every Photos tile in view */
+  tiles: FrameTile[];
+  /** The Photos grid (`photo-gallery-grid`) is drawn */
+  photoGrid: boolean;
+  /** The Photos skeleton (`photo-gallery-skeleton`) is drawn */
+  photoSkeleton: boolean;
   /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
   present: string[];
 }
@@ -168,6 +194,20 @@ export async function installFirstFrames(
         if (!img) return null;
         return img.complete && img.naturalWidth > 0 ? 'shown' : 'pending';
       };
+      const tileImageOf = (el: Element): TileImage => {
+        if (el.querySelector('[data-testid="photo-grid-item-not-saved"]')) return 'not-saved';
+        if (el.querySelector('[data-testid="photo-grid-item-loading"]')) return 'loading';
+        const img = el.querySelector('[data-testid="photo-grid-item-image"]');
+        if (!(img instanceof HTMLImageElement)) return null;
+        return img.getAttribute('src') && img.complete && img.naturalWidth > 0
+          ? 'shown'
+          : 'pending';
+      };
+      const drawn = (selector: string) =>
+        [...document.querySelectorAll(selector)].some((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
       const sample = (): Frame => {
         const screen = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
         const view = document.querySelector('[data-testid="love-notes-view"]');
@@ -216,6 +256,18 @@ export async function installFirstFrames(
             view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
           partnerRowHeight: partnerRow ? partnerRow.getBoundingClientRect().height : null,
           notes,
+          tiles: [...document.querySelectorAll('[data-testid="photo-grid-item"]')]
+            .filter((el) => inView(el, screen))
+            .map((el) => {
+              const img = el.querySelector('[data-testid="photo-grid-item-image"]');
+              return {
+                caption: el.getAttribute('aria-label') ?? '',
+                image: tileImageOf(el),
+                opacity: img ? Number(getComputedStyle(img).opacity) : null,
+              };
+            }),
+          photoGrid: drawn('[data-testid="photo-gallery-grid"]'),
+          photoSkeleton: drawn('[data-testid="photo-gallery-skeleton"]'),
           present: watch.filter((id) =>
             [...document.querySelectorAll(`[data-testid="${id}"]`)].some((el) => {
               const rect = el.getBoundingClientRect();
@@ -470,5 +522,63 @@ export function expectPicturesShownAtOnce(
   expect(
     options.pictures.filter((picture) => !seen.has(picture)),
     'every named picture was in view in a counted frame'
+  ).toEqual([]);
+}
+
+/**
+ * Photos opens with every saved photo showing (story 15.4). From the first
+ * counted frame (the first frame after the action; the first frame with the dock
+ * for `reload`; frame 0 for a recording with no action, a scroll), every frame
+ * has the gallery's grid and no skeleton, no spinner and no loading screen, and
+ * every tile in view is `shown` (a complete `<img>` with its natural size) at
+ * opacity 1: no grey or pulsing box, no placeholder, no fade. Every frame before
+ * the first counted one is the previous screen, with no spinner or loading
+ * screen replacing it (except for `reload`, whose start-up is not under test).
+ * Each caption in `captions` is in view in at least one counted frame.
+ */
+export function expectTilesShownAtOnce(
+  recording: Recording,
+  options: { captions: string[]; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  expect(options.captions.length, 'premise: captions are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) {
+      if (!options.reload && (frame.spinner || frame.loadingScreen || frame.photoSkeleton)) {
+        const cover = 'a spinner, skeleton or loading screen replaces the previous screen';
+        faults.push(`${at(index)}: ${cover}`);
+      }
+      return;
+    }
+    if (frame.spinner) faults.push(`${at(index)}: a spinner is visible`);
+    if (frame.loadingScreen) faults.push(`${at(index)}: the ${frame.loadingScreen} shows`);
+    if (frame.photoSkeleton) faults.push(`${at(index)}: the skeleton grid shows`);
+    if (!frame.photoGrid) faults.push(`${at(index)}: the Photos grid is not shown`);
+    for (const tile of frame.tiles) {
+      seen.add(tile.caption);
+      if (tile.image !== 'shown') {
+        const shows = tile.image ?? 'no image';
+        faults.push(`${at(index)}: "${tile.caption}" shows ${shows}, not its photo`);
+      } else if (tile.opacity !== 1) {
+        faults.push(`${at(index)}: "${tile.caption}" is at opacity ${tile.opacity}`);
+      }
+    }
+  });
+  expect(faults, 'every tile in view shows its photo at opacity 1 in every frame').toEqual([]);
+  expect(
+    options.captions.filter((caption) => !seen.has(caption)),
+    'every named photo was in view in a counted frame'
   ).toEqual([]);
 }

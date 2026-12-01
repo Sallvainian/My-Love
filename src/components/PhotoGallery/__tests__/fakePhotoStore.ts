@@ -17,6 +17,11 @@ export const listPhotos = vi.fn<() => Promise<PhotoWithUrls[]>>();
 /** The server's answer to a delete. */
 export const deletePhotoOnServer = vi.fn<(photoId: string) => Promise<boolean>>();
 
+/** The store's hold of the next page's images; resolves at once (nothing to wait for). */
+export const holdPhotoPage = vi.fn<(from: number) => Promise<void>>();
+/** The store's release of the pages after the first, on unmount. */
+export const releasePhotoPages = vi.fn<() => void>();
+
 interface FakePhotoState {
   userId: string | null;
   authSessionVersion: number;
@@ -25,6 +30,8 @@ interface FakePhotoState {
   photosLoadError: string | null;
   loadPhotos: () => Promise<void>;
   deletePhoto: (photoId: string) => Promise<boolean>;
+  holdPhotoPage: (from: number) => Promise<void>;
+  releasePhotoPages: () => void;
 }
 
 export const fakePhotoStore = create<FakePhotoState>()((set) => ({
@@ -47,6 +54,8 @@ export const fakePhotoStore = create<FakePhotoState>()((set) => ({
     if (deleted) set((state) => ({ photos: state.photos.filter((p) => p.id !== photoId) }));
     return deleted;
   },
+  holdPhotoPage: (from) => holdPhotoPage(from),
+  releasePhotoPages: () => releasePhotoPages(),
 }));
 
 export function resetFakePhotoStore(): void {
@@ -55,6 +64,9 @@ export function resetFakePhotoStore(): void {
   listPhotos.mockResolvedValue([]);
   deletePhotoOnServer.mockReset();
   deletePhotoOnServer.mockResolvedValue(true);
+  holdPhotoPage.mockReset();
+  holdPhotoPage.mockResolvedValue(undefined);
+  releasePhotoPages.mockReset();
 }
 
 /** `usePhotoImage` with every image cached: a blob URL per storage path. */

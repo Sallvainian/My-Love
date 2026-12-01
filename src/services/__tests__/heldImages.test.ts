@@ -1,5 +1,5 @@
 /**
- * Held images (src/services/heldImages.ts): the love-note pictures kept loaded
+ * Held images (src/services/heldImages.ts): the love-note and Photos pictures kept loaded
  * in memory, one blob URL per account and storage path.
  *
  * `Image` is stubbed, because no test environment loads a blob: each stub
@@ -211,6 +211,24 @@ describe('heldImages', () => {
       expect(createObjectURL).not.toHaveBeenCalled();
       expect(heldImageUrl(A, P1)).toBeNull();
       expect(heldImageUrl(A, P2)).toBeNull();
+    });
+
+    it('asks `isCurrent` per path: a refused path is not held, the others are', async () => {
+      mockReadCachedImage.mockResolvedValue(new Blob(['x']));
+      const asked: string[] = [];
+      const isCurrent = (path: string) => {
+        asked.push(path);
+        return path !== P1;
+      };
+
+      const done = holdSavedImages(A, [P1, P2], isCurrent);
+      await vi.waitFor(() => expect(heldImageUrl(A, P2)).not.toBeNull());
+      FakeImage.all.forEach((image) => image.onload?.());
+      await done;
+
+      expect(asked.sort()).toEqual([P1, P2]);
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(FakeImage.all).toHaveLength(1);
     });
 
     it('re-checks the session before each hold: a sign-out mid-batch stops the rest', async () => {

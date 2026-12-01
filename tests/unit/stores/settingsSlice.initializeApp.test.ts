@@ -50,6 +50,8 @@ type TestState = SettingsSlice & {
   /** Stand in for the Daily day and streak slices' actions. */
   showSavedDailyDay: () => Promise<void>;
   showSavedStreak: () => Promise<void>;
+  /** Stands in for the photos slice's action (the saved list, its first page held). */
+  showSavedPhotos: () => Promise<void>;
 };
 
 /** A promise this test resolves by hand, so the account switch can land mid-flight */
@@ -100,6 +102,7 @@ const buildTestStore = async () => {
   const showSavedOwnProfile = vi.fn(async () => {});
   const showSavedDailyDay = vi.fn(async () => {});
   const showSavedStreak = vi.fn(async () => {});
+  const showSavedPhotos = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
     __isHydrated: true,
@@ -118,6 +121,7 @@ const buildTestStore = async () => {
     showSavedOwnProfile,
     showSavedDailyDay,
     showSavedStreak,
+    showSavedPhotos,
     setLoading: (loading) => {
       set({ isLoading: loading });
     },
@@ -185,6 +189,7 @@ const buildTestStore = async () => {
     showSavedOwnProfile,
     showSavedDailyDay,
     showSavedStreak,
+    showSavedPhotos,
   };
 };
 
@@ -329,7 +334,7 @@ describe('createSettingsSlice initializeApp', () => {
     expect(store.getState().isLoading).toBe(false);
   });
 
-  it.each(['partner', 'own profile', 'daily day', 'streak'] as const)(
+  it.each(['partner', 'own profile', 'daily day', 'streak', 'photos'] as const)(
     'holds the start-up screen while the saved %s read alone is still held',
     async (held) => {
       mockStorageService.init.mockResolvedValue(undefined);
@@ -341,6 +346,7 @@ describe('createSettingsSlice initializeApp', () => {
         'own profile': built.showSavedOwnProfile,
         'daily day': built.showSavedDailyDay,
         streak: built.showSavedStreak,
+        photos: built.showSavedPhotos,
       };
       const heldRead = deferred<void>();
       // The other reads have already answered; only the held one is pending
