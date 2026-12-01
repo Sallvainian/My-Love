@@ -219,6 +219,11 @@ test.describe('Dock Daily flame', () => {
       }
     );
     const aborted = await abortReads(page, COUPLE_STREAK_READ);
+    // The last code start-up fetches: the closed photo-upload sheet, mounted once the
+    // dock shows. Offline before it arrives, its failed import replaces the whole app.
+    const photoUploadCode = page.waitForResponse((response) =>
+      /\/PhotoUpload[^/]*\.(tsx|js)(\?|$)/.test(response.url())
+    );
     await page.reload();
     await recurseUntil(
       async () => aborted.count(),
@@ -226,6 +231,8 @@ test.describe('Dock Daily flame', () => {
         expect(count).toBeGreaterThan(0);
       }
     );
+    await expect(page.getByTestId('nav-daily')).toHaveAttribute('data-flame', 'blue');
+    expect((await photoUploadCode).status()).toBeLessThan(400);
     await goOffline(page, true);
 
     await log.step('The flame is still blue, from the saved copy');
