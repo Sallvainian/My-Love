@@ -25,7 +25,15 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, Heart, LoaderCircle } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import {
   Virtuoso,
   type Components,
@@ -37,6 +45,7 @@ import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useAppStore } from '../../stores/useAppStore';
 import type { LoveNote } from '../../types/models';
 import { LoveNoteMessage } from './LoveNoteMessage';
+import { ThreadStandIn } from './ThreadStandIn';
 import { KeepThreadPlaceContext } from './threadPlace';
 
 export interface MessageListProps {
@@ -48,8 +57,7 @@ export interface MessageListProps {
   partnerName: string;
   /**
    * The partner's name on a question box's pick chips; `partnerName` when absent.
-   * Differs when the thread shows the generic fallback offline but the store
-   * still knows the partner's name.
+   * Love Notes passes the same name as `partnerName`.
    */
   replyPartnerName?: string;
   /** Current user's display name */
@@ -193,17 +201,19 @@ interface ThreadContext {
   onRequestRemove?: (note: LoveNote) => void;
   /** Row keys of the notes whose bubbles play their entrance when they mount */
   enteringKeys: ReadonlySet<string>;
+  /** Told, after each render of the list, whether Virtuoso still hides it while placing it */
+  onPlacing: (placing: boolean) => void;
+  /** The rows are the stand-in's: drawn only, with no side effects (`LoveNoteMessage`) */
+  drawOnly?: boolean;
 }
 
 /**
- * The parts of the list, defined once outside the component: Virtuoso treats
- * a new component identity as a new part and remounts every row under it.
+ * Above the oldest note: the beginning of the conversation once all history is
+ * loaded, the spinner while an older page loads, else empty. One height for all
+ * three, so none of them moves the notes below.
  */
-const THREAD_COMPONENTS: Components<LoveNote, ThreadContext> = {
-  // Above the oldest note: the beginning of the conversation once all history
-  // is loaded, the spinner while an older page loads, else empty. One height
-  // for all three, so none of them moves the notes below.
-  Header: ({ context }) => (
+function ThreadHeader({ context }: { context: ThreadContext }) {
+  return (
     <div style={{ height: HEADER_HEIGHT }}>
       {context.showBeginning ? (
         <BeginningOfConversation />
@@ -211,10 +221,33 @@ const THREAD_COMPONENTS: Components<LoveNote, ThreadContext> = {
         <LoadingSpinner />
       ) : null}
     </div>
-  ),
+  );
+}
+
+/**
+ * The list Virtuoso renders the rows into. Virtuoso's `style` carries
+ * `visibility: hidden` while it places the list at the opening note (see
+ * `ThreadStandIn`); each render reports whether it still does, so the stand-in
+ * is drawn until Virtuoso shows the list and removed in that same commit.
+ */
+function ThreadList({ context, ...props }: ComponentProps<'div'> & { context?: ThreadContext }) {
+  const placing = props.style?.visibility === 'hidden';
+  const onPlacing = context?.onPlacing;
+  useLayoutEffect(() => {
+    onPlacing?.(placing);
+  });
+  return <div {...props} role="list" />;
+}
+
+/**
+ * The parts of the list, defined once outside the component: Virtuoso treats
+ * a new component identity as a new part and remounts every row under it.
+ */
+const THREAD_COMPONENTS: Components<LoveNote, ThreadContext> = {
+  Header: ThreadHeader,
   // Space under the newest note
   Footer: () => <div aria-hidden="true" style={{ height: THREAD_END_INSET }} />,
-  List: ({ context: _context, ...props }) => <div {...props} role="list" />,
+  List: ThreadList,
   Item: ({ context: _context, item: _item, ...props }) => <div {...props} role="listitem" />,
 };
 
@@ -234,6 +267,7 @@ function renderNote(_index: number, note: LoveNote, context: ThreadContext): Rea
         onRetry={context.onRetry}
         onRequestRemove={context.onRequestRemove}
         animateEntrance={context.enteringKeys.has(key)}
+        drawOnly={context.drawOnly}
       />
     </div>
   );
@@ -279,6 +313,11 @@ export function MessageList({
   // last reported
   const rowsFromTop = useRef(0);
 
+  // Whether Virtuoso still hides its list while placing it at the opening
+  // note; the stand-in shows the rows meanwhile (`ThreadStandIn`)
+  const [placing, setPlacing] = useState(false);
+  const onPlacing = useCallback((next: boolean) => setPlacing(next), []);
+
   // Story 2.3: Track if user is at bottom and show new message indicator
   // (A restored list is not at the bottom: a note the Back refresh brings in
   // shows the button instead of moving the list. Virtuoso's own report still
@@ -291,18 +330,22 @@ export function MessageList({
   // them, in the same render, for Virtuoso to keep the reader's place):
   //  - `firstItemIndex` drops by the notes an older page put above the rest;
   //  - `keys` are the notes whose bubbles play their entrance (fade and rise)
-  //    when their rows mount: every note when the thread appears, then the
-  //    notes each change brings in as new messages. Rows also mount when
-  //    scrolled into range, so going by the mount alone, notes scrolled into
-  //    view faded in again. A change that brings no new note and no older
-  //    page (a send being confirmed) keeps the set.
+  //    when their rows mount: none when the thread appears, so the notes it
+  //    opens with show at once, as in other messaging apps (on the dock, Back
+  //    and a reload alike), then the notes each change brings in as new
+  //    messages: one received or sent while the list is on screen, or one the
+  //    opening's refresh brings (a note that arrived while the reader was on
+  //    Daily or Past questions). Rows also mount when scrolled into range, so
+  //    going by the mount alone, notes scrolled into view faded in. A change
+  //    that brings no new note and no older page (a send being confirmed)
+  //    keeps the set.
   const [thread, setThread] = useState<{
     notes: LoveNote[];
     keys: ReadonlySet<string>;
     firstItemIndex: number;
   }>(() => ({
     notes,
-    keys: new Set(notes.map(rowKeyOf)),
+    keys: NO_KEYS,
     firstItemIndex: FIRST_ITEM_INDEX,
   }));
   if (thread.notes !== notes) {
@@ -456,7 +499,9 @@ export function MessageList({
     onRetry,
     onRequestRemove,
     enteringKeys: thread.keys,
+    onPlacing,
   };
+  const standInContext: ThreadContext = { ...context, enteringKeys: NO_KEYS, drawOnly: true };
 
   return (
     <KeepThreadPlaceContext.Provider value={keepThreadPlace}>
@@ -478,6 +523,19 @@ export function MessageList({
             </motion.button>
           )}
         </AnimatePresence>
+
+        {placing && (
+          <ThreadStandIn
+            notes={notes}
+            place={restoreState}
+            header={<ThreadHeader context={standInContext} />}
+            headerHeight={HEADER_HEIGHT}
+            footerHeight={THREAD_END_INSET}
+            renderRow={(note, index) => (
+              <div key={rowKeyOf(note)}>{renderNote(index, note, standInContext)}</div>
+            )}
+          />
+        )}
 
         {/* Story 2.4 - Task 1.2: Virtualized List */}
         <Virtuoso

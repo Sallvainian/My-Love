@@ -1,6 +1,7 @@
 /**
  * MessageList — a note's bubble fades in when it arrives, not whenever its
- * row mounts.
+ * row mounts, and never when the thread appears (backlog bug 9: the notes
+ * Love Notes opens with show at once, on the dock, Back and a reload alike).
  *
  * The bubble's entrance (opacity 0, 10px low) plays when LoveNoteMessage
  * mounts. A virtualized list mounts rows for other reasons, whenever the
@@ -16,7 +17,7 @@ import { act, render } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
-import { resetVirtuoso, virtuoso } from './virtuosoKit';
+import { resetVirtuoso, SNAPSHOT, virtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -83,7 +84,10 @@ function notesBetween(from: number, to: number): LoveNote[] {
   return notes;
 }
 
-function list(notes: LoveNote[], { hasMore = true }: { hasMore?: boolean } = {}) {
+function list(
+  notes: LoveNote[],
+  { hasMore = true, restored = false }: { hasMore?: boolean; restored?: boolean } = {}
+) {
   return (
     <MessageList
       notes={notes}
@@ -93,6 +97,7 @@ function list(notes: LoveNote[], { hasMore = true }: { hasMore?: boolean } = {})
       isLoading={false}
       hasMore={hasMore}
       onLoadMore={vi.fn()}
+      restoreFrom={restored ? SNAPSHOT : null}
     />
   );
 }
@@ -133,12 +138,37 @@ beforeEach(() => {
 });
 
 describe('MessageList entrance animation', () => {
-  it('fades in the notes on screen when the thread appears', async () => {
+  it('shows the notes on screen at once when the thread appears, with no fade', async () => {
     showOnly(...newest);
     render(list(notesBetween(51, 100)));
     await settle();
 
-    expect(mountsSince(0)).toEqual(newest.map((content) => `${content}:true`));
+    expect(mountsSince(0)).toEqual(newest.map((content) => `${content}:false`));
+  });
+
+  it('a restored list fades none of its notes, only a note its Back refresh brings', async () => {
+    // Back from a reply's question box: the list opens where the reader was
+    showOnly('note 80', 'note 81', 'note 82', 'note 83');
+    const { rerender } = render(list(notesBetween(51, 100), { restored: true }));
+    await settle();
+    expect(mountsSince(0)).toEqual([
+      'note 80:false',
+      'note 81:false',
+      'note 82:false',
+      'note 83:false',
+    ]);
+    const before = view.mounts.length;
+
+    // The refresh brings a note that arrived while the reader was away; the
+    // reader goes down to it (the New message button)
+    showOnly(...newest.slice(1), 'note 101');
+    rerender(list(notesBetween(51, 101), { restored: true }));
+    await settle();
+
+    expect(mountsSince(before)).toEqual([
+      ...newest.slice(1).map((content) => `${content}:false`),
+      'note 101:true',
+    ]);
   });
 
   it('does not fade in the notes scrolled into view after an older page lands', async () => {

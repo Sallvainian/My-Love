@@ -121,6 +121,12 @@ export interface PartnerSlice {
 
   // Actions
   loadPartner: () => Promise<void>;
+  /**
+   * Put the saved partner (the `partner` copy) in the store while nothing is
+   * known yet. A device read only, no network; the app's start-up awaits it,
+   * so Love Notes opens with the partner's name. Never throws.
+   */
+  showSavedPartner: () => Promise<void>;
   loadPendingRequests: () => Promise<void>;
   searchUsers: (email: string) => Promise<void>;
   clearSearch: () => void;
@@ -148,6 +154,25 @@ export const createPartnerSlice: AppStateCreator<PartnerSlice> = (set, get, _api
     isSearching: false,
 
     // Actions
+    showSavedPartner: async () => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      try {
+        const copy = await readSavedPartner(userId);
+        if (get().userId !== userId || get().authSessionVersion !== authSessionVersion) return;
+        // A partner in memory, or a confirmed answer, is at least as new as the copy
+        if (!copy || get().partner !== null || get().partnerKnown) return;
+        set({
+          partner: copy.status === 'linked' ? copy.partner : null,
+          partnerLoadError: false,
+          partnerKnown: true,
+          isLoadingPartner: false,
+        });
+      } catch (error) {
+        console.error('[PartnerSlice] Failed to show the saved partner:', error);
+      }
+    },
+
     loadPartner: async () => {
       // Whose data this is, captured before any await. The Sign Out control sits
       // in the bottom nav on the same screen that fires this, and the request

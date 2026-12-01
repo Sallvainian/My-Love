@@ -353,6 +353,60 @@ describe('LoveNoteMessage', () => {
       expect(mockGetSignedImageUrl).not.toHaveBeenCalled();
     });
 
+    it('a draw-only row shows a cached picture', async () => {
+      const blob = new Blob(['cached']);
+      mockReadCachedImage.mockResolvedValue(blob);
+
+      render(
+        <LoveNoteMessage
+          message={imageMessage}
+          isOwnMessage={false}
+          senderName="Partner"
+          drawOnly
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole('img', { name: /image from partner/i })).toHaveAttribute(
+          'src',
+          'blob:http://localhost/cached-image'
+        );
+      });
+      expect(createObjectURL).toHaveBeenCalledWith(blob);
+    });
+
+    it('a draw-only row with an uncached picture downloads, caches and signs nothing', async () => {
+      const OTHER = 'partner-456/1705315900000-other.jpg';
+      mockDownloadLoveNoteImage.mockResolvedValue(new Blob(['downloaded']));
+
+      render(
+        <>
+          <LoveNoteMessage
+            message={withImage(OTHER, { id: 'msg-2' })}
+            isOwnMessage={false}
+            senderName="Partner"
+          />
+          <LoveNoteMessage
+            message={imageMessage}
+            isOwnMessage={false}
+            senderName="Partner"
+            drawOnly
+          />
+        </>
+      );
+
+      // The ordinary row beside it has downloaded and cached its own picture
+      await waitFor(() => {
+        expect(mockWriteCachedImage).toHaveBeenCalledWith(USER, OTHER, expect.any(Blob));
+      });
+      expect(mockReadCachedImage).toHaveBeenCalledWith(USER, PATH);
+      expect(mockDownloadLoveNoteImage).not.toHaveBeenCalledWith(PATH);
+      expect(mockWriteCachedImage).not.toHaveBeenCalledWith(USER, PATH, expect.anything());
+      expect(mockGetSignedImageUrl).not.toHaveBeenCalled();
+      // The draw-only row keeps the usual loading box
+      expect(screen.getByTestId('love-note-image-loading')).toBeVisible();
+    });
+
     it('on a miss, downloads by storage path, caches it and shows it', async () => {
       const blob = new Blob(['downloaded']);
       mockDownloadLoveNoteImage.mockResolvedValue(blob);

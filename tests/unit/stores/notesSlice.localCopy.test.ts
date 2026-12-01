@@ -42,6 +42,7 @@ vi.mock('../../../src/services/localCopy', () => ({
 
 import 'fake-indexeddb/auto';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
+import { enqueueNote } from '../../../src/services/noteQueue';
 import { LOVE_NOTES_COPY_KIND } from '../../../src/stores/slices/notesSlice';
 import {
   USER_A,
@@ -484,6 +485,102 @@ describe('notesSlice love-notes local copy', () => {
 
       expect(lookupPartnerId).not.toHaveBeenCalled();
       expect(readLocalCopy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('showSavedNotes', () => {
+    it('puts the saved thread in an empty store without going to the network', async () => {
+      savedCopies.set(key(USER_A), [row('1'), row('2')]);
+      const store = createTestStore();
+
+      await store.getState().showSavedNotes();
+
+      expect(stateIds(store)).toEqual(['1', '2']);
+      // A guess from the copy's length: under a page, so the whole thread
+      expect(store.getState().notesHasMore).toBe(false);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBeNull();
+      expect(lookupPartnerId).not.toHaveBeenCalled();
+      expect(writeLocalCopy).not.toHaveBeenCalled();
+    });
+
+    it("adds the account's queued notes after the saved thread, with no network", async () => {
+      savedCopies.set(key(USER_A), [row('1')]);
+      const unsent = {
+        userId: USER_A,
+        toUserId: PARTNER,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        failed: false,
+      };
+      await enqueueNote({ ...unsent, id: 'temp-q', content: 'unsent' });
+      // Another account's unsent note on the same device stays out
+      await enqueueNote({ ...unsent, id: 'temp-b', userId: USER_B, content: 'B-PRIVATE' });
+      const store = createTestStore();
+
+      await store.getState().showSavedNotes();
+
+      expect(stateIds(store)).toEqual(['1', 'temp-q']);
+      expect(store.getState().notes[1]).toMatchObject({
+        tempId: 'temp-q',
+        content: 'unsent',
+        queued: true,
+      });
+      expect(serialized(store.getState())).not.toContain('B-PRIVATE');
+      expect(lookupPartnerId).not.toHaveBeenCalled();
+    });
+
+    it('never lays the copy over a thread already on screen', async () => {
+      savedCopies.set(key(USER_A), [row('1')]);
+      const store = createTestStore();
+      store.setState({ notes: [row('9') as LoveNote] });
+
+      await store.getState().showSavedNotes();
+
+      expect(stateIds(store)).toEqual(['9']);
+    });
+
+    it('never lays the copy over a server answer, even after the thread is emptied', async () => {
+      server.rows = [row('2')];
+      const store = createTestStore();
+      await store.getState().fetchNotes();
+      expect(stateIds(store)).toEqual(['2']);
+      // The thread is emptied (every note removed); an older copy is on the device
+      store.setState({ notes: [] });
+      savedCopies.set(key(USER_A), [row('1')]);
+
+      await store.getState().showSavedNotes();
+
+      expect(store.getState().notes).toEqual([]);
+    });
+
+    it('drops a copy read that lands after the account changed', async () => {
+      const copyRead = deferred<unknown>();
+      readLocalCopy.mockReturnValue(copyRead.promise);
+      const store = createTestStore();
+
+      const inFlight = store.getState().showSavedNotes();
+      store.setState({ userId: USER_B, authSessionVersion: 2, notes: [] });
+      copyRead.resolve([row('1', { content: 'A-PRIVATE' })]);
+      await inFlight;
+
+      expect(serialized(store.getState())).not.toContain('A-PRIVATE');
+    });
+
+    it('does nothing while signed out, and never throws', async () => {
+      const store = createTestStore();
+      store.setState({ userId: null });
+      await store.getState().showSavedNotes();
+      expect(readLocalCopy).not.toHaveBeenCalled();
+
+      store.setState({ userId: USER_A });
+      const failure = new Error('IndexedDB is gone');
+      readLocalCopy.mockRejectedValue(failure);
+      await expect(store.getState().showSavedNotes()).resolves.toBeUndefined();
+      expect(console.error).toHaveBeenCalledWith(
+        '[NotesSlice] Failed to show the saved love notes:',
+        failure
+      );
+      expect(store.getState().notes).toEqual([]);
     });
   });
 

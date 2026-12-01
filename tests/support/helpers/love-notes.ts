@@ -152,6 +152,24 @@ export function boxOn(page: Page, content: string) {
     .getByTestId('note-reply-box');
 }
 
+/**
+ * Tap the box on `content` and wait for the page it opens to show: Back before
+ * a lazy page has loaded returns to the Love Notes still held under it, which
+ * is not what is under test.
+ */
+export async function tapBox(page: Page, content: string, opens: 'daily' | 'history') {
+  await boxOn(page, content).click();
+  if (opens === 'daily') {
+    await expect(page).toHaveURL(/\/daily$/);
+    await expect(
+      page.getByTestId('daily-reveal').or(page.getByTestId('daily-streak-up'))
+    ).toBeVisible();
+  } else {
+    await expect(page).toHaveURL(/\/partner\/history$/);
+    await expect(page.getByTestId('partner-history-title')).toBeVisible();
+  }
+}
+
 /** Open Love Notes from a fresh load and wait for the note's box. */
 export async function openNotes(page: Page, content: string): Promise<void> {
   await page.goto('/notes');

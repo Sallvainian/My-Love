@@ -54,6 +54,14 @@ export interface LoveNoteMessageProps {
    * page), and it passes false for those.
    */
   animateEntrance?: boolean;
+  /**
+   * Draw the row only, with no side effects: a stored picture is read from the
+   * image cache and shown if it is there, else the usual loading box shows at
+   * its usual size. Nothing is downloaded, cached or signed. MessageList's
+   * stand-in (`ThreadStandIn`) draws its rows this way while Virtuoso, whose own
+   * rows load the pictures, places its list.
+   */
+  drawOnly?: boolean;
 }
 
 /**
@@ -77,6 +85,7 @@ function LoveNoteMessageComponent({
   onRetry,
   onRequestRemove,
   animateEntrance = true,
+  drawOnly = false,
 }: LoveNoteMessageProps): ReactElement {
   // When it was written, for a note delivered late; otherwise when it arrived.
   const displayTime = loveNoteDisplayTime(message);
@@ -209,7 +218,8 @@ function LoveNoteMessageComponent({
 
       void (async () => {
         if (!userId) {
-          await showSignedUrl();
+          // A draw-only row asks for no signed URL: the loading box stays
+          if (!drawOnly) await showSignedUrl();
           return;
         }
 
@@ -219,6 +229,8 @@ function LoveNoteMessageComponent({
           showBlob(cached);
           return;
         }
+        // A draw-only row downloads nothing: the loading box stays
+        if (drawOnly) return;
 
         let downloaded: Blob;
         try {
@@ -257,11 +269,14 @@ function LoveNoteMessageComponent({
     return () => {
       isMounted = false;
     };
-  }, [message.image_url, message.imagePreviewUrl, userId, authSessionVersion]);
+  }, [message.image_url, message.imagePreviewUrl, userId, authSessionVersion, drawOnly]);
 
   // Retry fetching signed URL on 403 error (force refresh to bypass cache)
   // Includes retry limit to prevent infinite loops and mounted check for cleanup
   const handleImageError = useCallback(async () => {
+    // A draw-only row asks for no signed URL
+    if (drawOnly) return;
+
     // Prevent infinite retry loops (e.g., if image was deleted from storage)
     if (imageRetryCount >= MAX_IMAGE_RETRIES) {
       if (import.meta.env.DEV) {
@@ -294,7 +309,7 @@ function LoveNoteMessageComponent({
         setImageError(true);
       }
     }
-  }, [message.image_url, message.imagePreviewUrl, imageRetryCount]);
+  }, [message.image_url, message.imagePreviewUrl, imageRetryCount, drawOnly]);
 
   // Open full-screen viewer
   const handleImageClick = () => {

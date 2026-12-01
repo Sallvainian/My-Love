@@ -20,6 +20,7 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   type ComponentType,
+  type CSSProperties,
   type ReactNode,
   type Ref,
 } from 'react';
@@ -67,6 +68,11 @@ export const virtuoso = {
    * unset. Rows outside it unmount, as Virtuoso's do once scrolled out of range.
    */
   visibleItems: null as ((data: unknown[]) => number[]) | null,
+  /**
+   * The style the list part is given, as Virtuoso gives it: `{ visibility:
+   * 'hidden' }` while it places the list at the opening note.
+   */
+  listStyle: undefined as CSSProperties | undefined,
   scrollToIndex: vi.fn(),
   autoscrollToBottom: vi.fn(),
   /** The handle's `getState`: calls back with `SNAPSHOT`, as Virtuoso does with its own. */
@@ -77,6 +83,7 @@ export const virtuoso = {
 export function resetVirtuoso() {
   virtuoso.props = undefined;
   virtuoso.visibleItems = null;
+  virtuoso.listStyle = undefined;
   virtuoso.scrollToIndex.mockReset();
   virtuoso.autoscrollToBottom.mockReset();
   virtuoso.getState.mockClear();
@@ -102,7 +109,7 @@ const StandIn = forwardRef(function StandIn(props: StandInProps, ref: Ref<Virtuo
   return (
     <div data-testid="virtuoso-stand-in">
       {Header && <Header context={context} />}
-      <List>
+      <List style={virtuoso.listStyle} context={context}>
         {shown.map((dataIndex) => {
           const index = firstItemIndex + dataIndex;
           const item = data[dataIndex];

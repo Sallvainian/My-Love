@@ -26,6 +26,10 @@ import {
 } from './api/supabaseClient';
 import { DisplayNameSetup } from './components/DisplayNameSetup';
 import { LoginScreen } from './components/LoginScreen';
+// Love Notes ships with the app rather than as a lazy chunk like the other
+// views: fetched on first open, its code kept a full-screen spinner up where
+// the saved notes should show at once (backlog bug 9).
+import { LoveNotes } from './components/love-notes';
 import { NetworkStatusIndicator, SyncToast, type SyncResult } from './components/shared';
 import { isServiceWorkerSupported } from './utils/backgroundSync';
 import { listenForReminderTaps } from './services/dateReminders';
@@ -60,7 +64,7 @@ import { stripBasePath, withBasePath } from './utils/basePath';
 import { logger } from './utils/logger';
 import { logStorageQuota } from './utils/storageMonitor';
 
-// Lazy load route components for code splitting
+// Lazy load route components for code splitting (all but Love Notes, imported above)
 const PhotoGallery = lazy(() =>
   import('./components/PhotoGallery/PhotoGallery').then((m) => ({ default: m.PhotoGallery }))
 );
@@ -75,9 +79,6 @@ const DailyQuestion = lazy(() =>
 );
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel/AdminPanel').then((m) => ({ default: m.AdminPanel }))
-);
-const LoveNotes = lazy(() =>
-  import('./components/love-notes').then((m) => ({ default: m.LoveNotes }))
 );
 
 // Story 4 (dynamic events): Settings is the app's only sign-out and, from

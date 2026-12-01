@@ -564,4 +564,38 @@ describe('partner profile on the local copy', () => {
     expect(state().partnerKnown).toBe(true);
     expect(both).toEqual([]);
   });
+
+  describe('showSavedPartner (start-up, before Love Notes first draws)', () => {
+    it('shows the saved partner with no server read', async () => {
+      await writeLocalCopy(A, PARTNER_COPY_KIND, linked(SAVED));
+
+      await state().showSavedPartner();
+
+      expect(state().partner).toEqual(SAVED);
+      expect(state().partnerKnown).toBe(true);
+      expect(getPartner).not.toHaveBeenCalled();
+    });
+
+    it('never lays the copy over a partner or an answer already known', async () => {
+      await writeLocalCopy(A, PARTNER_COPY_KIND, linked(SAVED));
+      useAppStore.setState({ partner: FRESH, partnerKnown: true });
+      await state().showSavedPartner();
+      expect(state().partner).toEqual(FRESH);
+
+      // A confirmed "unlinked" answer is known too
+      useAppStore.setState({ partner: null, partnerKnown: true });
+      await state().showSavedPartner();
+      expect(state().partner).toBeNull();
+    });
+
+    it("drops the outgoing account's copy when the account changes mid-read", async () => {
+      await writeLocalCopy(A, PARTNER_COPY_KIND, linked(SAVED));
+
+      const inFlight = state().showSavedPartner();
+      state().setAuthUser(B);
+      await inFlight;
+
+      expect(serialized(state().partner)).not.toContain('SAVED-NAME');
+    });
+  });
 });

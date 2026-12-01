@@ -41,6 +41,12 @@ type TestState = SettingsSlice & {
   setError: (error: string | null) => void;
   updateCurrentMessage: () => void;
   loadMessages: () => Promise<void>;
+  /** Stands in for the notes slice's action; `notes` is what it puts in the store. */
+  showSavedNotes: () => Promise<void>;
+  notes: string[];
+  /** Stand in for the partner and profile slices' actions. */
+  showSavedPartner: () => Promise<void>;
+  showSavedOwnProfile: () => Promise<void>;
 };
 
 /** A promise this test resolves by hand, so the account switch can land mid-flight */
@@ -86,6 +92,9 @@ const buildTestStore = async () => {
    * resumes the test only after the handoff has acted on it.
    */
   const loadMessagesRuns: Array<Promise<void>> = [];
+  const showSavedNotes = vi.fn(async () => {});
+  const showSavedPartner = vi.fn(async () => {});
+  const showSavedOwnProfile = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
     __isHydrated: true,
@@ -98,6 +107,10 @@ const buildTestStore = async () => {
     isLoading: false,
     error: null,
     messages: [],
+    notes: [],
+    showSavedNotes,
+    showSavedPartner,
+    showSavedOwnProfile,
     setLoading: (loading) => {
       set({ isLoading: loading });
     },
@@ -155,7 +168,15 @@ const buildTestStore = async () => {
     return run;
   };
 
-  return { store, updateCurrentMessage, loadMessagesRequestedBy, lastLoadSettled };
+  return {
+    store,
+    updateCurrentMessage,
+    loadMessagesRequestedBy,
+    lastLoadSettled,
+    showSavedNotes,
+    showSavedPartner,
+    showSavedOwnProfile,
+  };
 };
 
 /** The pool as the rotation sees it: no copy, so no favorites. */
@@ -271,6 +292,69 @@ describe('createSettingsSlice initializeApp', () => {
       .toEqual([42, 400]);
   });
 
+  it('holds the start-up screen until the saved Love Notes thread is in the store', async () => {
+    mockStorageService.init.mockResolvedValue(undefined);
+    mockStorageService.getAllMessages.mockResolvedValue([message(42, 'Daily')]);
+    const { store, showSavedNotes } = await buildTestStore();
+    const savedRead = deferred<void>();
+    showSavedNotes.mockImplementation(async () => {
+      await savedRead.promise;
+      store.setState({ notes: ['saved note'] });
+    });
+    // The thread in the store at the moment the start-up screen clears
+    let notesWhenLoaded: string[] | null = null;
+    store.subscribe((state, previous) => {
+      if (previous.isLoading && !state.isLoading) notesWhenLoaded = state.notes;
+    });
+
+    const inFlight = store.getState().initializeApp();
+    await vi.waitFor(() => expect(showSavedNotes).toHaveBeenCalledTimes(1));
+    // The message-data read beside it has answered; the screen still waits
+    await vi.waitFor(() => expect(mockReadMessageData).toHaveBeenCalledWith(SIGNED_IN_USER));
+    expect(store.getState().isLoading).toBe(true);
+
+    savedRead.settle();
+    await inFlight;
+
+    expect(notesWhenLoaded).toEqual(['saved note']);
+    expect(store.getState().isLoading).toBe(false);
+  });
+
+  it.each(['partner', 'own profile'] as const)(
+    'holds the start-up screen while the saved %s read alone is still held',
+    async (held) => {
+      mockStorageService.init.mockResolvedValue(undefined);
+      mockStorageService.getAllMessages.mockResolvedValue([message(42, 'Daily')]);
+      const { store, showSavedPartner, showSavedOwnProfile } = await buildTestStore();
+      const heldRead = deferred<void>();
+      // The other read has already answered; only the held one is pending
+      const [heldShow, answeredShow] =
+        held === 'partner'
+          ? [showSavedPartner, showSavedOwnProfile]
+          : [showSavedOwnProfile, showSavedPartner];
+      heldShow.mockReturnValue(heldRead.promise);
+
+      const inFlight = store.getState().initializeApp();
+      // Called only once the IndexedDB reads before it have answered, so this
+      // resumes on a later poll, after every read but the held one has settled
+      await vi.waitFor(() => expect(heldShow).toHaveBeenCalledTimes(1));
+      expect(answeredShow).toHaveBeenCalledTimes(1);
+      expect(mockReadMessageData).toHaveBeenCalledWith(SIGNED_IN_USER);
+      expect(store.getState().isLoading).toBe(true);
+
+      heldRead.settle();
+      await inFlight;
+      expect(store.getState().isLoading).toBe(false);
+    }
+  );
+
+  it("does not read the outgoing account's saved thread after a mid-flight switch", async () => {
+    const { store, showSavedNotes } = await switchToCDuringSeededInit();
+
+    expect(showSavedNotes).not.toHaveBeenCalled();
+    expect(store.getState().notes).toEqual([]);
+  });
+
   /**
    * Starts initialization on a seeded database and switches to C while the
    * first read is held. Stops at `await inFlight`, with the handoff read under
@@ -284,8 +368,13 @@ describe('createSettingsSlice initializeApp', () => {
       .mockReturnValueOnce(initRead.promise)
       .mockReturnValueOnce(handoffRead.promise);
 
-    const { store, updateCurrentMessage, loadMessagesRequestedBy, lastLoadSettled } =
-      await buildTestStore();
+    const {
+      store,
+      updateCurrentMessage,
+      loadMessagesRequestedBy,
+      lastLoadSettled,
+      showSavedNotes,
+    } = await buildTestStore();
     const inFlight = store.getState().initializeApp();
     // Parked on the held read, so the switch lands mid-flight.
     await vi.waitFor(() => expect(mockStorageService.getAllMessages).toHaveBeenCalledTimes(1));
@@ -296,7 +385,14 @@ describe('createSettingsSlice initializeApp', () => {
     });
     initRead.settle(aOutgoingPool());
     await inFlight;
-    return { store, updateCurrentMessage, loadMessagesRequestedBy, lastLoadSettled, handoffRead };
+    return {
+      store,
+      updateCurrentMessage,
+      loadMessagesRequestedBy,
+      lastLoadSettled,
+      handoffRead,
+      showSavedNotes,
+    };
   }
 
   it('withholds the stale pool when the account changes mid-flight (seeded)', async () => {

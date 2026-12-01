@@ -20,7 +20,8 @@
  * c. a reply on the older page, after the older page loaded: box -> Back.
  * d. #1405: Back puts a reply within 10 rows of the loaded top; the older page
  *    asked for once the refresh settles lands above it and the reply stays.
- * e. a partner note arrived while away: reply in place, New message button shows.
+ * e. a partner note arrived while away: reply in place, New message button shows;
+ *    that note plays its entrance and the notes around the reply do not (bug 9).
  * f. the dock's Love Notes opens at the newest note, the place dropped.
  *
  * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
@@ -41,7 +42,15 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
-import { boxOn } from '../../support/helpers/love-notes';
+import {
+  installFirstFrames,
+  letFramesPass,
+  otherNotesMoving,
+  playedEntrance,
+  startFrames,
+  stopFrames,
+} from '../../support/helpers/first-frames';
+import { boxOn, tapBox } from '../../support/helpers/love-notes';
 import {
   DUO,
   expectNear,
@@ -212,22 +221,6 @@ async function expectStillAt(page: Page, content: string, before: number) {
   expectNear(await topOf(page, content), before);
 }
 
-/**
- * Tap the box on `content` and wait for the page it opens to show: Back before
- * a lazy page has loaded returns to the Love Notes still held under it, which
- * is not what is under test.
- */
-async function tapBox(page: Page, content: string, opens: 'daily' | 'history') {
-  await boxOn(page, content).click();
-  if (opens === 'daily') {
-    await expect(page).toHaveURL(/\/daily$/);
-    await expect(page.getByTestId('daily-reveal').or(page.getByTestId('daily-streak-up'))).toBeVisible();
-  } else {
-    await expect(page).toHaveURL(/\/partner\/history$/);
-    await expect(page.getByTestId('partner-history-title')).toBeVisible();
-  }
-}
-
 /** Back, and Love Notes shows with the note's box. */
 async function goBackToNotes(page: Page, content: string) {
   await page.goBack();
@@ -377,6 +370,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     cleanup,
     fixture,
   }) => {
+    await installFirstFrames(page);
     await openThread(page, fixture.newest);
     await scrollToBox(page, fixture.today);
     const before = await topOf(page, fixture.today);
@@ -400,7 +394,25 @@ test.describe('Back from a reply question returns the thread to the tapped reply
       if (deleteError) throw deleteError;
     });
 
+    // The Back refresh is held until the thread is drawn, so the note arrives
+    // after the list appears rather than before its rows mount
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    cleanup.defer('release the held refresh', async () => release());
+    let refreshHeld = false;
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (route.request().url().includes('created_at=lt.')) return route.continue();
+      refreshHeld = true;
+      await released;
+      return route.continue();
+    });
+
+    await startFrames(page);
     await goBackToNotes(page, fixture.today);
+    expect(refreshHeld, 'premise: the Back refresh is held').toBe(true);
+    await expect(messageOf(page, fixture.today)).toHaveCSS('visibility', 'visible');
+    await letFramesPass(page, 30);
+    release();
 
     await expect(page.getByTestId('new-message-indicator')).toBeVisible();
     await expect
@@ -413,6 +425,24 @@ test.describe('Back from a reply question returns the thread to the tapped reply
       )
       .toBe(true);
     await expectStillAt(page, fixture.today, before);
+    // The notes around the reply showed at once: none faded or rose in
+    const back = await stopFrames(page);
+    expect(
+      back.some((frame) => frame.notes.some((note) => note.drawn)),
+      'premise: notes were in view'
+    ).toBe(true);
+    expect(otherNotesMoving(back, [arrived]), 'no note shown on Back fades in').toEqual([]);
+
+    // The button takes the reader to the arrived note, which plays its entrance
+    await startFrames(page);
+    await page.getByTestId('new-message-indicator').click();
+    await expect(messageOf(page, arrived)).toBeVisible();
+    await letFramesPass(page, 30);
+    const arrival = await stopFrames(page);
+    expect(playedEntrance(arrival, arrived), 'the note that arrived while away fades in').toBe(
+      true
+    );
+    expect(otherNotesMoving(arrival, [arrived]), 'no other note fades in').toEqual([]);
   });
 
   test('[P1] Love Notes opened from the dock opens at the newest note, the kept place dropped', async ({

@@ -54,6 +54,8 @@ const storeState = {
   noteThreadPlace: null,
   dropNoteThreadPlace: vi.fn(),
   partner: null as { id: string } | null,
+  // The saved own profile, as the start-up's saved copy puts it in the store
+  ownProfile: null as { displayName: string | null } | null,
 };
 vi.mock('../../../stores/useAppStore', () => ({
   useAppStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),
@@ -97,6 +99,7 @@ async function expectOwnName(expected: string): Promise<void> {
 // either describe and in any shuffled order, mounting already linked.
 beforeEach(() => {
   storeState.partner = null;
+  storeState.ownProfile = null;
 });
 
 describe('own display name in the chat', () => {
@@ -126,6 +129,18 @@ describe('own display name in the chat', () => {
     api.getOwnDisplayName.mockResolvedValue(null);
     api.getUser.mockResolvedValue({ id: 'user-a', email: 'person@example.com' });
     await expectOwnName('person');
+  });
+
+  it('keeps the saved name when the profile read fails, never the email prefix', async () => {
+    storeState.ownProfile = { displayName: 'Casey' };
+    // A failed read answers null, as the seed does; the email is known
+    api.getOwnDisplayName.mockResolvedValue(null);
+    api.getUser.mockResolvedValue({ id: 'user-a', email: 'person@example.com' });
+
+    render(<LoveNotes />);
+    await settleNameLookups(api);
+
+    expect(screen.getByTestId('own-name').textContent).toBe('Casey');
   });
 
   it('keeps the default when there is no name and no email to fall back to', async () => {

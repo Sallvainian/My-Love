@@ -113,6 +113,8 @@ vi.mock('../../src/services/eventsService', () => {
 vi.mock('../../src/components/DailyMessage/DailyMessage', () => ({
   DailyMessage: () => null,
 }));
+// App imports Love Notes eagerly (not a lazy view); nothing here opens it
+vi.mock('../../src/components/love-notes', () => ({ LoveNotes: () => null }));
 vi.mock('../../src/components/Navigation/AppNavigation', () => ({
   AppNavigation: () => null,
 }));

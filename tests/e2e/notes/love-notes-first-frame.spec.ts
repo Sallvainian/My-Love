@@ -1,0 +1,543 @@
+/**
+ * E2E: Love Notes shows its notes at once, with no fade, whenever it opens
+ * (backlog bug 9).
+ *
+ * Every way in is measured frame by frame (`tests/support/helpers/first-frames.ts`):
+ * from the action (the dock tap, the Back press, the reload) every frame is the
+ * previous screen or Love Notes with its notes in view, fully visible and in
+ * place: no empty list, no spinner, no loading screen and no fade or rise. A
+ * reload's own start-up (the auth check and "Loading your data...") is not
+ * under test. Each way in saves a screenshot as Love Notes first shows, for the
+ * review to open.
+ *
+ * 1. The dock, the first time since the page loaded and again later.
+ * 2. Back from a reply's question box, from Daily and from Past questions.
+ * 3. A reload online; a reload online with an unsent note (its send refused, so
+ *    it stays queued on the device), which shows at once with the rest; and a
+ *    reload with the thread's reads aborted, then offline (dev mode has no
+ *    service worker, so a reload cannot happen while the context is offline;
+ *    see `love-notes-reply-open.spec.ts`).
+ * 4. Opened each of the six ways above (the unsent-note reload aside): a note
+ *    that arrives (the partner's, over the couple's Realtime topic) and one
+ *    the reader sends play their entrance, and no other note fades
+ *    (criterion 5).
+ * 5. Opened the same six ways: scrolling up through the loaded notes and an
+ *    older page, then down again, fades no note in (criterion 6). With the
+ *    reads aborted, the saved notes are scrolled offline first.
+ *
+ * One fixture: today and three days ago seeded with both picks (cleared before
+ * and after) and a thread of 60 notes, so the newest page (50) is notes 10-59
+ * and notes 0-9 are an older page. Notes 56 (today) and 57 (three days ago) are
+ * replies, on screen when the thread opens at its newest note. Each way in
+ * first opens Love Notes once, so the thread's saved copy is on the device.
+ *
+ * playwright-utils deviation: the aborted reads use `page.route` (`abortReads`),
+ * which `interceptNetworkCall` cannot hold in place before a reload.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Page, TestInfo } from '@playwright/test';
+import { test as base, expect } from '../../support/merged-fixtures';
+import {
+  clearPairDays,
+  readPairDayIdsByDate,
+  seedPairDays,
+} from '../../support/factories/daily-question';
+import { resolveWorkerPairIds } from '../../support/factories/events';
+import { abortReads } from '../../support/helpers/abort-reads';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
+import {
+  expectNotesShownAtOnce,
+  installFirstFrames,
+  letFramesPass,
+  otherNotesMoving,
+  playedEntrance,
+  startFrames,
+  startFramesOnNextLoad,
+  stopFrames,
+  stopRecording,
+} from '../../support/helpers/first-frames';
+import { savedLocalCopy } from '../../support/helpers/local-copy';
+import { boxOn, tapBox } from '../../support/helpers/love-notes';
+import {
+  frames,
+  seedThread,
+  threadScroller,
+  type Seed,
+} from '../../support/helpers/love-notes-thread';
+import { navigateTo } from '../../support/helpers/navigation';
+import { goOffline } from '../../support/helpers/offline';
+import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+
+// Tracing corrupts when the context goes offline (see network-status.spec.ts).
+base.use({ trace: 'off', video: 'off' });
+
+const TOTAL = 60;
+const TODAY_REPLY = 56;
+const EARLIER_REPLY = 57;
+
+interface Fixture {
+  stamp: string;
+  userId: string;
+  partnerId: string;
+  oldest: string;
+  newest: string;
+  today: string;
+  earlier: string;
+}
+
+const test = base.extend<{ fixture: Fixture }>({
+  fixture: async ({ page, supabaseAdmin, cleanup }, use, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    await clearPairDays(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+    await seedPairDays(
+      supabaseAdmin,
+      pair,
+      [0, 3].map((daysAgo) => ({ daysAgo, picks: 'both' as const }))
+    );
+    const now = new Date();
+    const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
+    const dayId = (daysAgo: number): string => {
+      const id = ids[isoDateDaysFromNow(-daysAgo, now)];
+      expect(id, `premise: day ${daysAgo} is seeded`).toBeTruthy();
+      return id;
+    };
+
+    const stamp = `E2E-FIRST-FRAME-${randomUUID().slice(0, 8)}`;
+    // The notes a test adds (an arrival, a send) carry the stamp too. Closed
+    // first: the page can still be reading or sending.
+    cleanup.defer('delete the notes this test added', async () => {
+      await page.context().close();
+      const { error } = await supabaseAdmin
+        .from('love_notes')
+        .delete()
+        .like('content', `%${stamp}%`)
+        .in('from_user_id', [pair.userId, pair.partnerId]);
+      if (error) throw error;
+    });
+    const seeds: Seed[] = Array.from({ length: TOTAL }, (_, index) => {
+      if (index === TODAY_REPLY) {
+        return { content: `${stamp} reply-today`, mine: false, dayId: dayId(0) };
+      }
+      if (index === EARLIER_REPLY) {
+        return { content: `${stamp} reply-earlier`, mine: true, dayId: dayId(3) };
+      }
+      return { content: `${stamp} note ${index}`, mine: index % 2 === 0 };
+    });
+    await seedThread(supabaseAdmin, cleanup, seeds);
+    await dismissWelcomeSplash(page);
+    await installFirstFrames(page);
+    await use({
+      stamp,
+      userId: pair.userId,
+      partnerId: pair.partnerId,
+      oldest: seeds[0].content,
+      newest: seeds[TOTAL - 1].content,
+      today: `${stamp} reply-today`,
+      earlier: `${stamp} reply-earlier`,
+    });
+  },
+});
+
+/** A note's send: the upsert into `love_notes` (the thread reads `love_notes_visible`). */
+const isNoteInsert = (url: URL) => url.pathname === '/rest/v1/love_notes';
+
+const noteText = (page: Page, content: string) =>
+  page.getByTestId('love-note-text').filter({ hasText: content });
+
+/** Saved notes as the `love-notes` copy holds them. */
+type SavedNote = { content: string; couple_day_id?: string; reply_day?: unknown };
+
+/**
+ * Open Love Notes from a fresh load and wait until its saved copy holds the
+ * newest note and both replies with their boxes, so the next opening has the
+ * whole thread saved on the device.
+ */
+async function saveThread(page: Page, fixture: Fixture) {
+  await page.goto('/notes');
+  await expect(noteText(page, fixture.newest)).toBeVisible();
+  await expect(boxOn(page, fixture.today)).toBeVisible();
+  await expect(boxOn(page, fixture.earlier)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const saved = (await savedLocalCopy<SavedNote[]>(page, 'love-notes')) ?? [];
+      const has = (content: string, box = false) =>
+        saved.some((note) => note.content === content && (!box || note.reply_day !== undefined));
+      return has(fixture.newest) && has(fixture.today, true) && has(fixture.earlier, true);
+    })
+    .toBe(true);
+}
+
+/** The app has finished starting and shows Home. */
+async function homeShown(page: Page) {
+  await expect(page.getByTestId('nav-dock')).toBeVisible();
+  await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+}
+
+/** A screenshot of Love Notes as it first shows, for the review. */
+async function firstFrameShot(page: Page, testInfo: TestInfo, way: string) {
+  await expect(page.getByTestId('love-notes-view')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath(`first-frame-${way}.png`) });
+}
+
+/**
+ * The opening has finished: `shows` is in view, the opening's refresh has
+ * settled, the feed line shows, and late frames are in.
+ */
+async function openingSettled(page: Page, shows: string) {
+  await expect(noteText(page, shows)).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
+    .toBe(false);
+  await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  await letFramesPass(page, 30);
+}
+
+/** The partner's name in the partner row, once the opening has finished. */
+async function partnerNameShown(page: Page): Promise<string> {
+  return (await page.getByTestId('notes-partner-name').textContent()) ?? '';
+}
+
+/**
+ * Scroll the thread up a little, so the reply's box stays in view but the
+ * newest note does not: Back then restores a place that is not the end.
+ */
+async function scrollOffNewest(page: Page, fixture: Fixture, reply: string) {
+  await threadScroller(page).hover();
+  await page.mouse.wheel(0, -200);
+  await letFramesPass(page, 10);
+  await expect(noteText(page, fixture.newest)).not.toBeInViewport();
+  await expect(boxOn(page, reply)).toBeInViewport({ ratio: 1 });
+}
+
+/** The six ways into Love Notes, as the [P0] tests above take them. */
+const WAYS = [
+  'dock-first',
+  'dock-later',
+  'back-daily',
+  'back-history',
+  'reload',
+  'reload-reads-aborted',
+] as const;
+type Way = (typeof WAYS)[number];
+
+/**
+ * Open Love Notes `way`, with its saved copy on the device, and wait until
+ * the opening has finished. Returns the note the opening shows. For
+ * `reload-reads-aborted` the thread's reads stay aborted (`LOVE_NOTES_READ`).
+ */
+async function openLoveNotes(page: Page, fixture: Fixture, way: Way): Promise<string> {
+  await saveThread(page, fixture);
+  let shows = fixture.newest;
+  if (way === 'dock-first') {
+    await page.goto('/');
+    await homeShown(page);
+    await navigateTo(page, 'notes');
+  } else if (way === 'dock-later') {
+    await navigateTo(page, 'home');
+    await homeShown(page);
+    await navigateTo(page, 'notes');
+  } else if (way === 'back-daily') {
+    await tapBox(page, fixture.today, 'daily');
+    await page.goBack();
+    shows = fixture.today;
+  } else if (way === 'back-history') {
+    await tapBox(page, fixture.earlier, 'history');
+    await page.goBack();
+    shows = fixture.earlier;
+  } else if (way === 'reload') {
+    await page.reload();
+  } else {
+    const reads = await abortReads(page, LOVE_NOTES_READ);
+    await page.reload();
+    await expect(noteText(page, shows)).toBeVisible();
+    await expect.poll(reads.count, 'premise: the thread read was aborted').toBeGreaterThan(0);
+  }
+  await openingSettled(page, shows);
+  // Realtime has joined, so a partner's broadcast is delivered
+  await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  return shows;
+}
+
+test.describe('Love Notes shows its notes at once whenever it opens', () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test('[P0] the dock, the first time since the page loaded', async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    await saveThread(page, fixture);
+    await page.goto('/');
+    await homeShown(page);
+
+    await startFrames(page);
+    await navigateTo(page, 'notes');
+    await firstFrameShot(page, testInfo, 'dock-first');
+    await openingSettled(page, fixture.newest);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      shows: fixture.newest,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test('[P0] the dock, again later', async ({ page, fixture }, testInfo) => {
+    await saveThread(page, fixture);
+    await navigateTo(page, 'home');
+    await homeShown(page);
+
+    await startFrames(page);
+    await navigateTo(page, 'notes');
+    await firstFrameShot(page, testInfo, 'dock-later');
+    await openingSettled(page, fixture.newest);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      shows: fixture.newest,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test("[P0] Back from Daily, after tapping today's reply", async ({ page, fixture }, testInfo) => {
+    await saveThread(page, fixture);
+    await scrollOffNewest(page, fixture, fixture.today);
+    await tapBox(page, fixture.today, 'daily');
+
+    await startFrames(page);
+    await page.goBack();
+    await firstFrameShot(page, testInfo, 'back-daily');
+    await openingSettled(page, fixture.today);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      shows: fixture.today,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test("[P0] Back from Past questions, after tapping an earlier day's reply", async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    await saveThread(page, fixture);
+    await scrollOffNewest(page, fixture, fixture.earlier);
+    await tapBox(page, fixture.earlier, 'history');
+
+    await startFrames(page);
+    await page.goBack();
+    await firstFrameShot(page, testInfo, 'back-history');
+    await openingSettled(page, fixture.earlier);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      shows: fixture.earlier,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test('[P0] a reload online', async ({ page, fixture }, testInfo) => {
+    await saveThread(page, fixture);
+
+    await startFramesOnNextLoad(page);
+    await page.reload();
+    await firstFrameShot(page, testInfo, 'reload');
+    await openingSettled(page, fixture.newest);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      reload: true,
+      shows: fixture.newest,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test('[P0] a reload online with an unsent note', async ({ page, fixture }, testInfo) => {
+    await saveThread(page, fixture);
+    // Every send is refused before it leaves the browser, so the note stays
+    // queued on the device, through the reload too
+    let sendsAborted = 0;
+    // playwright-utils deviation: the route must stay in place across the
+    // reload and count and abort every send; interceptNetworkCall registers its
+    // route inside a test.step the caller cannot await.
+    await page.route(isNoteInsert, (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sendsAborted += 1;
+      return route.abort();
+    });
+    const unsent = `${fixture.stamp} unsent`;
+    await page.getByLabel('Love note message input').fill(unsent);
+    await page.getByLabel('Send message').click();
+    await expect.poll(() => sendsAborted, 'premise: the send was refused').toBeGreaterThan(0);
+    const bubble = page.getByTestId('love-note-message').filter({ hasText: unsent });
+    await expect(bubble).toContainText('Waiting to send');
+
+    await startFramesOnNextLoad(page);
+    await page.reload();
+    await firstFrameShot(page, testInfo, 'reload-unsent');
+    await openingSettled(page, unsent);
+
+    // The unsent note is in the first frame, at the newest end, and fades in no more than the rest
+    expectNotesShownAtOnce(await stopRecording(page), {
+      reload: true,
+      shows: unsent,
+      partnerName: await partnerNameShown(page),
+    });
+    await expect(bubble).toContainText('Waiting to send');
+  });
+
+  test("[P0] a reload with the thread's reads aborted, then offline", async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    await saveThread(page, fixture);
+    const reads = await abortReads(page, LOVE_NOTES_READ);
+
+    await startFramesOnNextLoad(page);
+    await page.reload();
+    await firstFrameShot(page, testInfo, 'reload-reads-aborted');
+    await expect(noteText(page, fixture.newest)).toBeVisible();
+    await expect.poll(reads.count, 'premise: the thread read was aborted').toBeGreaterThan(0);
+    // The failed read has settled
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
+      .toBe(false);
+    await letFramesPass(page, 30);
+
+    expectNotesShownAtOnce(await stopRecording(page), {
+      reload: true,
+      shows: fixture.newest,
+      partnerName: await partnerNameShown(page),
+    });
+    // The failed read kept the saved notes and raised no banner
+    await expect(page.getByTestId('notes-error-banner')).toHaveCount(0);
+
+    // Offline, the saved notes stay, with no banner over them
+    await goOffline(page, true);
+    await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
+    await expect(noteText(page, fixture.newest)).toBeVisible();
+    await expect(page.getByTestId('notes-error-banner')).toHaveCount(0);
+  });
+
+  for (const way of WAYS) {
+    const arrivesAndSent =
+      `[P1] opened by ${way}: a note that arrives and one sent fade in, no other note does`;
+    test(arrivesAndSent, async ({ page, supabaseAdmin, fixture }) => {
+      await openLoveNotes(page, fixture, way);
+      // An arrival and a send need the connection, so after the opening with
+      // its reads aborted the thread's reads are let through again
+      if (way === 'reload-reads-aborted') await page.unroute(LOVE_NOTES_READ);
+
+      // WHEN: the partner's note arrives over the couple's topic
+      const arrived = `${fixture.stamp} arrived`;
+      await startFrames(page);
+      const { data: row, error } = await supabaseAdmin
+        .from('love_notes')
+        .insert({
+          from_user_id: fixture.partnerId,
+          to_user_id: fixture.userId,
+          content: arrived,
+          idempotency_key: randomUUID(),
+        })
+        .select('*')
+        .single();
+      expect(error).toBeNull();
+      const channel = supabaseAdmin.channel(`love-notes:${fixture.userId}`, {
+        config: { private: true },
+      });
+      try {
+        await channel.httpSend('new_message', { message: row });
+      } finally {
+        await supabaseAdmin.removeChannel(channel);
+      }
+      const indicator = page.getByTestId('new-message-indicator');
+      await expect(noteText(page, arrived).or(indicator).first()).toBeVisible();
+      // A reader not at the bottom is shown the button, and goes to the note
+      if (await indicator.isVisible()) await indicator.click();
+      await expect(noteText(page, arrived)).toBeVisible();
+      await letFramesPass(page, 30);
+      const arrival = await stopFrames(page);
+
+      // THEN: that note plays its entrance, and no other note fades or rises
+      expect(playedEntrance(arrival, arrived), 'the arrived note fades in').toBe(true);
+      expect(otherNotesMoving(arrival, [arrived]), 'no other note fades in').toEqual([]);
+
+      // WHEN: the reader sends a note
+      const sent = `${fixture.stamp} sent`;
+      await startFrames(page);
+      const posted = page.waitForResponse(
+        (response) =>
+          response.url().includes('/rest/v1/love_notes') && response.request().method() === 'POST'
+      );
+      await page.getByLabel('Love note message input').fill(sent);
+      await page.getByLabel('Send message').click();
+      expect((await posted).ok()).toBe(true);
+      await expect(noteText(page, sent)).toBeVisible();
+      await letFramesPass(page, 30);
+      const send = await stopFrames(page);
+
+      // THEN: the sent note fades in once, and no other note does
+      expect(playedEntrance(send, sent), 'the sent note fades in').toBe(true);
+      expect(otherNotesMoving(send, [sent]), 'no other note fades in').toEqual([]);
+    });
+
+    const scrolledInto =
+      `[P1] opened by ${way}: notes scrolled into view and an older page never fade in`;
+    test(scrolledInto, async ({ page, fixture }) => {
+      await openLoveNotes(page, fixture, way);
+      const hasOldest = () =>
+        page.evaluate(
+          (content) =>
+            window.__APP_STORE__?.getState().notes.some((note) => note.content === content) ??
+            false,
+          fixture.oldest
+        );
+      expect(await hasOldest(), 'premise: the older page is not loaded yet').toBe(false);
+
+      // WHEN: the reader scrolls up through the loaded notes until the older
+      // page lands, on up to its oldest note, then all the way down again
+      await startFrames(page);
+      await threadScroller(page).hover();
+      if (way === 'reload-reads-aborted') {
+        // Offline, with the reads still aborted, up through the saved notes to
+        // the first of them (note 10). The older page needs the server, so the
+        // reads are then let through and the device goes back online, and one
+        // scroll down asks for it again (an ask made offline does not count).
+        await goOffline(page, true);
+        await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
+        const firstSavedShown = () => noteText(page, `${fixture.stamp} note 10`).isVisible();
+        for (let step = 0; step < 300 && !(await firstSavedShown()); step++) {
+          await page.mouse.wheel(0, -240);
+          await frames(page);
+        }
+        await expect(noteText(page, `${fixture.stamp} note 10`)).toBeVisible();
+        expect(await hasOldest(), 'premise: no older page loads offline').toBe(false);
+        await page.unroute(LOVE_NOTES_READ);
+        await goOffline(page, false);
+        await expect(page.getByTestId('network-status-banner')).toHaveCount(0);
+        await page.mouse.wheel(0, 240);
+        await frames(page);
+      }
+      const oldestShown = () => noteText(page, fixture.oldest).isVisible();
+      for (let step = 0; step < 300 && !(await oldestShown()); step++) {
+        await page.mouse.wheel(0, -240);
+        await frames(page);
+      }
+      expect(await hasOldest(), 'the older page landed').toBe(true);
+      await expect(noteText(page, fixture.oldest)).toBeVisible();
+      const newestShown = () => noteText(page, fixture.newest).isVisible();
+      for (let step = 0; step < 300 && !(await newestShown()); step++) {
+        await page.mouse.wheel(0, 240);
+        await frames(page);
+      }
+      await expect(noteText(page, fixture.newest)).toBeVisible();
+      await letFramesPass(page, 30);
+      const scrolled = await stopFrames(page);
+
+      // THEN: every note came into view fully visible and in place
+      expect(
+        scrolled.some((frame) => frame.notes.some((note) => note.drawn)),
+        'premise: notes were in view'
+      ).toBe(true);
+      expect(otherNotesMoving(scrolled), 'no note fades or rises into view').toEqual([]);
+    });
+  }
+});
