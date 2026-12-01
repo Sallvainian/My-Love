@@ -128,11 +128,16 @@ async function prime(page: Page, fixture: Fixture) {
     .toBe(true);
 }
 
-/** Scroll the thread to its newest note. */
+/**
+ * Scroll the thread to its end, where a fresh open lands, so a later
+ * `scrollOffNewest` starts from the same place every run.
+ */
 async function toNewest(page: Page, fixture: Fixture) {
   await threadScroller(page).hover();
-  await scrollUntil(page, 240, () => noteText(page, fixture.newest).isVisible());
-  await expect(noteText(page, fixture.newest)).toBeVisible();
+  await scrollUntil(page, 240, () =>
+    threadScroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 1)
+  );
+  await expect(noteText(page, fixture.newest)).toBeInViewport({ ratio: 1 });
   await letFramesPass(page, 10);
 }
 
