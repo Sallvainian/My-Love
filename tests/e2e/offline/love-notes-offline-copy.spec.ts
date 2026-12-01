@@ -26,6 +26,7 @@ import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { imageCached } from '../../support/helpers/indexed-db';
+import { uploadPicture } from '../../support/helpers/love-notes';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -36,13 +37,6 @@ test.use({ trace: 'off', video: 'off' });
 
 const NOTES_REST = '**/rest/v1/love_notes_visible*';
 const STORAGE = '**/storage/v1/object/**';
-const BUCKET = 'love-notes-images';
-
-/** A 2x2 opaque PNG, so the browser can decode and lay out the cached image. */
-const PNG_BYTES = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP479AARAwQCgAy7gb9EreIQQAAAABJRU5ErkJggg==',
-  'base64'
-);
 
 /** Ids in the signed-in account's saved `love-notes` copy, or `null`. */
 async function savedNoteIds(page: Page): Promise<string[] | null> {
@@ -65,22 +59,6 @@ async function seedPartnerNote(
   return data!.id;
 }
 
-/** Upload a note image under the partner's folder. Returns its storage path. */
-async function seedPartnerImage(supabaseAdmin: TypedSupabaseClient): Promise<string> {
-  const { partnerId } = await resolveOwnPair(supabaseAdmin);
-  const path = `${partnerId}/e2e-offline-${Date.now()}.png`;
-  const { error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(path, PNG_BYTES, { contentType: 'image/png', upsert: true });
-  expect(error).toBeNull();
-  return path;
-}
-
-async function deleteImage(supabaseAdmin: TypedSupabaseClient, path: string) {
-  const { error } = await supabaseAdmin.storage.from(BUCKET).remove([path]);
-  if (error) throw error;
-}
-
 function noteBubble(page: Page, content: string) {
   return page.getByTestId('love-note-message').filter({ hasText: content });
 }
@@ -101,8 +79,11 @@ test.describe('Love notes from the local copy', () => {
     const imageContent = `E2E offline image ${stamp}`;
     // Each seed's delete is deferred as it lands, so a failed later seed still
     // undoes the earlier ones.
-    const path = await seedPartnerImage(supabaseAdmin);
-    cleanup.defer('delete the seeded image', () => deleteImage(supabaseAdmin, path));
+    const { partnerId } = await resolveOwnPair(supabaseAdmin);
+    const path = await uploadPicture(supabaseAdmin, cleanup, {
+      folder: partnerId,
+      name: `e2e-offline-${Date.now()}.png`,
+    });
     const noteIds: string[] = [];
     for (const [content, image] of [[textContent, null], [imageContent, path]] as const) {
       const id = await seedPartnerNote(supabaseAdmin, content, image);

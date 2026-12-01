@@ -5019,7 +5019,9 @@ location: src/components/love-notes/MessageList.tsx:503-505; line numbers at `lo
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects the fix in epic 15 story 1, once backlog bug 10, to cover it.
-status: open
+status: done 2026-12-01
+resolution: resolved by story 15.2
+resolution-undo: d544a6b2eabff02e4b73335e867f625ee6bf8a1c179c2e82184ea368e8a26b75 2026-12-01 7374617475733a206f70656e
 
 ### DW-620: Reported, not checked: three smaller Back and older-page miscounts in Love Notes.
 origin: epic 14 retrospective (R8), 2026-11-30
@@ -5085,4 +5087,20 @@ location: src/stores/slices/notesSlice.ts (fetchOlderNotes, the notesPlaceGen dr
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load-plan.md`
 severity: low
 reason: Found in epic 15 story 1's review. `fetchOlderNotes` returns before `saveNotesCopy` when `notesPlaceGen` moved, so the page read before the tap is thrown away and read again after Back. `askForOlderNotes` (MessageList.tsx) asks only online and within 10 rows of the top, so a device that goes offline between the tap and Back shows those older notes only once it is back online and the reader scrolls to the top. Before the fix the page was on screen and in the `love-notes` copy. Rare: it needs the connection to drop during the seconds on Daily or Past questions, and nothing is lost on the server. Keeping the page aside and landing it after Virtuoso has placed the restored list would fix it, which is more than a direct correction.
+status: open
+
+### DW-628: Start-up loads every saved love-note picture into memory and holds them all for the session, with no cap or eviction.
+origin: spec-deferred fce1b3bcf1ae
+location: src/services/heldImages.ts; src/stores/slices/notesSlice.ts (applySavedNotes, holdPicturesOf)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s-plan.md`
+severity: low
+reason: Found in story 15.2's review. `applySavedNotes` holds every picture in the `love-notes` copy, which keeps the whole confirmed thread (older pages included, `saveNotesCopy`); `heldImages.ts` never evicts before sign-out, and each entry keeps a blob URL and a loaded `HTMLImageElement` (pictures up to 2048 px). Start-up waits for the loads, bounded at 2 s (`HOLD_TIMEOUT_MS`). A row that fetched its picture itself makes a second URL for the same blob. Rare: it matters only for a thread with hundreds of saved pictures; for tens it costs milliseconds. A fix (hold only the newest page at start-up and the rest as their page draws, or an LRU cap) is more than a direct correction.
+status: open
+
+### DW-629: A removed note's picture can be held again, until sign-out, when a page's picture read was already running as the removal confirmed.
+origin: spec-deferred 2bb98080c4f6
+location: src/services/heldImages.ts (holdSavedImages); src/stores/slices/notesSlice.ts (removeNote)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s-plan.md`
+severity: low
+reason: Found in story 15.2's review. `removeNote` calls `releaseImages` then `deleteCachedImages`; a `holdSavedImages` started by `fetchNotes` or `fetchOlderNotes` that read the blob before the delete checks only `isCurrent()` and holds it again. The note is filtered out by `notesPendingRemoval`, so the picture is never shown; the leak is one blob URL until sign-out. Rare: it needs a removal confirmed during a page's picture read. The fix needs a removal guard in the hold, more than a direct correction.
 status: open

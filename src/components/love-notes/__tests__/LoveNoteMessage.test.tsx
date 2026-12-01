@@ -13,6 +13,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stateSetterCalls } from '../../../../tests/support/react-state-spy';
 import { IMAGE_STORAGE } from '../../../config/images';
+import { releaseAllImages } from '../../../services/heldImages';
 import type { LoveNote } from '../../../types/models';
 import { formatFullTimestamp } from '../../../utils/dateUtils';
 import { LoveNoteMessage } from '../LoveNoteMessage';
@@ -113,6 +114,8 @@ describe('LoveNoteMessage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // The held pictures are module state: a test never inherits the last one's
+    releaseAllImages();
     storeState.userId = null;
     storeState.authSessionVersion = 1;
     storeListeners.clear();
@@ -509,19 +512,6 @@ describe('LoveNoteMessage', () => {
       expect(mockReadCachedImage).toHaveBeenCalledTimes(1);
       expect(createObjectURL).not.toHaveBeenCalled();
       expect(mockDownloadLoveNoteImage).not.toHaveBeenCalled();
-    });
-
-    it('releases the cached picture when the note unmounts', async () => {
-      mockReadCachedImage.mockResolvedValue(new Blob(['cached']));
-
-      const { unmount } = render(
-        <LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />
-      );
-      await waitFor(() => expect(createObjectURL).toHaveBeenCalled());
-
-      unmount();
-
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/cached-image');
     });
 
     it('never reads or writes the cache for an optimistic preview', async () => {

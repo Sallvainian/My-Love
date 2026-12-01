@@ -1,0 +1,277 @@
+/**
+ * Held images (src/services/heldImages.ts): the love-note pictures kept loaded
+ * in memory, one blob URL per account and storage path.
+ *
+ * `Image` is stubbed, because no test environment loads a blob: each stub
+ * reports to `images`, and a test says when (and whether) it loads.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  HOLD_TIMEOUT_MS,
+  heldImageUrl,
+  holdImage,
+  holdSavedImages,
+  releaseAllImages,
+  releaseImages,
+  unheldImagePaths,
+} from '../heldImages';
+
+const mockReadCachedImage = vi.fn();
+vi.mock('../imageCache', () => ({
+  readCachedImage: (userId: string, path: string) => mockReadCachedImage(userId, path),
+}));
+
+const A = 'USER-A';
+const B = 'USER-B';
+const P1 = 'folder/one.jpg';
+const P2 = 'folder/two.jpg';
+
+/** The stubbed `Image`s made so far, in order. */
+class FakeImage {
+  static all: FakeImage[] = [];
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  src = '';
+  constructor() {
+    FakeImage.all.push(this);
+  }
+}
+
+/** Whether the promise has settled, without waiting on it. */
+async function settled(promise: Promise<unknown>): Promise<boolean> {
+  let done = false;
+  void promise.then(() => (done = true));
+  await Promise.resolve();
+  await Promise.resolve();
+  return done;
+}
+
+describe('heldImages', () => {
+  let createObjectURL: ReturnType<typeof vi.fn>;
+  let revokeObjectURL: ReturnType<typeof vi.fn>;
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  let made = 0;
+
+  beforeEach(() => {
+    made = 0;
+    FakeImage.all = [];
+    vi.stubGlobal('Image', FakeImage);
+    createObjectURL = vi.fn(() => `blob:held/${++made}`);
+    revokeObjectURL = vi.fn();
+    URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL as unknown as typeof URL.revokeObjectURL;
+    mockReadCachedImage.mockReset();
+    mockReadCachedImage.mockResolvedValue(null);
+    releaseAllImages();
+    revokeObjectURL.mockClear();
+  });
+
+  afterEach(() => {
+    releaseAllImages();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  });
+
+  describe('holdImage', () => {
+    it('makes one URL per account and path, however often it is asked', () => {
+      const first = holdImage(A, P1, new Blob(['x']));
+      const again = holdImage(A, P1, new Blob(['y']));
+
+      expect(again.url).toBe(first.url);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(FakeImage.all).toHaveLength(1);
+      expect(FakeImage.all[0].src).toBe(first.url);
+      expect(heldImageUrl(A, P1)).toBe(first.url);
+    });
+
+    it("keeps the accounts' pictures apart", () => {
+      const mine = holdImage(A, P1, new Blob(['x']));
+
+      expect(heldImageUrl(B, P1)).toBeNull();
+      const theirs = holdImage(B, P1, new Blob(['x']));
+      expect(theirs.url).not.toBe(mine.url);
+      expect(heldImageUrl(A, P1)).toBe(mine.url);
+    });
+
+    it('settles `loaded` when the picture loads', async () => {
+      const { loaded } = holdImage(A, P1, new Blob(['x']));
+      expect(await settled(loaded)).toBe(false);
+
+      FakeImage.all[0].onload?.();
+
+      expect(await settled(loaded)).toBe(true);
+      expect(heldImageUrl(A, P1)).not.toBeNull();
+    });
+
+    it('drops and revokes a picture that fails to load, and still settles `loaded`', async () => {
+      const { url, loaded } = holdImage(A, P1, new Blob(['bad']));
+
+      FakeImage.all[0].onerror?.();
+
+      expect(await settled(loaded)).toBe(true);
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(revokeObjectURL).toHaveBeenCalledWith(url);
+    });
+  });
+
+  describe('release', () => {
+    it('revokes and forgets the listed pictures only', () => {
+      const one = holdImage(A, P1, new Blob(['x']));
+      const two = holdImage(A, P2, new Blob(['y']));
+
+      releaseImages(A, [P1, 'folder/never-held.jpg']);
+
+      expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith(one.url);
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(heldImageUrl(A, P2)).toBe(two.url);
+    });
+
+    it("releases only the named account's picture", () => {
+      holdImage(A, P1, new Blob(['x']));
+      const theirs = holdImage(B, P1, new Blob(['y']));
+
+      releaseImages(A, [P1]);
+
+      expect(heldImageUrl(B, P1)).toBe(theirs.url);
+    });
+
+    it('releaseAllImages revokes and forgets every account’s pictures', () => {
+      const one = holdImage(A, P1, new Blob(['x']));
+      const two = holdImage(B, P2, new Blob(['y']));
+
+      releaseAllImages();
+
+      expect(revokeObjectURL).toHaveBeenCalledWith(one.url);
+      expect(revokeObjectURL).toHaveBeenCalledWith(two.url);
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(heldImageUrl(B, P2)).toBeNull();
+    });
+
+    it('a picture that finishes loading after the release is not held again', () => {
+      holdImage(A, P1, new Blob(['x']));
+      releaseAllImages();
+
+      FakeImage.all[0].onload?.();
+      FakeImage.all[0].onerror?.();
+
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('unheldImagePaths', () => {
+    it('lists each path not held for the account once, leaving blanks out', () => {
+      holdImage(A, P1, new Blob(['x']));
+
+      expect(unheldImagePaths(A, [P1, P2, P2, null, undefined, ''])).toEqual([P2]);
+      expect(unheldImagePaths(B, [P1])).toEqual([P1]);
+    });
+  });
+
+  describe('holdSavedImages', () => {
+    /** Load every picture stubbed so far, as the browser does once it has the blob. */
+    const loadAll = () => FakeImage.all.forEach((image) => image.onload?.());
+
+    it('reads the cache for the unheld paths, holds what it has, waits for the load', async () => {
+      holdImage(A, P1, new Blob(['already']));
+      FakeImage.all[0].onload?.();
+      mockReadCachedImage.mockImplementation(async (_user: string, path: string) =>
+        path === P2 ? new Blob(['two']) : null
+      );
+
+      const done = holdSavedImages(A, [P1, P2, 'folder/not-cached.jpg'], () => true);
+      await vi.waitFor(() => expect(heldImageUrl(A, P2)).not.toBeNull());
+      expect(await settled(done)).toBe(false);
+      loadAll();
+      await done;
+
+      // The held path is skipped synchronously: no read for it
+      expect(mockReadCachedImage).not.toHaveBeenCalledWith(A, P1);
+      expect(mockReadCachedImage).toHaveBeenCalledWith(A, P2);
+      expect(heldImageUrl(A, 'folder/not-cached.jpg')).toBeNull();
+    });
+
+    it('holds nothing, and reads nothing, when every path is held already', async () => {
+      holdImage(A, P1, new Blob(['already']));
+
+      await holdSavedImages(A, [P1], () => true);
+
+      expect(mockReadCachedImage).not.toHaveBeenCalled();
+    });
+
+    it('holds nothing when the session is no longer current after the read', async () => {
+      mockReadCachedImage.mockResolvedValue(new Blob(['x']));
+
+      await holdSavedImages(A, [P1, P2], () => false);
+
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(heldImageUrl(A, P2)).toBeNull();
+    });
+
+    it('re-checks the session before each hold: a sign-out mid-batch stops the rest', async () => {
+      mockReadCachedImage.mockResolvedValue(new Blob(['x']));
+      let current = true;
+      const isCurrent = () => {
+        const answer = current;
+        current = false;
+        return answer;
+      };
+
+      const done = holdSavedImages(A, [P1, P2], isCurrent);
+      await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+      loadAll();
+      await done;
+
+      expect(FakeImage.all).toHaveLength(1);
+    });
+
+    it('swallows a cache read that rejects', async () => {
+      mockReadCachedImage.mockRejectedValue(new Error('IDB is gone'));
+
+      await expect(holdSavedImages(A, [P1], () => true)).resolves.toBeUndefined();
+
+      expect(heldImageUrl(A, P1)).toBeNull();
+    });
+
+    it('swallows a cache read that throws at once, as a missing function does', async () => {
+      mockReadCachedImage.mockImplementation(() => {
+        throw new TypeError('readCachedImage is not a function');
+      });
+
+      await expect(holdSavedImages(A, [P1, P2], () => true)).resolves.toBeUndefined();
+
+      expect(heldImageUrl(A, P1)).toBeNull();
+    });
+
+    it('waits at most the timeout on a picture that never loads, and never throws', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      mockReadCachedImage.mockResolvedValue(new Blob(['never loads']));
+
+      const done = holdSavedImages(A, [P1], () => true);
+      await vi.advanceTimersByTimeAsync(HOLD_TIMEOUT_MS - 1);
+      expect(await settled(done)).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(done).resolves.toBeUndefined();
+      // The picture is still held: it may load later, and a row can use it then
+      expect(heldImageUrl(A, P1)).not.toBeNull();
+    });
+
+    it('a picture that fails to load is dropped and the batch still ends', async () => {
+      mockReadCachedImage.mockResolvedValue(new Blob(['bad']));
+
+      const done = holdSavedImages(A, [P1], () => true);
+      await vi.waitFor(() => expect(FakeImage.all).toHaveLength(1));
+      FakeImage.all[0].onerror?.();
+      await done;
+
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    });
+  });
+});

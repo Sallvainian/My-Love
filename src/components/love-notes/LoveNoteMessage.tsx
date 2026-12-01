@@ -19,6 +19,7 @@ import DOMPurify from 'dompurify';
 import { motion } from 'motion/react';
 import { LoaderCircle, Trash } from 'lucide-react';
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { heldImageUrl, holdImage } from '../../services/heldImages';
 import { readCachedImage, writeCachedImage } from '../../services/imageCache';
 import { downloadLoveNoteImage, getSignedImageUrl } from '../../services/loveNoteImageService';
 import { useAppStore } from '../../stores/useAppStore';
@@ -55,9 +56,10 @@ export interface LoveNoteMessageProps {
    */
   animateEntrance?: boolean;
   /**
-   * Draw the row only, with no side effects: a stored picture is read from the
-   * image cache and shown if it is there, else the usual loading box shows at
-   * its usual size. Nothing is downloaded, cached or signed. MessageList's
+   * Draw the row only, with no side effects: a held picture shows at once, a
+   * stored one is read from the image cache, held and shown if it is there,
+   * else the usual loading box shows at its usual size. Nothing is downloaded,
+   * cached or signed. MessageList's
    * stand-in (`ThreadStandIn`) draws its rows this way while Virtuoso, whose own
    * rows load the pictures, places its list.
    */
@@ -103,9 +105,21 @@ function LoveNoteMessageComponent({
   const userId = useAppStore((state) => state.userId);
   const authSessionVersion = useAppStore((state) => state.authSessionVersion);
 
-  // Image state
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [imageLoading, setImageLoading] = useState(false);
+  // Image state. A picture saved on this device is held loaded in memory
+  // (`heldImages.ts`), so the row starts with it: the picture at its final
+  // size in the row's first frame, no loading box.
+  const heldAtMount =
+    userId && message.image_url && !message.imagePreviewUrl
+      ? heldImageUrl(userId, message.image_url)
+      : null;
+  // What the first render started with, never changed: the effect compares the
+  // held URL now with it, and `startedHeld` tells a picture the row started on
+  // from one it fetched.
+  const [firstHeldUrl] = useState(heldAtMount);
+  const [imageUrl, setImageUrl] = useState<string | null>(heldAtMount);
+  const [imageLoading, setImageLoading] = useState(
+    !!message.image_url && !message.imagePreviewUrl && !heldAtMount
+  );
   const [imageError, setImageError] = useState(false);
   const [showFullScreen, setShowFullScreen] = useState(false);
   const [imageRetryCount, setImageRetryCount] = useState(0);
@@ -147,10 +161,13 @@ function LoveNoteMessageComponent({
     return `Photo shared by ${senderName}`;
   }, [sanitizedContent, senderName]);
 
-  // Show server-stored images cache-first. A server image is read from the
-  // per-account image cache (so an image seen online shows offline); on a miss
-  // it is downloaded by storage path, cached, and shown from a blob URL. Only
-  // if the download fails does it fall back to a signed URL, as before.
+  // Show server-stored images cache-first. A held picture needs nothing. Else
+  // a server image is read from the per-account image cache (so an image seen
+  // online shows offline); on a miss it is downloaded by storage path, cached,
+  // and shown from a blob URL. Either way the blob is also held
+  // (`heldImages.ts`) for the rows that mount later; the row revokes only the
+  // URL it made. Only if the download fails does it fall back to a signed URL,
+  // as before.
   useEffect(() => {
     let isMounted = true;
     let objectUrl: string | null = null;
@@ -177,6 +194,20 @@ function LoveNoteMessageComponent({
 
     if (message.image_url) {
       const storagePath = message.image_url;
+      // Held since the row rendered (or just now): nothing to read or download.
+      const heldNow = userId ? heldImageUrl(userId, storagePath) : null;
+      if (heldNow) {
+        if (heldNow !== firstHeldUrl) {
+          scheduleStateUpdate(() => {
+            setImageUrl(heldNow);
+            setImageLoading(false);
+            setImageError(false);
+          });
+        }
+        return () => {
+          isMounted = false;
+        };
+      }
       // Identity captured before the first await: an image fetched for one
       // account is never cached or shown under another. The subscription
       // notices a switch synchronously, before React re-renders and re-runs
@@ -194,10 +225,16 @@ function LoveNoteMessageComponent({
         setImageError(false);
       });
 
-      const showBlob = (blob: Blob) => {
+      // The row shows the blob through a URL of its own, revoked when it
+      // unmounts, as it always did: a picture the row fetched lands as a later
+      // size change, which the thread follows at its bottom (see `startedHeld`).
+      // The blob is also held for the rows that mount later, which start with
+      // that URL; nothing here waits on it.
+      const showBlob = (account: string, blob: Blob) => {
         objectUrl = URL.createObjectURL(blob);
         setImageUrl(objectUrl);
         setImageLoading(false);
+        holdImage(account, storagePath, blob);
       };
 
       const showSignedUrl = async () => {
@@ -226,7 +263,7 @@ function LoveNoteMessageComponent({
         const cached = await readCachedImage(userId, storagePath);
         if (!isMounted || !ownsSession()) return;
         if (cached) {
-          showBlob(cached);
+          showBlob(userId, cached);
           return;
         }
         // A draw-only row downloads nothing: the loading box stays
@@ -250,7 +287,7 @@ function LoveNoteMessageComponent({
           console.error('[LoveNoteMessage] Failed to cache image:', error);
         }
         if (!isMounted || !ownsSession()) return;
-        showBlob(downloaded);
+        showBlob(userId, downloaded);
       })();
 
       return () => {
@@ -269,7 +306,14 @@ function LoveNoteMessageComponent({
     return () => {
       isMounted = false;
     };
-  }, [message.image_url, message.imagePreviewUrl, userId, authSessionVersion, drawOnly]);
+  }, [
+    message.image_url,
+    message.imagePreviewUrl,
+    userId,
+    authSessionVersion,
+    drawOnly,
+    firstHeldUrl,
+  ]);
 
   // Retry fetching signed URL on 403 error (force refresh to bypass cache)
   // Includes retry limit to prevent infinite loops and mounted check for cleanup
@@ -310,6 +354,15 @@ function LoveNoteMessageComponent({
       }
     }
   }, [message.image_url, message.imagePreviewUrl, imageRetryCount, drawOnly]);
+
+  // The row started on a held picture (`heldImages.ts`) and still shows it. Such
+  // a picture is already loaded, so it draws complete as the row mounts: neither
+  // deferred nor decoded late. A picture the row fetched itself keeps the lazy
+  // load it always had: it lands as a later size change, which the thread
+  // follows at its bottom, where one made inside the row's own commit is missed
+  // (`love-notes-place-keeping.spec.ts`, "a picture loading at the bottom keeps
+  // the newest note in view").
+  const startedHeld = firstHeldUrl !== null && imageUrl === firstHeldUrl;
 
   // Open full-screen viewer
   const handleImageClick = () => {
@@ -430,7 +483,9 @@ function LoveNoteMessageComponent({
                     alt={imageAltText}
                     className="max-h-64 w-full object-cover"
                     onError={handleImageError}
-                    loading="lazy"
+                    {...(startedHeld
+                      ? { decoding: 'sync' as const }
+                      : { loading: 'lazy' as const })}
                   />
                 </button>
               )}

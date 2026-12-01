@@ -13,6 +13,7 @@
 import type { Page, Route } from '@playwright/test';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { TypedSupabaseClient } from '../factories';
+import type { Cleanup } from '../fixtures/cleanup';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
 
@@ -62,6 +63,28 @@ export async function fakeUpload(page: Page, supabaseAdmin: TypedSupabaseClient,
       }),
     });
   });
+}
+
+/**
+ * Put the test PNG in the `love-notes-images` bucket at `<folder>/<name>`,
+ * removed at teardown, and return its Storage path. The folder is the sender's
+ * user id, as the app's own uploads are.
+ */
+export async function uploadPicture(
+  supabaseAdmin: TypedSupabaseClient,
+  cleanup: Cleanup,
+  options: { folder: string; name: string }
+): Promise<string> {
+  const path = `${options.folder}/${options.name}`;
+  const { error } = await supabaseAdmin.storage
+    .from(LOVE_NOTE_IMAGES_BUCKET)
+    .upload(path, PNG_BYTES, { contentType: 'image/png', upsert: true });
+  expect(error, `premise: the picture is stored at ${path}`).toBeNull();
+  cleanup.defer('remove the stored picture', async () => {
+    const removed = await supabaseAdmin.storage.from(LOVE_NOTE_IMAGES_BUCKET).remove([path]);
+    if (removed.error) throw removed.error;
+  });
+  return path;
 }
 
 /** The `love_notes` rows that point at `path`. */

@@ -27,10 +27,19 @@
  *    spec's queries). A note playing its entrance (fade and rise,
  *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
  *    it inside the hidden list is caught too, since how much of it shows once
- *    the list is drawn depends on the display's frame rate.
+ *    the list is drawn depends on the display's frame rate. Each note also
+ *    carries its row's height and the state of its picture (`FrameNote.picture`).
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
+
+/**
+ * The state of a note's picture in one frame: `shown` (an `<img>` that is
+ * complete and has a natural size), `pending` (an `<img>` not loaded yet),
+ * `loading` or `error` (the boxes that stand in for it), or null when the note
+ * has none of these, a text note or a picture note whose row has not drawn one.
+ */
+export type NotePicture = 'shown' | 'pending' | 'loading' | 'error' | null;
 
 /** One note in view in one frame. */
 export interface FrameNote {
@@ -42,6 +51,9 @@ export interface FrameNote {
   /** From the stand-in rather than Virtuoso's list */
   standIn: boolean;
   top: number;
+  /** The note's row height, in CSS px */
+  height: number;
+  picture: NotePicture;
   opacity: number;
   transform: string;
 }
@@ -139,6 +151,13 @@ export async function installFirstFrames(page: Page): Promise<void> {
           );
         });
       };
+      const pictureOf = (el: Element): NotePicture => {
+        if (el.querySelector('[data-testid="love-note-image-error"]')) return 'error';
+        if (el.querySelector('[data-testid="love-note-image-loading"]')) return 'loading';
+        const img = el.querySelector('img');
+        if (!img) return null;
+        return img.complete && img.naturalWidth > 0 ? 'shown' : 'pending';
+      };
       const sample = (): Frame => {
         const screen = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
         const view = document.querySelector('[data-testid="love-notes-view"]');
@@ -157,6 +176,8 @@ export async function installFirstFrames(page: Page): Promise<void> {
                     drawn: style.visibility === 'visible',
                     standIn: scope !== document,
                     top: Math.round(el.getBoundingClientRect().top * 10) / 10,
+                    height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+                    picture: pictureOf(el),
                     opacity: Number(style.opacity),
                     transform: style.transform,
                   };
@@ -380,4 +401,58 @@ export function otherNotesMoving(frames: Frame[], except: string[] = []): string
     }
   }
   return [...moving];
+}
+
+/**
+ * Picture notes come into view with their picture loaded and never change
+ * height. From the first counted frame (the first frame after the action; the
+ * first frame with the dock for `reload`; frame 0 for a recording with no
+ * action, a scroll), every drawn note whose text carries one of `pictures`
+ * (the stand-in's rows included) is `shown`: no loading or error box, no
+ * `<img>` still loading, none missing. Its row keeps the height of the first
+ * frame it was drawn in (+-1 px), the stand-in giving way to Virtuoso's list
+ * included. Each named picture is drawn in at least one counted frame.
+ */
+export function expectPicturesShownAtOnce(
+  recording: Recording,
+  options: { pictures: string[]; reload?: boolean }
+): void {
+  const { frames, actionAt } = recording;
+  expect(options.pictures.length, 'premise: pictures are named').toBeGreaterThan(0);
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const seen = new Set<string>();
+  const heights = new Map<string, number>();
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) return;
+    for (const note of frame.notes) {
+      if (!note.drawn) continue;
+      const named = options.pictures.find((picture) => note.text.includes(picture));
+      if (!named) continue;
+      seen.add(named);
+      if (note.picture !== 'shown') {
+        const shows = note.picture ?? 'no picture';
+        faults.push(`${at(index)}: "${named}" shows ${shows}, not its picture`);
+      }
+      const was = heights.get(named);
+      if (was === undefined) heights.set(named, note.height);
+      else if (Math.abs(was - note.height) > STILL) {
+        faults.push(`${at(index)}: "${named}" changed height (${was} to ${note.height})`);
+      }
+    }
+  });
+  expect(faults, 'every picture note in view shows its picture at its final height').toEqual([]);
+  expect(
+    options.pictures.filter((picture) => !seen.has(picture)),
+    'every named picture was in view in a counted frame'
+  ).toEqual([]);
 }
