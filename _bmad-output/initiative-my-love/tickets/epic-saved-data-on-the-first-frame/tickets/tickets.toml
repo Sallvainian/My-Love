@@ -1,0 +1,102 @@
+# Epic 15, Saved Data on the First Frame: every planned story in build order.
+# The eight were approved backlog bugs until 2026-11-30 (bugs 10, 13, 15, 11, 12, 14, 16 and 17, in that order).
+# The epic waits on backlog bug 9 (Love Notes shows its notes at once); tickets.py cannot name a backlog ticket
+# in after, so the wait is in the epic's Description and Notes: start this epic's run only once bug 9 is done.
+# Story 2 waits on story 1 (a picture row changing height moves where Back lands); story 5 waits on story 4
+# (both change Photos). Built one at a time in this order.
+
+[[entry]]
+id = 1
+type = "bug"
+title = "Back lands about a page too high when older notes were still loading at the tap"
+description = "Back from a reply's question box lands on the tapped reply even when an older page of notes was still loading at the tap."
+verify = "Playwright holds the older-page read, taps a reply's question box, releases the read and goes Back, from Daily and from Past questions: the reply is where it was, and story 14.2's Back tests still pass."
+covers = ["R1"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "bug"
+title = "A love note's picture shows a spinner box and changes the row's height each time it scrolls into view"
+description = "A love note's picture saved on the device shows at its final size whenever the note is on screen, with no spinner box and no change in the row's height."
+verify = "Playwright scrolls saved picture notes into view, opens Love Notes from the dock and on Back, and reloads, online and offline: no spinner box and no height change from the first frame; a picture not saved still loads as today."
+covers = ["R2"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "bug"
+title = "Daily, Photos, Partner and Settings show a full-screen spinner the first time each opens after a load"
+description = "Daily, Photos, Partner and Settings show at once the first time each opens after the app loads, with no full-screen spinner."
+verify = "Playwright taps each of the four after a load, online and offline, and reloads on each: no frame between the tap and the screen is a spinner."
+covers = ["R3"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "bug"
+title = "Photos shows grey tiles and fades every photo in on each visit, though the images are saved"
+description = "Photos shows every photo saved on the device fully on its first frame and as tiles scroll into view, with no grey box and no fade."
+verify = "Playwright opens Photos from the dock and by a reload, online and offline, and scrolls: saved photos show fully from the first frame; a photo not saved still shows its placeholder or Not saved on this device."
+covers = ["R4"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "bug"
+title = "Photos shows \"Y\" and \"P\" and no partner name until a network read answers, and never fills them in offline"
+description = "Photos' subtitle names the partner and each owner badge shows the right initial from the first frame, online and offline, from the names saved on the device."
+verify = "Playwright opens Photos online and after an offline reload with the names' reads failing: the subtitle and badges are right on the first frame; a missing name still falls back to Y or P."
+covers = ["R5"]
+after = [4]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 6
+type = "bug"
+title = "Past questions wait for the server although the answered days are saved on the device"
+description = "Partner's Past questions card and the Past questions page show the answered days saved on the device on their first frame, then the server's answer."
+verify = "Playwright opens Partner and Past questions from the dock and by a reload, online and with the server's reads failing: no loading state or empty card on the first frame, and no earlier pairing's day ever shows."
+covers = ["R6"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 7
+type = "bug"
+title = "Home's \"No upcoming events yet\" waits for the server although the saved copy already has none"
+description = "Home shows No upcoming events yet on its first frame when the saved copy of events already holds none."
+verify = "Playwright opens Home from another view and by a reload, online and offline, with an empty saved copy: the line shows on the first frame, and a server event replaces it."
+covers = ["R7"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 8
+type = "bug"
+title = "Settings › Profile shows the email a moment after the page"
+description = "Settings › Profile shows the account's email on its first frame."
+verify = "Playwright opens Profile and reloads on it, online and offline: the email is there on the first frame."
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+refine = true

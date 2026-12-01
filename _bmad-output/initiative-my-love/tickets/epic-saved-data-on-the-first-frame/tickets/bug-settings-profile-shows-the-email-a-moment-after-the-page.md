@@ -1,9 +1,9 @@
 ---
-id: 17
+id: 8
 type: bug
 title: "Settings › Profile shows the email a moment after the page"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R8"]
 after: []
 assignee: ""
 refined: true
@@ -55,7 +55,7 @@ The page reads the email from the stored sign-in each time it opens, which answe
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R8)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 
 ## Notes

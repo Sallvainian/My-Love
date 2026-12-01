@@ -1,10 +1,10 @@
 ---
-id: 13
+id: 2
 type: bug
 title: "A love note's picture shows a spinner box and changes the row's height each time it scrolls into view"
-parent:
-covers: []
-after: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R2"]
+after: [1]
 assignee: ""
 refined: true
 hitl: false
@@ -60,15 +60,15 @@ Expected: each saved picture shows at its final size from the first frame the no
 - Out: the app's start-up screen after a reload, which stays until the saved data is read (owner, 2026-11-30), and the sign-in "Loading..." wait of up to 1.5 s, which is deliberate.
 - Out: the notes' fade and names, which backlog bug 9 covers.
 - Must not change: a picture is shown only for the signed-in account; the uploading overlay on a note being sent; the full-screen picture view.
-- Must not change: where Back lands in the thread (story 14.2, backlog bug 10).
+- Must not change: where Back lands in the thread (story 14.2, and story 1 of this epic).
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R2)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 - related — _bmad-output/backlog/bug-love-notes-shows-its-notes-late-and-fades-them-in-when-it-opens.md (backlog bug 9)
-- related — _bmad-output/backlog/bug-back-lands-a-page-too-high-while-older-notes-load.md (backlog bug 10: a row-height change also moves where Back lands)
-- related — _bmad-output/backlog/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit.md (the same saved-image delay in Photos)
+- related — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load.md (story 1, once backlog bug 10: a row-height change also moves where Back lands)
+- related — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit.md (the same saved-image delay in Photos)
 
 ## Notes
 

@@ -1,9 +1,9 @@
 ---
-id: 10
+id: 1
 type: bug
 title: "Back lands about a page too high when older notes were still loading at the tap"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R1"]
 after: []
 assignee: ""
 refined: true
@@ -66,7 +66,7 @@ At the tap, the thread's place is kept as a scroll distance from the top of the 
 
 ## References
 
-- parent — none (follow-up to epic 14)
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R1; a follow-up to epic 14)
 - epic — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso.md, R5 and C2
 - retrospective — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md, Findings R1, R6, R7 and Action items 2
 - story — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/tickets/story-back-from-a-reply-s-question-returns-the-thread-to-the-tappe.md

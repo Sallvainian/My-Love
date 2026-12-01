@@ -1,9 +1,9 @@
 ---
-id: 16
+id: 7
 type: bug
 title: "Home's \"No upcoming events yet\" waits for the server although the saved copy already has none"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R7"]
 after: []
 assignee: ""
 refined: true
@@ -67,7 +67,7 @@ Home shows "No upcoming events yet" only after a load from the server has finish
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R7)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 
 ## Notes

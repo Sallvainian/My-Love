@@ -1,9 +1,9 @@
 ---
-id: 11
+id: 4
 type: bug
 title: "Photos shows grey tiles and fades every photo in on each visit, though the images are saved"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R4"]
 after: []
 assignee: ""
 refined: true
@@ -69,9 +69,9 @@ Expected: from the first frame in which Photos is on screen, every tile whose im
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R4)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
-- related — _bmad-output/backlog/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s.md (the same saved-image delay in Love Notes)
+- related — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s.md (the same saved-image delay in Love Notes)
 
 ## Notes
 

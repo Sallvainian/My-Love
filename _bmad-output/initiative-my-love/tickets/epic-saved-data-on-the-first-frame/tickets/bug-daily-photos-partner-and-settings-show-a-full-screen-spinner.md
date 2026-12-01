@@ -1,9 +1,9 @@
 ---
-id: 15
+id: 3
 type: bug
 title: "Daily, Photos, Partner and Settings show a full-screen spinner the first time each opens after a load"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R3"]
 after: []
 assignee: ""
 refined: true
@@ -67,7 +67,7 @@ Each of these screens' code is fetched only when it is first opened, and the app
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R3)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 - related — _bmad-output/backlog/bug-love-notes-shows-its-notes-late-and-fades-them-in-when-it-opens.md (backlog bug 9, criterion 1: the same spinner for Love Notes)
 

@@ -1,9 +1,9 @@
 ---
-id: 14
+id: 6
 type: bug
 title: "Past questions wait for the server although the answered days are saved on the device"
-parent:
-covers: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R6"]
 after: []
 assignee: ""
 refined: true
@@ -71,7 +71,7 @@ The past-questions load reads the server first and falls back to the saved days 
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R6)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 - rule — AGENTS.md, Maintained by hand, the Daily days line (the saved copy's rules)
 

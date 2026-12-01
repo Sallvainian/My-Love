@@ -1,10 +1,10 @@
 ---
-id: 12
+id: 5
 type: bug
 title: "Photos shows \"Y\" and \"P\" and no partner name until a network read answers, and never fills them in offline"
-parent:
-covers: []
-after: []
+parent: epic-saved-data-on-the-first-frame
+covers: ["R5"]
+after: [4]
 assignee: ""
 refined: true
 hitl: false
@@ -66,7 +66,7 @@ Photos reads both display names from the server once it is on screen, instead of
 
 ## References
 
-- parent — none
+- parent — _bmad-output/initiative-my-love/tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame.md (R5)
 - rule — AGENTS.md, Maintained by hand, the line on saved data showing on a screen's first frame
 
 ## Notes
