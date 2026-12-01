@@ -99,7 +99,9 @@ test.describe('Account data from the local copy', () => {
         response.request().method() === 'GET' &&
         response.url().includes('/rest/v1/anniversaries') &&
         response.status() === 200 &&
-        (await response.text()).includes(label)
+        // A body no longer available belongs to the Home document the goto
+        // below left, so it cannot be the Dates page's read
+        (await response.text().catch(() => '')).includes(label)
     );
     await page.goto('/settings/dates');
     const loaded = await settingsRead;
