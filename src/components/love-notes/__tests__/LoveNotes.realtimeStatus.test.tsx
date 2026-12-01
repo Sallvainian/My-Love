@@ -58,13 +58,19 @@ const storeState = {
   removeNote: vi.fn(),
   noteThreadPlace: null,
   dropNoteThreadPlace: vi.fn(),
+  // The saved names, as the start-up's saved copies put them in the store
+  partner: null as { displayName: string } | null,
+  ownProfile: null as { displayName: string | null } | null,
+  userEmail: null as string | null,
 };
 vi.mock('../../../stores/useAppStore', () => ({
   useAppStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),
 }));
 
 vi.mock('../MessageList', () => ({
-  MessageList: () => <div data-testid="message-list" />,
+  MessageList: ({ userName, partnerName }: { userName: string; partnerName: string }) => (
+    <div data-testid="message-list" data-user-name={userName} data-partner-name={partnerName} />
+  ),
 }));
 vi.mock('../MessageInput', () => ({
   MessageInput: () => <div data-testid="message-input" />,
@@ -103,6 +109,9 @@ describe('LoveNotes realtime notice', () => {
 
   afterEach(() => {
     cleanup();
+    storeState.partner = null;
+    storeState.ownProfile = null;
+    storeState.userEmail = null;
   });
 
   describe('says nothing while there is nothing to say', () => {
@@ -244,5 +253,57 @@ describe('LoveNotes realtime notice', () => {
 
     expect(screen.queryByTestId('realtime-connection-status')).toBeNull();
     expect(screen.getByTestId(NOTICE)).toBeVisible();
+  });
+
+  describe('the names and the feed line from the first frame (bug 9)', () => {
+    it('shows the saved names before the server lookups answer', async () => {
+      storeState.partner = { displayName: 'Jessie' };
+      storeState.ownProfile = { displayName: 'Casey' };
+      // The lookups never answer, as offline
+      api.getOwnDisplayName.mockReturnValue(new Promise(() => {}));
+      api.getUser.mockReturnValue(new Promise(() => {}));
+
+      await renderWith('connecting');
+
+      expect(screen.getByTestId('notes-partner-name')).toHaveTextContent(/^Jessie$/);
+      expect(screen.getByTestId('notes-partner-avatar')).toHaveTextContent(/^J$/);
+      const list = screen.getByTestId('message-list');
+      expect(list).toHaveAttribute('data-user-name', 'Casey');
+      expect(list).toHaveAttribute('data-partner-name', 'Jessie');
+    });
+
+    it('falls back to the email before the saved profile has a name', async () => {
+      storeState.userEmail = 'casey@example.com';
+      api.getOwnDisplayName.mockReturnValue(new Promise(() => {}));
+      api.getUser.mockReturnValue(new Promise(() => {}));
+
+      await renderWith('connecting');
+
+      expect(screen.getByTestId('message-list')).toHaveAttribute('data-user-name', 'casey');
+    });
+
+    it.each(['connecting', 'idle'] as const)(
+      "keeps the feed line's space while it shows nothing (%s)",
+      async (status) => {
+        await renderWith(status);
+        await settleNameLookups(api);
+
+        const row = screen.getByTestId(ROW);
+        expect(within(row).getByTestId('notes-partner-line-space')).toHaveAttribute(
+          'aria-hidden',
+          'true'
+        );
+        expect(within(row).getByTestId('notes-partner-line-space')).toHaveClass('invisible');
+      }
+    );
+
+    it('has no spare space once the feed line shows', async () => {
+      await renderWith('connected');
+      await settleNameLookups(api);
+
+      const row = screen.getByTestId(ROW);
+      expect(within(row).queryByTestId('notes-partner-line-space')).toBeNull();
+      expect(within(row).getByTestId('notes-partner-connected')).toBeInTheDocument();
+    });
   });
 });

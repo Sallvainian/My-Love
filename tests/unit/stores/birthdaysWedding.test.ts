@@ -98,6 +98,34 @@ afterEach(async () => {
 });
 
 describe('own profile (display name and birthday) on the local copy', () => {
+  it('showSavedOwnProfile shows the saved profile with no server read', async () => {
+    await writeLocalCopy(A, PROFILE_COPY_KIND, SAVED_PROFILE);
+
+    await state().showSavedOwnProfile();
+
+    expect(state().ownProfile).toEqual(SAVED_PROFILE);
+    expect(fetchOwnProfile).not.toHaveBeenCalled();
+  });
+
+  it('showSavedOwnProfile never lays the copy over a profile already shown', async () => {
+    await writeLocalCopy(A, PROFILE_COPY_KIND, SAVED_PROFILE);
+    useAppStore.setState({ ownProfile: SERVER_PROFILE });
+
+    await state().showSavedOwnProfile();
+
+    expect(state().ownProfile).toEqual(SERVER_PROFILE);
+  });
+
+  it("showSavedOwnProfile drops the outgoing account's copy after a mid-read switch", async () => {
+    await writeLocalCopy(A, PROFILE_COPY_KIND, SAVED_PROFILE);
+
+    const inFlight = state().showSavedOwnProfile();
+    state().setAuthUser(B);
+    await inFlight;
+
+    expect(state().ownProfile).toBeNull();
+  });
+
   // Matrix: "Offline start — Copies saved".
   it('offline start: shows the saved profile with no server read', async () => {
     await writeLocalCopy(A, PROFILE_COPY_KIND, SAVED_PROFILE);

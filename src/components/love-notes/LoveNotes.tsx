@@ -117,9 +117,24 @@ export function LoveNotes(): ReactElement {
     },
     [pendingTempId, removeFailedMessage, removeNote]
   );
-  const [userName, setUserName] = useState<string>('You');
-  // Partner name fetched from database (not local config)
-  const [partnerName, setPartnerName] = useState<string>(DEFAULT_PARTNER_NAME);
+  // The names read from the server on mount; until they answer (and offline,
+  // where they never do) the names the store already holds from the saved
+  // profile and partner copies show, so the first frame carries the real names
+  // rather than "You" and "Partner".
+  const [fetchedUserName, setUserName] = useState<string | null>(null);
+  const [fetchedPartnerName, setPartnerName] = useState<string | null>(null);
+  const savedOwnName = useAppStore((state) => state.ownProfile?.displayName?.trim());
+  const userEmail = useAppStore((state) => state.userEmail);
+  const savedPartnerName = useAppStore((state) => state.partner?.displayName?.trim());
+  const userName = fetchedUserName ?? (savedOwnName || userEmail?.split('@')[0] || 'You');
+  const partnerName = fetchedPartnerName ?? (savedPartnerName || DEFAULT_PARTNER_NAME);
+
+  // The saved own name as the store holds it now, for the lookup below to read
+  // once its reads answer
+  const savedOwnNameRef = useRef(savedOwnName);
+  useEffect(() => {
+    savedOwnNameRef.current = savedOwnName;
+  }, [savedOwnName]);
 
   // Fetch display names on mount
   useEffect(() => {
@@ -137,10 +152,11 @@ export function LoveNotes(): ReactElement {
         ]);
         if (ownDisplayName) {
           setUserName(ownDisplayName);
-        } else if (user?.email) {
+        } else if (user?.email && !savedOwnNameRef.current) {
           // Fallback to email prefix, for a profile still carrying only the
-          // trigger's seed (and for a failed read, which is the same non-answer
-          // as far as a rendered name is concerned).
+          // trigger's seed. A failed read answers null too, so a saved name,
+          // as the store holds it now (it can land after mount), is kept
+          // rather than replaced by the prefix.
           setUserName(user.email.split('@')[0]);
         }
 
@@ -178,12 +194,9 @@ export function LoveNotes(): ReactElement {
     };
   }, [storePartnerId]);
 
-  // The name on the reply bar and the question boxes. The row above reads the
-  // partner's name from the server and shows "Partner" until that answers,
-  // which never happens offline; the store holds the name from the last load.
-  const storePartnerName = useAppStore((state) => state.partner?.displayName)?.trim();
-  const replyPartnerName =
-    partnerName === DEFAULT_PARTNER_NAME && storePartnerName ? storePartnerName : partnerName;
+  // The name on the reply bar and the question boxes: the row's name, which
+  // already falls back to the store's saved name before (or without) the server.
+  const replyPartnerName = partnerName;
 
   // The avatar's initial: the partner's name, or "P" while it is unknown
   // (getPartnerDisplayName answered null, or has not answered yet). The first
@@ -225,6 +238,17 @@ export function LoveNotes(): ReactElement {
                 data-testid="realtime-connection-status-dot"
               />
               Connected
+            </p>
+          )}
+          {realtimeStatus !== 'connected' && !realtimeNotice && (
+            // The feed line's space, kept while it shows nothing (connecting,
+            // idle), so the line appearing moves nothing below it
+            <p
+              className="invisible flex items-center gap-1.5 text-[13px] before:content-['\00a0']"
+              aria-hidden="true"
+              data-testid="notes-partner-line-space"
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" />
             </p>
           )}
           {realtimeNotice && (

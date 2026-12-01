@@ -1,0 +1,383 @@
+/**
+ * Records what every animation frame shows while Love Notes opens, so a spec
+ * can prove the notes are on screen, fully visible and in place, from the first
+ * frame after the action (backlog bug 9).
+ *
+ * Import by this deep path: `tests/support/helpers` has no barrel.
+ *
+ * `installFirstFrames` adds an init script, so call it before the page's first
+ * navigation. `startFrames` starts a recording before the action (the tap,
+ * the Back press), and the recorder notes when that action's event (a click,
+ * a `popstate`) arrives; a reload is recorded with `startFramesOnNextLoad`,
+ * from the new document's start. Each frame, sampled in
+ * `requestAnimationFrame` once the DOM holds the frame's content (computed
+ * styles force the frame's style), holds:
+ *  - whether the Love Notes view and the dock are in the page;
+ *  - the start-up screen showing, if any (`auth-loading-screen`,
+ *    `app-data-loading-screen`);
+ *  - whether any spinner (`.animate-spin`) is visible: one drawn under the
+ *    stand-in, which is opaque over the whole thread, is not;
+ *  - the partner's name in the partner row and the row's height;
+ *  - every note (`love-note-message`) in the thread's view, with its caption,
+ *    top, computed opacity and transform, and whether it is drawn.
+ *    react-virtuoso keeps its list `visibility: hidden` while it places it at
+ *    the opening note, and Love Notes draws the same rows meanwhile in
+ *    `ThreadStandIn`'s closed shadow root, which the init script lets the
+ *    recorder read (and no locator: the stand-in's copies stay out of every
+ *    spec's queries). A note playing its entrance (fade and rise,
+ *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
+ *    it inside the hidden list is caught too, since how much of it shows once
+ *    the list is drawn depends on the display's frame rate.
+ */
+import type { Page } from '@playwright/test';
+import { expect } from '../merged-fixtures';
+
+/** One note in view in one frame. */
+export interface FrameNote {
+  text: string;
+  /** The caption: "<sender> · <time>" */
+  caption: string;
+  /** Drawn: not inside react-virtuoso's hidden list */
+  drawn: boolean;
+  /** From the stand-in rather than Virtuoso's list */
+  standIn: boolean;
+  top: number;
+  opacity: number;
+  transform: string;
+}
+
+/** What one animation frame showed. */
+export interface Frame {
+  /** `performance.now()` at the frame */
+  t: number;
+  view: boolean;
+  dock: boolean;
+  loadingScreen: string | null;
+  spinner: boolean;
+  partnerName: string | null;
+  partnerRowHeight: number | null;
+  notes: FrameNote[];
+}
+
+/** What a recording holds: its frames and when the action's event arrived. */
+export interface Recording {
+  frames: Frame[];
+  /** `performance.now()` of the first click or `popstate` after the start, or null */
+  actionAt: number | null;
+}
+
+interface FirstFramesApi {
+  start: () => void;
+  stop: () => Recording;
+}
+
+declare global {
+  interface Window {
+    __firstFrames?: FirstFramesApi;
+  }
+  interface Element {
+    /** A closed shadow root this element hosts, kept by the recorder's init script */
+    __e2eClosedShadow?: ShadowRoot;
+  }
+}
+
+/** The sessionStorage key that starts the recording when the next document loads. */
+const ON_LOAD_KEY = 'e2e-first-frames-on-load';
+
+/** At most this many frames are kept per recording (about 30 s at 60 fps). */
+const MAX_FRAMES = 1800;
+
+/** Install the recorder in every document this page loads. */
+export async function installFirstFrames(page: Page): Promise<void> {
+  await page.addInitScript(
+    ({ onLoadKey, maxFrames }) => {
+      if (window.__firstFrames) return;
+      // Keep each closed shadow root on its host, for the recorder alone
+      const attachShadow = Element.prototype.attachShadow;
+      Element.prototype.attachShadow = function (init: ShadowRootInit) {
+        const root = attachShadow.call(this, init);
+        if (init.mode === 'closed') this.__e2eClosedShadow = root;
+        return root;
+      };
+      let recording = false;
+      let frames: Frame[] = [];
+      let actionAt: number | null = null;
+      const onAction = () => {
+        if (recording && actionAt === null) actionAt = performance.now();
+      };
+      window.addEventListener('click', onAction, true);
+      window.addEventListener('popstate', onAction, true);
+      const inView = (el: Element, area: DOMRect) => {
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.bottom > area.top &&
+          rect.top < area.bottom &&
+          rect.right > area.left &&
+          rect.left < area.right
+        );
+      };
+      /** The page and every stand-in's shadow root, for querying */
+      const scopes = (): ParentNode[] => [
+        document,
+        ...[...document.querySelectorAll('[data-thread-stand-in]')].flatMap((host) =>
+          host.__e2eClosedShadow ? [host.__e2eClosedShadow] : []
+        ),
+      ];
+      /** A page element drawn under a stand-in (opaque, over the whole thread) */
+      const underStandIn = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return [...document.querySelectorAll('[data-thread-stand-in]')].some((host) => {
+          if (!host.__e2eClosedShadow?.childElementCount || host.contains(el)) return false;
+          const cover = host.getBoundingClientRect();
+          return (
+            rect.top >= cover.top &&
+            rect.bottom <= cover.bottom &&
+            rect.left >= cover.left &&
+            rect.right <= cover.right
+          );
+        });
+      };
+      const sample = (): Frame => {
+        const screen = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+        const view = document.querySelector('[data-testid="love-notes-view"]');
+        const scroller = view?.querySelector('[data-testid="virtualized-list"]');
+        const area = scroller ? scroller.getBoundingClientRect() : screen;
+        const notes = view
+          ? scopes().flatMap((scope) =>
+              [...scope.querySelectorAll('[data-testid="love-note-message"]')]
+                .filter((el) => inView(el, area))
+                .map((el) => {
+                  const style = getComputedStyle(el);
+                  return {
+                    text: el.querySelector('[data-testid="love-note-text"]')?.textContent ?? '',
+                    caption:
+                      el.querySelector('[data-testid="love-note-caption"]')?.textContent ?? '',
+                    drawn: style.visibility === 'visible',
+                    standIn: scope !== document,
+                    top: Math.round(el.getBoundingClientRect().top * 10) / 10,
+                    opacity: Number(style.opacity),
+                    transform: style.transform,
+                  };
+                })
+            )
+          : [];
+        const loadingScreen =
+          ['auth-loading-screen', 'app-data-loading-screen'].find((id) =>
+            document.querySelector(`[data-testid="${id}"]`)
+          ) ?? null;
+        const partnerRow = view?.querySelector('[data-testid="notes-partner-row"]');
+        return {
+          t: performance.now(),
+          view: !!view,
+          dock: !!document.querySelector('[data-testid="nav-dock"]'),
+          loadingScreen,
+          spinner: scopes().some((scope) =>
+            [...scope.querySelectorAll('.animate-spin')].some(
+              (el) =>
+                inView(el, screen) &&
+                getComputedStyle(el).visibility === 'visible' &&
+                (scope !== document || !underStandIn(el))
+            )
+          ),
+          partnerName:
+            view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
+          partnerRowHeight: partnerRow ? partnerRow.getBoundingClientRect().height : null,
+          notes,
+        };
+      };
+      const tick = () => {
+        if (!recording) return;
+        frames.push(sample());
+        if (frames.length >= maxFrames) {
+          recording = false;
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      const api: FirstFramesApi = {
+        start: () => {
+          frames = [];
+          actionAt = null;
+          if (recording) return;
+          recording = true;
+          requestAnimationFrame(tick);
+        },
+        stop: () => {
+          recording = false;
+          return { frames, actionAt };
+        },
+      };
+      window.__firstFrames = api;
+      if (sessionStorage.getItem(onLoadKey) === '1') {
+        sessionStorage.removeItem(onLoadKey);
+        api.start();
+      }
+    },
+    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES }
+  );
+}
+
+/** Start recording every frame, before the action. */
+export async function startFrames(page: Page): Promise<void> {
+  await page.evaluate(() => window.__firstFrames?.start());
+}
+
+/** Record every frame of the next document from its start, for a reload. */
+export async function startFramesOnNextLoad(page: Page): Promise<void> {
+  await page.evaluate((key) => sessionStorage.setItem(key, '1'), ON_LOAD_KEY);
+}
+
+/** Stop recording and return what was recorded since the start. */
+export async function stopRecording(page: Page): Promise<Recording> {
+  const recording = await page.evaluate(() => window.__firstFrames?.stop() ?? null);
+  expect(recording, 'premise: the frame recorder is installed').not.toBeNull();
+  return recording ?? { frames: [], actionAt: null };
+}
+
+/** Stop recording and return every frame since the start. */
+export async function stopFrames(page: Page): Promise<Frame[]> {
+  return (await stopRecording(page)).frames;
+}
+
+/** Let `count` animation frames pass, so anything late lands in the recording. */
+export async function letFramesPass(page: Page, count: number): Promise<void> {
+  await page.evaluate(
+    (n) =>
+      new Promise<void>((done) => {
+        let left = n;
+        const next = () => (--left <= 0 ? done() : requestAnimationFrame(next));
+        requestAnimationFrame(next);
+      }),
+    count
+  );
+}
+
+/** A note fully visible and in place: opacity 1 and no translate. */
+export function settled(note: FrameNote): boolean {
+  return (
+    note.opacity === 1 &&
+    (note.transform === 'none' || note.transform === 'matrix(1, 0, 0, 1, 0, 0)')
+  );
+}
+
+/** How far a note may sit from where it was in the frame before (sub-pixel rounding). */
+const STILL = 1;
+
+/** The names Love Notes shows before it knows the real ones. */
+const PLACEHOLDER_SENDERS = ['You', 'Partner'];
+
+/** What is wrong with a frame that shows Love Notes, or null when nothing is. */
+function loveNotesFault(frame: Frame, partnerName: string): string | null {
+  if (frame.spinner) return 'a spinner is visible';
+  if (frame.loadingScreen) return `the ${frame.loadingScreen} shows`;
+  if (frame.partnerName !== partnerName) {
+    return `the partner row reads "${frame.partnerName}", not "${partnerName}"`;
+  }
+  const drawn = frame.notes.filter((note) => note.drawn);
+  if (drawn.length === 0) return 'no note is in view';
+  const placeholder = drawn.find((note) =>
+    PLACEHOLDER_SENDERS.some((name) => note.caption.startsWith(`${name} ·`))
+  );
+  if (placeholder) return `a note is captioned "${placeholder.caption}"`;
+  const moving = frame.notes.filter((note) => !settled(note));
+  if (moving.length > 0) {
+    return `notes are fading or rising: ${moving
+      .map((note) => `"${note.text}" opacity ${note.opacity} transform ${note.transform}`)
+      .join('; ')}`;
+  }
+  return null;
+}
+
+/** The drawn notes that moved since the frame before, as a fault, or null. */
+function movedFault(before: Frame, frame: Frame): string | null {
+  if (before.partnerRowHeight !== frame.partnerRowHeight) {
+    const height = `${before.partnerRowHeight} to ${frame.partnerRowHeight}`;
+    return `the partner row changed height (${height})`;
+  }
+  const was = new Map(before.notes.filter((n) => n.drawn).map((n) => [n.text, n.top]));
+  const moved = frame.notes.filter(
+    (note) => note.drawn && was.has(note.text) && Math.abs(was.get(note.text)! - note.top) > STILL
+  );
+  if (moved.length === 0) return null;
+  return `notes moved: ${moved
+    .map((note) => `"${note.text}" ${was.get(note.text)} to ${note.top}`)
+    .join('; ')}`;
+}
+
+/**
+ * Love Notes, from the first frame after the action until the recording
+ * stopped, shows its notes in view, fully visible and in place, under the
+ * partner's name: no empty thread, no spinner, no loading screen, no fade or
+ * rise, no "Partner" or "You", and nothing moving from one frame to the next
+ * (the stand-in giving way to Virtuoso's list included, and the feed line
+ * appearing). Every frame before the action is the previous screen.
+ *
+ * `reload`: the first frame after the app's start-up (a blank document, the
+ * auth check and the data loading screen, none of them with the dock), which
+ * is not under test, is the first frame that counts.
+ *
+ * `shows`: a note whose text carries it is in view in that first frame.
+ * `partnerName`: the partner's name, the same in every frame.
+ */
+export function expectNotesShownAtOnce(
+  recording: Recording,
+  options: { reload?: boolean; shows: string; partnerName: string }
+): void {
+  const { frames, actionAt } = recording;
+  expect(options.partnerName, 'premise: the partner has a name').not.toBe('Partner');
+  let first: number;
+  if (options.reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else {
+    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
+    first = frames.findIndex((frame) => frame.t > actionAt!);
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const faults: string[] = [];
+  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
+  frames.forEach((frame, index) => {
+    if (index < first) {
+      if (!options.reload && (frame.spinner || frame.loadingScreen)) {
+        faults.push(`${at(index)}: a spinner or loading screen replaces the previous screen`);
+      }
+      return;
+    }
+    if (!frame.view) {
+      faults.push(`${at(index)}: Love Notes is not shown`);
+      return;
+    }
+    const fault = loveNotesFault(frame, options.partnerName);
+    if (fault) faults.push(`${at(index)}: ${fault}`);
+    const moved = index > first ? movedFault(frames[index - 1], frame) : null;
+    if (moved) faults.push(`${at(index)}: ${moved}`);
+  });
+  expect(faults, 'every frame after the action is Love Notes with its notes settled').toEqual([]);
+  expect(
+    frames[first].notes.some((note) => note.drawn && note.text.includes(options.shows)),
+    `the first frame after the action shows "${options.shows}"`
+  ).toBe(true);
+}
+
+/** Whether the note whose text carries `text` was ever in view mid-entrance, drawn or not. */
+export function playedEntrance(frames: Frame[], text: string): boolean {
+  return frames.some((frame) =>
+    frame.notes.some((note) => note.text.includes(text) && !settled(note))
+  );
+}
+
+/**
+ * The texts of the notes other than those carrying `except` that were ever in
+ * view mid-entrance, drawn or not.
+ */
+export function otherNotesMoving(frames: Frame[], except: string[] = []): string[] {
+  const moving = new Set<string>();
+  for (const frame of frames) {
+    for (const note of frame.notes) {
+      if (except.some((text) => note.text.includes(text))) continue;
+      if (!settled(note)) moving.add(note.text);
+    }
+  }
+  return [...moving];
+}

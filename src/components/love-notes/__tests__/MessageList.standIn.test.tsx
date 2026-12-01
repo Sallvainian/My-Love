@@ -1,0 +1,131 @@
+/**
+ * MessageList — the thread's stand-in while Virtuoso places its list (bug 9).
+ *
+ * Virtuoso keeps its list `visibility: hidden` while it moves to the opening
+ * note, and hands that style to the list part. Over the hidden list the thread
+ * draws the same rows (`ThreadStandIn`), and removes them when Virtuoso shows
+ * its list. The kit's Virtuoso gives the list part the style a test sets
+ * (`virtuoso.listStyle`). What the stand-in draws, and that the swap moves no
+ * note, is measured in a browser: `tests/e2e/notes/love-notes-first-frame.spec.ts`.
+ *
+ * jsdom has no style sheet the stand-in's shadow root can adopt, so the real
+ * stand-in draws no rows here. Its module is wrapped: the real stand-in, plus
+ * every row its `renderRow` gives, drawn beside it; and `LoveNoteMessage` is a
+ * stand-in that records its `drawOnly` prop, so the test sees which rows are
+ * drawn only (no download or cache write) and which are Virtuoso's own.
+ */
+import { act, render } from '@testing-library/react';
+import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LoveNote } from '../../../types/models';
+import { resetVirtuoso, SNAPSHOT, virtuoso } from './virtuosoKit';
+
+vi.mock('motion/react', () => ({
+  motion: {
+    div: ({ children, ...props }: HTMLAttributes<HTMLDivElement> & { children?: ReactNode }) => (
+      <div {...props}>{children}</div>
+    ),
+  },
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+}));
+
+vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
+
+vi.mock('../ThreadStandIn', async (importOriginal) => {
+  const { ThreadStandIn } = await importOriginal<typeof import('../ThreadStandIn')>();
+  return {
+    ThreadStandIn: (props: ComponentProps<typeof ThreadStandIn>) => (
+      <>
+        <ThreadStandIn {...props} />
+        <div data-testid="stand-in-rows">
+          {props.notes.map((note, index) => props.renderRow(note, index))}
+        </div>
+      </>
+    ),
+  };
+});
+
+vi.mock('../LoveNoteMessage', () => ({
+  LoveNoteMessage: ({ message, drawOnly }: { message: LoveNote; drawOnly?: boolean }) => (
+    <div data-note={message.id} data-draw-only={String(drawOnly === true)} />
+  ),
+}));
+
+import { MessageList } from '../MessageList';
+
+const notes: LoveNote[] = Array.from({ length: 50 }, (_, i) => ({
+  id: `note-${i}`,
+  from_user_id: i % 2 ? 'me' : 'partner',
+  to_user_id: i % 2 ? 'partner' : 'me',
+  content: `note ${i}`,
+  created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+}));
+
+const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false };
+
+function list(restored = false) {
+  return <MessageList {...props} notes={notes} hasMore restoreFrom={restored ? SNAPSHOT : null} />;
+}
+
+const standIn = (container: HTMLElement) => container.querySelector('[data-thread-stand-in]');
+
+beforeEach(() => {
+  resetVirtuoso();
+});
+
+describe('MessageList stand-in while Virtuoso places its list', () => {
+  it.each([false, true])(
+    'is drawn while the list is hidden and removed once it shows (restored: %s)',
+    async (restored) => {
+      virtuoso.listStyle = { visibility: 'hidden' };
+      const { container, rerender } = render(list(restored));
+      await act(async () => {});
+      expect(standIn(container)).not.toBeNull();
+      expect(standIn(container)).toHaveAttribute('aria-hidden', 'true');
+
+      // Virtuoso has placed the list and shows it
+      virtuoso.listStyle = { boxSizing: 'border-box' };
+      rerender(list(restored));
+      await act(async () => {});
+      expect(standIn(container)).toBeNull();
+    }
+  );
+
+  it.each([false, true])(
+    "draws the stand-in's rows draw-only and Virtuoso's rows not (restored: %s)",
+    async (restored) => {
+      virtuoso.listStyle = { visibility: 'hidden' };
+      const { container, getByTestId } = render(list(restored));
+      await act(async () => {});
+
+      const drawOnlyOf = (root: Element) =>
+        Array.from(root.querySelectorAll('[data-note]'), (row) =>
+          row.getAttribute('data-draw-only')
+        );
+      const standInRows = drawOnlyOf(getByTestId('stand-in-rows'));
+      expect(standInRows).toHaveLength(notes.length);
+      expect(new Set(standInRows)).toEqual(new Set(['true']));
+      const listRows = drawOnlyOf(container.querySelector('[data-testid="virtuoso-stand-in"]')!);
+      expect(listRows).toHaveLength(notes.length);
+      expect(new Set(listRows)).toEqual(new Set(['false']));
+    }
+  );
+
+  it('leaves an empty thread loading to its own spinner, with no list or stand-in', async () => {
+    // Nothing saved on the device yet (a first sign-in): the spinner shows until the server answers
+    virtuoso.listStyle = { visibility: 'hidden' };
+    const { container } = render(<MessageList {...props} isLoading notes={[]} />);
+    await act(async () => {});
+
+    expect(container.querySelector('.animate-spin')).not.toBeNull();
+    expect(container.querySelector('[data-testid="virtualized-list"]')).toBeNull();
+    expect(standIn(container)).toBeNull();
+  });
+
+  it('is not drawn over a list Virtuoso shows', async () => {
+    const { container } = render(list());
+    await act(async () => {});
+
+    expect(standIn(container)).toBeNull();
+  });
+});

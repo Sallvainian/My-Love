@@ -28,6 +28,10 @@
  *   unlinked account or a signed-out call still shows the error. A load that
  *   starts known offline leaves a banner already showing in place, except a
  *   stale load error.
+ * - `showSavedNotes` applies the saved copy and the queued notes alone, with
+ *   the same rules; the app's start-up (`initializeApp`) awaits it, so the
+ *   thread is in the store before the start-up screen ends and Love Notes opens
+ *   on its saved and unsent notes.
  * - `fetchNotes` is also the kind's refresher, so the thread refreshes on
  *   signed-in start and on reconnect, not only when the Notes screen mounts.
  *   The refresher keeps the older pages its page joins onto; the mount
@@ -176,6 +180,14 @@ export interface NotesSlice {
    * (sign-out, or another account), so the new session's draft is never touched.
    */
   endNoteComposerSend: (token: NoteComposerSendToken, sent: boolean) => boolean;
+  /**
+   * Put the signed-in account's saved thread in the store, if the thread is
+   * empty and this session has no server answer yet, then its queued (unsent)
+   * notes, as `fetchNotes` does before the server answers. Local reads only, no
+   * network; the app's start-up awaits it, so Love Notes opens on its saved
+   * and unsent notes. Never throws.
+   */
+  showSavedNotes: () => Promise<void>;
   fetchNotes: (limit?: number, options?: { keepOlder?: boolean }) => Promise<void>;
   fetchOlderNotes: (limit?: number) => Promise<void>;
   addNote: (note: LoveNote) => void;
@@ -753,6 +765,54 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     hasMoreFromServerFor?.userId === userId &&
     hasMoreFromServerFor.authSessionVersion === authSessionVersion;
 
+  /**
+   * Show the account's saved thread (the `love-notes` copy): applied only
+   * into an empty thread, and only until this session has a server answer or
+   * a confirmed change (`isFresh`), so it is never laid over a thread on
+   * screen or a newer answer. `notesHasMore` is guessed from its length.
+   * readLocalCopy answers null on failure; a malformed copy parses to null and
+   * is ignored whole. Used by `fetchNotes` and `showSavedNotes`.
+   */
+  const applySavedNotes = async (userId: string, authSessionVersion: number) => {
+    if (isFresh(userId, authSessionVersion)) return;
+    const raw = await readLocalCopy<unknown>(userId, LOVE_NOTES_COPY_KIND);
+    // Identity guard: Sign Out sits on the same screen that fires this.
+    if (!ownsSession(userId, authSessionVersion)) return;
+    const saved = parseSavedNotes(raw);
+    if (raw !== null && raw !== undefined && !saved) {
+      console.error('[NotesSlice] Ignoring a malformed love-notes copy');
+    }
+    if (saved && !isFresh(userId, authSessionVersion) && get().notes.length === 0) {
+      const pendingRemoval = get().notesPendingRemoval;
+      set({
+        notes: saved.filter((note) => !pendingRemoval.includes(note.id)),
+        notesHasMore: saved.length >= NOTES_PAGE_SIZE,
+      });
+      // A guess from the copy's length, not a server answer.
+      hasMoreFromServerFor = null;
+      notesThreadGen += 1;
+    }
+  };
+
+  /**
+   * Add the account's queued notes (the `note-queue`) to the thread, before
+   * the server answers, so they show after a reload even offline.
+   * listQueuedNotes answers [] on failure. A note already on screen, or
+   * already confirmed there (a drain may have just sent it), is not added
+   * twice. Used by `fetchNotes` and `showSavedNotes`.
+   */
+  const applyQueuedNotes = async (userId: string, authSessionVersion: number) => {
+    const queuedRows = await listQueuedNotes(userId);
+    if (queuedRows.length === 0 || !ownsSession(userId, authSessionVersion)) return;
+    const onScreen = get().notes;
+    const shownKeys = new Set(onScreen.map(composedKey).filter(Boolean));
+    const additions = queuedRows.filter((row) => !shownKeys.has(row.id)).map(queuedToNote);
+    if (additions.length > 0) {
+      set({ notes: [...onScreen, ...additions] });
+      if (onScreen.length === 0) notesThreadGen += 1;
+    }
+  };
+
   // The kind's refresher for signed-in start, reconnect and on-demand refreshes.
   // It keeps the older pages the user scrolled back through; a reconnect must
   // not cut the thread back to its newest page. Re-registering (a second store
@@ -1097,6 +1157,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
      * Order: By created_at DESC (newest first)
      * Pagination: LIMIT (default 50)
      */
+    showSavedNotes: async () => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      try {
+        await applySavedNotes(userId, authSessionVersion);
+        await applyQueuedNotes(userId, authSessionVersion);
+      } catch (error) {
+        console.error('[NotesSlice] Failed to show the saved love notes:', error);
+      }
+    },
+
     fetchNotes: async (limit = NOTES_PAGE_SIZE, options) => {
       const { userId, authSessionVersion: requestedInSession } = get();
       const ownsRequest = () =>
@@ -1162,45 +1233,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         })();
         serverRequest.catch(() => {});
 
-        if (!isFresh(userId, requestedInSession)) {
-          // 1. The saved copy, at once — online or offline. Skipped once this
-          // session has a server answer or a confirmed change, and never laid
-          // over a thread already on screen. readLocalCopy answers null on
-          // failure; a malformed copy parses to null and is ignored whole.
-          const raw = await readLocalCopy<unknown>(userId, LOVE_NOTES_COPY_KIND);
-          // Identity guard: Sign Out sits on the same screen that fires this.
-          if (ownsRequest()) {
-            const saved = parseSavedNotes(raw);
-            if (raw !== null && raw !== undefined && !saved) {
-              console.error('[NotesSlice] Ignoring a malformed love-notes copy');
-            }
-            if (saved && !isFresh(userId, requestedInSession) && get().notes.length === 0) {
-              const pendingRemoval = get().notesPendingRemoval;
-              set({
-                notes: saved.filter((note) => !pendingRemoval.includes(note.id)),
-                notesHasMore: saved.length >= NOTES_PAGE_SIZE,
-              });
-              // A guess from the copy's length, not a server answer.
-              hasMoreFromServerFor = null;
-              notesThreadGen += 1;
-            }
-          }
-        }
+        // 1. The saved copy, at once — online or offline.
+        await applySavedNotes(userId, requestedInSession);
 
-        // 1b. The account's queued notes, before the server answers, so they
-        // show after a reload even offline. listQueuedNotes answers [] on
-        // failure. A note already on screen, or already confirmed there (a
-        // drain may have just sent it), is not added twice.
-        const queuedRows = await listQueuedNotes(userId);
-        if (queuedRows.length > 0 && ownsRequest()) {
-          const onScreen = get().notes;
-          const shownKeys = new Set(onScreen.map(composedKey).filter(Boolean));
-          const additions = queuedRows.filter((row) => !shownKeys.has(row.id)).map(queuedToNote);
-          if (additions.length > 0) {
-            set({ notes: [...onScreen, ...additions] });
-            if (onScreen.length === 0) notesThreadGen += 1;
-          }
-        }
+        // 1b. The account's queued notes, before the server answers.
+        await applyQueuedNotes(userId, requestedInSession);
 
         // 2. The server's page replaces state and copy.
         const rows = await serverRequest;

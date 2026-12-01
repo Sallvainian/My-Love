@@ -46,6 +46,13 @@ export interface ProfileSlice {
    */
   loadOwnProfile: () => Promise<void>;
   /**
+   * Put the saved own profile (the `profile` copy) in the store while none is
+   * shown and this session has no server answer. A device read only; the app's
+   * start-up awaits it, so Love Notes opens with the account's own name. Never
+   * throws.
+   */
+  showSavedOwnProfile: () => Promise<void>;
+  /**
    * Set the account's own display name (trimmed, 3-30 characters, not the email
    * or `Unknown`). Server first, then state and copy. Throws:
    * `AccountDataError('offline')` without a connection,
@@ -111,6 +118,21 @@ export const createProfileSlice: AppStateCreator<ProfileSlice> = (set, get, _api
   return {
     ownProfile: null,
     ownProfileLoadFailed: false,
+
+    showSavedOwnProfile: async () => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      try {
+        if (isOwnProfileFresh(userId, authSessionVersion)) return;
+        const saved = await readSavedOwnProfile(userId);
+        if (get().userId !== userId || get().authSessionVersion !== authSessionVersion) return;
+        if (saved && get().ownProfile === null && !isOwnProfileFresh(userId, authSessionVersion)) {
+          set({ ownProfile: saved });
+        }
+      } catch (error) {
+        console.error('[Settings] Failed to show the saved profile:', error);
+      }
+    },
 
     loadOwnProfile: async () => {
       const { userId: requestedBy, authSessionVersion: requestedInSession } = get();

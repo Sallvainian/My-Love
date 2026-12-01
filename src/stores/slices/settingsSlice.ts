@@ -17,6 +17,8 @@
  *
  * Cross-slice dependencies:
  * - initializeApp coordinates with Messages slice (loadMessages, updateCurrentMessage)
+ *   and awaits showSavedNotes (Notes), showSavedPartner (Partner) and
+ *   showSavedOwnProfile (Profile) before it clears the start-up screen
  *
  * Persistence:
  * - settings: Persisted to LocalStorage
@@ -136,7 +138,20 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
 
         // The rotation pool: the bundled rows plus this account's saved copy,
         // so a signed-in start shows its custom messages and favorites offline.
-        const copy = requestedBy && stillCurrent() ? await readMessageData(requestedBy) : null;
+        // Love Notes' saved thread and the saved partner and own profile are
+        // read into the store beside it, so they are there before the start-up
+        // screen ends and Love Notes opens on its notes and both names (a
+        // reload on /notes, the dock right after). All are device reads; none
+        // waits on the network.
+        const [copy] =
+          requestedBy && stillCurrent()
+            ? await Promise.all([
+                readMessageData(requestedBy),
+                get().showSavedNotes(),
+                get().showSavedPartner(),
+                get().showSavedOwnProfile(),
+              ])
+            : [null];
 
         if (stillCurrent()) {
           const pool = projectMessageFavorites(bundled, copy);
