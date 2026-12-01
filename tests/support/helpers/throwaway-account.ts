@@ -50,3 +50,21 @@ export async function signIn(page: Page, account: Throwaway): Promise<void> {
   await page.getByTestId('submit-button').click();
   await expect(page.getByTestId('app-container')).toBeVisible();
 }
+
+/**
+ * Point two throwaway accounts at each other (`users.partner_id`), as global
+ * setup links the pool. Throwaways only: never a pool account.
+ */
+export async function linkThrowaways(
+  admin: TypedSupabaseClient,
+  first: string,
+  second: string
+): Promise<void> {
+  for (const [id, partnerId] of [
+    [first, second],
+    [second, first],
+  ]) {
+    const { error } = await admin.from('users').update({ partner_id: partnerId }).eq('id', id);
+    if (error) throw new Error(`link: failed to set a partner: ${error.message}`);
+  }
+}

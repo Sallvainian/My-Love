@@ -5152,3 +5152,27 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-show
 severity: low
 reason: Found in story 15.5. `partnerService.getPartner` stores the literal `UNNAMED_PARTNER_NAME` ('Partner') as `displayName` for a partner with no chosen name, and Photos now reads the name from the store and counts that value as no name, so a partner who really chose "Partner" shows no "· shared with" (the badge is "P" either way). `displayNameRefusal` does not refuse the name "Partner". Harmless cosmetic loss; the fix would be a separate "named" flag on `PartnerInfo`, which this story's Never list rules out.
 status: open
+
+### DW-636: When more than 30 saved past questions show and the reader scrolls past the 30th before a full first page answers, the list shrinks to the server's 30 under them.
+origin: spec-deferred d1f09869244b
+location: src/stores/slices/dailyHistorySlice.ts (showSavedHistoryStep, loadDailyHistory)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: low
+reason: Found in story 15.6 (the exposure its plan names). The saved done days now show from the first frame, all of them (the copy has no cap and the background fill saves every older done day). A full first page replaces a list filled from the copy rather than merging with it, the rule a failed first read already used, so a reader who scrolled past the 30th saved row before the page answers sees the list cut to the server's 30 rows, paging on from there. Not measured: it needs more than 30 answered days and a slow first read. Would settle: merge by day_id and keep the saved rows older than the page's oldest once the copy is known to be complete.
+status: open
+
+### DW-637: partner-past-questions-offline's relink test fails often on a 409 from get_daily_day, with or without story 15.6's change.
+origin: spec-deferred 13faf782eecc
+location: tests/e2e/partner/partner-past-questions-offline.spec.ts:431
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: low
+reason: Seen in story 15.6's verification, 2026-12-01: run alone with --repeat-each=12 --workers=4, "a reload whose reads fail shows C's name..." failed 7 of 12 times with the change and 4 of 12 on the baseline slice and settings code, each time on the network-error monitor's "POST 409 .../rpc/get_daily_day". The test relinks throwaway A from B to C and reloads, so two Daily reads for the new pair may race on the server. Cause UNVERIFIED: the 409 body was not read. Would settle: read the 409 body in a trace and compare the two get_daily_day calls the reload makes. (declared severity: low (unverified))
+status: open
+
+### DW-638: After a start, a reply box's jump to a past question older than the 30 newest loses its row when the server's first page replaces the saved list.
+origin: spec-deferred c5546a44d5e2
+location: src/stores/slices/dailyHistorySlice.ts (loadDailyHistory, historyFromCopy); src/components/PartnerView/PastQuestionsPage.tsx:149-160
+source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
+severity: medium
+reason: Found in story 15.6's follow-up review. Start-up lays every saved done day on dailyHistory (historyFromCopy true). A reply box opening /partner/history with a target finds that row in the saved list, scrolls to it and clears the target (PastQuestionsPage's target effect runs before PartnerView's loadDailyHistory). The first full server page then replaces the list with the newest 30 (kept is empty after a copy fill), so a target older than those 30 is gone and nothing scrolls back to it. Needs only more than 30 answered days and a box tapped after a fresh start; no slow read or reader scroll, so it is wider than the scroll-past-30 entry above. Same root cause as that entry: the plan's intent replaces a copy fill and never merges. Holding the target until the first read settles is no trivial fix: a target opened from the bell on Partner starts no new read, so it would never clear. Would settle: the merge that entry names (keep saved rows older than the page once the copy is complete), or
+status: open

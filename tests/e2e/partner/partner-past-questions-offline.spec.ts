@@ -33,7 +33,6 @@
  * and links and relinks only those; nothing links, unlinks or resets a pool
  * account.
  */
-import type { Page } from '@playwright/test';
 import { log } from '@seontechnologies/playwright-utils';
 import { test, expect } from '../../support/merged-fixtures';
 import {
@@ -43,9 +42,12 @@ import {
   seedPairDays,
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
-import type { TypedSupabaseClient } from '../../support/factories';
 import { abortReads } from '../../support/helpers/abort-reads';
-import { savedLocalCopy } from '../../support/helpers/local-copy';
+import {
+  savedDailyDays,
+  savedDoneDayCount,
+  savedLocalCopy,
+} from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import {
@@ -55,32 +57,13 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
-import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
+import { createThrowaway, linkThrowaways, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
 
-interface SavedDay {
-  day_id: string;
-  day: string;
-  state: string;
-  partner_id?: string | null;
-}
-
 type Fixtures = Parameters<Parameters<typeof test>[2]>[0];
-
-/** The saved `daily-days` entries, or `[]` when there is no copy. */
-async function savedDays(page: Page): Promise<SavedDay[]> {
-  return Object.values((await savedLocalCopy<Record<string, SavedDay>>(page, 'daily-days')) ?? {});
-}
-
-/** How many saved entries are done days (`both`) read with `partnerId`. */
-async function savedDoneCount(page: Page, partnerId: string): Promise<number> {
-  return (await savedDays(page)).filter(
-    (entry) => entry.state === 'both' && entry.partner_id === partnerId
-  ).length;
-}
 
 /** Clears and seeds the worker pair's `count` finished days; clears again at teardown. */
 async function seedDoneDays(
@@ -122,7 +105,7 @@ test.describe('Past questions offline, on the worker pair', () => {
     expect((await streak).status).toBe(200);
     await expect(page.getByTestId('partner-past-question')).toHaveCount(3);
     await recurseUntil(
-      () => savedDoneCount(page, pair.partnerId),
+      () => savedDoneDayCount(page, pair.partnerId),
       (count) => {
         expect(count).toBe(3);
       }
@@ -183,7 +166,7 @@ test.describe('Past questions offline, on the worker pair', () => {
     await page.getByTestId('partner-history-sentinel').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('partner-history-row')).toHaveCount(35);
     await recurseUntil(
-      () => savedDoneCount(page, pair.partnerId),
+      () => savedDoneDayCount(page, pair.partnerId),
       (count) => {
         expect(count).toBe(35);
       }
@@ -232,7 +215,7 @@ test.describe('Past questions offline, on the worker pair', () => {
 
     await log.step('THEN the background fill saves all 65 days without a row being added');
     await recurseUntil(
-      () => savedDoneCount(page, pair.partnerId),
+      () => savedDoneDayCount(page, pair.partnerId),
       (count) => {
         expect(count).toBe(65);
       }
@@ -277,7 +260,7 @@ test.describe('Past questions offline, on the worker pair', () => {
     expect((await history).status).toBe(200);
     await expect(page.getByTestId('partner-history-row')).toHaveCount(30);
     await recurseUntil(
-      () => savedDoneCount(page, pair.partnerId),
+      () => savedDoneDayCount(page, pair.partnerId),
       (count) => {
         expect(count).toBe(65);
       }
@@ -297,17 +280,6 @@ test.describe('Past questions offline, on the worker pair', () => {
   });
 });
 
-/** Point two accounts at each other (`users.partner_id`), as global setup links the pool. */
-async function link(admin: TypedSupabaseClient, first: string, second: string): Promise<void> {
-  for (const [id, partnerId] of [
-    [first, second],
-    [second, first],
-  ]) {
-    const { error } = await admin.from('users').update({ partner_id: partnerId }).eq('id', id);
-    if (error) throw new Error(`link: failed to set a partner: ${error.message}`);
-  }
-}
-
 test.describe('Past questions offline, after a relink', () => {
   // Signs in as its own throwaway accounts, not the worker's pool account.
   test.use({ authSessionEnabled: false });
@@ -323,7 +295,7 @@ test.describe('Past questions offline, after a relink', () => {
     const b = await createThrowaway(supabaseAdmin, cleanup, 'b');
     const c = await createThrowaway(supabaseAdmin, cleanup, 'c');
     const d = await createThrowaway(supabaseAdmin, cleanup, 'd');
-    await link(supabaseAdmin, a.userId, b.userId);
+    await linkThrowaways(supabaseAdmin, a.userId, b.userId);
     await seedPairDays(
       supabaseAdmin,
       { userId: a.userId, partnerId: b.userId },
@@ -342,7 +314,7 @@ test.describe('Past questions offline, after a relink', () => {
     expect((await history).status).toBe(200);
     await expect(page.getByTestId('partner-past-question')).toHaveCount(3);
     await recurseUntil(
-      () => savedDoneCount(page, b.userId),
+      () => savedDoneDayCount(page, b.userId),
       (count) => {
         expect(count).toBe(3);
       }
@@ -357,8 +329,8 @@ test.describe('Past questions offline, after a relink', () => {
     await log.step('WHEN an admin relinks A to C and B to D, and A loads Partner and Daily online');
     // Straight from B to C: a day read while A had no partner would be answered
     // "unlinked", which rightly empties A's saved days
-    await link(supabaseAdmin, a.userId, c.userId);
-    await link(supabaseAdmin, b.userId, d.userId);
+    await linkThrowaways(supabaseAdmin, a.userId, c.userId);
+    await linkThrowaways(supabaseAdmin, b.userId, d.userId);
 
     await navigateTo(page, 'home');
     await expect(page.getByTestId('partner-view')).toHaveCount(0);
@@ -372,8 +344,8 @@ test.describe('Past questions offline, after a relink', () => {
     // The new pairing's day is saved under C; the old pairing's done days remain under B.
     await recurseUntil(
       async () => ({
-        withC: (await savedDays(page)).filter((entry) => entry.partner_id === c.userId).length,
-        withB: await savedDoneCount(page, b.userId),
+        withC: (await savedDailyDays(page)).filter((entry) => entry.partner_id === c.userId).length,
+        withB: await savedDoneDayCount(page, b.userId),
       }),
       ({ withC, withB }) => {
         expect(withC).toBeGreaterThan(0);
@@ -424,7 +396,7 @@ test.describe('Past questions offline, after a relink', () => {
     }
 
     await log.step('AND the copy still holds the old pairing, hidden by the filter');
-    expect(await savedDoneCount(page, b.userId)).toBe(3);
+    expect(await savedDoneDayCount(page, b.userId)).toBe(3);
   });
 
   test("[P1] after a relink, a reload whose reads fail shows C's name and none of A and B's streak or questions", async ({
@@ -436,7 +408,7 @@ test.describe('Past questions offline, after a relink', () => {
     const a = await createThrowaway(supabaseAdmin, cleanup, 'a');
     const b = await createThrowaway(supabaseAdmin, cleanup, 'b');
     const c = await createThrowaway(supabaseAdmin, cleanup, 'c');
-    await link(supabaseAdmin, a.userId, b.userId);
+    await linkThrowaways(supabaseAdmin, a.userId, b.userId);
     await seedPairDays(
       supabaseAdmin,
       { userId: a.userId, partnerId: b.userId },
@@ -464,7 +436,7 @@ test.describe('Past questions offline, after a relink', () => {
       async () => ({
         streakFor: (await savedLocalCopy<{ partner_id?: string }>(page, 'daily-streak'))
           ?.partner_id,
-        done: await savedDoneCount(page, b.userId),
+        done: await savedDoneDayCount(page, b.userId),
       }),
       ({ streakFor, done }) => {
         expect(streakFor).toBe(b.userId);
@@ -475,7 +447,7 @@ test.describe('Past questions offline, after a relink', () => {
     await log.step('WHEN an admin relinks A to C and A reloads with both reads aborted');
     // Straight from B to C: a day read while A had no partner would be answered
     // "unlinked", which rightly deletes the saved streak this test keeps
-    await link(supabaseAdmin, a.userId, c.userId);
+    await linkThrowaways(supabaseAdmin, a.userId, c.userId);
     const { error: unlinkError } = await supabaseAdmin
       .from('users')
       .update({ partner_id: null })
@@ -515,7 +487,7 @@ test.describe('Past questions offline, after a relink', () => {
     let startedBefore = -1;
     await recurseUntil(
       async () => {
-        const withC = (await savedDays(page)).filter((entry) => entry.partner_id === c.userId);
+        const withC = (await savedDailyDays(page)).filter((entry) => entry.partner_id === c.userId);
         return { withC: withC.length, started: dayReads.started(), inFlight: dayReads.inFlight() };
       },
       ({ withC, started, inFlight }) => {

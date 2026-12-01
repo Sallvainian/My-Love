@@ -16,6 +16,7 @@ import { expect } from '../merged-fixtures';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { resolveOwnPair } from './events';
+import { forgetSavedCopy } from './local-copy';
 import { isOlderNotesRead, LOVE_NOTES_READ } from './reads';
 
 /** The iPhone Duo in the shell, in CSS px, with its side column. */
@@ -158,29 +159,7 @@ export async function firstNoteInView(page: Page, stamp: string) {
  * a previous run scrolled back through and the copy kept.
  */
 export async function forgetSavedThread(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const userId = window.__APP_STORE__?.getState().userId;
-        const open = indexedDB.open('my-love-db');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          if (!userId || !db.objectStoreNames.contains('local-copies')) {
-            db.close();
-            resolve();
-            return;
-          }
-          const tx = db.transaction('local-copies', 'readwrite');
-          tx.objectStore('local-copies').delete([userId, 'love-notes']);
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onerror = () => reject(tx.error);
-        };
-      })
-  );
+  await forgetSavedCopy(page, 'love-notes');
 }
 
 /** Where the reader is when the older page is asked for. */

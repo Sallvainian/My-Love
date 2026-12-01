@@ -50,6 +50,8 @@ type TestState = SettingsSlice & {
   /** Stand in for the Daily day and streak slices' actions. */
   showSavedDailyDay: () => Promise<void>;
   showSavedStreak: () => Promise<void>;
+  /** Stands in for the history slice's action (Partner's past questions). */
+  showSavedDailyHistory: () => Promise<void>;
   /** Stands in for the photos slice's action (the saved list, its first page held). */
   showSavedPhotos: () => Promise<void>;
 };
@@ -102,6 +104,7 @@ const buildTestStore = async () => {
   const showSavedOwnProfile = vi.fn(async () => {});
   const showSavedDailyDay = vi.fn(async () => {});
   const showSavedStreak = vi.fn(async () => {});
+  const showSavedDailyHistory = vi.fn(async () => {});
   const showSavedPhotos = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
@@ -121,6 +124,7 @@ const buildTestStore = async () => {
     showSavedOwnProfile,
     showSavedDailyDay,
     showSavedStreak,
+    showSavedDailyHistory,
     showSavedPhotos,
     setLoading: (loading) => {
       set({ isLoading: loading });
@@ -189,6 +193,7 @@ const buildTestStore = async () => {
     showSavedOwnProfile,
     showSavedDailyDay,
     showSavedStreak,
+    showSavedDailyHistory,
     showSavedPhotos,
   };
 };
@@ -334,7 +339,7 @@ describe('createSettingsSlice initializeApp', () => {
     expect(store.getState().isLoading).toBe(false);
   });
 
-  it.each(['partner', 'own profile', 'daily day', 'streak', 'photos'] as const)(
+  it.each(['partner', 'own profile', 'daily day', 'streak', 'past questions', 'photos'] as const)(
     'holds the start-up screen while the saved %s read alone is still held',
     async (held) => {
       mockStorageService.init.mockResolvedValue(undefined);
@@ -346,6 +351,7 @@ describe('createSettingsSlice initializeApp', () => {
         'own profile': built.showSavedOwnProfile,
         'daily day': built.showSavedDailyDay,
         streak: built.showSavedStreak,
+        'past questions': built.showSavedDailyHistory,
         photos: built.showSavedPhotos,
       };
       const heldRead = deferred<void>();

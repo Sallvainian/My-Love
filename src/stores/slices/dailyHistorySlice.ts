@@ -3,10 +3,17 @@
  *
  * The couple's past questions (Partner page): `dailyHistory`
  * holds `get_daily_history`'s pages read so far (the pair's done days as
- * snapshots, newest first, 30 a page; `null` before any answer, `[]` for none
+ * snapshots, newest first, 30 a page; `null` before any answer or saved day, `[]` for none
  * or unlinked), `dailyHistoryLoading` a read of the first page in flight and
- * `dailyHistoryError` the message of the last failed read. `loadDailyHistory`
- * reads the first page and merges it: a full page replaces only the newest
+ * `dailyHistoryError` the message of the last failed read. The saved days
+ * come first: `showSavedDailyHistory` (awaited by `initializeApp`, so a reload
+ * onto Partner or Past questions has them before the start-up screen ends) and
+ * the start of `loadDailyHistory` (which starts it without awaiting it, beside
+ * its server read; an answer landing first outruns it) lay the current
+ * partner's saved done days (the `daily-days` copy) on the field while it is `null`, marked as filled from the
+ * copy with `dailyHistoryEnd` set, so the card and the page show them on their
+ * first frame; nothing saved writes nothing. `loadDailyHistory` reads the first
+ * page and merges it: a full page replaces only the newest
  * rows (loaded rows older than its oldest day stay, `dailyHistoryEnd` as it
  * was, or false when none stay), a short page is the whole list (it replaces all and sets
  * `dailyHistoryEnd`). `loadMoreDailyHistory` reads the page before the oldest
@@ -20,9 +27,10 @@
  * session or the pair changed. Every
  * page read is merged into the `daily-days` copy (the same map as Daily's days,
  * no cap), and a failed first read with nothing shown fills the list from that
- * copy (the current partner's `both` days, newest first, `dailyHistoryEnd`
- * set); the next successful first page replaces such a list rather than
- * merging with it, and a failed read never writes the copy. An offline refusal
+ * copy through the same saved read (the current partner's `both` days, newest
+ * first, `dailyHistoryEnd` set); the next successful first page replaces such
+ * a list (saved at start-up or after a failure) rather than merging with it,
+ * and a failed read never writes the copy. An offline refusal
  * (of the first page or of a "more") with rows already shown appends the saved
  * rows older than the oldest shown, sets `dailyHistoryEnd` and marks the list
  * as filled from the copy, so the next online first page replaces it and the
@@ -57,7 +65,10 @@ import { mergePartnerId, shownPartnerId } from '../dailyPartnerIds';
 import type { AppStateCreator } from '../types';
 
 export interface DailyHistorySlice {
-  /** The first page of the pair's past questions, newest first, or `null` before any answer. */
+  /**
+   * The pair's past questions, newest first: the saved done days from start-up,
+   * then the server's pages; `null` until a server answer or a saved day is there.
+   */
   dailyHistory: DailyDaySnapshot[] | null;
   /** A `loadDailyHistory` request is in flight. */
   dailyHistoryLoading: boolean;
@@ -77,6 +88,13 @@ export interface DailyHistorySlice {
   /** Read the page of past questions before the oldest row shown and append it. Never throws; a failure keeps what is shown. */
   loadMoreDailyHistory: () => Promise<void>;
   /**
+   * Lay the current partner's saved done days on `dailyHistory` while it is
+   * `null` (nothing written when none are saved, a read has answered, or the
+   * session or the pair changed meanwhile). A device read only; never throws.
+   * Awaited by `initializeApp`.
+   */
+  showSavedDailyHistory: () => Promise<void>;
+  /**
    * The old pair's past questions are gone and their reads in flight write
    * nothing. Called only by `dailyDaySlice`'s pair-change subscriber.
    */
@@ -89,8 +107,9 @@ const isOfflineRefusal = (error: unknown): boolean =>
 export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set, get, api) => {
   // The newest started `loadDailyHistory`: an older read that lands later writes nothing.
   let historySeq = 0;
-  // The shown history was filled from the copy after a failed first read: the
-  // next successful first page replaces it instead of merging with it.
+  // The shown history was filled from the copy (at start-up, at the start of a
+  // read, or after a failed first read): the next successful first page replaces
+  // it instead of merging with it.
   let historyFromCopy = false;
   // Bumped when the shown partner changes: a history read started under an
   // older generation belongs to the old pair and writes nothing.
@@ -118,6 +137,22 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
     if (older.length === 0) return;
     historyFromCopy = true;
     set({ dailyHistory: [...rows, ...older], dailyHistoryEnd: true });
+  };
+
+  /**
+   * The current partner's saved done days, laid over nothing only while
+   * `isCurrent()`; the list then counts as filled from the copy, so the next
+   * successful first page replaces it. Writes nothing when none are saved.
+   */
+  const showSavedHistoryStep = async (userId: string, isCurrent: () => boolean) => {
+    // Nothing to lay it on: skip reading the whole copy
+    if (get().dailyHistory !== null) return;
+    const partnerId = await shownPartnerId(get, userId);
+    if (!isCurrent()) return;
+    const saved = await readSavedDailyHistory(userId, partnerId);
+    if (!isCurrent() || get().dailyHistory !== null || saved.length === 0) return;
+    historyFromCopy = true;
+    set({ dailyHistory: saved, dailyHistoryEnd: true });
   };
 
   /** Resolves once no streak read is in flight (or `inSession` stops holding). */
@@ -208,6 +243,12 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
       const isCurrent = () => inSession() && historySeq === mine;
 
       set({ dailyHistoryLoading: true });
+      // The saved days, over nothing only, while the server is asked: an answer that
+      // lands first leaves the list non-null, so the saved read then writes nothing,
+      // and a full page replaces what the saved read put there.
+      void showSavedHistoryStep(requestedBy, isCurrent).catch((error) => {
+        console.error('[DailyQuestion] Failed to show the saved past questions:', error);
+      });
       try {
         const days = await fetchDailyHistory();
         if (!isCurrent()) return;
@@ -263,14 +304,7 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
         });
         // Nothing shown: fill the list from the copy (never written on a failure).
         if (get().dailyHistory === null) {
-          const partnerId = await shownPartnerId(get, requestedBy);
-          if (!isCurrent()) return;
-          const saved = await readSavedDailyHistory(requestedBy, partnerId);
-          if (!isCurrent() || get().dailyHistory !== null) return;
-          if (saved.length > 0) {
-            set({ dailyHistory: saved, dailyHistoryEnd: true });
-            historyFromCopy = true;
-          }
+          await showSavedHistoryStep(requestedBy, isCurrent);
         } else if (isOfflineRefusal(error)) {
           // Rows shown: the saved ones older than the oldest follow them.
           await appendSavedOlder(requestedBy, isCurrent);
@@ -335,6 +369,21 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
         });
         // Offline, the saved rows older than the oldest shown follow it.
         if (isOfflineRefusal(error)) await appendSavedOlder(requestedBy, inSession);
+      }
+    },
+
+    showSavedDailyHistory: async () => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const generation = pairGeneration;
+      const isCurrent = () =>
+        get().userId === requestedBy &&
+        get().authSessionVersion === requestedInSession &&
+        pairGeneration === generation;
+      try {
+        await showSavedHistoryStep(requestedBy, isCurrent);
+      } catch (error) {
+        console.error('[DailyQuestion] Failed to show the saved past questions:', error);
       }
     },
 
