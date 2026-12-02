@@ -25,8 +25,9 @@
  *
  * These tests close an observation gap the test design named at
  * `test-design-epic-5.md:355`: the real service messages — a failed write's
- * `[EventsService.updateEvent] Database error: TypeError: Failed to fetch` /
- * `…deleteEvent…` (the PostgREST failure eventsService maps) and
+ * `CONNECTION_FAILED_MESSAGE` ("Couldn't reach the server. Check your
+ * connection and try again.", what eventsService maps a request that got no
+ * answer to) and
  * `'You are offline. Events need a connection to save.'` — reach
  * their Error boxes correctly today, but until this file nothing anywhere
  * observed them doing it. The component suites assert a synthetic string against
@@ -51,6 +52,7 @@ import {
 import { eventRowFor, fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { log } from '@seontechnologies/playwright-utils';
+import { CONNECTION_FAILED_MESSAGE } from '../../../src/api/errorHandlers';
 
 // FILE-LEVEL, not per-describe: Playwright refuses `test.use({ video })` inside
 // a describe group ("because it forces a new worker") — measured with
@@ -139,9 +141,10 @@ test.describe('A rejected events write shows its message (DE.5-E2E-002)', () => 
 
       await editAborted;
 
-      // The message the write itself returned, not a generic one.
+      // The message the write itself returned: the plain connection sentence,
+      // never the request's name or the browser's own error text.
       await expect(page.getByTestId('settings-field-error')).toContainText(
-        '[EventsService.updateEvent] Database error: TypeError: Failed to fetch'
+        CONNECTION_FAILED_MESSAGE
       );
       // The field page stays, holding what was typed, with Save usable again.
       await expect(page.getByTestId('settings-event-name-page')).toBeVisible();
@@ -198,7 +201,7 @@ test.describe('A rejected events write shows its message (DE.5-E2E-002)', () => 
       await deleteAborted;
 
       await expect(page.getByTestId('settings-date-error')).toContainText(
-        '[EventsService.deleteEvent] Database error: TypeError: Failed to fetch'
+        CONNECTION_FAILED_MESSAGE
       );
       // The confirmation has closed and the event page stays, with Delete
       // usable again.

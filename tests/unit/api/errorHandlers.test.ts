@@ -40,7 +40,7 @@ import {
   NOT_NULL_VIOLATION,
 } from '../../support/sqlstate';
 
-import { handleSupabaseError } from '@/api/errorHandlers';
+import { CONNECTION_FAILED_MESSAGE, handleSupabaseError } from '@/api/errorHandlers';
 
 /** The user-facing text the `23514` key must produce. */
 const CHECK_VIOLATION_MESSAGE = 'Some values are not allowed - check length and format limits';
@@ -256,6 +256,72 @@ describe('handleSupabaseError', () => {
         expect(err.name).toBe('SupabaseServiceError');
         expect(err.isNetworkError).toBe(false);
       });
+    });
+  });
+
+  describe('a request that got no answer from the server', () => {
+    // What supabase-js returns when its fetch throws before any response:
+    // a PostgrestError of its own with an empty code and the thrown error's
+    // "Name: message" (postgrest-js PostgrestBuilder's fetch catch).
+    const FAILED_FETCHES: ReadonlyArray<[string, WirePostgrestError]> = [
+      [
+        'a failed fetch',
+        {
+          code: '',
+          message: 'TypeError: Failed to fetch',
+          details: 'TypeError: Failed to fetch\n    at fetch (native)',
+          hint: '',
+        },
+      ],
+      [
+        'an aborted request',
+        {
+          code: '',
+          message: 'AbortError: The operation was aborted.',
+          details: 'AbortError: The operation was aborted.\n    at abort (native)',
+          hint: 'Request was aborted (timeout or manual cancellation)',
+        },
+      ],
+    ];
+
+    it.each(FAILED_FETCHES)('shows the plain connection sentence for %s', (_label, wire) => {
+      const err = handleSupabaseError(asPostgrestError(wire), 'DailyQuestionApi.fetchDailyHistory');
+
+      expect(err.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(err.message).not.toContain('[DailyQuestionApi.fetchDailyHistory]');
+      expect(err.message).not.toContain('Database error:');
+      expect(err.message).not.toContain(wire.message as string);
+      expect(err.isNetworkError).toBe(true);
+      expect(err.details).toBe(wire.details);
+      expect(err.hint).toBe(wire.hint);
+      expect(err.name).toBe('SupabaseServiceError');
+    });
+
+    it('keeps mapping an error the server sent, which always carries a code', () => {
+      const err = handleSupabaseError(
+        asPostgrestError({
+          code: '23505',
+          message: 'TypeError: duplicate key value violates unique constraint',
+          details: null,
+          hint: null,
+        }),
+        'EventsService.createEvent'
+      );
+
+      expect(err.message).toBe('[EventsService.createEvent] This record already exists');
+      expect(err.isNetworkError).toBe(false);
+    });
+
+    it('keeps the empty-message fallback when the code is missing too', () => {
+      const err = handleSupabaseError(
+        asPostgrestError({ code: '', message: '', details: null, hint: null }),
+        'EventsService.createEvent'
+      );
+
+      expect(err.message).toBe(
+        '[EventsService.createEvent] Database error: An unknown database error occurred'
+      );
+      expect(err.isNetworkError).toBe(false);
     });
   });
 });

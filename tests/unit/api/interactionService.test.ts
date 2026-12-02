@@ -143,7 +143,7 @@ vi.mock('@/api/supabaseClient', () => ({
 }));
 
 import { InteractionService } from '@/api/interactionService';
-import { isPostgrestError } from '@/api/errorHandlers';
+import { CONNECTION_FAILED_MESSAGE, isPostgrestError } from '@/api/errorHandlers';
 import { setOnline } from '../stores/navigatorFixtures';
 
 const interactionService = new InteractionService();
@@ -492,9 +492,8 @@ describe('interactionService', () => {
       // Defensive branch, kept deliberately: it is the only assertion on
       // InteractionWriteError's second construction site, and its message is
       // the better of the two. Pinned whole because routing it through the
-      // catch tail's network builder would produce
-      // "[InteractionService.sendInteraction] Network error: ..." for
-      // something that was never a network problem.
+      // catch tail's network builder would tell the person the server could
+      // not be reached, for something that was never a network problem.
       backend.insertReturnsEmptyBody = true;
 
       const failure = await rejection(interactionService.sendPoke(USER_ID));
@@ -527,58 +526,50 @@ describe('interactionService', () => {
   });
 
   describe('a failure mid-flight', () => {
-    it('tells the truth about a dropped send', async () => {
+    // The person sees one plain sentence; the request's name and the browser's
+    // own text go to the console log, and the original error rides as `cause`.
+    it.each([
+      ['send', 'sendInteraction', () => interactionService.sendPoke(USER_ID)],
+      [
+        'history read',
+        'getInteractionHistory',
+        () => interactionService.getInteractionHistory(USER_ID),
+      ],
+      [
+        'unviewed read',
+        'getUnviewedInteractions',
+        () => interactionService.getUnviewedInteractions(USER_ID),
+      ],
+      ['mark-as-viewed', 'markAsViewed', () => interactionService.markAsViewed('interaction-1')],
+    ] as const)('tells the truth about a dropped %s', async (_label, method, call) => {
       // A dropped socket rejects with a plain TypeError, not a PostgREST error.
-      backend.nextError = new TypeError('fetch failed');
+      const dropped = new TypeError('fetch failed');
+      backend.nextError = dropped;
 
-      const failure = await rejection(interactionService.sendPoke(USER_ID));
+      const failure = await rejection(call());
 
-      expect(failure?.message).toBe(
-        '[InteractionService.sendInteraction] Network error: fetch failed. Check your internet connection.'
+      expect(failure?.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure?.cause).toBe(dropped);
+      expect(console.error).toHaveBeenCalledWith(
+        `[Supabase] InteractionService.${method}:`,
+        'fetch failed'
       );
     });
 
-    it('tells the truth about a dropped history read', async () => {
-      backend.nextError = new TypeError('fetch failed');
-
-      const failure = await rejection(interactionService.getInteractionHistory(USER_ID));
-
-      expect(failure?.message).toBe(
-        '[InteractionService.getInteractionHistory] Network error: fetch failed. Check your internet connection.'
-      );
-    });
-
-    it('tells the truth about a dropped unviewed read', async () => {
-      backend.nextError = new TypeError('fetch failed');
-
-      const failure = await rejection(interactionService.getUnviewedInteractions(USER_ID));
-
-      expect(failure?.message).toBe(
-        '[InteractionService.getUnviewedInteractions] Network error: fetch failed. Check your internet connection.'
-      );
-    });
-
-    it('tells the truth about a dropped mark-as-viewed', async () => {
-      backend.nextError = new TypeError('fetch failed');
-
-      const failure = await rejection(interactionService.markAsViewed('interaction-1'));
-
-      expect(failure?.message).toBe(
-        '[InteractionService.markAsViewed] Network error: fetch failed. Check your internet connection.'
-      );
-    });
-
-    it('says the failure was unknown when the rejection is not an Error', async () => {
-      // `networkFailure`'s `error instanceof Error` ternary has a second arm
-      // that nothing else reaches. A rejection that is not an Error — a bare
-      // string from a fetch polyfill, an aborted request — takes it, and the
-      // message must still describe what happened without inventing a detail.
+    it('shows the same plain sentence when the rejection is not an Error', async () => {
+      // `networkFailure` used to pick its detail with an `error instanceof Error`
+      // ternary. A rejection that is not an Error — a bare string from a fetch
+      // polyfill, an aborted request — must still read as a connection failure,
+      // with nothing invented, and keep the original as the cause.
       backend.nextError = 'socket hang up, unwrapped';
 
       const failure = await rejection(interactionService.sendPoke(USER_ID));
 
-      expect(failure?.message).toBe(
-        '[InteractionService.sendInteraction] Network error: Unknown network error. Check your internet connection.'
+      expect(failure?.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure?.cause).toBe('socket hang up, unwrapped');
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] InteractionService.sendInteraction:',
+        'socket hang up, unwrapped'
       );
     });
 

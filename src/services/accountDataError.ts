@@ -11,7 +11,13 @@
  * @module services/accountDataError
  */
 
-import { handleSupabaseError, isOnline, isPostgrestError, logSupabaseError } from '../api/errorHandlers';
+import {
+  CONNECTION_FAILED_MESSAGE,
+  handleSupabaseError,
+  isOnline,
+  isPostgrestError,
+  logSupabaseError,
+} from '../api/errorHandlers';
 
 export type AccountDataErrorCode =
   | 'offline'
@@ -101,7 +107,7 @@ export function requestTimeout(): AbortSignal {
 /**
  * Catch tail for every request in these services: an `AccountDataError` passes
  * through untouched, a PostgREST error keeps its friendly mapped message, and
- * anything else is a transport failure with a truthful message.
+ * anything else is a transport failure, shown as `CONNECTION_FAILED_MESSAGE`.
  */
 export function toAccountDataError(context: string, error: unknown): AccountDataError {
   if (error instanceof AccountDataError) return error;
@@ -110,10 +116,5 @@ export function toAccountDataError(context: string, error: unknown): AccountData
     const mapped = handleSupabaseError(error, context);
     return new AccountDataError('transport', mapped.message, { cause: mapped });
   }
-  const detail = error instanceof Error ? error.message : 'Unknown network error';
-  return new AccountDataError(
-    'transport',
-    `[${context}] Network error: ${detail}. Check your internet connection.`,
-    { cause: error }
-  );
+  return new AccountDataError('transport', CONNECTION_FAILED_MESSAGE, { cause: error });
 }
