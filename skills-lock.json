@@ -228,8 +228,8 @@
       "sourceType": "github"
     },
     "bmad-tea-evaluate": {
-      "commit": "577db4b51d481ee6964c524a15a6e07e9932a39e",
-      "computedHash": "08fdd3983f706fe8a5829f07a8c87442809381fe9cdccbc52ea841c7576568b2",
+      "commit": "94056d06bbb2f2578c9a8e9a545b76e0535299bc",
+      "computedHash": "0d5eb9db1f0fb217e41890ecd159dfebaea184276c868c9db73c45cc8a9f6848",
       "skillPath": "skills/bmad-tea-evaluate/SKILL.md",
       "source": "bmad-code-org/bmad-method-test-architecture-enterprise",
       "sourceType": "github"
@@ -316,8 +316,8 @@
       "sourceType": "github"
     },
     "bmod-tea": {
-      "commit": "577db4b51d481ee6964c524a15a6e07e9932a39e",
-      "computedHash": "71b4a199fa28a49aa2e7fc8b2d01c86bdb793db91a91e4103aadeeb8e08e98c8",
+      "commit": "94056d06bbb2f2578c9a8e9a545b76e0535299bc",
+      "computedHash": "91340dd477e9ee94a45aaa265d559cf60246590b9ed6b14083875b3eca46ac6a",
       "skillPath": "skills/bmod-tea/SKILL.md",
       "source": "bmad-code-org/bmad-method-test-architecture-enterprise",
       "sourceType": "github"
