@@ -176,7 +176,11 @@ function localDate(daysAgo: number): { iso: string; offsetMinutes: number } {
  * nothing behind. `user_time_zones` is filled for both partners only where a
  * row is absent (the app overwrites it at the next `get_daily_day`, and it
  * stays after `clearPairDays`, which removes the days and, by cascade, the
- * picks). Throws on any error.
+ * picks). The zone rows are written first, before any day: `get_daily_day`
+ * writes the caller's zone row and then takes the pair's lock inside
+ * `assign_couple_day`, so a seed that took that lock first and wrote the zone
+ * rows last deadlocked with a read from the pair's open page, and Postgres
+ * failed the read (HTTP 500). Throws on any error.
  *
  * Call `clearPairDays` first: a date the pair already holds keeps the row it
  * has, and its picks collide with the ones seeded here.
@@ -202,6 +206,12 @@ export async function seedPairDays(
 
   const statements: string[] = ['begin;'];
 
+  // Zone rows before the pair's lock, the order `get_daily_day` takes them in (see above).
+  const { offsetMinutes: nowOffset } = localDate(0);
+  for (const userId of [userA, userB]) {
+    statements.push(storeZoneSql(userId, zone, nowOffset, true));
+  }
+
   for (const { daysAgo, picks } of days) {
     const { iso, offsetMinutes } = localDate(daysAgo);
     const instant =
@@ -214,11 +224,6 @@ export async function seedPairDays(
       (userId, index): SeedPick => ({ userId, at: instant, zone, offsetMinutes, isSecond: index > 0 })
     );
     statements.push(...pairDaySql(pair, iso, seeded, instant));
-  }
-
-  const { offsetMinutes: nowOffset } = localDate(0);
-  for (const userId of [userA, userB]) {
-    statements.push(storeZoneSql(userId, zone, nowOffset, true));
   }
   statements.push('commit;', '');
 
