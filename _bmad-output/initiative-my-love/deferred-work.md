@@ -5200,3 +5200,11 @@ source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/s
 severity: low
 reason: PHONE_VIEWPORT = { width: 390, height: 844 } is declared locally in partner-page, new-date-forms, date-pages, event-pages, anniversary-pages, settings-stack and home-date-entry-points specs, and story 16.1's streak-week-today.spec.ts adds another; the kit ink RGB values are also in notes-kit.spec.ts:35-36. AGENTS.md asks for a shared helper that the specs import. Pre-existing pattern; consolidating it touches specs outside this story, so a change to the phone size or the ink token needs one edit per copy.
 status: open
+
+### DW-642: logout.spec.ts "the server ending the session elsewhere, then sign in" fails now and then with "Network errors detected".
+origin: spec-deferred ed872ec53b3a
+location: tests/e2e/auth/logout.spec.ts
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-the-first-screen-after-sign-in-already-shows-the-right-dock-plan.md`
+severity: low
+reason: Seen by the story 16.3 build in 1 of 4 runs with src/App.tsx and LoginScreen.tsx reverted to the baseline (e077fdac), so it predates this change; it passes when run alone. Cause UNVERIFIED: which request the network-error monitor caught was not recorded.
+status: open

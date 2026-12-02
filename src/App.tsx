@@ -16,6 +16,7 @@ import { parseEventDate } from './services/eventsService';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from './stores/useAppStore';
+import { waitForFirstScreen } from './stores/firstScreenReady';
 // The Partner view is PartnerView (PartnerView/); PartnerMoodView and PokeKissInterface are no longer routed (epic 10).
 import type { Session } from '@supabase/supabase-js';
 import { getSession, onAuthStateChange } from './api/auth/sessionService';
@@ -158,6 +159,13 @@ function App() {
   // Which profile-name read is allowed to move the gate. Bumped by every new
   // read, by sign-out, and by a completed setup — see resolveDisplayNameGate.
   const displayNameReadRef = useRef(0);
+  // R3 (story 16.3): a sign-in from the login screen keeps that screen up,
+  // button reading "Signing in...", until the first screen's reads have
+  // answered or 1.5 s (the owner's decision) have passed; see the auth listener.
+  const [signingIn, setSigningIn] = useState(false);
+  // Whether the login screen is what the person sees right now. Set in an
+  // effect so the auth listener, which outlives every render, reads the latest.
+  const loginScreenUpRef = useRef(false);
 
   // App survives sign-out. A settled result belongs to one authentication
   // lifetime, even when the same account signs back in before React renders.
@@ -280,9 +288,16 @@ function App() {
     };
   }, [setView, showSettingsPage, showPartnerPage]);
 
+  useEffect(() => {
+    loginScreenUpRef.current = !authLoading && !session;
+  }, [authLoading, session]);
+
   // Story 6.7: Check authentication status on mount
   useEffect(() => {
     let isMounted = true;
+    // Bumped by every auth notification, so a sign-in's wait that finds a newer
+    // notification at its end knows it was superseded and opens nothing.
+    let notificationSeq = 0;
     let hasAuthNotification = false;
     // A notification that ESTABLISHED a session, which is the only thing that
     // retires a callback outcome. Kept apart from `hasAuthNotification` above,
@@ -395,14 +410,43 @@ function App() {
         // Every notification supersedes the pending initial snapshot, including
         // sign-out and same-user updates that keep the store session version.
         hasAuthNotification = true;
-        setSession(newSession);
+        const mine = ++notificationSeq;
 
         // Update store auth state for synchronous access by all slices
         const { setAuthUser, clearAuth: clearStoreAuth } = useAppStore.getState();
 
+        // R3 (story 16.3): a session that arrives while the login screen is up
+        // and the store has no user is a sign-in from that screen. The store
+        // user is set at once below, which starts every local-copy refresh as
+        // before, but the app opens only once the streak, own-profile and
+        // partner reads have answered or 1.5 s (owner decision) have passed, so
+        // the first screen already shows the dock fire and both names. A boot
+        // with a stored session, and an OAuth return, arrive on the
+        // auth-loading screen and open at once.
+        const holdsForFirstScreen =
+          Boolean(newSession?.user) &&
+          loginScreenUpRef.current &&
+          useAppStore.getState().userId === null;
+        // Computed above because it must see the store's null user; the wait
+        // itself starts only after `setAuthUser` below, since `initializeApp`
+        // reads `userId` when it is called.
+        if (holdsForFirstScreen) {
+          setSigningIn(true);
+        } else {
+          setSigningIn(false);
+          setSession(newSession);
+        }
+
         // Check if user needs to set display name (for signups without one)
         if (newSession?.user) {
           setAuthUser(newSession.user.id, newSession.user.email);
+          if (holdsForFirstScreen) {
+            void waitForFirstScreen().then(() => {
+              if (!isMounted || notificationSeq !== mine) return;
+              setSigningIn(false);
+              setSession(newSession);
+            });
+          }
           // The callback that raised a notice is settled the moment a session
           // exists. Cleared here rather than on sign-out because LoginScreen
           // remounts fresh on the way back: a value left here would greet the
@@ -789,6 +833,7 @@ function App() {
       <ErrorBoundary>
         <LoginScreen
           callbackOutcome={callbackOutcome}
+          signingIn={signingIn}
           onLoginSuccess={() => {
             // Session will be updated by auth state listener
             logger.debug('[App] Login successful');

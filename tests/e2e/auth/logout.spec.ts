@@ -18,6 +18,7 @@ import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { LOVE_NOTES_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
@@ -51,23 +52,6 @@ async function ownedRowCounts(page: Page, owner: string, seed: { label: string; 
       customRows.some((row) => row.text === seed.custom),
     strayCustom: (await all('messages')).filter((row) => row.isCustom).length,
   };
-}
-
-/** The signed-in account's email, read from the store before the session ends. */
-async function signedInEmail(page: Page): Promise<string> {
-  const email = await page.evaluate(() => window.__APP_STORE__?.getState().userEmail ?? null);
-  if (!email) throw new Error('the store has no signed-in email');
-  return email;
-}
-
-/** The session has ended in the store: no signed-in user is left. */
-async function userSignedOutInStore(page: Page) {
-  await recurseUntil(
-    () => page.evaluate(() => window.__APP_STORE__?.getState().userId ?? null),
-    (v) => {
-      expect(v).toBeNull();
-    }
-  );
 }
 
 /** Fill the login form with a pool account and wait for the app to open. */

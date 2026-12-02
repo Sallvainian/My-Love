@@ -15,6 +15,8 @@
  *  - whether the Love Notes view and the dock are in the page;
  *  - the start-up screen showing, if any (`auth-loading-screen`,
  *    `app-data-loading-screen`);
+ *  - the dock Daily button's flame colour, the sign-in button's text and the
+ *    Settings Profile and Partner rows' names (story 16.3);
  *  - whether any spinner (`.animate-spin`) is visible: one drawn under the
  *    stand-in, which is opaque over the whole thread, is not;
  *  - the partner's name in the partner row and the row's height;
@@ -101,6 +103,14 @@ export interface Frame {
   photoSubtitle: string | null;
   /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
   present: string[];
+  /** The dock Daily button's `data-flame` (`nav-daily`), or null when it has none or is not in the page (story 16.3) */
+  dockFlame: string | null;
+  /** The sign-in button's trimmed text (`submit-button`), or null when the login screen is not in the page */
+  submitText: string | null;
+  /** The Settings Profile row's `aria-label`, "Profile, <name>" (`settings-profile-row`): '' while the row shows no value, null when it is not in the page */
+  profileRow: string | null;
+  /** The Settings Partner row's `aria-label`, "Partner, <name>" (`settings-partner-row`): '' while the row shows no value, null when it is not in the page */
+  partnerRow: string | null;
 }
 
 /** What a recording holds: its frames and when the action's event arrived. */
@@ -212,6 +222,11 @@ export async function installFirstFrames(
           const rect = el.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
         });
+      /** A row's `aria-label`, '' when the row is in the page with no value, null when it is not */
+      const rowName = (testId: string) => {
+        const row = document.querySelector(`[data-testid="${testId}"]`);
+        return row ? (row.getAttribute('aria-label') ?? '') : null;
+      };
       const sample = (): Frame => {
         const screen = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
         const view = document.querySelector('[data-testid="love-notes-view"]');
@@ -283,6 +298,13 @@ export async function installFirstFrames(
               return rect.width > 0 && rect.height > 0;
             })
           ),
+          dockFlame:
+            document.querySelector('[data-testid="nav-daily"]')?.getAttribute('data-flame') ??
+            null,
+          submitText:
+            document.querySelector('[data-testid="submit-button"]')?.textContent?.trim() ?? null,
+          profileRow: rowName('settings-profile-row'),
+          partnerRow: rowName('settings-partner-row'),
         };
       };
       const tick = () => {
