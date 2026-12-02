@@ -19,6 +19,7 @@ import { navigateTo } from '../../support/helpers/navigation';
 import { LOVE_NOTES_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -96,7 +97,7 @@ async function expectHomeAfterSignIn(page: Page) {
 }
 
 test.describe('Signing in again after the session ends', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+  test.use({ viewport: PHONE_VIEWPORT });
 
   test('[P0] Log out from Settings, then sign in: Home opens at /', async ({
     page,
