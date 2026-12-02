@@ -24,9 +24,9 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 const SCHEMES = ['light', 'dark'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
