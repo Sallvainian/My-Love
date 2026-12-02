@@ -428,7 +428,13 @@ function App() {
 
           logger.debug('[App] Auth state changed:', { authenticated: true });
         } else {
+          // A session that ends on the page (Log out, or the server refusing it)
+          // leaves the old screen and address behind, and the next sign-in would
+          // open it. A boot with no session has no userId, so a signed-out link
+          // such as /settings/profile keeps its page through sign-in.
+          const wasSignedIn = useAppStore.getState().userId !== null;
           clearStoreAuth();
+          if (wasSignedIn) useAppStore.getState().setView('home');
           // Retire any in-flight profile read with the session that raised it,
           // so a late `unset` cannot open the setup modal over the login screen.
           displayNameReadRef.current += 1;
