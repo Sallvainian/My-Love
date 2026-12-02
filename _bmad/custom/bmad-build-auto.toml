@@ -5,10 +5,13 @@
 # route (about 100 lines or fewer) builds in the main session, so it stays Opus.
 # The "Implement this plan yourself" paragraph is upstream's (4e721495, #2987);
 # this override replaces upstream's whole prompt, so re-copy upstream changes here.
+# TEMPORARY (owner, 2026-12-02): the builder runs on Fable, as does the session
+# (policy.toml), while the owner's Fable resets last. Revert this commit to go
+# back to Sonnet.
 
 [workflow]
 implementation_handoff = """
-Launch a subagent with no prior conversation context, on the Sonnet model at high reasoning effort (Agent tool: `model: "sonnet"`, `effort: "high"`), with this prompt:
+Launch a subagent with no prior conversation context, on the Fable model at high reasoning effort (Agent tool: `model: "fable"`, `effort: "high"`), with this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
