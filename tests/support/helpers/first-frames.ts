@@ -17,6 +17,8 @@
  *    `app-data-loading-screen`);
  *  - the dock Daily button's flame colour, the sign-in button's text and the
  *    Settings Profile and Partner rows' names (story 16.3);
+ *  - the state of Daily's streak chip and of the Partner page's streak card, and
+ *    the state of every week-row slot marked as today (story 16.4);
  *  - whether any spinner (`.animate-spin`) is visible: one drawn under the
  *    stand-in, which is opaque over the whole thread, is not;
  *  - the partner's name in the partner row and the row's height;
@@ -111,6 +113,12 @@ export interface Frame {
   profileRow: string | null;
   /** The Settings Partner row's `aria-label`, "Partner, <name>" (`settings-partner-row`): '' while the row shows no value, null when it is not in the page */
   partnerRow: string | null;
+  /** Daily's streak chip `data-state` (`daily-streak-chip`): grey, orange or blue, or null when it is not in the page (story 16.4) */
+  streakChip: string | null;
+  /** The Partner page's streak card `data-state` (`partner-streak-card`), or null when it is not in the page */
+  streakCard: string | null;
+  /** The `data-state` of every week-row slot marked as today (`daily-streak-day`, `partner-streak-day` with `data-today`) */
+  todayFlames: string[];
 }
 
 /** What a recording holds: its frames and when the action's event arrived. */
@@ -305,6 +313,17 @@ export async function installFirstFrames(
             document.querySelector('[data-testid="submit-button"]')?.textContent?.trim() ?? null,
           profileRow: rowName('settings-profile-row'),
           partnerRow: rowName('settings-partner-row'),
+          streakChip:
+            document
+              .querySelector('[data-testid="daily-streak-chip"]')
+              ?.getAttribute('data-state') ?? null,
+          streakCard:
+            document
+              .querySelector('[data-testid="partner-streak-card"]')
+              ?.getAttribute('data-state') ?? null,
+          todayFlames: [
+            ...document.querySelectorAll('[data-testid$="-streak-day"][data-today="true"]'),
+          ].map((slot) => slot.getAttribute('data-state') ?? ''),
         };
       };
       const tick = () => {

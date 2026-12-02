@@ -9,13 +9,26 @@ import {
   DAILY_STREAK_COPY_KIND,
   readSavedStreak,
   saveStreakAnswer,
+  streakOnDay,
 } from '../../../src/services/dailyStreakCopy';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import * as localCopy from '../../../src/services/localCopy';
 import { readLocalCopy, writeLocalCopy } from '../../../src/services/localCopy';
-import { coupleStreak, linked, UNKNOWN_PARTNER, UNLINKED } from '../stores/dailyQuestionFixture';
+import { sevenDatesEnding } from '../../support/factories/calendar-week';
+import {
+  coupleStreak,
+  linked,
+  streakWeek,
+  UNKNOWN_PARTNER,
+  UNLINKED,
+} from '../stores/dailyQuestionFixture';
 
 const current = () => true;
+
+/** The date the fixtures' streak is saved on (Thursday), and the dates around it. */
+const SAVED_DAY = '2030-03-07';
+const DAY_BEFORE = '2030-03-06';
+const NEXT_DAY = '2030-03-08';
 
 const A = 'USER-A';
 const B = 'USER-B';
@@ -42,14 +55,14 @@ afterEach(async () => {
 
 describe('readSavedStreak', () => {
   it('answers null when nothing is saved', async () => {
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
   });
 
   it('answers the saved streak', async () => {
     const streak = coupleStreak({ held: 4 });
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, streak);
 
-    expect(await readSavedStreak(A, null)).toEqual(streak);
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toEqual(streak);
   });
 
   it('answers a streak saved before the calendar week, with no calendar_week', async () => {
@@ -57,7 +70,7 @@ describe('readSavedStreak', () => {
     delete before.calendar_week;
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, before);
 
-    const read = await readSavedStreak(A, null);
+    const read = await readSavedStreak(A, null, SAVED_DAY);
 
     expect(read).toEqual(before);
     expect(read).not.toHaveProperty('calendar_week');
@@ -67,13 +80,15 @@ describe('readSavedStreak', () => {
     const streak = coupleStreak({ held: 4 });
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, streak);
 
-    expect((await readSavedStreak(A, null))?.calendar_week).toEqual(streak.calendar_week);
+    expect((await readSavedStreak(A, null, SAVED_DAY))?.calendar_week).toEqual(
+      streak.calendar_week
+    );
   });
 
   it("never answers another account's streak", async () => {
     await writeLocalCopy(B, DAILY_STREAK_COPY_KIND, coupleStreak({ held: 9 }));
 
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
   });
 
   it.each([
@@ -84,14 +99,14 @@ describe('readSavedStreak', () => {
   ])('answers null for a malformed value: %s', async (_name, value) => {
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, value);
 
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
   });
 
   it('answers the streak tagged with the partner it is read for', async () => {
     const streak = coupleStreak({ held: 4 });
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...streak, partner_id: PARTNER_X });
 
-    expect(await readSavedStreak(A, PARTNER_X)).toEqual(streak);
+    expect(await readSavedStreak(A, PARTNER_X, SAVED_DAY)).toEqual(streak);
   });
 
   it('answers null for a streak tagged with another partner', async () => {
@@ -100,16 +115,16 @@ describe('readSavedStreak', () => {
       partner_id: PARTNER_X,
     });
 
-    expect(await readSavedStreak(A, PARTNER_Y)).toBeNull();
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, PARTNER_Y, SAVED_DAY)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
   });
 
   it('reads an untagged streak as partner null: hidden for a known partner, shown for none', async () => {
     const streak = coupleStreak({ held: 4 });
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, streak);
 
-    expect(await readSavedStreak(A, PARTNER_X)).toBeNull();
-    expect(await readSavedStreak(A, null)).toEqual(streak);
+    expect(await readSavedStreak(A, PARTNER_X, SAVED_DAY)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toEqual(streak);
   });
 
   it('never leaks the partner tag to the caller', async () => {
@@ -118,7 +133,7 @@ describe('readSavedStreak', () => {
       partner_id: PARTNER_X,
     });
 
-    expect(await readSavedStreak(A, PARTNER_X)).not.toHaveProperty('partner_id');
+    expect(await readSavedStreak(A, PARTNER_X, SAVED_DAY)).not.toHaveProperty('partner_id');
   });
 
   it('answers null when the read fails', async () => {
@@ -128,7 +143,204 @@ describe('readSavedStreak', () => {
       throw new Error('READ-FAILED');
     });
 
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
+  });
+});
+
+describe('readSavedStreak on a later date', () => {
+  it("reads yesterday's orange streak as not yet done and leaves the copy orange", async () => {
+    const stored = { ...coupleStreak({ held: 4 }), partner_id: PARTNER_X };
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, stored);
+
+    const read = await readSavedStreak(A, PARTNER_X, NEXT_DAY);
+
+    expect(read?.today_state).toBe('grey');
+    expect(read?.held).toBe(4);
+    expect(read?.week.at(-1)).toEqual({ day: NEXT_DAY, state: 'open' });
+    expect(read?.week.at(-2)).toEqual({ day: SAVED_DAY, state: 'done' });
+    expect(read).not.toHaveProperty('partner_id');
+    expect(await readLocalCopy(A, DAILY_STREAK_COPY_KIND)).toEqual(stored);
+  });
+
+  it('reads the same copy as saved on the date it was saved on', async () => {
+    const streak = coupleStreak({ held: 4 });
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, streak);
+
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toEqual(streak);
+  });
+});
+
+describe('streakOnDay', () => {
+  /** A missed date, then two done ones ending on the saved date: 4 held, today orange. */
+  const orange = () =>
+    coupleStreak({
+      held: 4,
+      run: 2,
+      milestones: 1,
+      same: 3,
+      done: 5,
+      missed: 1,
+      week: streakWeek(['missed', 'done', 'done']),
+    });
+
+  it('shows a saved orange today as not yet done on the next date', () => {
+    const streak = orange();
+    const before = structuredClone(streak);
+
+    const shown = streakOnDay(streak, NEXT_DAY);
+
+    expect(shown.today_state).toBe('grey');
+    // The seven dates ending on the device's date, each with its saved state
+    expect(shown.week).toEqual([
+      { day: '2030-03-02', state: 'open' },
+      { day: '2030-03-03', state: 'open' },
+      { day: '2030-03-04', state: 'open' },
+      { day: '2030-03-05', state: 'missed' },
+      { day: '2030-03-06', state: 'done' },
+      { day: SAVED_DAY, state: 'done' },
+      { day: NEXT_DAY, state: 'open' },
+    ]);
+    // The saved week: the device's date is no longer upcoming, Saturday still is
+    expect(shown.calendar_week).toEqual([
+      { day: '2030-03-03', state: 'open' },
+      { day: '2030-03-04', state: 'open' },
+      { day: '2030-03-05', state: 'missed' },
+      { day: '2030-03-06', state: 'done' },
+      { day: SAVED_DAY, state: 'done' },
+      { day: NEXT_DAY, state: 'open' },
+      { day: '2030-03-09', state: 'upcoming' },
+    ]);
+    // Counts are the server's
+    expect(shown).toMatchObject({ held: 4, run: 2, milestones: 1, same: 3, done: 5, missed: 1 });
+    // The streak passed in is not changed
+    expect(streak).toEqual(before);
+  });
+
+  it('leaves an orange streak saved on the device date as it is', () => {
+    const streak = orange();
+
+    expect(streakOnDay(streak, SAVED_DAY)).toEqual(orange());
+  });
+
+  it('leaves an orange streak dated after the device date as it is', () => {
+    const streak = orange();
+
+    expect(streakOnDay(streak, DAY_BEFORE)).toEqual(orange());
+  });
+
+  it.each([
+    ['blue', DAY_BEFORE],
+    ['blue', SAVED_DAY],
+    ['blue', NEXT_DAY],
+    ['grey', DAY_BEFORE],
+    ['grey', SAVED_DAY],
+    ['grey', NEXT_DAY],
+  ] as const)('leaves a %s streak as it is on %s', (todayState, today) => {
+    const streak = coupleStreak({ held: 4, today_state: todayState });
+
+    expect(streakOnDay(streak, today)).toEqual(coupleStreak({ held: 4, today_state: todayState }));
+  });
+
+  it('opens the dates in between when several days have passed', () => {
+    // Saved on Monday 03-04, read on Thursday 03-07
+    const monday = coupleStreak({
+      held: 2,
+      week: sevenDatesEnding('2030-03-04').map((day) => ({
+        day,
+        state: day >= '2030-03-03' ? ('done' as const) : ('open' as const),
+      })),
+    });
+
+    const shown = streakOnDay(monday, SAVED_DAY);
+
+    expect(shown.today_state).toBe('grey');
+    expect(shown.week).toEqual([
+      { day: '2030-03-01', state: 'open' },
+      { day: '2030-03-02', state: 'open' },
+      { day: '2030-03-03', state: 'done' },
+      { day: '2030-03-04', state: 'done' },
+      { day: '2030-03-05', state: 'open' },
+      { day: '2030-03-06', state: 'open' },
+      { day: SAVED_DAY, state: 'open' },
+    ]);
+    expect(shown.calendar_week).toEqual([
+      { day: '2030-03-03', state: 'done' },
+      { day: '2030-03-04', state: 'done' },
+      { day: '2030-03-05', state: 'open' },
+      { day: '2030-03-06', state: 'open' },
+      { day: SAVED_DAY, state: 'open' },
+      { day: '2030-03-08', state: 'upcoming' },
+      { day: '2030-03-09', state: 'upcoming' },
+    ]);
+    expect(shown.held).toBe(2);
+  });
+
+  it('keeps the saved calendar week when the device date is in the next one', () => {
+    // Saved on Saturday 03-09, read on Sunday 03-10
+    const saturday = coupleStreak({
+      held: 3,
+      week: sevenDatesEnding('2030-03-09').map((day) => ({
+        day,
+        state: day === '2030-03-09' ? ('done' as const) : ('open' as const),
+      })),
+    });
+    const savedCalendar = structuredClone(saturday.calendar_week);
+    expect(savedCalendar?.at(-1)).toEqual({ day: '2030-03-09', state: 'done' });
+
+    const shown = streakOnDay(saturday, '2030-03-10');
+
+    expect(shown.today_state).toBe('grey');
+    expect(shown.week.at(-1)).toEqual({ day: '2030-03-10', state: 'open' });
+    expect(shown.week.at(-2)).toEqual({ day: '2030-03-09', state: 'done' });
+    // No new week is built: the saved one, which has no slot for the device date
+    expect(shown.calendar_week).toEqual(savedCalendar);
+    expect(shown.calendar_week?.some((entry) => entry.day === '2030-03-10')).toBe(false);
+  });
+
+  it('keeps a calendar week saved mid-week as saved when the device date is in a later one', () => {
+    // Saved on Thursday 03-07 (Friday and Saturday upcoming), read on Monday 03-11
+    const thursday = orange();
+    const savedCalendar = structuredClone(thursday.calendar_week);
+    expect(savedCalendar?.slice(-2)).toEqual([
+      { day: '2030-03-08', state: 'upcoming' },
+      { day: '2030-03-09', state: 'upcoming' },
+    ]);
+
+    const shown = streakOnDay(thursday, '2030-03-11');
+
+    expect(shown.today_state).toBe('grey');
+    expect(shown.week.at(-1)).toEqual({ day: '2030-03-11', state: 'open' });
+    expect(shown.calendar_week).toEqual(savedCalendar);
+  });
+
+  it('rolls the week of a copy saved before the calendar week and adds none', () => {
+    const before = orange();
+    delete before.calendar_week;
+
+    const shown = streakOnDay(before, NEXT_DAY);
+
+    expect(shown.today_state).toBe('grey');
+    expect(shown.week.map((entry) => entry.day)).toEqual(sevenDatesEnding(NEXT_DAY));
+    expect(shown.week.at(-2)).toEqual({ day: SAVED_DAY, state: 'done' });
+    expect(shown).not.toHaveProperty('calendar_week');
+  });
+
+  it('rolls the week across a month and a year on the local calendar', () => {
+    const newYearsEve = coupleStreak({
+      week: sevenDatesEnding('2029-12-31').map((day) => ({ day, state: 'done' as const })),
+    });
+
+    const shown = streakOnDay(newYearsEve, '2030-01-02');
+
+    expect(shown.week).toEqual([
+      { day: '2029-12-27', state: 'done' },
+      { day: '2029-12-28', state: 'done' },
+      { day: '2029-12-29', state: 'done' },
+      { day: '2029-12-30', state: 'done' },
+      { day: '2029-12-31', state: 'done' },
+      { day: '2030-01-01', state: 'open' },
+      { day: '2030-01-02', state: 'open' },
+    ]);
   });
 });
 
@@ -168,9 +380,9 @@ describe('saveStreakAnswer', () => {
 
     await saveStreakAnswer(A, { status: 'unlinked' }, UNLINKED, current);
 
-    expect(await readSavedStreak(A, null)).toBeNull();
+    expect(await readSavedStreak(A, null, SAVED_DAY)).toBeNull();
     expect(await readLocalCopy(A, 'daily-days')).toEqual({});
-    expect(await readSavedStreak(B, null)).toEqual(coupleStreak({ held: 7 }));
+    expect(await readSavedStreak(B, null, SAVED_DAY)).toEqual(coupleStreak({ held: 7 }));
   });
 
   it('keeps the stored tag when the partner is unknown', async () => {

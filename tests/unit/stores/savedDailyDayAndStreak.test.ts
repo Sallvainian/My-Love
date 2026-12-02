@@ -45,6 +45,7 @@ import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteAccountImages } from '../../../src/services/imageCache';
 import { deleteAccountCopies, writeLocalCopy } from '../../../src/services/localCopy';
 import { moodService } from '../../../src/services/moodService';
+import { dockDailyFlame } from '../../../src/stores/dockDailyFlame';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { accountDeletesSettled, setOnline } from './accountDataFixtures';
 import {
@@ -270,5 +271,32 @@ describe('showSavedStreak', () => {
     await state().showSavedStreak();
 
     expect(state().coupleStreak).toBeNull();
+  });
+
+  it("shows a saved orange today as done on the date it was saved on, with the dock's flame orange", async () => {
+    // The fixture's streak is dated 2030-03-07
+    vi.setSystemTime(new Date(2030, 2, 7, 12));
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: coupleStreak({ held: 9 }) });
+    expect(dockDailyFlame(state())).toBe('orange');
+  });
+
+  it("shows a saved orange today as not yet done the day after, with the dock's flame plain", async () => {
+    vi.setSystemTime(new Date(2030, 2, 8, 12));
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    const shown = state().coupleStreak;
+    expect(shown).toMatchObject({ status: 'ok', streak: { today_state: 'grey', held: 9 } });
+    expect(shown?.status === 'ok' && shown.streak.week.at(-1)).toEqual({
+      day: '2030-03-08',
+      state: 'open',
+    });
+    expect(dockDailyFlame(state())).toBeNull();
+    expect(fetchCoupleStreak).not.toHaveBeenCalled();
   });
 });

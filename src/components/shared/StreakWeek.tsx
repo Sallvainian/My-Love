@@ -4,7 +4,8 @@
  * Daily's week strip (through `StreakRow`), the last seven dates on the +1
  * screen.
  *
- * Computes nothing: each entry's `state` is the server's. With `today` (the
+ * Computes nothing: each entry's `state` is the server's (or the `open`
+ * `streakOnDay` gives a date of a saved streak read later). With `today` (the
  * calendar week) every date is a flame with no circle: filled orange for done,
  * filled blue for missed, filled grey for any other date, and the slot of
  * `today` (which alone carries `data-today`) a grey outline until both have
@@ -159,8 +160,10 @@ export function StreakWeek({
 /**
  * The streak's row on Daily and the Partner card: the server's `calendar_week`
  * when the streak has it, else a copy saved before story 11.3's `week` (oldest
- * first, today last). Today is `week`'s last date, the viewer's date the server
- * worked out, never the device clock.
+ * first, today last). Today is `week`'s last date: the viewer's date the server
+ * worked out, or, for a saved orange streak read on a later date, the device's
+ * date, which `readSavedStreak` put there (`streakOnDay`). This row never reads
+ * the device clock itself.
  */
 export function StreakRow({
   streak,

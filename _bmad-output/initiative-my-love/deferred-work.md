@@ -5208,3 +5208,19 @@ source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/s
 severity: low
 reason: Seen by the story 16.3 build in 1 of 4 runs with src/App.tsx and LoginScreen.tsx reverted to the baseline (e077fdac), so it predates this change; it passes when run alone. Cause UNVERIFIED: which request the network-error monitor caught was not recorded.
 status: open
+
+### DW-643: A page kept in memory past midnight keeps yesterday's orange streak until its re-read answers, and for good when that read fails (the rest of DW-605 after story 16.4).
+origin: spec-deferred 5a15d593df94
+location: src/stores/slices/dailyStreakSlice.ts:147
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
+severity: medium
+reason: Story 16.4 re-dates the streak only where the saved copy is read (streakOnDay in readSavedStreak), and showSavedStreakStep lays that copy over an empty store only (`get().coupleStreak === null`, src/stores/slices/dailyStreakSlice.ts). A page that was backgrounded overnight and brought back with no reload, or left on screen across midnight, still holds yesterday's answer in the store: useDailyDayRereads calls loadCoupleStreak on `visibilitychange` and at 00:00:05, the guard skips the saved copy, and the dock fire, Daily's chip and the Partner card stay orange until the server answers, or for good offline. The ticket puts "an app left open across midnight whose re-read fails" out and says "this story covers opening the app", so the build did not change it. How often the iPhone app resumes rather than starts fresh is UNVERIFIED, so the grade is the higher one. A fix would pass the store's own streak through streakOnDay when a read starts; that changes what an app left open shows, which
+status: open
+
+### DW-644: A saved orange streak read in a later calendar week shows the saved week's flames under this week's weekday letters, with no today slot, until the server answers.
+origin: spec-deferred bcd7b3d68d8a
+location: src/services/dailyStreakCopy.ts:74
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
+severity: low
+reason: streakOnDay (src/services/dailyStreakCopy.ts) hands a saved `calendar_week` that does not hold the device's date on exactly as saved, and StreakRow draws it: on a Sunday after a Saturday save, or any later week, Daily's strip and the Partner card show last week's seven flames under S M T W T F S with none marked today, so last week's done dates read as this week's. Story 16.4's screenshots new-week-daily.png and new-week-partner.png (tests/e2e/daily/streak-new-day.spec.ts, "a streak saved in an earlier week") show a Saturday flame filled orange on a Wednesday. The dock fire, the chip and the card are right (plain and grey). Before story 16.4 the same stale week showed with its last date drawn as today's done flame, so this is not new; that story took the today mark off. Rare: the row is only on Daily and the Partner page, and online the server's answer has usually arrived before either is opened, so it shows on a slow answer or offline in a new week; that is why it is filed rather than
+status: open

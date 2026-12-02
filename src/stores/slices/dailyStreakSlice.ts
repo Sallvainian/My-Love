@@ -12,7 +12,9 @@
  * is at least as new), and a successful answer then replaces it (`ok`) or
  * deletes it (`unlinked`); a failed read leaves it. The copy is tagged with the
  * partner it was read with and shown only for the current partner
- * (`shownPartnerId`), as the saved days are. Overlapping calls collapse: one read
+ * (`shownPartnerId`), as the saved days are. It is read for the device's date:
+ * a saved orange today dated before it is shown as not yet done, until the
+ * server answers (`streakOnDay`). Overlapping calls collapse: one read
  * runs per signed-in identity and pair, and a call that arrives meanwhile asks for
  * one more read after it (never joins it, so the read starts after its cause) and
  * gets that trailing pass's promise; the call that started the running read keeps
@@ -65,6 +67,7 @@ import {
   saveStreakAnswer,
 } from '../../services/dailyStreakCopy';
 import { registerLocalCopy } from '../../services/localCopy';
+import { formatDateISO } from '../../utils/dateUtils';
 import { mergePartnerId, NO_PARTNER_TAG, shownPartnerId } from '../dailyPartnerIds';
 import type { AppState, AppStateCreator } from '../types';
 import { createTrailingRead } from '../trailingRead';
@@ -139,7 +142,7 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   ): Promise<void> => {
     const savedFor = await shownPartnerId(get, requestedBy);
     if (!isCurrent()) return;
-    const saved = await readSavedStreak(requestedBy, savedFor);
+    const saved = await readSavedStreak(requestedBy, savedFor, formatDateISO(new Date()));
     if (!isCurrent()) return;
     if (saved && get().coupleStreak === null) {
       set({ coupleStreak: { status: 'ok', streak: saved } });
