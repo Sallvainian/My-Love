@@ -1,9 +1,11 @@
 [agent]
 persistent_facts = [
   "A story that changes how something looks (a colour, an icon, a size, a layout or a motion the person sees) carries an acceptance check that the Playwright test the story adds for that change saves a screenshot (`page.screenshot()` into `test-results/`) of each new look the story builds, and that the review opens every one of those pictures and checks it against the story's description and any mock-up it references before the story is done. Only the tests the story adds take these pictures, never the rest of the suite.",
+  "A story that adds or changes a control or block someone sees (a button, card, overlay, icon, row) also carries an acceptance check for a Playwright test that measures it at a phone size (390x844): its height and width match the app's existing controls of that kind (a main button is a 48 px tall bar), it sits inside the screen and clear of the dock and the safe areas, and that test fails with the change reverted. Words, visibility and taps alone pass on a broken layout: the streak +1 button stretched into a 375 px oval from 2026-11-07 to 2026-12-02 while every test passed.",
 ]
 
 [workflow]
 checks.ticket = [
   "A story that changes how something looks has an acceptance check that the Playwright test it adds saves a screenshot of each new look and that the review opens and checks those pictures; flag a visual story without one.",
+  "A story that adds or changes a control or block someone sees has an acceptance check for a Playwright test that measures its size and position at 390x844 against the app's existing controls and fails with the change reverted; flag a visual story without one.",
 ]
