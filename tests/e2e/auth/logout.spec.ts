@@ -19,6 +19,7 @@ import { navigateTo } from '../../support/helpers/navigation';
 import { LOVE_NOTES_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import { watchFailedRequests } from '../../support/helpers/failed-requests';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
@@ -148,40 +149,47 @@ test.describe('Signing in again after the session ends', () => {
     await expectHomeAfterSignIn(page);
   });
 
-  test('[P0] the server ending the session elsewhere, then sign in: Home opens at /', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await navigateTo(page, 'daily');
-    await expect(page).toHaveURL(/\/daily$/);
-    const email = await signedInEmail(page);
+  // A read that starts after the session ends gets a 401 the app discards, at a
+  // moment set by timing; `watchFailedRequests` replaces the monitor here and
+  // still fails on every other error response (see its header).
+  test(
+    '[P0] the server ending the session elsewhere, then sign in: Home opens at /',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const failedRequests = watchFailedRequests(page);
+      await page.goto('/');
+      await navigateTo(page, 'daily');
+      await expect(page).toHaveURL(/\/daily$/);
+      const email = await signedInEmail(page);
 
-    // The server no longer knows the refresh token, as after a log-out elsewhere.
-    await page.route(REFRESH_ROUTE, (route) =>
-      route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 400,
-          error_code: 'refresh_token_not_found',
-          msg: 'Invalid Refresh Token: Refresh Token Not Found',
-        }),
-      })
-    );
-    await expireStoredAccessToken(page);
-    await page.evaluate(async () => {
-      const path = '/src/api/supabaseClient.ts';
-      const { supabase } = await import(/* @vite-ignore */ path);
-      await supabase.auth.refreshSession();
-    });
-    await userSignedOutInStore(page);
-    await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
-    await expect(page).toHaveURL(/\/$/);
+      // The server no longer knows the refresh token, as after a log-out elsewhere.
+      await page.route(REFRESH_ROUTE, (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            code: 400,
+            error_code: 'refresh_token_not_found',
+            msg: 'Invalid Refresh Token: Refresh Token Not Found',
+          }),
+        })
+      );
+      await expireStoredAccessToken(page);
+      await page.evaluate(async () => {
+        const path = '/src/api/supabaseClient.ts';
+        const { supabase } = await import(/* @vite-ignore */ path);
+        await supabase.auth.refreshSession();
+      });
+      await userSignedOutInStore(page);
+      await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+      await expect(page).toHaveURL(/\/$/);
 
-    await signInAgain(page, email);
+      await signInAgain(page, email);
 
-    await expectHomeAfterSignIn(page);
-  });
+      await expectHomeAfterSignIn(page);
+      expect(failedRequests()).toEqual([]);
+    }
+  );
 
   test('[P1] an unreachable server signs nobody out and leaves the screen alone', async ({
     page,
