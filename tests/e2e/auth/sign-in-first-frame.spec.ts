@@ -45,6 +45,7 @@ import {
   PARTNER_RECORD_READ,
 } from '../../support/helpers/reads';
 import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -144,7 +145,7 @@ function expectNothingBetweenLoginAndHome(recording: Recording, tokenAt: number)
 }
 
 test.describe('The first screen after a sign-in', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+  test.use({ viewport: PHONE_VIEWPORT });
 
   test.describe('on a new device', () => {
     test.use({ authSessionEnabled: false });
