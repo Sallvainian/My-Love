@@ -50,7 +50,7 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { dismissStreakUp, expectBarButton, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const CELEBRATED_KIND = 'daily-celebrated';
@@ -189,11 +189,12 @@ test.describe('Daily: the streak goes up by one', () => {
 
   test('[P0] the second picker sees it at once, and a reload never replays it', async ({
     setup: { own, partner, ownIsWriter, ownName },
-  }) => {
-    await log.step('The worker picks and waits; the partner picks second');
+  }, testInfo) => {
+    await log.step('The worker picks and waits; the partner, at phone size, picks second');
     await pick(own, 'this');
     await expect(own.getByTestId('daily-waiting')).toBeVisible();
     await closeAfterPickSheet(own, ownIsWriter, 'decline');
+    await partner.setViewportSize(PHONE_VIEWPORT);
     await pick(partner, 'that');
 
     await log.step('The partner sees the +1 screen at once, held 2, button on the reveal');
@@ -202,6 +203,8 @@ test.describe('Daily: the streak goes up by one', () => {
       otherName: ownName,
       button: `See ${ownName}'s pick`,
     });
+    // Story 16.2: the button is a 48 px bar, not a tall oval.
+    await expectBarButton(partner, 'daily-streak-up', 'streak-up-see-pick.png', testInfo);
 
     await log.step('Closing it reveals the card; a reload shows no +1 screen');
     await partner.getByTestId('daily-streak-up-continue').click();

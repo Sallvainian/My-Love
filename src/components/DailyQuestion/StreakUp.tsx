@@ -179,14 +179,17 @@ export function StreakUp({
           </motion.div>
         )}
 
-        <button
-          type="button"
-          className={`${PRIMARY_BUTTON} w-full`}
-          onClick={onContinue}
-          data-testid={`${PREFIX}-continue`}
-        >
-          {showReveal ? `See ${partnerName}'s pick` : 'Continue'}
-        </button>
+        {/* A row of its own, as Daily's button: in the column the pill's flex-1 grows it tall. */}
+        <div className="flex w-full">
+          <button
+            type="button"
+            className={PRIMARY_BUTTON}
+            onClick={onContinue}
+            data-testid={`${PREFIX}-continue`}
+          >
+            {showReveal ? `See ${partnerName}'s pick` : 'Continue'}
+          </button>
+        </div>
       </div>
     </div>
   );
