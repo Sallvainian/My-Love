@@ -15,7 +15,8 @@
  *    saved copy.
  * C. No days: the plain flame, no `data-flame`.
  * D. Yesterday and today done: the strip's done dates are filled orange flames,
- *    today an orange outline, and the Partner card a filled orange flame.
+ *    today a filled orange flame with an ink edge, and the Partner card a filled
+ *    orange flame.
  *
  * B and D save a picture of each new streak look (the strips and the Partner
  * card, owner 2026-11-30: flames with no circles) under the test's output
@@ -256,7 +257,7 @@ test.describe('Dock Daily flame', () => {
     await expect(daily.locator('svg')).not.toHaveClass(/fill-current/);
   });
 
-  test('[P1] done dates are filled orange flames and today an orange outline once both answer', async ({
+  test('[P1] done dates are filled orange flames and today a filled orange flame with an ink edge once both answer', async ({
     page,
     supabaseAdmin,
     interceptNetworkCall,
@@ -295,14 +296,14 @@ test.describe('Dock Daily flame', () => {
     // Daily goes last: with both answered it opens the write-a-question card for
     // the day's writer, which covers the dock and the strip; "No thanks" closes it
     // for the picture.
-    await log.step('Daily: yesterday is a filled orange flame, today an orange outline');
+    await log.step('Daily: yesterday is a filled orange flame, today filled with an ink edge');
     await navigateTo(page, 'daily');
     await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
     const dailyToday = page.locator('[data-testid="daily-streak-day"][data-today="true"]');
     await expect(dailyToday).toHaveAttribute('data-state', 'done');
     await expect(dailyToday.locator('svg')).toHaveClass(/lucide-flame/);
-    await expect(dailyToday.locator('svg')).toHaveClass(/text-fire/);
-    await expect(dailyToday.locator('svg')).not.toHaveClass(/fill-current/);
+    await expect(dailyToday.locator('svg')).toHaveClass(/fill-fire/);
+    await expect(dailyToday.locator('svg')).toHaveClass(/text-ink/);
     const doneBefore = page.locator(
       '[data-testid="daily-streak-day"][data-state="done"]:not([data-today]) svg'
     );

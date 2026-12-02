@@ -2,9 +2,10 @@
  * StreakRow -- the streak's row on Daily and the Partner card (story 11.3): the
  * server's calendar week, Sunday to Saturday, with weekday letters and a flame
  * with no circle for every date (owner, 2026-11-30): filled orange for done,
- * filled blue for missed, filled grey otherwise, and the viewer's date alone an
- * outline, orange once done; a streak saved before the calendar week falls back
- * to `week`. The +1 screen's row (`StreakWeek` with no `today`) keeps its circles.
+ * filled blue for missed, filled grey otherwise, and the viewer's date alone a
+ * grey outline, or filled orange with an ink edge once done; a streak saved
+ * before the calendar week falls back to `week`. The +1 screen's row
+ * (`StreakWeek` with no `today`) keeps its circles.
  */
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -100,18 +101,27 @@ describe('StreakRow', () => {
     for (const slot of [done, missed]) expect(slot.querySelector('.rounded-full')).toBeNull();
   });
 
-  it('outlines today in orange once both answered it', () => {
+  it('fills today orange with an ink edge once both answered it, and no other date has an edge', () => {
     renderRow(
       coupleStreak({
         week: weekEnding(DAYS[4]),
-        calendar_week: calendarWeek(4, { 4: 'done' }),
+        calendar_week: calendarWeek(4, { 1: 'done', 2: 'missed', 4: 'done' }),
       })
     );
 
     const today = slots()[4];
     expect(today).toHaveAttribute('data-today', 'true');
-    expect(today.querySelector('svg.lucide-flame')).toHaveClass('text-fire');
-    expect(today.querySelector('svg.lucide-flame')).not.toHaveClass('fill-current');
+    const flame = today.querySelector('svg.lucide-flame');
+    expect(flame).toHaveClass('fill-fire', 'text-ink', 'h-[26px]', 'w-[26px]');
+    expect(flame).not.toHaveClass('text-fire');
+    expect(flame).not.toHaveClass('fill-current');
+    // The edge is today's alone: every other date's stroke is its fill.
+    slots().forEach((slot, index) => {
+      if (index === 4) return;
+      const other = slot.querySelector('svg.lucide-flame');
+      expect(other).toHaveClass('fill-current');
+      expect(other).not.toHaveClass('text-ink');
+    });
   });
 
   it('falls back to week for a streak saved before the calendar week, today last', () => {

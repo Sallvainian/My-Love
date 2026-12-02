@@ -5192,3 +5192,11 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-settings-pr
 severity: low
 reason: The same eight lines (reload: first frame with the dock; otherwise the first frame after actionAt, with the two premise checks) are copied in tests/e2e/home/events-empty-first-frame.spec.ts expectLineAtOnce, tests/e2e/navigation/views-first-frame.spec.ts expectOpenedAtOnce, tests/e2e/partner/partner-past-questions-first-frame.spec.ts expectSavedDaysAtOnce and tests/support/helpers/first-frames.ts expectNotesShownAtOnce. AGENTS.md's shared-helper rule asks for one copy; a change to what counts as the first frame would have to be made five times and the copies would diverge. Pre-existing: story 15.8 only stopped adding a fifth copy.
 status: open
+
+### DW-641: Test constants PHONE_VIEWPORT (390x844) and the kit ink colours are copied into each spec instead of shared from tests/support/helpers.
+origin: spec-deferred 17d3e394cf8d
+location: tests/e2e/daily/streak-week-today.spec.ts:29
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-today-s-flame-in-the-streak-week-row-is-filled-once-both-hav-plan.md`
+severity: low
+reason: PHONE_VIEWPORT = { width: 390, height: 844 } is declared locally in partner-page, new-date-forms, date-pages, event-pages, anniversary-pages, settings-stack and home-date-entry-points specs, and story 16.1's streak-week-today.spec.ts adds another; the kit ink RGB values are also in notes-kit.spec.ts:35-36. AGENTS.md asks for a shared helper that the specs import. Pre-existing pattern; consolidating it touches specs outside this story, so a change to the phone size or the ink token needs one edit per copy.
+status: open
