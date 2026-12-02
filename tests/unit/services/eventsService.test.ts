@@ -41,6 +41,7 @@ vi.mock('@/api/supabaseClient', () => ({
   },
 }));
 
+import { CONNECTION_FAILED_MESSAGE } from '@/api/errorHandlers';
 import { eventsService, isEventIcon, parseEventDate } from '@/services/eventsService';
 
 describe('eventsService', () => {
@@ -247,10 +248,16 @@ describe('eventsService', () => {
       expect(first.pagination.upcoming.hasMore).toBe(true);
       expect(first.pagination.past.hasMore).toBe(true);
       backend.errorForBound = bound;
-      backend.nextError = new Error('page disconnected');
+      const disconnected = new Error('page disconnected');
+      backend.nextError = disconnected;
       // Upcoming completes first in this fake: failing gte covers failure
       // before the other success, and failing lt covers success before failure.
-      await expect(eventsService.getEventsPage(first.pagination)).rejects.toThrow('page disconnected');
+      const failure = await eventsService.getEventsPage(first.pagination).then(
+        () => null,
+        (error: Error) => error
+      );
+      expect(failure?.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure?.cause).toBe(disconnected);
       const failedQueries = backend.queries.slice(-2);
       expect(failedQueries).toHaveLength(2);
       expect(first.pagination).toEqual(originalPagination);
@@ -362,9 +369,21 @@ describe('eventsService', () => {
       await expect(eventsService.getEvent('a')).rejects.toThrow();
     });
 
-    it('throws a truthful network error for a failure in flight', async () => {
-      backend.nextError = new Error('socket hang up');
-      await expect(eventsService.getEvent('a')).rejects.toThrow(/Network error: socket hang up/);
+    it('throws the plain connection message for a failure in flight', async () => {
+      const dropped = new Error('socket hang up');
+      backend.nextError = dropped;
+
+      const failure = await eventsService.getEvent('a').then(
+        () => null,
+        (error: Error) => error
+      );
+
+      expect(failure?.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure?.cause).toBe(dropped);
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] EventsService.getEvent:',
+        'socket hang up'
+      );
     });
 
     it('does not query offline', async () => {
@@ -791,15 +810,20 @@ describe('eventsService', () => {
       // when you're back online" — there are no changes and there is no queue,
       // so the catch tail builds its own message. Pinned with toBe: a
       // substring match could pass with the false promise still attached.
-      backend.nextError = new TypeError('fetch failed');
+      const dropped = new TypeError('fetch failed');
+      backend.nextError = dropped;
 
       const failure = await eventsService.getEvents().then(
         () => null,
         (error: Error) => error
       );
 
-      expect(failure?.message).toBe(
-        '[EventsService.getEvents] Network error: fetch failed. Check your internet connection.'
+      expect(failure?.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure?.message).not.toContain('synced');
+      expect(failure?.cause).toBe(dropped);
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] EventsService.getEvents:',
+        'fetch failed'
       );
     });
   });

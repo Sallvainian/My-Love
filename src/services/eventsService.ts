@@ -39,6 +39,7 @@
  */
 
 import {
+  CONNECTION_FAILED_MESSAGE,
   handleSupabaseError,
   isOnline,
   isPostgrestError,
@@ -142,14 +143,13 @@ export class EventWriteError extends Error {
  * promise is TRUE for the offline-first mood callers — and is tracked as
  * deferred work against `errorHandlers.ts`.
  */
-function networkFailure(context: string, error: unknown): Error {
-  const detail = error instanceof Error ? error.message : 'Unknown network error';
-  return new Error(`[${context}] Network error: ${detail}. Check your internet connection.`);
+function networkFailure(error: unknown): Error {
+  return new Error(CONNECTION_FAILED_MESSAGE, { cause: error });
 }
 
 /** Preserve the truthful write-network message and original cause with a stable code. */
-function writeTransportFailure(context: string, error: unknown): EventWriteError {
-  return new EventWriteError('transport', networkFailure(context, error).message, { cause: error });
+function writeTransportFailure(error: unknown): EventWriteError {
+  return new EventWriteError('transport', CONNECTION_FAILED_MESSAGE, { cause: error });
 }
 
 /** Preserve the existing friendly PostgREST message while adding its stable code. */
@@ -394,7 +394,7 @@ class EventsService {
       if (isPostgrestError(error)) {
         throw handleSupabaseError(error, 'EventsService.getEventsPage');
       }
-      throw networkFailure('EventsService.getEventsPage', error);
+      throw networkFailure(error);
     }
   }
 
@@ -426,7 +426,7 @@ class EventsService {
       if (isPostgrestError(error)) {
         throw handleSupabaseError(error, 'EventsService.getEvent');
       }
-      throw networkFailure('EventsService.getEvent', error);
+      throw networkFailure(error);
     }
   }
 
@@ -590,7 +590,7 @@ class EventsService {
         throw handleSupabaseError(error, 'EventsService.getEvents');
       }
 
-      throw networkFailure('EventsService.getEvents', error);
+      throw networkFailure(error);
     }
   }
 
@@ -669,7 +669,7 @@ class EventsService {
         throw writePostgrestFailure('EventsService.createEvent', error);
       }
 
-      throw writeTransportFailure('EventsService.createEvent', error);
+      throw writeTransportFailure(error);
     }
   }
 
@@ -753,7 +753,7 @@ class EventsService {
         throw writePostgrestFailure('EventsService.updateEvent', error);
       }
 
-      throw writeTransportFailure('EventsService.updateEvent', error);
+      throw writeTransportFailure(error);
     }
   }
 
@@ -800,7 +800,7 @@ class EventsService {
         throw writePostgrestFailure('EventsService.deleteEvent', error);
       }
 
-      throw writeTransportFailure('EventsService.deleteEvent', error);
+      throw writeTransportFailure(error);
     }
   }
 }

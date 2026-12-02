@@ -38,6 +38,7 @@ vi.mock('@/api/supabaseClient', () => ({
   },
 }));
 
+import { CONNECTION_FAILED_MESSAGE } from '@/api/errorHandlers';
 import {
   EventWriteError,
   eventsService,
@@ -183,10 +184,13 @@ describe('eventsService', () => {
         eventsService.createEvent(eventInput())
       );
 
-      expect(failure.message).toBe(
-        '[EventsService.createEvent] Network error: fetch failed. Check your internet connection.'
-      );
+      expect(failure.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(failure.message).not.toContain('synced');
       expect(failure.code).toBe('transport');
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] EventsService.createEvent:',
+        'fetch failed'
+      );
       expect(failure.cause).toBe(originalError);
       expect(failure.cause).toMatchObject({ stack: originalStack, code: 'ECONNRESET' });
     });
@@ -317,11 +321,11 @@ describe('eventsService', () => {
         eventsService.updateEvent('event-1', { label: 'x' })
       );
 
-      expect(failure).toMatchObject({
-        code: 'transport',
-        message:
-          '[EventsService.updateEvent] Network error: fetch failed. Check your internet connection.',
-      });
+      expect(failure).toMatchObject({ code: 'transport', message: CONNECTION_FAILED_MESSAGE });
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] EventsService.updateEvent:',
+        'fetch failed'
+      );
       expect(failure.cause).toBe(originalError);
       expect(failure.cause).toMatchObject({ stack: originalStack, code: 'ECONNRESET' });
     });
@@ -377,11 +381,11 @@ describe('eventsService', () => {
 
       const failure = await eventWriteFailure(eventsService.deleteEvent('event-1'));
 
-      expect(failure).toMatchObject({
-        code: 'transport',
-        message:
-          '[EventsService.deleteEvent] Network error: fetch failed. Check your internet connection.',
-      });
+      expect(failure).toMatchObject({ code: 'transport', message: CONNECTION_FAILED_MESSAGE });
+      expect(console.error).toHaveBeenCalledWith(
+        '[Supabase] EventsService.deleteEvent:',
+        'fetch failed'
+      );
       expect(failure.cause).toBe(originalError);
       expect(failure.cause).toMatchObject({ stack: originalStack, code: 'ECONNRESET' });
     });
@@ -400,10 +404,9 @@ describe('eventsService', () => {
       const failure = await eventWriteFailure(write());
 
       expect(failure.code).toBe('transport');
-      expect(failure.message).toBe(
-        `[EventsService.${operation}] Network error: fetch failed. Check your internet connection.`
-      );
+      expect(failure.message).toBe(CONNECTION_FAILED_MESSAGE);
       expect(failure.cause).toBe(originalError);
+      expect(console.error).toHaveBeenCalledWith(`[Supabase] EventsService.${operation}:`, 'fetch failed');
       expect(failure.cause).toMatchObject({ stack: originalStack, code: 'ECONNRESET' });
     });
 
@@ -414,15 +417,14 @@ describe('eventsService', () => {
       ['boolean', false],
       ['null', null],
       ['undefined', undefined],
-    ])('preserves a thrown %s as the cause with the fallback message', async (_kind, reason) => {
+    ])('preserves a thrown %s as the cause with the connection message', async (_kind, reason) => {
       backend.nextRejection = { reason };
 
       const failure = await eventWriteFailure(write());
 
       expect(failure.code).toBe('transport');
-      expect(failure.message).toBe(
-        `[EventsService.${operation}] Network error: Unknown network error. Check your internet connection.`
-      );
+      expect(failure.message).toBe(CONNECTION_FAILED_MESSAGE);
+      expect(console.error).toHaveBeenCalledWith(`[Supabase] EventsService.${operation}:`, reason);
       expect(failure).toHaveProperty('cause');
       expect(failure.cause).toBe(reason);
     });

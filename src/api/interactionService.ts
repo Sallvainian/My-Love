@@ -26,6 +26,7 @@ import { offlineMessage } from '../services/accountDataError';
 import { NoPartnerError, validatePartnerId } from '../utils/interactionValidation';
 import { logger } from '../utils/logger';
 import {
+  CONNECTION_FAILED_MESSAGE,
   handleSupabaseError,
   isOnline,
   isPostgrestError,
@@ -86,9 +87,8 @@ class InteractionWriteError extends Error {
  * builds its own truthful message instead. Copied from
  * `eventsService.ts:124-127`.
  */
-function networkFailure(context: string, error: unknown): Error {
-  const detail = error instanceof Error ? error.message : 'Unknown network error';
-  return new Error(`[${context}] Network error: ${detail}. Check your internet connection.`);
+function networkFailure(error: unknown): Error {
+  return new Error(CONNECTION_FAILED_MESSAGE, { cause: error });
 }
 
 /**
@@ -276,7 +276,7 @@ export class InteractionService {
         throw handleSupabaseError(error, 'InteractionService.sendInteraction');
       }
 
-      throw networkFailure('InteractionService.sendInteraction', error);
+      throw networkFailure(error);
     }
   }
 
@@ -449,7 +449,7 @@ export class InteractionService {
         throw handleSupabaseError(error, 'InteractionService.getInteractionHistory');
       }
 
-      throw networkFailure('InteractionService.getInteractionHistory', error);
+      throw networkFailure(error);
     }
   }
 
@@ -496,7 +496,7 @@ export class InteractionService {
         throw handleSupabaseError(error, 'InteractionService.getUnviewedInteractions');
       }
 
-      throw networkFailure('InteractionService.getUnviewedInteractions', error);
+      throw networkFailure(error);
     }
   }
 
@@ -529,7 +529,7 @@ export class InteractionService {
         throw handleSupabaseError(error, 'InteractionService.markAsViewed');
       }
 
-      throw networkFailure('InteractionService.markAsViewed', error);
+      throw networkFailure(error);
     }
   }
 }

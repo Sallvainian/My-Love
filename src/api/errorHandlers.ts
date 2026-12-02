@@ -12,6 +12,25 @@ import { PostgrestError } from '@supabase/supabase-js';
 export const CHECK_CONSTRAINT_MESSAGE = 'Some values are not allowed - check length and format limits';
 
 /**
+ * What a person sees when a request got no answer from the server: no
+ * connection, a dropped socket, a timeout. The request's name and the browser's
+ * own error text go to the console log, never on screen.
+ */
+export const CONNECTION_FAILED_MESSAGE =
+  "Couldn't reach the server. Check your connection and try again.";
+
+/**
+ * supabase-js answers a fetch that failed before any response with a
+ * PostgrestError of its own: an empty `code` and the thrown error's
+ * "Name: message" ("TypeError: Failed to fetch", "AbortError: …"). An error the
+ * server sent always carries a code.
+ */
+const isTransportFailure = (error: PostgrestError): boolean =>
+  !error.code &&
+  typeof error.message === 'string' &&
+  /^(TypeError|AbortError|TimeoutError|FetchError)\b/.test(error.message);
+
+/**
  * Internal error class for Supabase service errors
  * Used by error handlers in this module
  */
@@ -59,6 +78,16 @@ export const handleSupabaseError = (
   error: PostgrestError,
   context?: string
 ): SupabaseServiceError => {
+  if (isTransportFailure(error)) {
+    return new SupabaseServiceError(
+      CONNECTION_FAILED_MESSAGE,
+      error.code,
+      error.details,
+      error.hint,
+      true
+    );
+  }
+
   const contextPrefix = context ? `[${context}] ` : '';
 
   // Map common error codes to user-friendly messages
