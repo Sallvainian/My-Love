@@ -22,6 +22,7 @@
  * are deleted — the prefix is `<uid>/`, which no other worker can write to.
  */
 import { log } from '@seontechnologies/playwright-utils';
+import { appBaseUrl } from '../support/auth/worker-pool';
 import type { TypedSupabaseClient } from '../support/factories';
 import { closeContext } from '../support/fixtures/cleanup';
 import { resolveOwnPair } from '../support/helpers/events';
@@ -370,7 +371,7 @@ test.describe('Love note image upload limits', () => {
 
     // Any document on the dev server's origin will do — what is being measured
     // is the browser's own framing of a Blob body, not the page.
-    await page.goto('http://localhost:5173/');
+    await page.goto(`${appBaseUrl()}/`);
 
     const result = await page.evaluate(
       async ({ url, token, magic }) => {

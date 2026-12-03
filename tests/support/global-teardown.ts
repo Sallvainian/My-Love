@@ -1,9 +1,9 @@
 /**
  * Global Teardown: leftover-row audit
  *
- * Recounts the rows each worker-pool account owns in each seeded table and
- * compares them with the baseline global-setup took after provisioning
- * (row-audit.ts). Every changed count is printed; the run fails when any grew,
+ * Recounts the rows each of the run's own worker-pool accounts owns in each
+ * seeded table (the pairs the baseline covers) and compares them with the
+ * baseline global-setup took after provisioning (row-audit.ts). Every changed count is printed; the run fails when any grew,
  * because that is a row some spec created and never cleaned up. A count that
  * shrank is reported but does not fail.
  *
@@ -11,10 +11,10 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../../src/types/database.types';
-import { getAuthPoolSize } from './auth/worker-pool';
 import {
   ROW_AUDIT_BASELINE_ENV,
   countPoolRows,
+  countedSlots,
   diffRowCounts,
   formatRowDiff,
   parseRowCounts,
@@ -42,7 +42,7 @@ export default async function globalTeardown(): Promise<void> {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const after = await countPoolRows(admin, getAuthPoolSize());
+  const after = await countPoolRows(admin, countedSlots(before));
   const diff = diffRowCounts(before, after);
   for (const line of formatRowDiff(diff)) console.log(`[row-audit] ${line}`);
 

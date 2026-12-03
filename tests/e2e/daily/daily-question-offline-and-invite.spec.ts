@@ -20,7 +20,6 @@
  * before the test and again at teardown. Nothing links, unlinks or resets a
  * pool account.
  */
-import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { clearPairDays } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
@@ -28,7 +27,8 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import { abortReads } from '../../support/helpers/abort-reads';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
-import { DAILY_DAY_READ, SECOND_CONTEXT_READ_TIMEOUT } from '../../support/helpers/reads';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
+import { DAILY_DAY_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -54,13 +54,10 @@ test.describe('Daily: saved day offline and the invitation to link', () => {
     await dismissWelcomeSplash(page);
     await signIn(page, account);
 
-    // WHEN: the account opens /daily.
-    const read = observeOn({
-      page,
-      method: 'POST',
-      url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
-    });
+    // WHEN: the account opens /daily. Sign-in starts a read of the day on the page
+    // being left, which the navigation cuts off with no response: only the loaded
+    // document's own read is observed.
+    const read = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
     await page.goto('/daily');
     const answer = await read;
 

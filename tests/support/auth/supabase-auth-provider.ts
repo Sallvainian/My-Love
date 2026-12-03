@@ -14,6 +14,7 @@ import {
 } from '@seontechnologies/playwright-utils/auth-session';
 import fs from 'node:fs';
 import { TEST_USER_PASSWORD } from '../test-credentials';
+import { appBaseUrl } from './worker-pool';
 
 
 /**
@@ -49,7 +50,7 @@ export class SupabaseAuthProvider implements AuthProvider {
   }
 
   getBaseUrl(_options?: Partial<AuthOptions>): string | undefined {
-    return process.env.BASE_URL || 'http://localhost:5173';
+    return appBaseUrl();
   }
 
   extractToken(tokenData: Record<string, unknown>): string | null {
@@ -141,7 +142,7 @@ export class SupabaseAuthProvider implements AuthProvider {
 
     // Build Playwright storage state with localStorage entries
     const storageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
-    const baseUrl = this.getBaseUrl(options) || 'http://localhost:5173';
+    const baseUrl = this.getBaseUrl(options) || appBaseUrl();
 
     const storageState = {
       cookies: [],

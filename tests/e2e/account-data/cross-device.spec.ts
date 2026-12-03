@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
 import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import type { AppState } from '../../../src/stores/types';
-import { getWorkerPairEmails } from '../../support/auth/worker-pool';
+import { appBaseUrl, getWorkerPairEmails } from '../../support/auth/worker-pool';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext, type Cleanup } from '../../support/fixtures/cleanup';
@@ -78,7 +78,7 @@ function deferTeardown(
 // anchor, so the splash's 60-minute window is measured from a fixed instant
 // rather than from whenever the Node clock was read.
 async function newBareContext(browser: Browser, testInfo: TestInfo): Promise<BrowserContext> {
-  const baseURL = testInfo.project.use.baseURL ?? 'http://localhost:5173';
+  const baseURL = testInfo.project.use.baseURL ?? appBaseUrl();
   const anchor = clockAnchor();
   const context = await browser.newContext({
     baseURL,

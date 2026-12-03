@@ -1,11 +1,14 @@
 /**
  * Leftover-row audit: does a full run leave pool-account rows behind?
  *
- * `globalSetup` counts, after provisioning and linking, how many rows each
- * worker-pool account owns in each seeded table, and hands that baseline to
- * `globalTeardown` through `ROW_AUDIT_BASELINE_ENV` (both run in the runner
- * process). Teardown recounts and fails the run when any count grew, so a spec
- * whose cleanup misses a row is caught instead of leaking silently.
+ * `globalSetup` counts, after provisioning and linking, how many rows each of
+ * the run's own worker-pool accounts owns in each seeded table, and hands that
+ * baseline to `globalTeardown` through `ROW_AUDIT_BASELINE_ENV` (both run in the
+ * runner process). Teardown recounts the same accounts and fails the run when
+ * any count grew, so a spec whose cleanup misses a row is caught instead of
+ * leaking silently. Only the run's own pairs are counted (`runSlots` in
+ * worker-pool.ts): another run going at the same time owns the other pairs, and
+ * its rows mid-test are not this run's leftovers.
  *
  * The audit only counts. It never writes, deletes or resets a row: other
  * workers' rows, and anything a person seeded by hand, stay as they are.
@@ -90,20 +93,20 @@ export async function getAppUserIdByEmail(
 type PoolAccount = { slot: number; role: PoolRole; email: string; userId: string };
 
 /**
- * Count the rows each pool account owns in each audited table: slots
- * `0..poolSize-1`, worker and partner. Head-only exact counts, read with the
- * service-role client; each table's queries run concurrently.
+ * Count the rows each pool account of `slots` owns in each audited table,
+ * worker and partner. Head-only exact counts, read with the service-role
+ * client; each table's queries run concurrently.
  */
 export async function countPoolRows(
   admin: TypedSupabaseClient,
-  poolSize: number
+  slots: readonly number[]
 ): Promise<RowCounts> {
   const accounts: PoolAccount[] = await Promise.all(
-    Array.from({ length: poolSize }, (_, slot) => [
-      { slot, role: 'worker' as const, email: getWorkerEmail(slot) },
-      { slot, role: 'partner' as const, email: getWorkerPartnerEmail(slot) },
-    ])
-      .flat()
+    slots
+      .flatMap((slot) => [
+        { slot, role: 'worker' as const, email: getWorkerEmail(slot) },
+        { slot, role: 'partner' as const, email: getWorkerPartnerEmail(slot) },
+      ])
       .map(async (account) => ({
         ...account,
         userId: await getAppUserIdByEmail(admin, account.email),
@@ -134,6 +137,13 @@ export async function countPoolRows(
     );
   }
   return counts;
+}
+
+/** The slots a set of counts covers, ascending: the pairs setup counted. */
+export function countedSlots(counts: RowCounts): number[] {
+  return [...new Set(Object.keys(counts).map((key) => Number(key.split('|')[1])))].sort(
+    (a, b) => a - b
+  );
 }
 
 /**

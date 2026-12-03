@@ -5,6 +5,7 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
 // provisions the worker pool with the Supabase secret key, which the deploy
 // job's live check must never hold, so this is a separate config, not a project.
 import baseConfig from './playwright.config';
+import { appBaseUrl } from './tests/support/auth/worker-pool';
 
 /**
  * Playwright configuration for the post-deploy check of the live site
@@ -30,7 +31,7 @@ export default defineConfig({
 
   use: {
     ...devices['Desktop Chrome'],
-    baseURL: liveBaseUrl || 'http://localhost:5173',
+    baseURL: liveBaseUrl || appBaseUrl(),
     timezoneId: 'UTC',
     // Off: this run types the bot passwords and a trace records them, with the
     // token requests. The deploy job uploads screenshots and videos only. The
