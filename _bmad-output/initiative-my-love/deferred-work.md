@@ -5318,7 +5318,8 @@ location: src/components/DailyQuestion/DailyQuestion.tsx:753-776 (the +1 claim w
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: medium
 reason: Read in the code, not run. The push carries the streak but not the day's question (story 16.5). When the app is opened offline after the push, or the day's read fails, the saved day is still `me` while the saved streak says today is done: the +1 is claimed and played, the badge is orange, and the card says the streak lights up when the partner answers. The claim is recorded, so the +1 does not play again when the reveal loads. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`db30fb67`, `7f97a638`, `2d494215`: the +1 waits for the day's own answer and Daily hides what the streak contradicts); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main; until then the fault is on `loop/integration` and on pull request #566.
-status: open
+status: done 2026-12-03
+resolution: the +1's claim waits while the streak marks the date of the day on screen as done and that day is not answered by both (`claimWaitsForDay`, src/components/DailyQuestion/streakClaimWait.ts), so nothing plays or is stored until the day's own answer arrives, and Daily hides the "Your half is in" sentence, the Waiting card and the nudge sheet meanwhile (`streakSaysDayDone`). Reproduced in the browser before the fix, in both the pushed-offline and the failed-day-read forms: tests/e2e/daily/daily-streak-up-waits.spec.ts. `fix(daily): the streak's +1 waits for the day's own answer` and the two fixes after it.
 
 ### DW-657: A saved streak that is grey or blue and dated before the device's date is shown unchanged, so the week row marks yesterday's slot as today until the server answers, and for good offline.
 origin: epic 16 retrospective (S3), 2026-12-03
@@ -5326,7 +5327,8 @@ location: src/services/dailyStreakCopy.ts:65 (`streakOnDay` returns any streak t
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: low
 reason: Verified in the code; as built, not a slip: story 16.4's ticket moved "today" to the device's date only for a saved orange streak, and `tests/unit/services/dailyStreakCopy.test.ts` pins it. It is the same-week twin of DW-644 and goes past the "day change only" exception the owner approved for story 16.4, so widening it was the retrospective's open question 2. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`13ce0427`, `d9d26629`, with AGENTS.md's Daily streak line reworded in `e80ae004` and `eaef92b0`); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main.
-status: open
+status: done 2026-12-03
+resolution: `streakOnDay` moves any streak dated before the device's date, grey and blue included, to the device's date (src/services/dailyStreakCopy.ts); the owner asked for the wider rule on 2026-12-02 and AGENTS.md's Daily streak line states it. `fix(daily): a streak dated before the device's date is shown on the device's date`; tests/unit/services/dailyStreakCopy.test.ts and 'a grey streak saved yesterday opens with the device's date as today on every frame' in tests/e2e/daily/streak-new-day.spec.ts.
 
 ### DW-658: A both-answered push that lands in the same instant as a log-out can leave the outgoing account's streak file in the shared folder of the signed-out iPhone app until the next sign-in.
 origin: epic 16 retrospective (S4), 2026-12-03
