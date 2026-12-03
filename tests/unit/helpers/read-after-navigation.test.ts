@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { Frame, Page, Request } from '@playwright/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  countAtNextDocument,
   observeReadAfterNavigation,
   ReadAfterNavigationTimeoutError,
 } from '../../support/helpers/read-after-navigation';
@@ -254,5 +255,31 @@ describe('observeReadAfterNavigation', () => {
         url: '**/rest/v1/users?select=display_name*',
       })
     ).rejects.toThrow('matches a path glob');
+  });
+});
+
+describe('countAtNextDocument', () => {
+  it('answers the count at the loaded document, the left page requests already in it', async () => {
+    const fake = fakePage();
+    let taken = 0;
+    const atLoad = countAtNextDocument(fake.page, { count: () => taken });
+    // The left page sends two before the navigation; the loaded page sends one after it
+    taken += 2;
+    fake.navigate();
+    taken += 1;
+
+    await expect(atLoad).resolves.toBe(2);
+    expect(fake.listeners()).toBe(0);
+  });
+
+  it('does not count from a same-document pushState', async () => {
+    const fake = fakePage();
+    let taken = 0;
+    const atLoad = countAtNextDocument(fake.page, { count: () => taken });
+    fake.pushState();
+    taken += 1;
+    fake.navigate();
+
+    await expect(atLoad).resolves.toBe(1);
   });
 });

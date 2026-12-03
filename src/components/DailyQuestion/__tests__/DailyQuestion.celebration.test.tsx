@@ -10,11 +10,12 @@ import userEvent from '@testing-library/user-event';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  coupleStreak,
   dailySnapshot,
+  fixtureDayStreak,
   revealSnapshot,
   waitingSnapshot,
   writerSnapshot,
+  yesterdayDoneStreak,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
 import { setOnline } from '../../../../tests/unit/stores/navigatorFixtures';
 
@@ -83,9 +84,10 @@ const SAME_DAY = new Date(2026, 10, 5, 12);
 const USER = 'USER-A-ID';
 
 const ok = (snapshot: ReturnType<typeof dailySnapshot>) => ({ status: 'ok' as const, snapshot });
-const okStreak = (overrides: Parameters<typeof coupleStreak>[0] = {}) => ({
+// Dated the fixture day: a streak whose today is done is claimed beside that date's reveal.
+const okStreak = (...streak: Parameters<typeof fixtureDayStreak>) => ({
   status: 'ok' as const,
-  streak: coupleStreak(overrides),
+  streak: fixtureDayStreak(...streak),
 });
 
 /** The device last celebrated `held`; the server now answers `streak`. */
@@ -241,7 +243,8 @@ describe('the streak +1 on Daily', () => {
   it('catch-up: the snapshot is not both, so the button says Continue', async () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
-    fetchCoupleStreak.mockResolvedValue(okStreak({ held: 2 }));
+    // Yesterday is done and today is not: the streak beside a day not yet answered by both.
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak(2) });
 
     render(<DailyQuestion />);
 
@@ -324,13 +327,16 @@ describe('the streak +1 on Daily', () => {
   it('a partner pick arriving while Daily is open plays it for the first picker', async () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot()));
-    fetchCoupleStreak.mockResolvedValue(okStreak({ held: 1 }));
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak(1) });
 
     render(<DailyQuestion />);
     await screen.findByTestId('daily-streak-chip');
     expect(screen.queryByTestId('daily-streak-up')).toBeNull();
 
+    // The partner's pick finishes the day: the day and the streak are both read again.
+    fetchDailyDay.mockResolvedValue(ok(revealSnapshot('this', 'that')));
     fetchCoupleStreak.mockResolvedValue(okStreak({ held: 2 }));
+    await useAppStore.getState().loadDailyDay();
     await useAppStore.getState().loadCoupleStreak();
 
     expect(await screen.findByTestId('daily-streak-up-held')).toHaveTextContent('2');

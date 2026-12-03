@@ -39,6 +39,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
+import { displayNameOf } from '../../support/helpers/display-name';
 import { isoDateDaysFromNow } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -50,10 +51,16 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp, expectBarButton, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import {
+  CELEBRATED_KIND,
+  dismissStreakUp,
+  expectBarButton,
+  expectClaimed,
+  expectOpenDatesRinged,
+  expectStreakUp,
+  PHONE_VIEWPORT,
+} from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const CELEBRATED_KIND = 'daily-celebrated';
 
 interface PairSetup {
   /** The worker's page. */
@@ -122,13 +129,7 @@ const test = base.extend<{ setup: PairSetup }>({
 
     const names: Record<string, string> = {};
     for (const id of [pair.userId, pair.partnerId]) {
-      const { data, error } = await supabaseAdmin
-        .from('users')
-        .select('display_name')
-        .eq('id', id)
-        .single();
-      expect(error).toBeNull();
-      names[id] = data?.display_name?.trim() ?? '';
+      names[id] = await displayNameOf(supabaseAdmin, id);
       expect(names[id], "premise: this worker's pool pair have names").toBeTruthy();
     }
 
@@ -161,29 +162,6 @@ const test = base.extend<{ setup: PairSetup }>({
   },
 });
 
-/** This mount's claim of `held` has answered (the overlay, if any, is in the same commit). */
-async function expectClaimed(page: Page, held: number): Promise<void> {
-  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
-    'data-streak-claimed',
-    String(held)
-  );
-}
-
-/** The +1 screen with the new held, the badge, the message and the button's label. */
-async function expectStreakUp(
-  page: Page,
-  { held, otherName, button }: { held: number; otherName: string; button: string }
-): Promise<void> {
-  await expect(page.getByTestId('daily-streak-up')).toBeVisible();
-  await expect(page.getByTestId('daily-streak-up-held')).toHaveText(String(held));
-  await expect(page.getByTestId('daily-streak-up-plus')).toHaveText('+1');
-  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
-    `You and ${otherName} both answered.`
-  );
-  await expect(page.getByTestId('daily-streak-up-message')).toContainText('2 days in a row!');
-  await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
-}
-
 test.describe('Daily: the streak goes up by one', () => {
   test.describe.configure({ timeout: 120_000 });
 
@@ -205,6 +183,8 @@ test.describe('Daily: the streak goes up by one', () => {
     });
     // Story 16.2: the button is a 48 px bar, not a tall oval.
     await expectBarButton(partner, 'daily-streak-up', 'streak-up-see-pick.png', testInfo);
+    // The five dates before yesterday are not done: each a ring as big as a dot, not a bar.
+    await expectOpenDatesRinged(partner);
 
     await log.step('Closing it reveals the card; a reload shows no +1 screen');
     await partner.getByTestId('daily-streak-up-continue').click();

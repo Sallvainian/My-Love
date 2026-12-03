@@ -33,6 +33,20 @@
  * streak that is null, unlinked or failed to load shows none of these and
  * reports no error here; the view re-reads it on each mount.
  *
+ * Nothing says the partner has not answered a day the streak says is done
+ * (owner, 2026-12-03). While the streak on screen marks the date of the day on
+ * screen as done and that day is still short of both answers
+ * (`streakSaysDayDone`, the rule the +1's wait reads too), that sentence, the
+ * waiting card with its Nudge button and the nudge prompt are not shown, and
+ * nothing replaces them: the day card keeps "Your pick". Offline the offline
+ * bar says why the screen is not current, and after a failed read of the day
+ * the load error with Retry does. Nothing says so when every read answered:
+ * the day's read answers with the own answer alone, the partner answers a
+ * moment later, the streak's read answers done and the partner's `daily_pick`
+ * broadcast is missed. The orange chip then stands beside "Your pick" until
+ * the day is read again (the page back in front, a Realtime re-join, Daily
+ * opened again). The day's own answer ends it.
+ *
  * The streak's +1 (R4): for each `ok` streak shown, saved or fresh, the view
  * claims a celebration (`claimStreakCelebration`, the device-state
  * `daily-celebrated` kind). A claim whose held total is above the one this
@@ -45,6 +59,15 @@
  * streak is in flight; the overlay belongs to the
  * session that raised it. The write sheet waits while the overlay
  * shows. Only Daily claims: the Partner page shows the count without playing it.
+ * A streak that says a date is done is never claimed over that date's unfinished
+ * day (`claimWaitsForDay`, `streakClaimWait.ts`). One that says today is done is
+ * claimed only once the day on screen is that date with both answers in; one
+ * that marks the date of the day on screen as done (past midnight, yesterday's
+ * "Your half is in" still up beside a streak already on the new date) only once
+ * that day has both answers or today's day has replaced it. The push carries
+ * the streak without the day, and a streak read can answer while the day's read
+ * fails, so until the day's own answer arrives no +1 and no milestone screen
+ * shows and nothing is stored, and the +1 then plays once.
  *
  * The milestone (R5): when the same claim also says `milestone` (the streak's
  * milestone count is above the one this device last showed), the +1's button
@@ -93,7 +116,8 @@
  * for its own answer. A failed or offline read alone never opens it (DW-491).
  * The day-changed notice is dropped for good once the shown day offers no Send
  * or the pair is unlinked (DW-496), and the cold banner names a missed date
- * that is not yesterday by its weekday (DW-515).
+ * that is not yesterday by its weekday (DW-515), and no day at all when the
+ * week on screen holds no missed date.
  * After a write sheet's send in this mount, when the shown day's
  * `write.target_day` is not the date the sheet named as Send was tapped (the
  * partner whose clock is ahead opened that date, or another written question
@@ -103,7 +127,11 @@
  * belongs to the session and the day it was written from (DW-498).
  * The root carries `data-streak-claimed` (the held total of the last claim this
  * mount has had answered, whether or not it played), so a test can wait for the
- * answer before asserting that no overlay came.
+ * answer before asserting that no overlay came, and `data-streak-claim-waits`
+ * (the held total of a streak whose claim is waiting for its day), so a test can
+ * tell a claim that waits from one not yet decided. That one is set in the
+ * render that decides, so it never shows that a claim had time to run: a test
+ * drives and awaits a later event before asserting that nothing played.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -128,6 +156,7 @@ import { CARD, FAILURE_BOX, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../shared/k
 import { StreakRow } from '../shared/StreakWeek';
 import { Milestone } from './Milestone';
 import { NudgeSheet } from './NudgeSheet';
+import { claimWaitsForDay, streakSaysDayDone } from './streakClaimWait';
 import { StreakUp } from './StreakUp';
 import { useNudgeClosed, useNudgeSend } from './useNudgeSend';
 import { partnerGetsIt } from './writeDay';
@@ -204,22 +233,28 @@ function StreakHeader({
  *     date in `week` ("Tuesday was");
  *   - several: "The last {n} days were" while yesterday is among the missed
  *     dates, "{n} days were" otherwise.
- * With no missed date in `week` to name (or one that does not parse), the
- * count alone decides, as before.
+ * With no missed date in `week` the words name no day: "A day was", or
+ * "{n} days were". The server never answers that (every date between a missed
+ * one and the viewer's has closed too, so a blue streak's own week holds a
+ * missed date); it is a blue streak saved on an earlier date and shown on the
+ * device's date (`streakOnDay`), whose missed dates have left the seven shown.
+ * The dates now in their place are ones the server never spoke for, so
+ * "Yesterday" and "The last {n} days" would be about dates nobody knows.
  */
 function coldBannerWords(streak: CoupleStreak): string {
   const { week, missed } = streak;
   const newestMissed = [...week].reverse().find((entry) => entry.state === 'missed');
+  if (!newestMissed) return missed === 1 ? 'A day was' : `${missed} days were`;
   const yesterday = week.length >= 2 ? week[week.length - 2] : undefined;
   const yesterdayMissed = yesterday?.state === 'missed';
   if (missed === 1) {
-    if (!newestMissed || newestMissed === yesterday) return 'Yesterday was';
+    if (newestMissed === yesterday) return 'Yesterday was';
     const date = parseEventDate(newestMissed.day);
     return date
       ? `${date.toLocaleDateString('en-US', { weekday: 'long' })} was`
       : 'Yesterday was';
   }
-  if (!newestMissed || yesterdayMissed) return `The last ${missed} days were`;
+  if (yesterdayMissed) return `The last ${missed} days were`;
   return `${missed} days were`;
 }
 
@@ -727,6 +762,15 @@ export function DailyQuestion() {
     []
   );
   const nudgeSnapshot = dailyDay?.status === 'ok' ? dailyDay.snapshot : null;
+  // Only a successful, linked answer shows anything; a null, unlinked or failed
+  // read leaves the header without a chip, with no strip and no banner.
+  const streak = coupleStreak?.status === 'ok' ? coupleStreak.streak : null;
+  // The streak on screen says the partner has answered the day on screen, which
+  // is still short of both answers (the reveal is not on the device yet): what
+  // says they have not is false and is not shown, here the nudge prompt and
+  // below the "Your half is in" sentence and the waiting card.
+  const partnerAnsweredUnseen =
+    streak !== null && nudgeSnapshot !== null && streakSaysDayDone(streak, nudgeSnapshot);
   const promptNudge = nudgeState(nudgeSnapshot);
   const promptClosed = useNudgeClosed(promptNudge.closesAt);
   const showNudgeSheet =
@@ -738,6 +782,7 @@ export function DailyQuestion() {
     promptNudge.closesAt !== null &&
     !promptClosed &&
     !promptNudge.promptSent &&
+    !partnerAnsweredUnseen &&
     readFor === sessionKey &&
     !celebrationShown &&
     !showWriteSheet;
@@ -755,10 +800,6 @@ export function DailyQuestion() {
     void loadCoupleStreak();
   }, [loadDailyDay, loadCoupleStreak, sessionKey]);
 
-  // Only a successful, linked answer shows anything; a null, unlinked or failed
-  // read leaves the header without a chip, with no strip and no banner.
-  const streak = coupleStreak?.status === 'ok' ? coupleStreak.streak : null;
-
   // Claim the +1 for each `ok` streak the view shows, once this mount's own
   // read of the day has answered (`readFor`). A claim has already written by
   // the time it answers, so a re-render must not cancel it: only unmount does
@@ -772,8 +813,21 @@ export function DailyQuestion() {
   // by the +1 of a newer held total in the server's answer. A claim made while
   // an overlay is up (a re-read answering a higher total) never restarts it: see
   // `setCelebration` below.
-  const shownStreak =
+  const settledStreak =
     dailyDay?.status === 'ok' && readFor === sessionKey && !streakLoading ? streak : null;
+  // A streak that says a date is done, beside a day on screen that should be
+  // that date's reveal and is not (a pushed streak opened offline, a day whose
+  // read failed, or yesterday's half-answered day still up past midnight), is
+  // not claimed yet: its +1 waits for the day's own answer, and nothing is
+  // stored meanwhile (`claimWaitsForDay`). The held total it waits with is on
+  // the root for tests.
+  const waitingHeld =
+    settledStreak !== null &&
+    dailyDay?.status === 'ok' &&
+    claimWaitsForDay(settledStreak, dailyDay.snapshot)
+      ? settledStreak.held
+      : null;
+  const shownStreak = waitingHeld === null ? settledStreak : null;
   // The held total stored on this device when this mount's first claim was made.
   const openedWith = useRef<{ session: string; held: number } | null>(null);
   useEffect(() => {
@@ -828,6 +882,7 @@ export function DailyQuestion() {
       className="min-h-screen bg-page"
       data-testid="daily-question-view"
       data-streak-claimed={claimedHeld ?? undefined}
+      data-streak-claim-waits={waitingHeld ?? undefined}
     >
       <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
         {showDayChanged && (
@@ -861,7 +916,7 @@ export function DailyQuestion() {
               </div>
             )}
 
-            {dailyDay.snapshot.state === 'me' && (
+            {dailyDay.snapshot.state === 'me' && !partnerAnsweredUnseen && (
               <p
                 className="px-1 text-[15px] leading-[1.4] font-semibold text-ink"
                 data-testid="daily-streak-waiting"
@@ -880,13 +935,15 @@ export function DailyQuestion() {
               onPickSent={offerNudge}
             />
 
-            {dailyDay.snapshot.state === 'me' && dailyDay.snapshot.my_choice && (
-              <WaitingCard
-                key={`${dailyDay.snapshot.day_id}:waiting`}
-                snapshot={dailyDay.snapshot}
-                partnerNameInline={partnerNameInline}
-              />
-            )}
+            {dailyDay.snapshot.state === 'me' &&
+              dailyDay.snapshot.my_choice &&
+              !partnerAnsweredUnseen && (
+                <WaitingCard
+                  key={`${dailyDay.snapshot.day_id}:waiting`}
+                  snapshot={dailyDay.snapshot}
+                  partnerNameInline={partnerNameInline}
+                />
+              )}
           </>
         )}
 

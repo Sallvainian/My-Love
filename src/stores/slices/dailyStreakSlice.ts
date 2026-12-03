@@ -13,8 +13,16 @@
  * deletes it (`unlinked`); a failed read leaves it. The copy is tagged with the
  * partner it was read with and shown only for the current partner
  * (`shownPartnerId`), as the saved days are. It is read for the device's date:
- * a saved orange today dated before it is shown as not yet done, until the
- * server answers (`streakOnDay`). In the iOS shell the saved-streak step first
+ * a streak dated before it is shown as it stands on that date (the device's
+ * date as today, an orange today not yet done, the device's week), until the
+ * server answers for that date (`streakOnDay`). A streak already in memory gets
+ * the same whenever a read is asked for: `loadCoupleStreak` moves it to the
+ * device's date at once, before any await, so an app kept open or behind past
+ * midnight leaves yesterday's orange even when the read then fails; the saved
+ * copy is still laid over nothing only. The server's own answer gets it too: an
+ * `ok` answer dated before the device's date when it lands (a read asked for
+ * before midnight, a server clock a little behind) is shown as it stands on the
+ * device's date, and saved to the copy as given. In the iOS shell the saved-streak step first
  * takes the streak a "You both answered" push left while the app was closed or
  * behind (`mergePushedStreak`, `services/pushedStreak.ts`): it is a
  * `get_couple_streak` answer newer than the copy, so it is written into the copy
@@ -41,7 +49,10 @@
  * read effect does not re-run on a partner change.
  *
  * The streak's +1 (R4) is claimed through `claimStreakCelebration(streak)`: the
- * Daily view calls it for each `ok` streak it shows, and the device-state
+ * Daily view calls it for each `ok` streak it shows, except while that streak's
+ * claim waits for its day (`claimWaitsForDay` in
+ * `components/DailyQuestion/streakClaimWait.ts`: the streak says a date is done
+ * whose reveal is not on screen), and the device-state
  * `daily-celebrated` kind (`services/dailyCelebrated.ts`) decides under a lock
  * whether that held total is new to this device and, in the same claim, whether
  * its milestone screen has yet to show. Both claims pass the partner known when
@@ -71,6 +82,7 @@ import {
   DAILY_STREAK_COPY_KIND,
   readSavedStreak,
   saveStreakAnswer,
+  streakOnDay,
 } from '../../services/dailyStreakCopy';
 import { registerLocalCopy } from '../../services/localCopy';
 import { mergePushedStreak } from '../../services/pushedStreak';
@@ -97,7 +109,12 @@ export interface DailyStreakSlice {
   /** The message of the last failed streak read; cleared by the next answer. */
   coupleStreakError: string | null;
 
-  /** Read the couple's streak from the server. Never throws; a failure keeps what is shown. */
+  /**
+   * Read the couple's streak from the server. Never throws; a failure keeps what
+   * is shown. An `ok` streak already shown and dated before the device's date is
+   * first moved to that date (`streakOnDay`), before the read starts, and an
+   * `ok` answer dated before it is shown moved the same way.
+   */
   loadCoupleStreak: () => Promise<void>;
   /**
    * Show the saved streak without asking the server, over nothing only (or over
@@ -144,6 +161,29 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   let pairEpoch = 0;
 
   /**
+   * `answer` as the store shows it now: an `ok` streak dated before the
+   * device's date is moved to that date (`streakOnDay`). The very same object
+   * when nothing moved, and for `unlinked`.
+   */
+  const onDeviceDate = (answer: CoupleStreakAnswer): CoupleStreakAnswer => {
+    if (answer.status !== 'ok') return answer;
+    const onDay = streakOnDay(answer.streak, formatDateISO(new Date()));
+    return onDay === answer.streak ? answer : { status: 'ok', streak: onDay };
+  };
+
+  /**
+   * The streak in memory, moved to the device's date with no await: a streak
+   * answered before midnight no longer says today is done. Written only when
+   * it moved; the stored copy is not touched.
+   */
+  const showStreakOnDeviceDate = (): void => {
+    const shown = get().coupleStreak;
+    if (!shown) return;
+    const onDay = onDeviceDate(shown);
+    if (onDay !== shown) set({ coupleStreak: onDay });
+  };
+
+  /**
    * Step 1 of a streak read, while `isCurrent()`: the saved streak, laid over
    * nothing only, unless a push just brought a newer one (the shell only), which
    * is saved first and then laid over whatever is shown.
@@ -183,11 +223,15 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
       // 2. The server's answer, shown and then saved.
       const answer = await fetchCoupleStreak();
       if (!isCurrent()) return;
+      // Shown as it stands on the device's date now: an answer worked out for an
+      // earlier date (the read was asked for before midnight, or the server's
+      // clock is a little behind) must not bring yesterday's orange back. The
+      // copy below still takes the answer as given.
       // A trailing pass already asked for runs next in this session and pair (a
       // change of either would have failed `isCurrent`), so the streak stays
       // loading until its answer: Daily's claim gate waits for a settled streak.
       set({
-        coupleStreak: answer,
+        coupleStreak: onDeviceDate(answer),
         coupleStreakLoading: trailingRequested(),
         coupleStreakError: null,
       });
@@ -226,7 +270,13 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
     coupleStreakLoading: false,
     coupleStreakError: null,
 
-    loadCoupleStreak: () => streakReads.call(),
+    loadCoupleStreak: () => {
+      // Before the read, which may wait behind a running one, fail, or never be
+      // sent: what is shown leaves yesterday at once. Signed out there is no
+      // streak to move (`signedOutState()` clears it).
+      showStreakOnDeviceDate();
+      return streakReads.call();
+    },
 
     showSavedStreak: async () => {
       const { userId: requestedBy, authSessionVersion: requestedInSession } = get();

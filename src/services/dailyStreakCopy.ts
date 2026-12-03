@@ -4,9 +4,14 @@
  *
  * The value is a `CoupleStreak` exactly as `get_couple_streak` answered it; the
  * client never computes it, with one exception the owner approved (2026-12-02):
- * `readSavedStreak` hands a saved orange today dated before the device's date on
- * as not yet done, with the device's date as today (`streakOnDay`), so a new day
- * never opens on yesterday's orange. Only what is handed on changes: the stored
+ * a streak dated before the device's date is handed on as it stands on the
+ * device's date (`streakOnDay`): the device's date is today, an orange today is
+ * not yet done and the week row is the device's week, so a new day never opens
+ * on yesterday's streak. `readSavedStreak` does it for the saved copy, and
+ * `loadCoupleStreak` (`dailyStreakSlice`) for a streak already in memory when a
+ * read starts and for the server's answer when it lands dated before the
+ * device's date. The device decides nothing else: no count changes and no date
+ * is ever marked missed. Only what is handed on changes: the stored
  * copy stays as the server gave it. It also records the partner it was read with
  * (`partner_id`, as the `daily-days` copy does), and `readSavedStreak` shows it
  * only for that partner: a copy saved before the tag has no `partner_id` and reads
@@ -32,49 +37,65 @@ import { deleteLocalCopy, readLocalCopy, readLocalCopyStatus, writeLocalCopy } f
 export const DAILY_STREAK_COPY_KIND = 'daily-streak';
 
 /**
- * The seven `YYYY-MM-DD` dates ending on `last`, oldest first, or `null` when
- * `last` is no date.
+ * The seven `YYYY-MM-DD` dates from `offset` days after `from`, oldest first, on
+ * the local calendar.
  */
-function sevenDatesEnding(last: string): string[] | null {
-  const end = parseEventDate(last);
-  if (!end) return null;
+function sevenDatesFrom(from: Date, offset: number): string[] {
   return Array.from({ length: 7 }, (_, index) =>
-    formatDateISO(new Date(end.getFullYear(), end.getMonth(), end.getDate() - (6 - index)))
+    formatDateISO(new Date(from.getFullYear(), from.getMonth(), from.getDate() + offset + index))
   );
 }
 
 /**
- * A saved streak as it stands on the device's date `today` (`YYYY-MM-DD`).
+ * A streak as it stands on the device's date `today` (`YYYY-MM-DD`).
  *
  * A streak's date is the last date of its `week`. When that date is before
- * `today` and the streak says today is done (`today_state` orange), the done
- * day is a past one and nobody has answered on `today` yet, so the streak is
- * handed on as not yet done: `today_state` grey, `week` the seven dates ending
- * on `today` (each with its saved state, a date not saved `open`), and, when
- * the saved `calendar_week` holds `today`, every `upcoming` date in it up to
- * `today` now `open`. A `calendar_week` that does not hold `today` (the device
- * is in a later week) is handed on exactly as saved: it is never replaced by a
- * newer one. Every count and every saved date's state is kept, and no date is
- * marked missed: whether a date closed is the server's to say.
+ * `today`, the streak is handed on with `today` as its date, whatever its
+ * colour, and nothing else is decided here:
  *
- * Any other streak (blue, grey, or dated `today` or later) is returned as it
- * is, as is one whose `today` is not a date.
+ * - `today_state`: an orange today says a past date is done and nobody has
+ *   answered on `today` yet, so it becomes grey; grey stays grey and blue stays
+ *   blue.
+ * - `week`: the seven dates ending on `today`, each with the state the saved
+ *   `week` gives it, a date that week does not hold `open`.
+ * - `calendar_week`, when the streak has one (a copy saved before story 11.3
+ *   has none, and still has none): the Sunday-to-Saturday week holding `today`.
+ *   When that is the saved week, every `upcoming` date in it up to `today` is
+ *   now `open` and the rest is as saved. When the device is in a later week,
+ *   that week is built: `open` for each date up to `today`, `upcoming` for
+ *   the dates after it. No saved state is looked up for it: the server's
+ *   calendar week holds the streak's own date, so every date of a later week
+ *   is after every date the server spoke for.
+ *
+ * Every count (`held`, `run`, `milestones`, `same`, `done`, `missed`) and
+ * every saved date's state is kept, a past date saved `open` stays `open`, and
+ * no date is marked missed: whether a date closed is the server's to say.
+ *
+ * A streak dated `today` or later is returned as it is, the very same object
+ * (callers compare with `===` to see whether anything moved), as is one read
+ * with a `today` that is not a date.
  */
 export function streakOnDay(streak: CoupleStreak, today: string): CoupleStreak {
   const savedDay = streak.week[streak.week.length - 1].day;
-  if (streak.today_state !== 'orange' || savedDay >= today) return streak;
-  const dates = sevenDatesEnding(today);
-  if (!dates) return streak;
+  if (savedDay >= today) return streak;
+  const todayDate = parseEventDate(today);
+  if (!todayDate) return streak;
+  // What the server said about each of the seven dates ending on the saved date.
   const saved = new Map(streak.week.map((entry) => [entry.day, entry.state]));
   const onDay: CoupleStreak = {
     ...streak,
-    today_state: 'grey',
-    week: dates.map((day) => ({ day, state: saved.get(day) ?? 'open' })),
+    today_state: streak.today_state === 'orange' ? 'grey' : streak.today_state,
+    week: sevenDatesFrom(todayDate, -6).map((day) => ({ day, state: saved.get(day) ?? 'open' })),
   };
-  if (streak.calendar_week?.some((entry) => entry.day === today)) {
-    onDay.calendar_week = streak.calendar_week.map((entry) =>
-      entry.state === 'upcoming' && entry.day <= today ? { ...entry, state: 'open' } : entry
-    );
+  if (streak.calendar_week) {
+    onDay.calendar_week = streak.calendar_week.some((entry) => entry.day === today)
+      ? streak.calendar_week.map((entry) =>
+          entry.state === 'upcoming' && entry.day <= today ? { ...entry, state: 'open' } : entry
+        )
+      : sevenDatesFrom(todayDate, -todayDate.getDay()).map((day) => ({
+          day,
+          state: day > today ? 'upcoming' : 'open',
+        }));
   }
   return onDay;
 }

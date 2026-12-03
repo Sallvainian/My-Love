@@ -28,7 +28,7 @@
  * project and the `chromium` project alike. Same call as
  * `tests/support/helpers/rls-security.ts`, which this module's shape follows.
  */
-import type { TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { getWorkerPairEmails } from '../auth/worker-pool';
 import type { TypedSupabaseClient } from '../factories';
 import { formatDateISO } from '../../../src/utils/dateUtils';
@@ -190,6 +190,15 @@ export function isoDateDaysFromNow(dayOffset: number, anchor: Date): string {
   return formatDateISO(date);
 }
 
+/** The page's own local date, `YYYY-MM-DD`, read from its clock (an installed one included). */
+export async function pageDate(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const now = new Date();
+    const pad = (part: number) => String(part).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  });
+}
+
 /**
  * The instant to install as a page clock before seeding calendar-day fixtures:
  * the latest LOCAL 12:00 at or before `now`.
@@ -209,6 +218,29 @@ export function clockAnchor(now: Date = new Date()): Date {
   const anchor = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
   if (anchor > now) anchor.setDate(anchor.getDate() - 1);
   return anchor;
+}
+
+/**
+ * How far before local midnight a test that crosses it installs its page clock. Long
+ * enough that a slow page load cannot cross the day before the first assertion runs,
+ * short enough that the jump over midnight stays far below any access-token lifetime, so
+ * no token refresh can re-render the app at the crossing
+ * (`tests/e2e/home/events-read-window.spec.ts` header).
+ */
+export const CROSSING_LEAD_MINUTES = 5;
+
+/**
+ * The instant to install as a page clock in a test that crosses local midnight with the
+ * app open: `CROSSING_LEAD_MINUTES` before the midnight that starts `day`'s local day
+ * (the live day by default). The page's date is then the PREVIOUS calendar day, behind
+ * real time and never ahead of it, for the reason `clockAnchor` gives; the test crosses
+ * with `page.clock.fastForward(CROSSING_LEAD_MINUTES * 60_000 + ...)`. Built from calendar
+ * components, never parsed from a string. The one exception to "install `clockAnchor()`".
+ */
+export function clockBeforeMidnight(day: Date = new Date()): Date {
+  const beforeMidnight = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, 0);
+  beforeMidnight.setMinutes(beforeMidnight.getMinutes() - CROSSING_LEAD_MINUTES);
+  return beforeMidnight;
 }
 
 /**

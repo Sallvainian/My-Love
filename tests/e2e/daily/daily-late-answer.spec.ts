@@ -43,9 +43,9 @@ import {
   replaceZoneSql,
   type SeedPick,
 } from '../../support/factories/daily-question';
-import type { TypedSupabaseClient } from '../../support/factories';
 import { resolveWorkerPairIds, type WorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
+import { displayNameOf } from '../../support/helpers/display-name';
 import { runPsql } from '../../support/helpers/migration-replay';
 import { DAILY_PICK_SEND, SECOND_CONTEXT_READ_TIMEOUT } from '../../support/helpers/reads';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
@@ -121,16 +121,6 @@ async function restoreHostZones(pair: WorkerPairIds): Promise<void> {
   ]);
 }
 
-async function partnerDisplayName(supabaseAdmin: TypedSupabaseClient, partnerId: string): Promise<string> {
-  const { data, error } = await supabaseAdmin
-    .from('users')
-    .select('display_name')
-    .eq('id', partnerId)
-    .single();
-  expect(error).toBeNull();
-  return data?.display_name?.trim() || 'Your partner';
-}
-
 test.describe('Notification bell: the late-answer line', () => {
   test.describe.configure({ timeout: 150_000 });
 
@@ -149,7 +139,7 @@ test.describe('Notification bell: the late-answer line', () => {
     expect(partnerAuthToken).not.toBe('');
 
     const pair = await resolveWorkerPairIds(supabaseAdmin);
-    const partnerName = await partnerDisplayName(supabaseAdmin, pair.partnerId);
+    const partnerName = (await displayNameOf(supabaseAdmin, pair.partnerId)) || 'Your partner';
     const partnerDay = zoneDay(PARTNER_ZONE);
     const earlierDay = zoneDay(PARTNER_ZONE, 1);
     const ownDay = zoneDay(OWN_ZONE);

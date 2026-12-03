@@ -54,7 +54,7 @@ import * as localCopy from '../../../src/services/localCopy';
 import { moodService } from '../../../src/services/moodService';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { accountDeletesSettled, setOnline } from './accountDataFixtures';
-import { coupleStreak } from './dailyQuestionFixture';
+import { coupleStreak, okStreak } from './dailyQuestionFixture';
 import { deferred, storeWritesDuring } from './loaderIdentityGuardsFixture';
 
 const A = 'USER-A-ID';
@@ -66,11 +66,6 @@ const STREAK_DAY = new Date(2030, 2, 7, 12);
 function state() {
   return useAppStore.getState();
 }
-
-const okStreak = (overrides: Parameters<typeof coupleStreak>[0] = {}) => ({
-  status: 'ok' as const,
-  streak: coupleStreak(overrides),
-});
 
 async function clearCopies(): Promise<void> {
   const db = await openMyLoveDB();

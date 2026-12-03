@@ -23,6 +23,55 @@ export async function dismissStreakUp(page: Page): Promise<void> {
   await expect(overlay).toHaveCount(0);
 }
 
+/**
+ * The local copy holding the held total and milestone count this device last
+ * celebrated (`DAILY_CELEBRATED_KIND`, `src/services/dailyCelebrated.ts`).
+ */
+export const CELEBRATED_KIND = 'daily-celebrated';
+
+/** This mount's claim of `held` has answered (the overlay, if any, is in the same commit). */
+export async function expectClaimed(page: Page, held: number): Promise<void> {
+  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
+    'data-streak-claimed',
+    String(held)
+  );
+}
+
+/**
+ * Daily on `page` holds back its claim of `held` until the day's own answer
+ * (`data-streak-claim-waits`). The attribute is set in the very render that
+ * decides to wait, so it never shows that a claim had time to run: before a
+ * check that no +1 came and nothing was stored, drive and await a later event
+ * (leave Daily and open it again) and wait for this once more.
+ */
+export async function expectClaimWaits(page: Page, held: number): Promise<void> {
+  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
+    'data-streak-claim-waits',
+    String(held)
+  );
+}
+
+/**
+ * The +1 screen with the new held, the badge, the message and the button's
+ * label. Its message names `held` days in a row: every caller's pair has never
+ * missed a date, so its days in a row are its held total.
+ */
+export async function expectStreakUp(
+  page: Page,
+  { held, otherName, button }: { held: number; otherName: string; button: string }
+): Promise<void> {
+  await expect(page.getByTestId('daily-streak-up')).toBeVisible();
+  await expect(page.getByTestId('daily-streak-up-held')).toHaveText(String(held));
+  await expect(page.getByTestId('daily-streak-up-plus')).toHaveText('+1');
+  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
+    `You and ${otherName} both answered.`
+  );
+  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
+    `${held} days in a row!`
+  );
+  await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
+}
+
 /** The phone size the streak screens' buttons are measured at (story 16.2). */
 export const PHONE_VIEWPORT = { width: 390, height: 844 };
 
@@ -82,4 +131,50 @@ export async function expectBarButton(
   );
   await expect(page.getByTestId(`${screen}-message`)).toHaveCSS('opacity', '1');
   await page.screenshot({ path: testInfo.outputPath(shotName) });
+}
+
+/** The side, in px, of a date's dot in the +1 screen's week row (`WeekDot`, StreakWeek.tsx). */
+const WEEK_DOT_SIDE = 26;
+
+/**
+ * A date not yet done in the +1 screen's week row is a ring the size of the
+ * dots beside it: a box `WEEK_DOT_SIDE` px wide and tall, on the same line as the
+ * done and missed dates' dots. The ring was a bare inline `<span>`, which takes
+ * no width or height, so it drew as a dashed bar 4 px wide (seen only on a
+ * screenshot of the screen). Expects an open date, and a done or missed date
+ * other than the newest done one, whose dot scales in. Call it once the screen
+ * has settled, as after {@link expectBarButton}.
+ */
+export async function expectOpenDatesRinged(page: Page): Promise<void> {
+  const dots = await page.getByTestId('daily-streak-up-day').evaluateAll((slots) =>
+    slots.map((slot) => {
+      // The dot is the only child of the slot's first child, or of the wrapper that fills it in.
+      const inner = slot.firstElementChild?.firstElementChild ?? null;
+      const filling = inner?.getAttribute('data-testid') === 'daily-streak-up-day-fill';
+      const box = (filling ? inner?.firstElementChild : inner)?.getBoundingClientRect();
+      return {
+        state: slot.getAttribute('data-state'),
+        filling,
+        width: box?.width ?? -1,
+        height: box?.height ?? -1,
+        top: box?.top ?? -1,
+      };
+    })
+  );
+  const rings = dots.filter((dot) => dot.state === 'open');
+  const filled = dots.filter((dot) => dot.state !== 'open' && !dot.filling);
+  expect(rings.length, 'premise: the week row holds an open date').toBeGreaterThan(0);
+  expect(
+    filled.length,
+    'premise: the week row holds a done or missed date whose dot is not moving'
+  ).toBeGreaterThan(0);
+  for (const dot of [...filled, ...rings]) {
+    const name = `a date that is ${dot.state}`;
+    expect(Math.abs(dot.width - WEEK_DOT_SIDE), `${name}: width ${dot.width}`).toBeLessThan(0.5);
+    expect(Math.abs(dot.height - WEEK_DOT_SIDE), `${name}: height ${dot.height}`).toBeLessThan(0.5);
+    expect(
+      Math.abs(dot.top - filled[0].top),
+      `${name}: top ${dot.top}, a filled dot's ${filled[0].top}`
+    ).toBeLessThan(0.5);
+  }
 }

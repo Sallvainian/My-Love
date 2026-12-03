@@ -1,6 +1,7 @@
 /**
  * The Daily Question view's streak: the header, the chip and strip in each
- * state, the missed-days banner, and a failed streak read. Against the real
+ * state, the missed-days banner (the server's own answer, and a saved blue
+ * streak shown on a later date), and a failed streak read. Against the real
  * store, with only the API module mocked.
  */
 import { render, screen, waitFor } from '@testing-library/react';
@@ -9,6 +10,7 @@ import {
   coupleStreak,
   dailySnapshot,
   revealSnapshot,
+  streakOfDays,
   streakWeek,
   waitingSnapshot,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
@@ -30,8 +32,12 @@ vi.mock('../../../api/dailyQuestionApi', async (importOriginal) =>
   ),
 );
 
+import type { CoupleStreak } from '../../../api/dailyQuestionApi';
 import { AccountDataError } from '../../../services/accountDataError';
+import { DAILY_STREAK_COPY_KIND } from '../../../services/dailyStreakCopy';
+import { writeLocalCopy } from '../../../services/localCopy';
 import { useAppStore } from '../../../stores/useAppStore';
+import { formatDateISO } from '../../../utils/dateUtils';
 import { DailyQuestion } from '../DailyQuestion';
 import {
   ok,
@@ -307,6 +313,90 @@ describe('DailyQuestion', () => {
 
       await screen.findByTestId('daily-question');
       expect(screen.queryByTestId('daily-streak-waiting')).toBeNull();
+    });
+  });
+
+  describe('the cold banner of a saved blue streak shown on a later date', () => {
+    /**
+     * The device holds the blue streak the server answered on Thursday 2030-03-07, the last
+     * date of its `week`. `daysLater` days on, today's question loads and the streak's read
+     * fails, so Daily shows the saved streak on the device's date (`streakOnDay`): a date
+     * the server never spoke for is open. Resolves the banner once that streak is claimed.
+     */
+    async function savedBlueShown(saved: CoupleStreak, daysLater: number): Promise<HTMLElement> {
+      const today = new Date(2030, 2, 7 + daysLater, 12);
+      vi.setSystemTime(today);
+      await writeLocalCopy('USER-A-ID', DAILY_STREAK_COPY_KIND, {
+        ...saved,
+        partner_id: 'USER-B-ID',
+      });
+      fetchDailyDay.mockResolvedValue(ok(dailySnapshot({ day: formatDateISO(today) })));
+      fetchCoupleStreak.mockRejectedValue(new AccountDataError('transport', 'STREAK-DOWN'));
+
+      render(<DailyQuestion />);
+
+      const banner = await screen.findByTestId('daily-streak-cold');
+      await waitFor(() =>
+        expect(screen.getByTestId('daily-question-view')).toHaveAttribute(
+          'data-streak-claimed',
+          String(saved.held)
+        )
+      );
+      expect(useAppStore.getState().coupleStreakError).toBe('STREAK-DOWN');
+      return banner;
+    }
+
+    /** The states of the seven dates the streak on screen holds, oldest first. */
+    function shownWeek(): string[] {
+      const shown = useAppStore.getState().coupleStreak;
+      if (shown?.status !== 'ok') throw new Error('premise: a streak is shown');
+      return shown.streak.week.map((entry) => entry.state);
+    }
+
+    /**
+     * One missed date, held 12: every date up to Tuesday 03-05 done (five in the week, seven
+     * before it), Wednesday 03-06 missed, Thursday 03-07 open.
+     */
+    const oneMissed = () =>
+      streakOfDays(['done', 'done', 'done', 'done', 'done', 'missed', 'open'], { earlier: 7 });
+
+    it('a week later, no missed date is left in the week: "A day was missed", no day named', async () => {
+      const banner = await savedBlueShown(oneMissed(), 7);
+
+      // Premise: every date now shown is one the server never spoke for.
+      expect(shownWeek()).toEqual(['open', 'open', 'open', 'open', 'open', 'open', 'open']);
+      expect(banner).toHaveTextContent('Your streak went cold');
+      expect(banner).toHaveTextContent(
+        "A day was missed, so it's frozen at 12. You keep the 12. Both answer today to light it back up."
+      );
+      expect(banner).not.toHaveTextContent('Yesterday');
+      expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'blue');
+    });
+
+    it('a week later with several missed dates, none left in the week: "{n} days were missed"', async () => {
+      // Held 5: three done dates in the week and two before it, then three missed.
+      const banner = await savedBlueShown(
+        streakOfDays(['done', 'done', 'done', 'missed', 'missed', 'missed', 'open'], {
+          earlier: 2,
+        }),
+        7
+      );
+
+      expect(shownWeek()).not.toContain('missed');
+      expect(banner).toHaveTextContent(
+        "3 days were missed, so it's frozen at 5. You keep the 5. Both answer today to light it back up."
+      );
+      expect(banner).not.toHaveTextContent('The last');
+    });
+
+    it('two days later the missed date is still in the week: it is named by its weekday, as before', async () => {
+      const banner = await savedBlueShown(oneMissed(), 2);
+
+      // Saturday 03-09: Wednesday is still shown as missed, Thursday and Friday are open.
+      expect(shownWeek()).toEqual(['done', 'done', 'done', 'missed', 'open', 'open', 'open']);
+      expect(banner).toHaveTextContent(
+        "Wednesday was missed, so it's frozen at 12. You keep the 12. Both answer today to light it back up."
+      );
     });
   });
 });

@@ -18,6 +18,14 @@
  * 4. One done day and the partner's pick today: the worker picks offline
  *    (queued), the connection returns, the drain sends it, and the chip turns
  *    orange at 2 without a reload.
+ * 5. Done, done, missed again, and the server's own answer names the missed
+ *    day ("Yesterday was"). The saved streak is then re-dated as the one the
+ *    server answered a week ago and every streak read is aborted: Daily shows
+ *    the saved streak on today's date, where the missed date is no longer one
+ *    of the seven shown, and the banner says "A day was missed" and names no
+ *    day. With the read let through again the banner names yesterday. A
+ *    picture of the no-day banner at phone size is saved under the test's
+ *    output folder.
  *
  * Listeners and read trackers are attached before the navigation they observe.
  * The file keeps trace and video off for the offline test.
@@ -26,6 +34,7 @@ import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-ses
 import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { log } from '@seontechnologies/playwright-utils';
 import type { Page } from '@playwright/test';
+import type { CoupleStreak } from '../../../src/api/validation/dailyQuestionSchemas';
 import { test, expect } from '../../support/merged-fixtures';
 import {
   clearPairDays,
@@ -34,17 +43,29 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
+import { abortReads, readsPast } from '../../support/helpers/abort-reads';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { displayNameOf } from '../../support/helpers/display-name';
+import {
+  isoDateDaysFromNow,
+  localDateFromIso,
+  waitClearOfDailyTurns,
+} from '../../support/helpers/events';
+import { savedLocalCopy, writeSavedCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
 import { navigateTo } from '../../support/helpers/navigation';
+import {
+  countAtNextDocument,
+  observeReadAfterNavigation,
+} from '../../support/helpers/read-after-navigation';
 import {
   COUPLE_STREAK_READ,
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
-import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { recurseUntil } from '../../support/helpers/recurse';
+import { dismissStreakUp, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts);
@@ -74,6 +95,14 @@ async function expectWeek(page: Page, states: DayState[]): Promise<void> {
   await expect(days.nth(todayIndex)).toHaveAttribute('data-today', 'true');
   await expect(page.locator('[data-testid="daily-streak-day"][data-today="true"]')).toHaveCount(1);
   await expect(page.getByTestId('daily-streak-week')).not.toContainText('Today');
+}
+
+/** `days` (a streak's `week` or `calendar_week`) with every date seven days earlier. */
+function aWeekEarlier<Entry extends { day: string }>(days: Entry[]): Entry[] {
+  return days.map((entry) => ({
+    ...entry,
+    day: isoDateDaysFromNow(-7, localDateFromIso(entry.day)),
+  }));
 }
 
 test.describe('Daily streak', () => {
@@ -165,13 +194,7 @@ test.describe('Daily streak', () => {
       isoDateDaysFromNow(0, new Date())
     );
     // The waiting sentence names the partner by their profile name.
-    const { data: partnerRow, error: partnerError } = await supabaseAdmin
-      .from('users')
-      .select('display_name')
-      .eq('id', pair.partnerId)
-      .single();
-    expect(partnerError).toBeNull();
-    const partnerName = partnerRow?.display_name?.trim();
+    const partnerName = await displayNameOf(supabaseAdmin, pair.partnerId);
     expect(partnerName, "premise: this worker's pool partner has a name").toBeTruthy();
 
     await log.step('The worker picks: the waiting sentence shows, the chip stays grey');
@@ -275,6 +298,75 @@ test.describe('Daily streak', () => {
       "The last 2 days were missed, so it's frozen at 1. You keep the 1."
     );
     await expectWeek(page, ['open', 'open', 'open', 'done', 'missed', 'missed', 'open']);
+  });
+
+  test("[P1] a saved blue streak shown a week later names no day in the cold banner, and the server's own answer names it again", async ({
+    page,
+    supabaseAdmin,
+    interceptNetworkCall,
+    cleanup,
+  }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
+    await page.setViewportSize(PHONE_VIEWPORT);
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    await clearPairDays(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+    await seedPairDays(supabaseAdmin, pair, [
+      { daysAgo: 3, picks: 'both' },
+      { daysAgo: 2, picks: 'both' },
+      { daysAgo: 1, picks: 'none' },
+    ]);
+    const banner = page.getByTestId('daily-streak-cold');
+    const frozenAtTwo =
+      "missed, so it's frozen at 2. You keep the 2. Both answer today to light it back up.";
+
+    await log.step("The server's own answer names the missed day, and is saved");
+    const ownStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
+    await page.goto('/daily');
+    expect((await ownStreak).status).toBe(200);
+    await expect(banner).toContainText(`Yesterday was ${frozenAtTwo}`);
+    const saved = await recurseUntil(
+      () => savedLocalCopy<CoupleStreak>(page, 'daily-streak'),
+      (copy) => {
+        expect(copy).toMatchObject({ today_state: 'blue', held: 2, missed: 1 });
+        expect(copy?.calendar_week).toHaveLength(7);
+      }
+    );
+
+    await log.step('Streak reads fail from here on, and the saved streak is a week old');
+    // After a reload under the route no streak read is left that could answer and save again.
+    const aborted = await abortReads(page, COUPLE_STREAK_READ);
+    const abortedAtReload = countAtNextDocument(page, aborted);
+    await page.reload();
+    await readsPast(aborted, await abortedAtReload);
+    // The streak the server would have answered seven days ago, with the tag it was saved with.
+    const weekOld = {
+      ...saved!,
+      week: aWeekEarlier(saved!.week),
+      calendar_week: aWeekEarlier(saved!.calendar_week!),
+    };
+    await writeSavedCopy(page, 'daily-streak', weekOld);
+    expect(await savedLocalCopy<CoupleStreak>(page, 'daily-streak')).toEqual(weekOld);
+
+    await log.step('Daily opens on the saved streak: a day was missed, and none is named');
+    const abortedAtOpening = countAtNextDocument(page, aborted);
+    await page.reload();
+    await readsPast(aborted, await abortedAtOpening);
+    await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'blue');
+    await expect(page.getByTestId('daily-streak-held')).toHaveText('2');
+    // Premise: the missed date is no longer one of the seven dates shown.
+    await expectWeek(page, ['open', 'open', 'open', 'open', 'open', 'open', 'open']);
+    await expect(banner).toContainText('Your streak went cold');
+    await expect(banner).toContainText(`A day was ${frozenAtTwo}`);
+    await expect(banner).not.toContainText('Yesterday');
+    await page.screenshot({ path: testInfo.outputPath('cold-banner-names-no-day.png') });
+
+    await log.step('The streak read answers again: the banner names yesterday');
+    await page.unroute(COUPLE_STREAK_READ);
+    const reread = observeReadAfterNavigation(page, { method: 'POST', url: COUPLE_STREAK_READ });
+    await page.reload();
+    expect((await reread).status).toBe(200);
+    await expect(banner).toContainText(`Yesterday was ${frozenAtTwo}`);
   });
 
   test.describe('after a pick queued offline', () => {
