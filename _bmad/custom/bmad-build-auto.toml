@@ -5,14 +5,22 @@
 # route (about 100 lines or fewer) builds in the main session, so it stays Opus.
 # The "Implement this plan yourself" paragraph is upstream's (4e721495, #2987);
 # this override replaces upstream's whole prompt, so re-copy upstream changes here.
+# TEMPORARY (owner, 2026-12-02): the builder runs on Fable, as does the session
+# (policy.toml), while the owner's Fable resets last. Revert this commit to go
+# back to Sonnet.
 
 [workflow]
 implementation_handoff = """
-Launch a subagent with no prior conversation context, on the Sonnet model at high reasoning effort (Agent tool: `model: "sonnet"`, `effort: "high"`), with this prompt:
+Launch a subagent with no prior conversation context, on the Fable model at high reasoning effort (Agent tool: `model: "fable"`, `effort: "high"`), with this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
 > Implement this plan yourself. Do not invoke `bmad-build`, `bmad-build-auto`, or `bmad-agent-dev`, and do not delegate the plan itself to another subagent. You may delegate only bounded subtasks with explicit deliverables; integrate their results and verify the complete implementation yourself.
+>
+> Browser tests that keep failing:
+>
+> - If the same test fails the same way on three runs in a row, each after a change meant to fix it, stop changing code and re-running it. Report the test, its error and what you tried, as left incomplete.
+> - A test that passes on some runs and fails on others has a timing fault in the test or the code: fix what it waits on. Never re-run it in batches (`--repeat-each`, a shell loop) to measure how often it fails.
 >
 > When done, report what you changed, how you verified it, and anything left incomplete or risky.
 >
@@ -43,4 +51,7 @@ persistent_facts = [
 
   # Accepted from the epic 11 retrospective (2026-11-27, action item 3).
   "Rewritten test assertions: the review lists every test assertion or test setup the diff rewrites or removes and checks each against AGENTS.md's \"keep everything the old one checked, or say why\" rule; a rewrite that narrows what the old test checked (visibility, text case, scope, or the failure or branch it drove) with no reason in the commit message is a finding. (Epic 11: 857be1bf switched the session-changed nudge test from a network failure to a DQ009 refusal, the one branch that already checked, without saying why, and neither the build nor its review caught it.)",
+
+  # Owner, 2026-12-02: builders spent 25 to 37 minutes re-running one browser test.
+  "Stuck tests: when the builder reports a test it stopped on (three identical failures, or one that passes only some of the time) and the test is not one this build wrote or changed, add it to the plan's `deferred` list in the step 04 shape, naming the test, its error and what was tried, and carry on with the plan. A test this build wrote or changed is the story's proof and is never deferred: handle it as an unfinished task. (Epics 14 and 15: story 15.2's builder ran one place-keeping test about 15 times on the same wrong position, and 14.2's and 15.6's re-ran a test that passed 5 runs in 6 in batches.)",
 ]
