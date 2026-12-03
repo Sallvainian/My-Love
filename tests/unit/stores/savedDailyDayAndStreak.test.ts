@@ -132,6 +132,7 @@ afterEach(async () => {
   );
   useAppStore.setState({ partner: null, partnerKnown: false });
   shell.native = false;
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   vi.restoreAllMocks();
   await clearCopies();
@@ -320,6 +321,45 @@ describe('showSavedStreak', () => {
 
   it("shows a saved orange today as not yet done the day after, with the dock's flame plain", async () => {
     vi.setSystemTime(new Date(2030, 2, 8, 12));
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    const shown = state().coupleStreak;
+    expect(shown).toMatchObject({ status: 'ok', streak: { today_state: 'grey', held: 9 } });
+    expect(shown?.status === 'ok' && shown.streak.week.at(-1)).toEqual({
+      day: '2030-03-08',
+      state: 'open',
+    });
+    expect(dockDailyFlame(state())).toBeNull();
+    expect(fetchCoupleStreak).not.toHaveBeenCalled();
+  });
+
+  it('shows a saved orange today as done at 21:00 on its date, when the UTC date is the day after', async () => {
+    // The suite's zone is west of UTC (America/New_York, vitest.config.ts)
+    const evening = new Date(2030, 2, 7, 21);
+    expect(evening.toISOString().slice(0, 10), 'premise: the UTC date is the day after').toBe(
+      '2030-03-08'
+    );
+    vi.setSystemTime(evening);
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
+
+    await state().showSavedStreak();
+
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: coupleStreak({ held: 9 }) });
+    expect(dockDailyFlame(state())).toBe('orange');
+  });
+
+  it('shows a saved orange today as not yet done at 00:30 the day after, when the UTC date is still its date', async () => {
+    // East of UTC the device's date turns first. Node re-reads TZ when it is set; afterEach
+    // puts the suite's zone back.
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    const afterMidnight = new Date(2030, 2, 8, 0, 30);
+    expect(
+      afterMidnight.toISOString().slice(0, 10),
+      'premise: the UTC date is the day before'
+    ).toBe('2030-03-07');
+    vi.setSystemTime(afterMidnight);
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, savedStreak());
 
     await state().showSavedStreak();
