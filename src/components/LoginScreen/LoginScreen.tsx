@@ -411,22 +411,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             )}
           </button>
         </div>
-
-        <p className="text-center text-sm text-muted" data-testid="login-footer">
-          Need an account?{' '}
-          <button
-            type="button"
-            className="rounded font-semibold text-accent transition-opacity hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
-            onClick={() => {
-              setError(
-                'Sign-up functionality coming soon. Please contact your administrator for account creation.'
-              );
-            }}
-            disabled={isLoading || isGoogleLoading}
-          >
-            Contact admin
-          </button>
-        </p>
       </div>
     </div>
   );

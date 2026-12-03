@@ -26,7 +26,6 @@ describe('LoginScreen signingIn', () => {
     expect(screen.getByRole('textbox', { name: 'Email' })).toBeDisabled();
     expect(screen.getByTestId('password-input')).toBeDisabled();
     expect(screen.getByTestId('google-signin-button')).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Contact admin' })).toBeDisabled();
   });
 
   it('shows "Sign in" and an enabled form when false or left out', () => {

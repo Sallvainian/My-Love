@@ -121,17 +121,16 @@ describe('LoginScreen on the kit', () => {
     expectOnKit(container.innerHTML);
   });
 
-  it('renders the OR divider and the Contact admin footer link', () => {
+  it('renders the OR divider and no sign-up line under the card', () => {
     render(<LoginScreen />);
 
     const divider = screen.getByTestId('login-divider');
     expect(divider).toHaveTextContent(/^OR$/);
     expect(divider).toHaveClass('text-muted', 'text-xs', 'font-semibold');
-    const contact = screen.getByRole('button', { name: 'Contact admin' });
-    expect(contact).toHaveClass('text-accent', 'font-semibold');
-    const footer = screen.getByTestId('login-footer');
-    expect(footer).toContainElement(contact);
-    expect(footer).toHaveTextContent('Need an account? Contact admin');
+    // The app is for the two of them: nothing offers an account or sign-up.
+    expect(screen.queryByText(/Need an account/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Contact admin' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('login-card').nextElementSibling).toBeNull();
   });
 
   it('renders both fields on the kit field surface, not invalid', () => {
@@ -222,10 +221,6 @@ describe('LoginScreen on the kit', () => {
     expect(screen.getByRole('textbox', { name: 'Email' })).toBeDisabled();
     expect(screen.getByLabelText('Password')).toBeDisabled();
     expect(screen.getByTestId('submit-button')).toBeDisabled();
-    const contact = screen.getByRole('button', { name: 'Contact admin' });
-    expect(contact).toBeDisabled();
-    await user.click(contact);
-    expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
   });
 
   // DW-323: closing the native shell's sign-in sheet is not a failure.

@@ -89,10 +89,12 @@ test.describe('Sign in on the style kit', () => {
       await expect(tagline).toHaveText('Welcome back — sign in to continue');
     });
 
-    test(`[P1] should offer Contact admin in ${colorScheme}`, async ({ page }) => {
+    test(`[P1] should offer no account or sign-up line in ${colorScheme}`, async ({ page }) => {
       await openSignIn(page, colorScheme);
+      await expect(page.getByTestId('google-signin-button')).toBeVisible();
 
-      await expect(page.getByRole('button', { name: 'Contact admin' })).toBeVisible();
+      await expect(page.getByTestId('login-screen')).not.toContainText('Need an account');
+      await expect(page.getByRole('button', { name: 'Contact admin' })).toHaveCount(0);
     });
 
     test(`[P1] should not scroll sideways at phone width in ${colorScheme}`, async ({ page }) => {
