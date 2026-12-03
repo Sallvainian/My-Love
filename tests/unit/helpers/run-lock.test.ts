@@ -4,8 +4,8 @@ import {
   RUN_HELD_ENV,
   answersOn,
   ensureRunsHeld,
+  configLoader,
   holdRunNumber,
-  isPlaywrightTestCommand,
   releaseRunLock,
   runLockPort,
   runNumberCount,
@@ -129,24 +129,25 @@ describe('run lock', () => {
     });
   });
 
-  describe('isPlaywrightTestCommand', () => {
+  describe('configLoader', () => {
     it.each([
-      [['node', '/repo/node_modules/@playwright/test/cli.js', 'test'], true],
-      [['node', '/repo/node_modules/.bin/playwright', 'test', '--list'], true],
-      [['node', '/repo/node_modules/.bin/playwright', 'run-test-mcp-server'], false],
-      [['node', '/repo/node_modules/.bin/playwright', 'test-server'], false],
-      [['node', '/repo/node_modules/.bin/playwright', 'show-report'], false],
-      [['node', '/repo/node_modules/vitest/vitest.mjs', 'run'], false],
-      [['node', '/repo/node_modules/vitest/vitest.mjs', 'test'], false],
-      [['node', '/repo/node_modules/.bin/knip'], false],
-      [['node'], false],
-    ])('%j is %s', (argv, expected) => {
-      expect(isPlaywrightTestCommand(argv)).toBe(expected);
+      [['node', '/repo/node_modules/@playwright/test/cli.js', 'test'], 'test-run'],
+      [['node', '/repo/node_modules/.bin/playwright', 'test', '--list'], 'test-run'],
+      [['node', '/repo/node_modules/.bin/playwright', 'run-test-mcp-server'], 'playwright-tool'],
+      [['node', 'node_modules/@playwright/test/cli.js', 'test-server', '-c', 'playwright.config.ts'], 'playwright-tool'],
+      [['node', '/repo/node_modules/.bin/playwright', 'show-report'], 'playwright-tool'],
+      [['node', '/repo/node_modules/vitest/vitest.mjs', 'run'], 'reader'],
+      [['node', '/repo/node_modules/vitest/vitest.mjs', 'test'], 'reader'],
+      [['node', '/repo/node_modules/.bin/knip'], 'reader'],
+      [['node', '/ext/node_modules/@knip/language-server/index.js', '--node-ipc'], 'reader'],
+      [['node'], 'reader'],
+    ])('%j is a %s', (argv, expected) => {
+      expect(configLoader(argv)).toBe(expected);
     });
   });
 
   describe('holdRunNumber in playwright test', () => {
-    const options = () => ({ ...lock(), testCommand: true, portAnswers: nothingAnswers });
+    const options = () => ({ ...lock(), loader: 'test-run' as const, portAnswers: nothingAnswers });
 
     it('gives a run started with no number run 0 when nothing else is going, and holds it', async () => {
       const env: NodeJS.ProcessEnv = {};
@@ -170,7 +171,7 @@ describe('run lock', () => {
         asked.push(port);
         return port === 5173 || port === 5174;
       };
-      expect(await holdRunNumber({}, { ...lock(), testCommand: true, portAnswers })).toBe(2);
+      expect(await holdRunNumber({}, { ...lock(), loader: 'test-run' as const, portAnswers })).toBe(2);
       expect(asked).toEqual([5173, 5174, 5175]);
       await expectNotHeldHere(0);
       await expectNotHeldHere(1);
@@ -182,7 +183,7 @@ describe('run lock', () => {
       const env: NodeJS.ProcessEnv = {};
       const portAnswers = async (port: number) => port === 5176;
       await expect(
-        holdRunNumber(env, { ...lock(), testCommand: true, portAnswers })
+        holdRunNumber(env, { ...lock(), loader: 'test-run' as const, portAnswers })
       ).rejects.toThrow(
         'None of the Playwright run numbers 0 to 3 is free on this machine: each is held by a ' +
           'live run, or something already answers on its dev server port (5173 to 5176; a killed ' +
@@ -224,8 +225,12 @@ describe('run lock', () => {
     });
   });
 
-  describe('holdRunNumber anywhere else', () => {
-    const options = () => ({ ...lock(), testCommand: false, portAnswers: nothingAnswers });
+  describe("holdRunNumber in Playwright's other commands", () => {
+    const options = () => ({
+      ...lock(),
+      loader: 'playwright-tool' as const,
+      portAnswers: nothingAnswers,
+    });
 
     it('takes the first free number from 1 up and holds it, leaving run 0 to test runs', async () => {
       const env: NodeJS.ProcessEnv = {};
@@ -247,6 +252,43 @@ describe('run lock', () => {
       await heldByAnother(1);
       await expect(holdRunNumber({ PLAYWRIGHT_RUN: '1' }, options())).rejects.toThrow(
         'Run 1 (PLAYWRIGHT_RUN) is already going on this machine'
+      );
+    });
+  });
+
+  describe('holdRunNumber in a process that only reads the config', () => {
+    const asked: number[] = [];
+    const options = () => ({
+      ...lock(),
+      loader: 'reader' as const,
+      portAnswers: async (port: number) => {
+        asked.push(port);
+        return false;
+      },
+    });
+
+    beforeEach(() => {
+      asked.length = 0;
+    });
+
+    it('gets run 0 and takes, asks and writes nothing', async () => {
+      const env: NodeJS.ProcessEnv = {};
+      expect(await holdRunNumber(env, options())).toBe(0);
+      expect(env).toEqual({});
+      expect(asked).toEqual([]);
+      for (const run of [0, 1, 2, 3]) await expectNotHeldHere(run);
+    });
+
+    it('gets the number PLAYWRIGHT_RUN names, even one a live run holds, and takes nothing', async () => {
+      await heldByAnother(2);
+      const env: NodeJS.ProcessEnv = { PLAYWRIGHT_RUN: '2' };
+      expect(await holdRunNumber(env, options())).toBe(2);
+      expect(env).toEqual({ PLAYWRIGHT_RUN: '2' });
+    });
+
+    it('still refuses a PLAYWRIGHT_RUN that is not a whole number', async () => {
+      await expect(holdRunNumber({ PLAYWRIGHT_RUN: 'one' }, options())).rejects.toThrow(
+        'PLAYWRIGHT_RUN must be a whole number of 0 or more, got "one".'
       );
     });
   });
