@@ -117,7 +117,7 @@ All E2E, API, and integration tests import from `merged-fixtures.ts` which combi
 
 Tests run in parallel with worker-scoped auth isolation:
 
-- Auth setup creates a pool of test user pairs (primary + partner) sized to CPU count
+- Auth setup creates a pair of test users (primary + partner) for each worker of the run, from a pool sized to CPU count (at least 8)
 - Each Playwright worker gets its own authenticated storage state
 - Partners are pre-linked for two-context specs
 - Pool size is configurable via `PLAYWRIGHT_AUTH_POOL_SIZE` env var
