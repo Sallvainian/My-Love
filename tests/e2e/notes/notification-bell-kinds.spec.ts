@@ -30,7 +30,11 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { createPhotoInsert } from '../../support/factories/photos';
-import { isoDateDaysFromNow, resolveOwnPair } from '../../support/helpers/events';
+import {
+  isoDateDaysFromNow,
+  resolveOwnPair,
+  waitClearOfDailyTurns,
+} from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
@@ -92,7 +96,8 @@ test.describe('Notification bell: every kind of line', () => {
   let partnerName: string;
   let prefix: string;
 
-  test.beforeEach(async ({ supabaseAdmin, cleanup }) => {
+  test.beforeEach(async ({ supabaseAdmin, cleanup }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
     const pair = await resolveOwnPair(supabaseAdmin);
     ({ userId, partnerId } = pair);
     const { data, error } = await supabaseAdmin

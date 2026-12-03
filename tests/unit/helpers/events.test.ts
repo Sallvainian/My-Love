@@ -373,6 +373,65 @@ describe('msUntilClearOfDailyTurns on the UTC clock', () => {
   });
 });
 
+// The late-answer spec's days turn at midnight in Pacific/Kiritimati (10:00 UTC) and
+// Pacific/Pago_Pago (11:00 UTC), fixed all year: neither zone has daylight saving.
+describe('msUntilClearOfDailyTurns with the turns named', () => {
+  const ZONE_MIDNIGHTS = [10, 11];
+
+  it('waits until 10 s past each named UTC turn when the test could cross it', () => {
+    for (const hour of ZONE_MIDNIGHTS) {
+      // 09:59:30 and 10:59:30 UTC are 04:59:30 and 05:59:30 in New York: no default turn.
+      const now = new Date(Date.UTC(2026, 10, 26, hour - 1, 59, 30));
+      expect(msUntilClearOfDailyTurns(now, 150_000)).toBe(0);
+      expect(msUntilClearOfDailyTurns(now, 150_000, 'UTC')).toBe(0);
+      const ms = msUntilClearOfDailyTurns(now, 150_000, 'UTC', ZONE_MIDNIGHTS);
+      expect(ms).toBe(40_000);
+      expect(new Date(now.getTime() + ms)).toEqual(new Date(Date.UTC(2026, 10, 26, hour, 0, 10)));
+    }
+  });
+
+  it('still waits just after a named turn, until the 10 s mark, and not once past it', () => {
+    const justPast = new Date(Date.UTC(2026, 10, 26, 11, 0, 4));
+    expect(msUntilClearOfDailyTurns(justPast, 150_000, 'UTC', ZONE_MIDNIGHTS)).toBe(6_000);
+    const clear = new Date(Date.UTC(2026, 10, 26, 11, 0, 10));
+    expect(msUntilClearOfDailyTurns(clear, 150_000, 'UTC', ZONE_MIDNIGHTS)).toBe(0);
+  });
+
+  it('waits for a named turn the window ends on, not one beyond it or on a clear clock', () => {
+    // 150 s from 09:57:30 UTC ends on the first named turn; from a second earlier, short of it.
+    const reaches = new Date(Date.UTC(2026, 10, 26, 9, 57, 30));
+    expect(msUntilClearOfDailyTurns(reaches, 150_000, 'UTC', ZONE_MIDNIGHTS)).toBe(160_000);
+    const short = new Date(Date.UTC(2026, 10, 26, 9, 57, 29));
+    expect(msUntilClearOfDailyTurns(short, 150_000, 'UTC', ZONE_MIDNIGHTS)).toBe(0);
+    expect(
+      msUntilClearOfDailyTurns(new Date(Date.UTC(2026, 10, 26, 14)), 150_000, 'UTC', ZONE_MIDNIGHTS)
+    ).toBe(0);
+  });
+
+  it('waits out the second named turn when the window reaches it once moved past the first', () => {
+    const now = new Date(Date.UTC(2026, 10, 26, 9, 59, 30));
+    const ms = msUntilClearOfDailyTurns(now, 3_600_000 + 60_000, 'UTC', ZONE_MIDNIGHTS);
+    expect(new Date(now.getTime() + ms)).toEqual(new Date(Date.UTC(2026, 10, 26, 11, 0, 10)));
+  });
+
+  it('avoids the named turns only, not 00:00 and 08:00', () => {
+    const midnight = new Date(Date.UTC(2026, 10, 26, 23, 59, 30));
+    expect(msUntilClearOfDailyTurns(midnight, 60_000, 'UTC')).toBe(40_000);
+    expect(msUntilClearOfDailyTurns(midnight, 60_000, 'UTC', ZONE_MIDNIGHTS)).toBe(0);
+    const morning = new Date(Date.UTC(2026, 10, 26, 7, 59, 30));
+    expect(msUntilClearOfDailyTurns(morning, 60_000, 'UTC')).toBe(40_000);
+    expect(msUntilClearOfDailyTurns(morning, 60_000, 'UTC', ZONE_MIDNIGHTS)).toBe(0);
+  });
+
+  it('reads named turns on the host clock when no time zone is given', () => {
+    const now = new Date(2026, 10, 26, 2, 59, 30);
+    expect(msUntilClearOfDailyTurns(now, 60_000)).toBe(0);
+    const ms = msUntilClearOfDailyTurns(now, 60_000, undefined, [3]);
+    expect(ms).toBe(40_000);
+    expect(new Date(now.getTime() + ms)).toEqual(new Date(2026, 10, 26, 3, 0, 10));
+  });
+});
+
 // The live spec reaches the UTC clock only through this forwarding, and runs only
 // post-deploy on a UTC runner, where the host and UTC turns coincide.
 describe('waitClearOfDailyTurns', () => {
@@ -404,6 +463,32 @@ describe('waitClearOfDailyTurns', () => {
     const testInfo = { timeout: 60_000, setTimeout: vi.fn() };
     await waitClearOfDailyTurns(testInfo as unknown as TestInfo);
     expect(testInfo.setTimeout).not.toHaveBeenCalled();
+  });
+
+  it('passes the named turns on, sleeping past one and extending the timeout', async () => {
+    // 09:59:30 UTC: 30 s before midnight in Pacific/Kiritimati, clear of 00:00 and 08:00.
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, 26, 9, 59, 30)));
+    const testInfo = { timeout: 150_000, setTimeout: vi.fn() };
+    let done = false;
+    const waited = waitClearOfDailyTurns(testInfo as unknown as TestInfo, 'UTC', [10, 11]).then(
+      () => {
+        done = true;
+      }
+    );
+    expect(testInfo.setTimeout).toHaveBeenCalledWith(190_000);
+    await vi.advanceTimersByTimeAsync(39_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await waited;
+    expect(done).toBe(true);
+  });
+
+  it('does not sleep on a clock clear of the named turns', async () => {
+    // The 23:59:30 UTC set above: a default UTC turn, not a named one.
+    const testInfo = { timeout: 60_000, setTimeout: vi.fn() };
+    const waited = waitClearOfDailyTurns(testInfo as unknown as TestInfo, 'UTC', [10, 11]);
+    expect(testInfo.setTimeout).not.toHaveBeenCalled();
+    await waited;
   });
 });
 

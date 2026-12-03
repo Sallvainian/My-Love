@@ -49,7 +49,7 @@ import type { TypedSupabaseClient } from '../../support/factories';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   attachPicture,
   deleteNoteAndObject,
@@ -127,8 +127,10 @@ const test = base.extend<{ setup: ReplySetup }>({
       partnerAuthToken,
       cleanup,
     },
-    use
+    use,
+    testInfo
   ) => {
+    await waitClearOfDailyTurns(testInfo);
     // Side effect: writes the partner identity's storage-state file.
     expect(partnerAuthToken).not.toBe('');
 

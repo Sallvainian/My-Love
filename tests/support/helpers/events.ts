@@ -255,6 +255,9 @@ const PAST_TURN_MS = 10_000;
  */
 export type DailyTurnZone = 'UTC';
 
+/** The wall-clock hours a Daily turn falls on when a caller names none: 00:00 and 08:00. */
+const DAILY_TURN_HOURS: readonly number[] = [0, 8];
+
 /** Wall-clock `hour:minute` on the day `dayOffset` days from `now`'s, on the host clock or UTC. */
 function wallClock(now: Date, dayOffset: number, hour: number, minute: number, timeZone?: DailyTurnZone): Date {
   return timeZone === 'UTC'
@@ -286,7 +289,10 @@ function msUntilClearOf(now: Date, windowMs: number, turns: Date[]): number {
  * The turns are wall-clock 00:00 (the Daily day changes) and 08:00 (a nudge sent
  * before it on the partner's clock is held, and the `daily-reminders` job releases it
  * from 08:00; DW-555), on the host clock by default or, with `timeZone` 'UTC', on the
- * UTC clock the live check's bots run on (DW-542). A turn inside
+ * UTC clock the live check's bots run on (DW-542). A caller whose data turns at other
+ * hours names them in `turnHours` (whole hours on the same clock), and those are then
+ * the only turns: a spec whose pages sit in fixed zones passes the zones' midnights as
+ * UTC hours. A turn inside
  * [now - 10 s, now + `windowMs`] makes the answer "sleep until 10 s past that
  * turn": the lower bound is the same 10 s, so a start just after a turn waits
  * out the work that turn starts as well. Built from calendar components
@@ -302,9 +308,10 @@ function msUntilClearOf(now: Date, windowMs: number, turns: Date[]): number {
 export function msUntilClearOfDailyTurns(
   now: Date,
   windowMs: number,
-  timeZone?: DailyTurnZone
+  timeZone?: DailyTurnZone,
+  turnHours: readonly number[] = DAILY_TURN_HOURS
 ): number {
-  const turns = [0, 8].flatMap((hour) =>
+  const turns = turnHours.flatMap((hour) =>
     [-1, 0, 1].map((dayOffset) => wallClock(now, dayOffset, hour, 0, timeZone))
   );
   return msUntilClearOf(now, windowMs, turns);
@@ -319,13 +326,19 @@ export function msUntilClearOfDailyTurns(
  * The window is `testInfo.timeout` because a test that ends in time cannot cross
  * a turn it started clear of, whatever it does inside. The timeout is extended
  * first: the wait itself counts against it. A no-op on a clear clock. Pass 'UTC'
- * as `timeZone` where the data turns on UTC, not on the host clock.
+ * as `timeZone` where the data turns on UTC, not on the host clock, and the hours
+ * in `turnHours` where it turns at hours other than 00:00 and 08:00, which are
+ * then not waited out.
  */
 export async function waitClearOfDailyTurns(
   testInfo: TestInfo,
-  timeZone?: DailyTurnZone
+  timeZone?: DailyTurnZone,
+  turnHours?: readonly number[]
 ): Promise<void> {
-  await sleepExtending(testInfo, msUntilClearOfDailyTurns(new Date(), testInfo.timeout, timeZone));
+  await sleepExtending(
+    testInfo,
+    msUntilClearOfDailyTurns(new Date(), testInfo.timeout, timeZone, turnHours)
+  );
 }
 
 /**

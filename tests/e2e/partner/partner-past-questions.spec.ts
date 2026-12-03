@@ -26,7 +26,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import {
   COUPLE_STREAK_READ,
@@ -53,8 +53,9 @@ test.describe('Partner page past questions', () => {
     partnerAuthToken,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     // Side effect: writes the partner identity's storage-state file.
     expect(partnerAuthToken).not.toBe('');
 

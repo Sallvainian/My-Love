@@ -36,7 +36,7 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads } from '../../support/helpers/abort-reads';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { boxOn, openNotes } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -65,7 +65,8 @@ interface Thread {
 }
 
 const test = base.extend<{ thread: Thread }>({
-  thread: async ({ page, supabaseAdmin, cleanup }, use) => {
+  thread: async ({ page, supabaseAdmin, cleanup }, use, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
     const pair = await resolveWorkerPairIds(supabaseAdmin);
     const stamp = `E2E-REPLY-OPEN-${Date.now()}-${randomUUID().slice(0, 8)}`;
     await clearPairDays(supabaseAdmin, pair);

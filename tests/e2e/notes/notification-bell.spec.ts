@@ -23,7 +23,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
-import { resolveOwnPair } from '../../support/helpers/events';
+import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
@@ -61,7 +61,8 @@ test.describe('Notification bell', () => {
 
   const sentOne = () => `${partnerName} sent you a love note`;
 
-  test.beforeEach(async ({ supabaseAdmin, cleanup }) => {
+  test.beforeEach(async ({ supabaseAdmin, cleanup }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
     const pair = await resolveOwnPair(supabaseAdmin);
     ({ userId, partnerId } = pair);
     const { data, error } = await supabaseAdmin

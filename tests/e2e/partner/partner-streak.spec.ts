@@ -26,6 +26,7 @@ import { clearPairDays, readPairDayWriter } from '../../support/factories/daily-
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
+import { waitClearOfDailyTurns } from '../../support/helpers/events';
 import { findLightSurfaces } from '../../support/helpers/light-surfaces';
 import { navigateTo } from '../../support/helpers/navigation';
 import {
@@ -188,8 +189,9 @@ test.describe('Partner page streak', () => {
     partnerAuthToken,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     // Side effect: writes the partner identity's storage-state file.
     expect(partnerAuthToken).not.toBe('');
 

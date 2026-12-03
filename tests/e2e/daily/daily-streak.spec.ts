@@ -108,7 +108,8 @@ function aWeekEarlier<Entry extends { day: string }>(days: Entry[]): Entry[] {
 test.describe('Daily streak', () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
     await dismissWelcomeSplash(page);
   });
 
@@ -306,7 +307,6 @@ test.describe('Daily streak', () => {
     interceptNetworkCall,
     cleanup,
   }, testInfo) => {
-    await waitClearOfDailyTurns(testInfo);
     await page.setViewportSize(PHONE_VIEWPORT);
     const pair = await resolveWorkerPairIds(supabaseAdmin);
     await clearPairDays(supabaseAdmin, pair);
