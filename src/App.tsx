@@ -201,8 +201,9 @@ function App() {
   const [splashSource, setSplashSource] = useState<'auto' | 'manual'>('auto');
   // Decided once, by the URL the page was loaded with, so it belongs in the initializer
   // rather than in a mount effect that needs a second render to correct itself. Nothing
-  // re-derives this from the URL later: after mount the flag belongs entirely to
-  // handleAdminExit, whose pushState is URL bookkeeping and never reads back into state.
+  // re-derives this from the URL later: after mount only handleAdminExit, whose pushState
+  // is URL bookkeeping and never reads back into state, and a session ending on the page
+  // (the auth listener's signed-out branch) clear it.
   const [showAdmin, setShowAdmin] = useState(() => window.location.pathname.includes('/admin'));
   const [isPhotoUploadOpen, setIsPhotoUploadOpen] = useState(false);
   // The gallery header's Upload: where the upload dialog returns focus when the
@@ -493,7 +494,12 @@ function App() {
           // such as /settings/profile keeps its page through sign-in.
           const wasSignedIn = useAppStore.getState().userId !== null;
           clearStoreAuth();
-          if (wasSignedIn) useAppStore.getState().setView('home');
+          if (wasSignedIn) {
+            useAppStore.getState().setView('home');
+            // The admin panel is a switch of its own, not a view, so `setView`
+            // leaves it open: close it too, or the next sign-in opens it at `/`.
+            setShowAdmin(false);
+          }
           // Retire any in-flight profile read with the session that raised it,
           // so a late `unset` cannot open the setup modal over the login screen.
           displayNameReadRef.current += 1;

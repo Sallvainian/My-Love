@@ -81,6 +81,30 @@ async function expectHomeAfterSignIn(page: Page) {
   await homeShown(page);
 }
 
+/**
+ * End the session as the server does after a log-out elsewhere: it no longer
+ * knows the refresh token, and the access token has run out.
+ */
+async function endSessionFromServer(page: Page) {
+  await page.route(REFRESH_ROUTE, (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 400,
+        error_code: 'refresh_token_not_found',
+        msg: 'Invalid Refresh Token: Refresh Token Not Found',
+      }),
+    })
+  );
+  await expireStoredAccessToken(page);
+  await page.evaluate(async () => {
+    const path = '/src/api/supabaseClient.ts';
+    const { supabase } = await import(/* @vite-ignore */ path);
+    await supabase.auth.refreshSession();
+  });
+}
+
 test.describe('Signing in again after the session ends', () => {
   test.use({ viewport: PHONE_VIEWPORT });
 
@@ -162,24 +186,7 @@ test.describe('Signing in again after the session ends', () => {
       await expect(page).toHaveURL(/\/daily$/);
       const email = await signedInEmail(page);
 
-      // The server no longer knows the refresh token, as after a log-out elsewhere.
-      await page.route(REFRESH_ROUTE, (route) =>
-        route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            code: 400,
-            error_code: 'refresh_token_not_found',
-            msg: 'Invalid Refresh Token: Refresh Token Not Found',
-          }),
-        })
-      );
-      await expireStoredAccessToken(page);
-      await page.evaluate(async () => {
-        const path = '/src/api/supabaseClient.ts';
-        const { supabase } = await import(/* @vite-ignore */ path);
-        await supabase.auth.refreshSession();
-      });
+      await endSessionFromServer(page);
       await userSignedOutInStore(page);
       await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
       await expect(page).toHaveURL(/\/$/);
@@ -187,6 +194,32 @@ test.describe('Signing in again after the session ends', () => {
       await signInAgain(page, email);
 
       await expectHomeAfterSignIn(page);
+      expect(failedRequests()).toEqual([]);
+    }
+  );
+
+  // The admin panel has no log-out of its own, so the session ends there as it
+  // does in the test above. It is a switch in App, not a view, so going Home
+  // does not close it.
+  test(
+    '[P1] the session ending on the admin panel, then sign in: Home opens at /, not the panel',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const failedRequests = watchFailedRequests(page);
+      await page.goto('/admin');
+      await expect(page.getByTestId('admin-title')).toBeVisible();
+      await expect(page).toHaveURL(/\/admin$/);
+      const email = await signedInEmail(page);
+
+      await endSessionFromServer(page);
+      await userSignedOutInStore(page);
+      await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+      await expect(page).toHaveURL(/\/$/);
+
+      await signInAgain(page, email);
+
+      await expectHomeAfterSignIn(page);
+      await expect(page.getByTestId('admin-title')).toHaveCount(0);
       expect(failedRequests()).toEqual([]);
     }
   );
