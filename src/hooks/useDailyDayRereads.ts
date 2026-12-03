@@ -25,7 +25,9 @@
  * day's closing instant (`useNudgeClosed`) with no re-read.
  *
  * `loadDailyDay` and `loadCoupleStreak` never throw and keep what is shown
- * when they fail.
+ * when they fail, with one move made before the streak's read starts: a streak
+ * dated before the device's date is shown as it stands on the device's date
+ * (`streakOnDay`), so after midnight yesterday's orange goes even offline.
  */
 
 import { useEffect, useRef } from 'react';

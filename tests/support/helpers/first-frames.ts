@@ -17,8 +17,9 @@
  *    `app-data-loading-screen`);
  *  - the dock Daily button's flame colour, the sign-in button's text and the
  *    Settings Profile and Partner rows' names (story 16.3);
- *  - the state of Daily's streak chip and of the Partner page's streak card, and
- *    the state of every week-row slot marked as today (story 16.4);
+ *  - the state of Daily's streak chip and of the Partner page's streak card, the
+ *    state of every week-row slot marked as today (story 16.4), and every slot
+ *    of each streak week row drawn, with which one is today;
  *  - whether any spinner (`.animate-spin`) is visible: one drawn under the
  *    stand-in, which is opaque over the whole thread, is not;
  *  - the partner's name in the partner row and the row's height;
@@ -119,6 +120,12 @@ export interface Frame {
   streakCard: string | null;
   /** The `data-state` of every week-row slot marked as today (`daily-streak-day`, `partner-streak-day` with `data-today`) */
   todayFlames: string[];
+  /**
+   * Every streak week row in the page (`daily-streak-week`, `partner-streak-week`), each as
+   * its slots' `data-state` in the row's order, with `*` after the state of a slot
+   * marked as today: `['open', 'done', 'open*', 'upcoming', ...]`
+   */
+  weekRows: string[][];
 }
 
 /** What a recording holds: its frames and when the action's event arrived. */
@@ -324,6 +331,16 @@ export async function installFirstFrames(
           todayFlames: [
             ...document.querySelectorAll('[data-testid$="-streak-day"][data-today="true"]'),
           ].map((slot) => slot.getAttribute('data-state') ?? ''),
+          weekRows: [
+            ...document.querySelectorAll(
+              '[data-testid="daily-streak-week"], [data-testid="partner-streak-week"]'
+            ),
+          ].map((row) =>
+            [...row.querySelectorAll('[data-testid$="-streak-day"]')].map((slot) => {
+              const state = slot.getAttribute('data-state') ?? '';
+              return slot.hasAttribute('data-today') ? `${state}*` : state;
+            })
+          ),
         };
       };
       const tick = () => {
