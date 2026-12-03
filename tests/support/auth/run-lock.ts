@@ -205,6 +205,72 @@ export async function holdRunNumber(
   return run;
 }
 
+/** Set by the runner to its worker count; inherited by its workers. */
+export const RUN_WORKERS_ENV = 'PLAYWRIGHT_RUN_WORKERS';
+
+/** Workers of a run that shares the machine, and of every run in CI. */
+export const SHARED_RUN_WORKERS = RUN_PAIRS;
+
+/** Workers of a local run 0 that could also take the next run's pairs. */
+export const WIDE_RUN_WORKERS = 2 * RUN_PAIRS;
+
+export type HoldRunWorkersOptions = RunLockOptions & {
+  /** What loaded the config (default: read from the command line). */
+  loader?: ConfigLoader;
+};
+
+/**
+ * How many workers this run has. Awaited once, as playwright.config.ts loads,
+ * after holdRunNumber().
+ *
+ * In CI it is SHARED_RUN_WORKERS, where a runner has 4 cores for the browsers,
+ * the local stack and Vite. Locally PLAYWRIGHT_WORKERS decides when it is set;
+ * otherwise any run but 0 has SHARED_RUN_WORKERS, and run 0 is as wide as the
+ * numbers it can hold:
+ * WIDE_RUN_WORKERS when the next run's number is free, which it takes so that
+ * no later run is handed pairs this one's workers are signed in as, and
+ * SHARED_RUN_WORKERS when a live run holds it. (The full suite took 13.2
+ * minutes with 2 workers and 6.4 with 4 on a 10-core, 16 GB Mac, 2026-12-03.)
+ *
+ * The runner writes the count into `env` (PLAYWRIGHT_RUN_WORKERS) and a process
+ * that inherited it returns it. A process that only reads the config takes
+ * nothing.
+ */
+export async function holdRunWorkers(
+  run: number,
+  env: NodeJS.ProcessEnv = process.env,
+  { loader = configLoader(), ...lock }: HoldRunWorkersOptions = {}
+): Promise<number> {
+  const marked = env[RUN_WORKERS_ENV];
+  if (marked !== undefined && marked !== '') return Number(marked);
+
+  let workers = SHARED_RUN_WORKERS;
+  const asked = Number(env.PLAYWRIGHT_WORKERS);
+  if (env.CI) {
+    // CI's count is fixed, whatever PLAYWRIGHT_WORKERS says.
+  } else if (asked) {
+    workers = asked;
+  } else if (run === 0 && loader !== 'reader') {
+    const extra = Array.from(
+      { length: WIDE_RUN_WORKERS / RUN_PAIRS - 1 },
+      (_, index) => index + 1
+    ).filter((number) => number < runNumberCount());
+    const took: number[] = [];
+    for (const number of extra) {
+      if (!(await tryHoldRunLock(number, lock))) break;
+      took.push(number);
+    }
+    if (took.length === extra.length && extra.length > 0) {
+      workers = WIDE_RUN_WORKERS;
+    } else {
+      for (const number of took) await releaseRunLock(number, lock);
+    }
+  }
+
+  if (loader !== 'reader') env[RUN_WORKERS_ENV] = String(workers);
+  return workers;
+}
+
 /**
  * Hold every run number in `runs` from here on, for global setup: the run's
  * own, which this process usually took as the config loaded, and, for a run 0

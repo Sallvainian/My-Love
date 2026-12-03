@@ -10,7 +10,8 @@ vi.mock('child_process', () => {
 // The config holds a run number as it loads. A unit test must neither take a
 // real run's number nor depend on which ones are free.
 const runNumber = vi.hoisted(() => ({ held: 0 }));
-vi.mock('../../support/auth/run-lock', () => ({
+vi.mock('../../support/auth/run-lock', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../support/auth/run-lock')>()),
   holdRunNumber: async () => runNumber.held,
 }));
 vi.mock('@playwright/test', () => ({
@@ -136,14 +137,27 @@ describe('Playwright shard reporting', () => {
     expect(workflow).not.toContain('scripture-stats');
   });
 
-  it('pins CI workers to 2 and drops the scripture shard-block comment', async () => {
+  it('pins CI workers to 2, whatever PLAYWRIGHT_WORKERS says, and drops the scripture shard-block comment', async () => {
     vi.stubEnv('CI', 'true');
+    vi.stubEnv('PLAYWRIGHT_WORKERS', '6');
+    vi.stubEnv('PLAYWRIGHT_RUN_WORKERS', undefined);
     const { default: config } = await vi.importActual<{ default: PlaywrightTestConfig }>(
       '../../../playwright.config.ts'
     );
     const source = readFileSync('playwright.config.ts', 'utf8');
     expect(source).not.toContain('scripture specs sort');
+    // The pin moved out of the config's text into holdRunWorkers (run-lock.ts),
+    // so it is checked by what the config ends up with, not by its wording.
     expect(config.workers).toBe(2);
-    expect(source).toContain('workers: process.env.CI ? 2');
+  }, CONFIG_IMPORT_TIMEOUT_MS);
+
+  it('takes its worker count from PLAYWRIGHT_WORKERS outside CI', async () => {
+    vi.stubEnv('CI', undefined);
+    vi.stubEnv('PLAYWRIGHT_WORKERS', '3');
+    vi.stubEnv('PLAYWRIGHT_RUN_WORKERS', undefined);
+    const { default: config } = await vi.importActual<{ default: PlaywrightTestConfig }>(
+      '../../../playwright.config.ts'
+    );
+    expect(config.workers).toBe(3);
   }, CONFIG_IMPORT_TIMEOUT_MS);
 });

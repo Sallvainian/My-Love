@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
-import { holdRunNumber } from './tests/support/auth/run-lock';
+import { holdRunNumber, holdRunWorkers } from './tests/support/auth/run-lock';
 import { appBaseUrl, runWebServer } from './tests/support/auth/worker-pool';
 
 /**
@@ -95,6 +95,7 @@ try {
 // it takes the first free number (run-lock.ts), which is 0, port 5173 and the
 // first pairs, when no other run is going and nothing answers on 5173.
 const run = await holdRunNumber();
+const workers = await holdRunWorkers(run);
 
 /**
  * Playwright Test Configuration
@@ -125,11 +126,12 @@ export default defineConfig({
   // contexts sharing 4 cores. Higher risks starving the realtime tests into
   // timeout-driven flakes, which would cost far more than the minutes saved.
   //
-  // Locally also 2, not Playwright's default of half the CPU cores: each worker
-  // drives its own Chromium, and on a 16 GB Mac two uncapped runs at once ran it
-  // out of memory (2026-11-27). PLAYWRIGHT_WORKERS raises it for a run that has the
-  // Mac to itself.
-  workers: process.env.CI ? 2 : Number(process.env.PLAYWRIGHT_WORKERS) || 2,
+  // Locally never Playwright's default of half the CPU cores: each worker drives
+  // its own Chromium, and on a 16 GB Mac two uncapped runs at once ran it out of
+  // memory (2026-11-27). A local run is 2 workers wide when it shares the machine
+  // and 4 when it is the first run going and the next run's number is free
+  // (holdRunWorkers in run-lock.ts); PLAYWRIGHT_WORKERS sets it by hand.
+  workers,
 
   // Timeouts
   timeout: 60 * 1000, // Test timeout: 60s
