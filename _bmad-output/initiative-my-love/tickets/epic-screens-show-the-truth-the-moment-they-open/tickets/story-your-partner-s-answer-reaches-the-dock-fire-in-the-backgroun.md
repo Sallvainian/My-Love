@@ -79,6 +79,12 @@ In the iPhone app, when the partner answers second, the "You both answered" push
    **And** with the three variables removed it stops, names what is missing and sends nothing; when Apple answers anything but 200 it fails and prints Apple's status and reason
    **And** scripts/sim-driver/README.md describes the command and any other driver step this story adds, what each needs (`fnox exec --`, the internet, a shell signed in on the simulator) and its limits
 
+11. **A pushed streak in the wrong shape is ignored** (R5)
+   **Given** a both-answered push for the signed-in account whose streak is not in the shape get_couple_streak returns
+   **When** it arrives and the app opens
+   **Then** the saved streak does not change, the pushed streak is deleted from the shared store, and the app waits for the server's streak as it does today
+   **And** a unit test checks it
+
 ## Boundaries
 
 - Must not change: the push's wording, sound, banner and grouping.
@@ -101,6 +107,7 @@ In the iPhone app, when the partner answers second, the "You both answered" push
 - Decision: 2026-12-02 (owner, through the coordinator) the story is proven with a real push sent through Apple's sandbox push service to the simulator by a new simulator driver command, with no person and no real phone. `sim push` (`xcrun simctl push`) shows the banner on the iOS 27.2 simulator but never starts a notification service extension; loop run 20261202-150950-c262 checked this twice and stopped at criterion 1. Criteria 1 and 9 reworded and criterion 10 added for it.
 - Decision: 2026-12-02 (owner) criterion 3, from the background: the app may show its old fire for an instant when it comes back, then turns orange before the server answers; orange on the very first frame is asked only of an app opened from closed. The first builder's notes say a background app shows its last picture before its code can run (not checked beyond those notes).
 - Decision: 2026-12-02 (owner) criterion 2: when the server cannot work out the streak, the both-answered push is still sent as today, without the streak.
+- Decision: 2026-12-02 (owner) criterion 11 added: a pushed streak that is not in the shape get_couple_streak returns is ignored and deleted, and the app waits for the server as it does today; a unit test covers it.
 - Checked 2026-12-02 (coordinator): a real sandbox push to the same simulator does start the extension. Shell closed, fixture account Casey signed in, push token read from the local push_devices table (environment sandbox), one alert push with mutable-content, kind daily_both_answered and a streak object for that account: Apple answered 200, the NotificationService process ran, and PushedStreak/streak.json in the App Group container held the pushed streak. Not checked: the shell in the background, and the orange dock fire.
 - The send needs the Apple push key (APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID in fnox.toml), so the step runs under `fnox exec --` and needs the internet. The repo is public: no part of the key goes into the plan, a report, a saved test output or a commit.
 - Test idea: the driver's sandbox push sends a hand-made payload, so it can carry a done streak while the server has not recorded both answers for today; an orange first frame can then only come from the push. The Casey and Jessie pair has daily rows on the shared local stack, so the server's streak for Casey does not show the plain fire (Casey's today read blue on 2026-12-02): the check reads the server's answer first, needs it not to be orange for today, and after the server answers expects that answer (criterion 5), not the plain fire.
