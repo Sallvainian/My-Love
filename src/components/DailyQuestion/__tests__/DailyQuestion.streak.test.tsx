@@ -10,6 +10,7 @@ import {
   coupleStreak,
   dailySnapshot,
   revealSnapshot,
+  streakOfDays,
   streakWeek,
   waitingSnapshot,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
@@ -352,15 +353,12 @@ describe('DailyQuestion', () => {
       return shown.streak.week.map((entry) => entry.state);
     }
 
-    /** One missed date: Tuesday 03-05 done, Wednesday 03-06 missed, Thursday 03-07 open. */
+    /**
+     * One missed date, held 12: every date up to Tuesday 03-05 done (five in the week, seven
+     * before it), Wednesday 03-06 missed, Thursday 03-07 open.
+     */
     const oneMissed = () =>
-      coupleStreak({
-        held: 12,
-        run: 0,
-        today_state: 'blue',
-        missed: 1,
-        week: streakWeek(['done', 'missed', 'open']),
-      });
+      streakOfDays(['done', 'done', 'done', 'done', 'done', 'missed', 'open'], { earlier: 7 });
 
     it('a week later, no missed date is left in the week: "A day was missed", no day named', async () => {
       const banner = await savedBlueShown(oneMissed(), 7);
@@ -376,13 +374,10 @@ describe('DailyQuestion', () => {
     });
 
     it('a week later with several missed dates, none left in the week: "{n} days were missed"', async () => {
+      // Held 5: three done dates in the week and two before it, then three missed.
       const banner = await savedBlueShown(
-        coupleStreak({
-          held: 5,
-          run: 0,
-          today_state: 'blue',
-          missed: 3,
-          week: streakWeek(['done', 'missed', 'missed', 'missed', 'open']),
+        streakOfDays(['done', 'done', 'done', 'missed', 'missed', 'missed', 'open'], {
+          earlier: 2,
         }),
         7
       );
@@ -398,7 +393,7 @@ describe('DailyQuestion', () => {
       const banner = await savedBlueShown(oneMissed(), 2);
 
       // Saturday 03-09: Wednesday is still shown as missed, Thursday and Friday are open.
-      expect(shownWeek()).toEqual(['open', 'open', 'done', 'missed', 'open', 'open', 'open']);
+      expect(shownWeek()).toEqual(['done', 'done', 'done', 'missed', 'open', 'open', 'open']);
       expect(banner).toHaveTextContent(
         "Wednesday was missed, so it's frozen at 12. You keep the 12. Both answer today to light it back up."
       );

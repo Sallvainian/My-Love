@@ -20,13 +20,16 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import {
   dailySnapshot,
   DAY_AFTER_FIXTURE_DAY,
+  DAY_BEFORE_FIXTURE_DAY,
   DAY_ID,
   dayAfterStreak,
   doneTodayStreak,
   FIXTURE_DAY,
   nudgesSnapshot,
+  okStreak,
   QUESTION,
   revealSnapshot,
+  streakOfDays,
   waitingSnapshot,
   yesterdayDoneStreak,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
@@ -71,8 +74,6 @@ import { setOnline } from '../../../../tests/unit/stores/navigatorFixtures';
 
 const USER = 'USER-A-ID';
 const PARTNER = 'USER-B-ID';
-
-const okStreak = (streak: CoupleStreak) => ({ status: 'ok' as const, streak });
 
 /** The day after the fixture day, as the server first answers it: nobody has picked. */
 const todayAfterMidnight = () =>
@@ -248,9 +249,7 @@ describe('the streak +1 waits for the day it is for', () => {
   it('a milestone total waits too: neither screen, then the +1 and its milestone', async () => {
     await savedHalfDone(24);
     fetchDailyDay.mockRejectedValue(serverDown());
-    fetchCoupleStreak.mockResolvedValue(
-      okStreak(doneTodayStreak({ held: 25, run: 25, milestones: 1 }))
-    );
+    fetchCoupleStreak.mockResolvedValue(okStreak(doneTodayStreak(25)));
     const user = userEvent.setup();
 
     render(<DailyQuestion />);
@@ -291,7 +290,7 @@ describe('the streak +1 waits for the day it is for', () => {
     await savedHalfDone(1);
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot()));
     // Both answered yesterday; today only this account has.
-    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak({ held: 2 })));
+    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak(2)));
 
     render(<DailyQuestion />);
 
@@ -362,7 +361,7 @@ describe('past midnight, the app left open on the day before', () => {
 
   it("the streak read answers for the new date while the day's read fails: the same wait, then once beside today's question", async () => {
     // In memory: yesterday's streak from before the partner answered (held 1, yesterday open).
-    await leftOpenOnHalfDone(yesterdayDoneStreak({ held: 1 }));
+    await leftOpenOnHalfDone(yesterdayDoneStreak(1));
     fetchDailyDay.mockRejectedValue(serverDown());
     // The server's streak on the new date: yesterday done, today open, held 2.
     fetchCoupleStreak.mockResolvedValue(okStreak(dayAfterStreak()));
@@ -405,7 +404,7 @@ describe('nothing says the partner has not answered a day the streak says is don
       partner_id: PARTNER,
     });
     // Both answered yesterday; today is open.
-    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak({ held: 1 })));
+    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak(1)));
   }
 
   /** That streak's claim has answered: nothing to play, and Daily has drawn it. */
@@ -493,5 +492,47 @@ describe('nothing says the partner has not answered a day the streak says is don
 
     await laterClaimWaits(2);
     expectNothingSaysPartnerHasNotAnswered();
+  });
+
+  it("today is done and yesterday's day, a date the streak marks missed, is still on screen with only the own answer: the sentence, the waiting card and Nudge stay, and the +1 waits", async () => {
+    await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, {
+      held: 1,
+      milestones: 0,
+      partner_id: PARTNER,
+    });
+    // Yesterday's day is still in the store (the app stayed open): the own answer and the
+    // button's nudge went out, the partner never answered, and the day closed at midnight.
+    useAppStore.setState({
+      dailyDay: ok(
+        nudgesSnapshot(
+          { button: true, closesAt: new Date(2026, 10, 5).toISOString() },
+          {
+            day_id: '00000000-0000-4000-8000-0000000000d0',
+            day: DAY_BEFORE_FIXTURE_DAY,
+            my_picked_at: '2026-11-04T15:45:00.000Z',
+          }
+        )
+      ),
+    });
+    // Both answered today, this account on another device; here today's read fails.
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(
+      okStreak(streakOfDays(['done', 'missed', 'done'], { today: FIXTURE_DAY }))
+    );
+
+    render(<DailyQuestion />);
+
+    expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
+    // The partner never answered yesterday, so everything that says so stays.
+    expect(screen.getByTestId('daily-my-pick')).toHaveTextContent(QUESTION.this);
+    expect(screen.getByTestId('daily-streak-waiting')).toHaveTextContent(
+      'Your half is in. The streak lights up when Jessie answers too.'
+    );
+    expect(screen.getByTestId('daily-waiting')).toHaveTextContent('Waiting on Jessie');
+    // Sent yesterday, so greyed: an unsent one is gone once the day has closed.
+    expect(screen.getByTestId('daily-nudge')).toHaveTextContent('Nudge Jessie');
+    expect(screen.getByTestId('daily-nudge')).toBeDisabled();
   });
 });

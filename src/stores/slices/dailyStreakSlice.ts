@@ -49,7 +49,10 @@
  * read effect does not re-run on a partner change.
  *
  * The streak's +1 (R4) is claimed through `claimStreakCelebration(streak)`: the
- * Daily view calls it for each `ok` streak it shows, and the device-state
+ * Daily view calls it for each `ok` streak it shows, except while that streak's
+ * claim waits for its day (`claimWaitsForDay` in
+ * `components/DailyQuestion/streakClaimWait.ts`: the streak says a date is done
+ * whose reveal is not on screen), and the device-state
  * `daily-celebrated` kind (`services/dailyCelebrated.ts`) decides under a lock
  * whether that held total is new to this device and, in the same claim, whether
  * its milestone screen has yet to show. Both claims pass the partner known when

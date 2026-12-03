@@ -34,13 +34,18 @@
  * reports no error here; the view re-reads it on each mount.
  *
  * Nothing says the partner has not answered a day the streak says is done
- * (owner, 2026-12-02). While the streak on screen marks the date of the day on
+ * (owner, 2026-12-03). While the streak on screen marks the date of the day on
  * screen as done and that day is still short of both answers
  * (`streakSaysDayDone`, the rule the +1's wait reads too), that sentence, the
  * waiting card with its Nudge button and the nudge prompt are not shown, and
- * nothing replaces them: the offline bar or the load error already says why the
- * screen is not current, and the day card keeps "Your pick". The day's own
- * answer ends it.
+ * nothing replaces them: the day card keeps "Your pick". Offline the offline
+ * bar says why the screen is not current, and after a failed read of the day
+ * the load error with Retry does. Nothing says so when every read answered:
+ * the day's read answers with the own answer alone, the partner answers a
+ * moment later, the streak's read answers done and the partner's `daily_pick`
+ * broadcast is missed. The orange chip then stands beside "Your pick" until
+ * the day is read again (the page back in front, a Realtime re-join, Daily
+ * opened again). The day's own answer ends it.
  *
  * The streak's +1 (R4): for each `ok` streak shown, saved or fresh, the view
  * claims a celebration (`claimStreakCelebration`, the device-state

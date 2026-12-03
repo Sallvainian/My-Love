@@ -576,7 +576,7 @@ describe('the nudge prompt after an answer', () => {
       await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, { held: 1, milestones: 0 });
       fetchCoupleStreak.mockResolvedValue({
         status: 'ok',
-        streak: yesterdayDoneStreak({ held: 2 }),
+        streak: yesterdayDoneStreak(2),
       });
 
       const { user } = await pickWith(nudgesSnapshot());
@@ -593,7 +593,7 @@ describe('the nudge prompt after an answer', () => {
       await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, { held: 24, milestones: 0 });
       fetchCoupleStreak.mockResolvedValue({
         status: 'ok',
-        streak: yesterdayDoneStreak({ held: 25, milestones: 1 }),
+        streak: yesterdayDoneStreak(25),
       });
 
       const { user } = await pickWith(nudgesSnapshot());

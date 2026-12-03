@@ -244,7 +244,7 @@ describe('the streak +1 on Daily', () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
     // Yesterday is done and today is not: the streak beside a day not yet answered by both.
-    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak({ held: 2 }) });
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak(2) });
 
     render(<DailyQuestion />);
 
@@ -327,7 +327,7 @@ describe('the streak +1 on Daily', () => {
   it('a partner pick arriving while Daily is open plays it for the first picker', async () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot()));
-    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak({ held: 1 }) });
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak(1) });
 
     render(<DailyQuestion />);
     await screen.findByTestId('daily-streak-chip');
