@@ -56,7 +56,15 @@
  * pairs, so it is raised only for a run that has the Mac to itself. Global
  * setup provisions, and the row audit counts, only the run's own pairs
  * (runSlots()), because touching another run's accounts while it is mid-test is
- * the collision this exists to prevent.
+ * the collision this exists to prevent. The two legacy accounts, which no spec
+ * signs in as, are run 0's: a numbered run never touches them.
+ *
+ * Every checkout running at the same time must have this numbering: a checkout
+ * from before it provisions and audits the whole pool, whatever its number.
+ * Two runs given the same number are refused twice over: Playwright will not
+ * start a numbered run's dev server while its port answers, and global setup
+ * holds the number's lock port for the life of the run (run-lock.ts), which
+ * catches two runs started in the same second.
  */
 import { cpus } from 'node:os';
 
@@ -86,6 +94,27 @@ export function resolveRunNumber(): number {
 /** The port run `run`'s dev server listens on. */
 export function runPort(run: number): number {
   return RUN_ZERO_PORT + run;
+}
+
+/**
+ * The dev server Playwright starts for run `run`, as `webServer` in
+ * playwright.config.ts takes it.
+ *
+ * --strictPort: without it Vite moves to the next free port when its own is
+ * taken, which is another run's. A numbered run (1 and up) never reuses a
+ * server, so Playwright refuses to start it while something answers on its
+ * port. Run 0 still reuses a server on its port outside CI, as before.
+ */
+export function runWebServer(
+  run: number,
+  ci: boolean
+): { command: string; url: string; reuseExistingServer: boolean } {
+  const port = runPort(run);
+  return {
+    command: `npx vite --mode test --port ${port} --strictPort`,
+    url: `http://localhost:${port}`,
+    reuseExistingServer: !ci && run === 0,
+  };
 }
 
 /**
@@ -121,9 +150,8 @@ export function runSlots(run: number, workers: number, poolSize: number): number
 }
 
 /**
- * Number of worker user pairs the suite provisions and cycles through.
- *
- * Moved verbatim from the two former copies; behaviour is unchanged.
+ * Number of worker user pairs in the pool: the upper bound on a worker's pair.
+ * A run provisions only its own pairs (runSlots()), not the whole pool.
  */
 export function getAuthPoolSize(): number {
   const cpuCount = cpus().length;

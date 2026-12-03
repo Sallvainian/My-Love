@@ -7,6 +7,7 @@ import {
   resolveRunNumber,
   runPort,
   runSlots,
+  runWebServer,
 } from '../../support/auth/worker-pool';
 
 afterEach(() => {
@@ -50,6 +51,28 @@ describe('runPort / appBaseUrl', () => {
     vi.stubEnv('BASE_URL', 'http://127.0.0.1:9000');
     vi.stubEnv('PLAYWRIGHT_RUN', '2');
     expect(appBaseUrl()).toBe('http://127.0.0.1:9000');
+  });
+});
+
+describe('runWebServer', () => {
+  it('reuses a server on 5173 for run 0 outside CI, as before', () => {
+    expect(runWebServer(0, false)).toEqual({
+      command: 'npx vite --mode test --port 5173 --strictPort',
+      url: 'http://localhost:5173',
+      reuseExistingServer: true,
+    });
+  });
+
+  it('never reuses a server in CI', () => {
+    expect(runWebServer(0, true).reuseExistingServer).toBe(false);
+  });
+
+  it('gives a numbered run its own port and never a server already there', () => {
+    expect(runWebServer(2, false)).toEqual({
+      command: 'npx vite --mode test --port 5175 --strictPort',
+      url: 'http://localhost:5175',
+      reuseExistingServer: false,
+    });
   });
 });
 

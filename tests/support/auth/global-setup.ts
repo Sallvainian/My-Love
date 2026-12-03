@@ -14,6 +14,7 @@ import type { TypedSupabaseClient } from '../factories';
 import { initializeAuthSystem } from './setup';
 import { authStorageInit } from '@seontechnologies/playwright-utils/auth-session';
 import { TEST_USER_PASSWORD } from '../test-credentials';
+import { holdRunLock } from './run-lock';
 import {
   getAuthPoolSize,
   getWorkerEmail,
@@ -139,9 +140,14 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   // Only this run's own pairs are provisioned, linked and counted below: one per
   // worker, from the run's first pair (worker-pool.ts). Another run going at the
   // same time owns the other pairs, and resetting an account's password, name or
-  // partner link under a live test is what a second run must never do.
+  // partner link under a live test is what a second run must never do. The two
+  // legacy accounts are run 0's, so a numbered run leaves them alone too.
   const run = resolveRunNumber();
   const slots = runSlots(run, config.workers, authPoolSize);
+
+  // A numbered run holds its number's lock before it touches an account, so a
+  // second run given the same number stops here (run-lock.ts).
+  if (run > 0) await holdRunLock(run);
 
   // Initialize the auth system (provider + config) so authStorageInit works
   initializeAuthSystem();
@@ -162,8 +168,10 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   });
 
   // Create legacy users
-  for (const user of LEGACY_TEST_USERS) {
-    await ensureUser(admin, user.email, TEST_USER_PASSWORD, user.displayName);
+  if (run === 0) {
+    for (const user of LEGACY_TEST_USERS) {
+      await ensureUser(admin, user.email, TEST_USER_PASSWORD, user.displayName);
+    }
   }
 
   // Create this run's worker pool users + partners
@@ -178,14 +186,16 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   }
 
   // Link partner pairs
-  await linkUserPair(admin, LEGACY_TEST_USERS[0].email, LEGACY_TEST_USERS[1].email);
+  if (run === 0) {
+    await linkUserPair(admin, LEGACY_TEST_USERS[0].email, LEGACY_TEST_USERS[1].email);
+  }
   for (const i of slots) {
     await linkUserPair(admin, getWorkerEmail(i), getWorkerPartnerEmail(i));
   }
 
   // Initialize storage directories (empty storage-state.json files)
   // so Playwright can find them before the first lazy auth fetch
-  authStorageInit({ environment: 'local', userIdentifier: 'default' });
+  if (run === 0) authStorageInit({ environment: 'local', userIdentifier: 'default' });
   for (const i of slots) {
     authStorageInit({ environment: 'local', userIdentifier: `worker-${i}` });
     authStorageInit({ environment: 'local', userIdentifier: `worker-${i}-partner` });
@@ -196,6 +206,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   process.env[ROW_AUDIT_BASELINE_ENV] = serializeRowCounts(await countPoolRows(admin, slots));
 
   console.log(
-    `[global-setup] Run ${run}: provisioned worker pairs ${slots.join(', ')} + legacy users`
+    `[global-setup] Run ${run}: provisioned worker pairs ${slots.join(', ')}` +
+      (run === 0 ? ' + legacy users' : '')
   );
 }

@@ -12,7 +12,7 @@
  * pair's other rows are left alone. Bottom-dock form on a phone viewport, as
  * `dates-list.spec.ts` runs.
  */
-import { getWorkerPairEmails } from '../../support/auth/worker-pool';
+import { appBaseUrl, getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
@@ -113,7 +113,7 @@ test.describe('Settings > Dates > adding a date', () => {
     // THEN: the partner's Dates list shows it too (anniversaries are shared, as events are)
     const pair = getWorkerPairEmails();
     if (!pair) throw new Error('This test requires its worker-owned account pair');
-    const baseURL = testInfo.project.use.baseURL ?? 'http://localhost:5173';
+    const baseURL = testInfo.project.use.baseURL ?? appBaseUrl();
     const partnerContext = await browser.newContext({
       baseURL,
       storageState: {

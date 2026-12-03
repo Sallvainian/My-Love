@@ -31,6 +31,7 @@ import {
   type InterceptNetworkCallFn,
 } from '@seontechnologies/playwright-utils/intercept-network-call';
 import type { AppState } from '../../../src/stores/types';
+import { appBaseUrl } from '../../support/auth/worker-pool';
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext, type Cleanup } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
@@ -74,7 +75,7 @@ async function newBareContext(
   testInfo: TestInfo,
   anchor: Date
 ): Promise<BrowserContext> {
-  const baseURL = testInfo.project.use.baseURL ?? 'http://localhost:5173';
+  const baseURL = testInfo.project.use.baseURL ?? appBaseUrl();
   const context = await browser.newContext({
     baseURL,
     storageState: {
