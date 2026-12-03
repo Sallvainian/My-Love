@@ -63,6 +63,7 @@ deno test --no-lock supabase/functions/send-push/ && supabase test db && npm run
 
 ## Notes
 
+- Dropped: 2026-12-03 (owner) a notification already delivered keeps the words it arrived with. Apple's documentation, read the same day, gives no way to keep an edit's push from adding a notification once the first one is cleared, and never says a replacement arrives with no banner (epic Notes, Evidence). Nothing was built.
 - Decision: 2026-12-03 (PO) risk high: a wrong build alerts the partner for an edit, or leaves the old words on the lock screen.
 - One check beyond the criteria: the simulator proof is run for the shell in front, behind another app and closed, each twice.
 - Code, read 2026-12-03: `send-push` sends once for each note and device (`push_requests` is unique on the source row and device token), so a second call for an edited note sends nothing today. The local stack's `send-push` has no Apple key and only records the request it would send, so the simulator proof sends that request as a hand-made file through `sandbox-push`.

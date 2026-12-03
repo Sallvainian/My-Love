@@ -16,18 +16,18 @@ risk: high
 
 ## Description
 
-A love note cannot be changed once it is sent: the database refuses every change to a stored note, and the partner's device listens only for new notes. The owner wants to fix a note after sending it (owner, 2026-12-03). This epic lets the sender change the words of a note for 15 minutes after the server stored it: press and hold the note, choose Edit, change the words inside the bubble as Apple Messages does, and save. Both partners then see the new words with "Edited" beside the note's time. A notification of the note still on the partner's iPhone shows the new words, and nothing announces the edit.
+A love note cannot be changed once it is sent: the database refuses every change to a stored note, and the partner's device listens only for new notes. The owner wants to fix a note after sending it (owner, 2026-12-03). This epic lets the sender change the words of a note for 15 minutes after the server stored it: press and hold the note, choose Edit, change the words inside the bubble as Apple Messages does, and save. Both partners then see the new words with "Edited" beside the note's time. Nothing announces the edit, and a notification of the note already on the partner's iPhone keeps the words it arrived with.
 
 ## Outcome
 
-Either partner corrects a note they sent within 15 minutes, both threads show the corrected words marked "Edited", and the partner gets no alert for the correction. Signal: the two-session browser test, the database tests and the simulator proofs named in Done when pass.
+Either partner corrects a note they sent within 15 minutes, both threads show the corrected words marked "Edited", and the partner gets no alert for the correction. Signal: the two-session browser test, the database tests and the simulator proof named in Done when pass.
 
 ## Invariants
 
 - **INV-1 — Sender only:** The server shall refuse an edit of a love note from anyone but the note's sender.
 - **INV-2 — Words only:** An edit shall change a love note's words and its edited time, and nothing else on the note.
 - **INV-3 — Fifteen minutes:** The server shall refuse an edit that arrives more than 15 minutes after the server stored the note.
-- **INV-4 — No alert for an edit:** An edit shall raise no banner, sound, badge change or bell line on either partner's device.
+- **INV-4 — No alert for an edit:** An edit shall send no push and raise no banner, sound, badge change or bell line on either partner's device.
 
 ## Requirements
 
@@ -61,11 +61,6 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - **E18-REQ-26 — Above the keyboard:** WHILE the on-screen keyboard is up, the app shall keep the whole open field above the keyboard.
 - **E18-REQ-27 — Edited note stays on screen:** WHEN the field opens or closes, the thread shall keep the edited note on screen.
 - **E18-REQ-28 — No system selection:** WHEN a person presses and holds a note in the iPhone app, the app shall show its own menu and no system text selection.
-- **E18-REQ-29 — Quiet rewrite found:** The spike shall record whether a push can rewrite a delivered love-note notification's words with no banner, sound or badge change.
-- **E18-REQ-30 — Gone notification found:** The spike shall record when a love-note notification leaves the iPhone and whether an edit can then be kept from adding one.
-- **E18-REQ-31 — Notification rewritten:** WHEN the server accepts an edit while the note's notification is still on the partner's iPhone, that notification shall show the new words.
-- **E18-REQ-32 — Gone stays gone:** IF the note's notification is no longer on the partner's iPhone, THEN the edit shall put no notification there.
-- **E18-REQ-33 — Stop rather than alert:** IF the spike records that E18-REQ-31, E18-REQ-32 and INV-4 cannot all hold, THEN the builder shall change nothing and block story 5 with the reason.
 - **E18-REQ-34 — Menu's size and place:** The menu's Edit item shall be at least 44 px tall, inside the screen at 390x844, clear of the dock and safe areas.
 
 ## Story Coverage Matrix
@@ -75,19 +70,15 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 | **1** (story) | The sender edits a note's words inside its bubble, and the server's rules | E18-REQ-01 to E18-REQ-14, E18-REQ-23, E18-REQ-24, E18-REQ-34 | INV-1, INV-2, INV-3, INV-4 |
 | **2** (story) | The partner sees the edit: live, on next open, offline | E18-REQ-15 to E18-REQ-20 | INV-2, INV-4 |
 | **3** (story) | The field moves like Apple Messages; press and hold in the iPhone app | E18-REQ-21, E18-REQ-22, E18-REQ-25 to E18-REQ-28 | INV-4 |
-| **4** (spike) | How a delivered notification's words change with no new alert | E18-REQ-29, E18-REQ-30 | INV-4 |
-| **5** (story) | The notification on the partner's iPhone shows the edited words | E18-REQ-31, E18-REQ-32, E18-REQ-33 | INV-4 |
 
 ## Done when
 
 - `npm run typecheck`, `npm run lint`, `npm run test:unit`, `supabase test db` and each story's named Playwright specs pass.
 - A two-session Playwright test passes: the sender edits a note, and the partner's open thread shows the new words and "Edited" with no reload (E18-REQ-09, E18-REQ-15).
 - Database tests show the server refusing the partner's edit, an edit of anything but the words, and an edit at an instant more than 15 minutes after the note was stored (INV-1, INV-2, INV-3).
-- A test shows that an accepted edit adds no bell line and sends the partner no push but story 5's quiet rewrite (INV-4).
+- A test shows that an accepted edit adds no push request and no bell line (INV-4).
 - Each story's plan names Playwright screenshots at 390x844, light and dark, of the menu, the open field and the "Edited" caption, opened and compared with the layout in Notes; measuring tests cover the menu, the field and its buttons (E18-REQ-23, E18-REQ-34).
 - On the simulator, press and hold on a sent note opens the app's menu with no system selection (E18-REQ-28).
-- The spike's plan records its two answers with the simulator runs behind them (E18-REQ-29, E18-REQ-30).
-- Story 5 has its simulator proof through Apple's sandbox push service: new words on the delivered notification, no banner, and nothing added when the notification is gone; or story 5 is blocked with the spike's reason (E18-REQ-31 to E18-REQ-33).
 - After the deploy, a read-only read of the hosted database shows the note's edited time and the edit path as the migration made them.
 - One review of the whole epic, aimed at the seams between its tickets, has run before it closes (initiative Notes, Decision 2026-11-29).
 
@@ -98,21 +89,28 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Non-goal: changing, removing or adding a note's picture, and adding words to a picture sent with none.
 - Non-goal: a history of edits, or showing the words a note had before.
 - Non-goal: any notification, banner, sound, badge change or bell line announcing an edit.
+- Non-goal: changing a notification already delivered to the partner's iPhone; it keeps the words it arrived with until it is cleared (owner, 2026-12-03; Notes, Evidence).
 - Non-goal: other menu items (copy, reply to a note, remove for both). The menu holds Edit alone.
 - Non-goal: live delivery of an edit to a second device of the sender; it shows the edit on its next read of the thread.
 - Must not change: the trash button and what it does, Retry on a failed note, tapping a picture, the question box on a reply, and a note's time and place in the thread.
 - Must not change: the composer at the bottom, which stays as it is while a field is open.
 - Must not change: date reminders' scheduled notifications (AGENTS.md, Maintained by hand, the date-reminder cancel rule).
-- Touch point: `send-push` and the love-note push — changed by story 5 only; owner: epic-push-notifications (done).
-- Touch point: the simulator driver (`scripts/sim-driver`) — story 3 adds a press-and-hold step, the spike may add a sandbox-push option; owner: epic-iphone-duo-native-tab-bar (done).
+- Must not change: `send-push` and the love-note push, which still sends once for each note.
+- Touch point: the simulator driver (`scripts/sim-driver`) — story 3 adds a press-and-hold step; owner: epic-iphone-duo-native-tab-bar (done).
 
 ## References
 
 - parent — _bmad-output/initiative-my-love/initiative-my-love.md, section Notes (Decision 2026-12-03, epic 18)
 - rule — AGENTS.md, sections Known pitfalls (Supabase policy work, pgTAP `policies_are`, offline refusals, overlays and safe areas) and Maintained by hand (love notes' data model, first frame, screenshots, hand checks, date-reminder cancel rule)
-- tool — scripts/sim-driver/README.md (the driver's commands; a real push through Apple's sandbox)
+- tool — scripts/sim-driver/README.md (the driver's commands)
 - earlier — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso.md (the thread keeps the reader's place)
-- earlier — _bmad-output/initiative-my-love/tickets/epic-push-notifications/epic-push-notifications.md (the love-note push)
+- earlier — _bmad-output/initiative-my-love/tickets/epic-push-notifications/epic-push-notifications.md (the love-note push, which this epic leaves as it is)
+- apple — https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns (the `apns-collapse-id` header)
+- apple — https://developer.apple.com/documentation/usernotifications/unnotificationrequest/identifier (a remote notification's identifier is its `apns-collapse-id`)
+- apple — https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/passive
+- apple — https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app (limits of background notifications)
+- apple — https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.usernotifications.filtering
+- apple — https://developer.apple.com/videos/play/wwdc2016/707/ (Introduction to Notifications, notification management)
 
 ## Notes
 
@@ -138,4 +136,7 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Assumption: while one field is open, press and hold on another note shows no menu.
 - Assumption: a reply's question box stays on an edited reply (INV-2).
 - Code: read 2026-12-03 at `bbb2260d`. `love_notes` has no edited-time column and two policies, one SELECT and one INSERT; no UPDATE policy and no function changes `content`, and comments in `20260727000000` and `notesSlice.ts` say an UPDATE path was left out on purpose. `supabase/tests/database/26_love_notes_and_users_policies.sql` asserts that exact policy set. The partner's device handles one live event, `new_message`, and `addNote` ignores a note whose id is already shown. The words are at most 1,000 characters and may be empty only with a picture (`20261128120000`). The love-note push carries the note's id, `send-push` reads the words, and its requests set no `apns-collapse-id`, and it sends once for each note and device (`push_requests` is unique on the source row and device token), so a second call for the same note sends nothing today. No component handles press and hold today. The simulator driver has no press-and-hold step.
-- UNVERIFIED (the spike's questions): whether Apple's replacement of a delivered notification can arrive with no banner or sound, and when a love-note notification leaves the phone. In the code, delivered notifications are removed at sign-out and on an account switch (`clearDeliveredNotifications`); other removals were not read.
+- Decision: 2026-12-03 (owner, after the evidence below) an edit leaves the old words on a notification already delivered, and sends nothing. The owner left the choice to the PO if the alternatives were not worth their work; the PO chose this. Declined: a quiet rewrite that puts a quiet entry back in Notification Center once the first was cleared; a rewrite through a background push that works only when iOS wakes the app. This replaces the same day's decision that the delivered notification changes to the new words.
+- Evidence: Apple's documentation, read 2026-12-03 (References, the six `apple` lines). Possible: a push with the same `apns-collapse-id` as a delivered notification replaces it "right in the notification list" (WWDC 2016 session 707; the header "merges multiple notifications into a single notification"). `send-push` sets no such header, so only notes sent after a change could be rewritten. UNVERIFIED: a replacement with no banner; the `passive` level adds to the list "without lighting up the screen or playing a sound", but Apple does not say how a passive push behaves when it replaces one, and Apple's forum threads 851827 and 669860 asking this have no answer. Not possible: keeping the edit's push off the phone once the first notification is cleared; no document gives the server that knowledge, and the push then shows as a new notification. Showing nothing for a push needs the filtering entitlement, which Apple grants on application and the app does not hold (its entitlements are the App Group and `aps-environment`). A background push that lets the app check first is not guaranteed delivery, is limited to "two or three per hour", is discarded when the app was force quit, and needs a background mode the shell does not have.
+- Dropped: 2026-12-03 (owner) ticket 4, the spike on rewriting a delivered notification, and ticket 5, the story that built it: the evidence above answers the spike's questions from Apple's documentation, and the owner chose to leave the delivered notification as it is. Their requirements E18-REQ-29, E18-REQ-30, E18-REQ-31, E18-REQ-32 and E18-REQ-33 are retired and their ids are not reused. Nothing was built.
+- Decision: 2026-12-03 (PO) with tickets 4 and 5 dropped the build order is 1 to 3, and INV-4 now says an edit sends no push at all. Risk stays high, from story 1 alone. The only simulator proof left is story 3's press and hold. This replaces the same day's PO decisions above on the spike and story 5, build order 1 to 5, the risk's sources and the notification's simulator proof. This epic no longer changes `send-push`; epic 10's reasons to wait are those in its own Notes.

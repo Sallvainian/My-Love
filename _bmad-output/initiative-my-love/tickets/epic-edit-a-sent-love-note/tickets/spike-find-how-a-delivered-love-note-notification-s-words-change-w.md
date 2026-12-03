@@ -51,6 +51,7 @@ The owner wants an edit to change the words of the note's notification already o
 
 ## Notes
 
+- Dropped: 2026-12-03 (owner) a notification already delivered keeps the words it arrived with. Apple's documentation, read the same day, gives no way to keep an edit's push from adding a notification once the first one is cleared, and never says a replacement arrives with no banner (epic Notes, Evidence). Nothing was built.
 - Decision: 2026-12-03 (PO) risk high: a wrong yes makes story 5 ship an alert the owner ruled out.
 - One check beyond the criteria: every yes is shown twice, on two separate sends, since Apple can delay or drop a sandbox push.
 - Decision: 2026-12-03 (PO) no person signs the answer off: the simulator runs are the proof. If the answer is no, story 5 stops (E18-REQ-33) and the PO takes it to the owner.

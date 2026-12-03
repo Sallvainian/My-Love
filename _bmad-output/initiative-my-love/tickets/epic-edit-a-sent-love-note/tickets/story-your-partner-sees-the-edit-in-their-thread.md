@@ -34,7 +34,7 @@ Story 1 changes the note on the server and on the sender's device. This story br
 
 - Binding invariants: `INV-2` (words only), `INV-4` (no alert for an edit)
 - Must not change: how a new note arrives live, the unread marks a new note sets, and the partner's own half-written note in the composer.
-- Not in this story: live delivery to a second device of the sender (epic Boundaries); the notification on the partner's iPhone (story 5).
+- Not in this story: live delivery to a second device of the sender (epic Boundaries); a notification already on the partner's iPhone, which no ticket changes (epic Boundaries).
 
 ## Verification
 

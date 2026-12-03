@@ -1,5 +1,5 @@
 # Epic 18, Edit a Sent Love Note: every planned ticket in build order.
-# Stories 1 to 3 are the edit itself; the spike and story 5 are the notification on the partner's iPhone.
+# Stories 1 to 3 are the edit itself. The spike (4) and story 5, the notification on the partner's iPhone, were dropped on 2026-12-03 (epic Notes).
 # Built one at a time in this order.
 
 [[entry]]
@@ -20,7 +20,7 @@ id = 2
 type = "story"
 title = "Your partner sees the edit in their thread"
 description = "After story 1's edit is accepted, the partner's open thread shows the new words and Edited without a reload, a closed app shows them on its next open, and its saved copy shows them offline. Nothing alerts the partner."
-verify = "Playwright, two sessions: the sender edits and the partner's open thread shows the new words and Edited with no reload and the reader's place kept; a partner who was away sees them on opening, and again offline; no bell line is added."
+verify = "Playwright, two sessions: the sender edits and the partner's open thread shows the new words and Edited with no reload and the reader's place kept; a partner who was away sees them on opening, and again offline; no bell line or unread mark is added."
 covers = ["E18-REQ-15", "E18-REQ-16", "E18-REQ-17", "E18-REQ-18", "E18-REQ-19", "E18-REQ-20"]
 invariants = ["INV-2", "INV-4"]
 after = [1]

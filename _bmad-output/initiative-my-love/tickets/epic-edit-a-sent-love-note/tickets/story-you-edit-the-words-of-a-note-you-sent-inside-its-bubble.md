@@ -46,14 +46,14 @@ The tracer for the epic: a sender presses and holds a note stored in the last 15
 - **INV-2 — Words only:** IF an edit request names any field but the words, THEN the server shall leave that field unchanged.
 - **INV-2 — Words' limits:** IF an edit's words are empty or longer than 1,000 characters, THEN the server shall refuse the edit.
 - **INV-3 — Fifteen minutes:** IF an edit arrives more than 15 minutes after the server stored the note, THEN the server shall refuse it.
-- **INV-4 — No alert:** WHEN the server accepts an edit, the server shall add no bell line and send no alerting push.
+- **INV-4 — No alert:** WHEN the server accepts an edit, the server shall add no push request and no bell line.
 
 ## Invariants & Boundaries
 
 - Binding invariants: `INV-1` (sender only), `INV-2` (words only), `INV-3` (fifteen minutes), `INV-4` (no alert for an edit)
 - Must not change: the trash button, Retry on a failed note, tapping a picture, the question box on a reply, the composer, and how a new note is sent or queued.
 - Must not change: any other way to write a stored note; the database still refuses every change but this one, and every delete.
-- Not in this story: the partner's live update (story 2); the widening animation, the keyboard and the iPhone app's press and hold (story 3); the notification (the spike and story 5).
+- Not in this story: the partner's live update (story 2); the widening animation, the keyboard and the iPhone app's press and hold (story 3); a notification already delivered, which no ticket changes (epic Boundaries).
 
 ## Verification
 
@@ -77,7 +77,7 @@ The tracer for the epic: a sender presses and holds a note stored in the last 15
 | INV-2 | The sender's edit also names the sender, the receiver, the picture, the sent time or the reply's day | Only the words and the edited time change | Database test |
 | INV-2 | The sender's edit is empty, or 1,001 characters | Refused | Database test |
 | INV-3 | An edit at an instant 15 minutes and 1 second after the stored time; one at 14 minutes 59 seconds | The first refused, the second accepted | Database test that passes the instant |
-| INV-4 | An accepted edit | The count of push requests and the partner's bell lines are unchanged, read after the edit's answer (story 5 replaces the push half) | Database or API test |
+| INV-4 | An accepted edit, then a new note sent after it | The partner's bell lines are unchanged after the edit's answer; once the sender has recorded the later note's push requests, the edited note has only those its sending made | API test in the `api` Playwright project, where the push sender runs |
 | Policy set | `supabase test db` | Passes, with the policy sets its files assert brought up to date | Command |
 
 Verify: on the local stack a sender edits a just-sent note in the browser and sees the new words and "Edited" after a reload; the commands below pass, and each new test fails with the code it covers reverted.
