@@ -126,7 +126,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [submitting, setIsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   // handleSubmit's `finally` drops `submitting` as soon as the sign-in call
   // resolves, which is after the SIGNED_IN notification that raises `signingIn`.
   const isLoading = submitting || signingIn;
@@ -172,7 +172,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    setIsLoading(true);
+    setSubmitting(true);
 
     try {
       const result = await signIn({ email, password });
@@ -211,7 +211,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       console.error('[LoginScreen] Unexpected error:', err);
       setError('An unexpected error occurred. Please try again.');
     } finally {
-      setIsLoading(false);
+      setSubmitting(false);
     }
   };
 

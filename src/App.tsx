@@ -295,9 +295,12 @@ function App() {
   // Story 6.7: Check authentication status on mount
   useEffect(() => {
     let isMounted = true;
-    // Bumped by every auth notification, so a sign-in's wait that finds a newer
-    // notification at its end knows it was superseded and opens nothing.
-    let notificationSeq = 0;
+    // The sign-in wait in progress, if any: the account the login screen is held
+    // for, and the newest session that account has sent. A later notification
+    // for the same account keeps the wait and replaces the session it hands over
+    // at its end; a sign-out or another account's notification drops it, so the
+    // wait finds itself superseded at its end and opens nothing.
+    let signInWait: { userId: string; session: Session } | null = null;
     let hasAuthNotification = false;
     // A notification that ESTABLISHED a session, which is the only thing that
     // retires a callback outcome. Kept apart from `hasAuthNotification` above,
@@ -410,7 +413,6 @@ function App() {
         // Every notification supersedes the pending initial snapshot, including
         // sign-out and same-user updates that keep the store session version.
         hasAuthNotification = true;
-        const mine = ++notificationSeq;
 
         // Update store auth state for synchronous access by all slices
         const { setAuthUser, clearAuth: clearStoreAuth } = useAppStore.getState();
@@ -430,9 +432,19 @@ function App() {
         // Computed above because it must see the store's null user; the wait
         // itself starts only after `setAuthUser` below, since `initializeApp`
         // reads `userId` when it is called.
+        const waitInProgress = signInWait;
         if (holdsForFirstScreen) {
           setSigningIn(true);
+        } else if (waitInProgress !== null && newSession?.user?.id === waitInProgress.userId) {
+          // A second notification for the account being waited for: the SDK
+          // repeats SIGNED_IN when the page becomes visible again. The store
+          // user is already set, so this is not a new sign-in, and opening the
+          // app here would cut the wait short. Keep the login screen up and let
+          // the wait, still capped from the first notification, hand over this
+          // newer session.
+          waitInProgress.session = newSession;
         } else {
+          signInWait = null;
           setSigningIn(false);
           setSession(newSession);
         }
@@ -441,10 +453,13 @@ function App() {
         if (newSession?.user) {
           setAuthUser(newSession.user.id, newSession.user.email);
           if (holdsForFirstScreen) {
+            const started = { userId: newSession.user.id, session: newSession };
+            signInWait = started;
             void waitForFirstScreen().then(() => {
-              if (!isMounted || notificationSeq !== mine) return;
+              if (!isMounted || signInWait !== started) return;
+              signInWait = null;
               setSigningIn(false);
-              setSession(newSession);
+              setSession(started.session);
             });
           }
           // The callback that raised a notice is settled the moment a session

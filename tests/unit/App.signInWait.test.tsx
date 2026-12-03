@@ -125,15 +125,24 @@ vi.mock('motion/react', () => ({
 }));
 
 const USER_ID = 'sign-in-wait-user';
+const OTHER_USER_ID = 'sign-in-wait-other-user';
 
-function session(): Session {
+function session(options: { userId?: string; accessToken?: string } = {}): Session {
   return createAuthBootstrapSession({
-    userId: USER_ID,
-    accessToken: 'sign-in-wait-token',
+    userId: options.userId ?? USER_ID,
+    accessToken: options.accessToken ?? 'sign-in-wait-token',
     refreshToken: 'refresh-token',
     email: 'wait@example.com',
     displayName: null,
   });
+}
+
+/**
+ * A second notification for the account already signing in, as the SDK sends
+ * when the page becomes visible again: same user, a session object of its own.
+ */
+function repeatedSession(): Session {
+  return session({ accessToken: 'sign-in-wait-token-repeated' });
 }
 
 const initialState = useAppStore.getInitialState();
@@ -244,6 +253,66 @@ describe('App sign-in wait (story 16.3)', () => {
 
     await act(async () => vi.advanceTimersByTime(1));
     expect(screen.getByTestId('app-container')).toBeInTheDocument();
+  });
+
+  it('stays on "Signing in..." through a second notification for the same account, until the reads settle', async () => {
+    await renderSignedOut();
+
+    await act(async () => auth.listener!(session()));
+    expectSigningIn();
+
+    await act(async () => auth.listener!(repeatedSession()));
+    expect(useAppStore.getState().userId).toBe(USER_ID);
+    expectSigningIn();
+
+    // Two of the three reads answering is still not enough.
+    await act(async () =>
+      useAppStore.setState({ coupleStreakError: 'failed', ownProfileLoadFailed: true })
+    );
+    expectSigningIn();
+
+    await act(async () => useAppStore.setState({ partnerLoadError: true }));
+    expect(screen.getByTestId('app-container')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-screen')).toBeNull();
+  });
+
+  it('opens the app 1.5 s after the first notification when a second one for the same account arrives during the wait', async () => {
+    installFakeTimeout();
+    await renderSignedOut();
+
+    await act(async () => auth.listener!(session()));
+    await act(async () => vi.advanceTimersByTime(1000));
+    expectSigningIn();
+
+    await act(async () => auth.listener!(repeatedSession()));
+    expectSigningIn();
+
+    // The cap is counted from the first notification: 500 ms are left, not 1500.
+    await act(async () => vi.advanceTimersByTime(499));
+    expectSigningIn();
+
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(screen.getByTestId('app-container')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-screen')).toBeNull();
+  });
+
+  it("opens the app at once for another account's notification during the wait", async () => {
+    installFakeTimeout();
+    await renderSignedOut();
+
+    await act(async () => auth.listener!(session()));
+    expectSigningIn();
+
+    await act(async () => auth.listener!(session({ userId: OTHER_USER_ID })));
+    expect(useAppStore.getState().userId).toBe(OTHER_USER_ID);
+    expect(screen.getByTestId('app-container')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-screen')).toBeNull();
+
+    // The first account's wait ending (the cap) changes nothing.
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(useAppStore.getState().userId).toBe(OTHER_USER_ID);
+    expect(screen.getByTestId('app-container')).toBeInTheDocument();
+    expect(screen.queryByTestId('login-screen')).toBeNull();
   });
 
   it('shows the login screen on "Sign in" when a sign-out arrives during the wait, and opens nothing at its end', async () => {
