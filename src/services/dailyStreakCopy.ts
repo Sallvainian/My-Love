@@ -9,7 +9,8 @@
  * not yet done and the week row is the device's week, so a new day never opens
  * on yesterday's streak. `readSavedStreak` does it for the saved copy, and
  * `loadCoupleStreak` (`dailyStreakSlice`) for a streak already in memory when a
- * read starts. The device decides nothing else: no count changes and no date
+ * read starts and for the server's answer when it lands dated before the
+ * device's date. The device decides nothing else: no count changes and no date
  * is ever marked missed. Only what is handed on changes: the stored
  * copy stays as the server gave it. It also records the partner it was read with
  * (`partner_id`, as the `daily-days` copy does), and `readSavedStreak` shows it
@@ -55,15 +56,16 @@ function sevenDatesFrom(from: Date, offset: number): string[] {
  * - `today_state`: an orange today says a past date is done and nobody has
  *   answered on `today` yet, so it becomes grey; grey stays grey and blue stays
  *   blue.
- * - `week`: the seven dates ending on `today`, each with its saved state, a
- *   date never saved `open`.
+ * - `week`: the seven dates ending on `today`, each with the state the saved
+ *   `week` gives it, a date that week does not hold `open`.
  * - `calendar_week`, when the streak has one (a copy saved before story 11.3
  *   has none, and still has none): the Sunday-to-Saturday week holding `today`.
  *   When that is the saved week, every `upcoming` date in it up to `today` is
- *   now `open`. When the device is in a later week, that week is built: each
- *   date with its saved state where the saved `week` or `calendar_week` has
- *   it, `open` for an unsaved date up to `today`, `upcoming` for the dates
- *   after it.
+ *   now `open` and the rest is as saved. When the device is in a later week,
+ *   that week is built: `open` for each date up to `today`, `upcoming` for
+ *   the dates after it. No saved state is looked up for it: the server's
+ *   calendar week holds the streak's own date, so every date of a later week
+ *   is after every date the server spoke for.
  *
  * Every count (`held`, `run`, `milestones`, `same`, `done`, `missed`) and
  * every saved date's state is kept, a past date saved `open` stays `open`, and
@@ -78,12 +80,8 @@ export function streakOnDay(streak: CoupleStreak, today: string): CoupleStreak {
   if (savedDay >= today) return streak;
   const todayDate = parseEventDate(today);
   if (!todayDate) return streak;
-  // What the server said about each date: an `upcoming` date is one it never spoke for.
-  const saved = new Map<string, CoupleStreak['week'][number]['state']>();
-  for (const entry of streak.calendar_week ?? []) {
-    if (entry.state !== 'upcoming') saved.set(entry.day, entry.state);
-  }
-  for (const entry of streak.week) saved.set(entry.day, entry.state);
+  // What the server said about each of the seven dates ending on the saved date.
+  const saved = new Map(streak.week.map((entry) => [entry.day, entry.state]));
   const onDay: CoupleStreak = {
     ...streak,
     today_state: streak.today_state === 'orange' ? 'grey' : streak.today_state,
@@ -96,7 +94,7 @@ export function streakOnDay(streak: CoupleStreak, today: string): CoupleStreak {
         )
       : sevenDatesFrom(todayDate, -todayDate.getDay()).map((day) => ({
           day,
-          state: day > today ? 'upcoming' : (saved.get(day) ?? 'open'),
+          state: day > today ? 'upcoming' : 'open',
         }));
   }
   return onDay;

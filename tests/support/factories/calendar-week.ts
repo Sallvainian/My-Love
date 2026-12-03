@@ -23,6 +23,14 @@ export function sevenDatesEnding(last: string): string[] {
   return sevenDatesFrom(new Date(Date.UTC(year, month - 1, day - 6)).toISOString().slice(0, 10));
 }
 
+/** The Sunday of the calendar week holding `day` (`YYYY-MM-DD`). */
+export function sundayOf(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const at = new Date(Date.UTC(year, month - 1, date));
+  at.setUTCDate(at.getUTCDate() - at.getUTCDay());
+  return at.toISOString().slice(0, 10);
+}
+
 /**
  * The calendar week from `sunday` as the server answers it for a viewer whose date is
  * `today`: a date after `today` is `upcoming`, any other is `stateOf` its date and index

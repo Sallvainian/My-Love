@@ -67,6 +67,7 @@
  * before and after every test, so nothing seeded here outlives its test.
  */
 import { test, expect } from '../../support/merged-fixtures';
+import { clockBeforeMidnight, CROSSING_LEAD_MINUTES } from '../../support/helpers/events';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { PAST_EVENTS_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 
@@ -86,16 +87,6 @@ const HOME_MAX_EVENT_CARDS = 6;
  * upcoming one, so the survivor card is missing at 50 as well.
  */
 const PAST_HISTORY_SIZE = 51;
-
-/**
- * How far before local midnight the refill test installs its clock.
- *
- * Long enough that a slow page load cannot cross the day before the first
- * assertion runs, short enough that the jump over midnight stays far below any
- * access-token lifetime — which is what keeps the retire tick the only thing
- * that can re-render App at the crossing.
- */
-const CROSSING_LEAD_MINUTES = 5;
 
 test.describe('Home under the bounded events read', () => {
   test('[P0] still shows the next event when past history fills the read window', async ({
@@ -171,15 +162,7 @@ test.describe('Home under the bounded events read', () => {
     // clock sits in the PREVIOUS calendar day — behind real time, never ahead
     // of it. See the header for why the direction is load-bearing.
     const anchor = coupleEvents.anchor;
-    const beforeMidnight = new Date(
-      anchor.getFullYear(),
-      anchor.getMonth(),
-      anchor.getDate(),
-      0,
-      0,
-      0
-    );
-    beforeMidnight.setMinutes(beforeMidnight.getMinutes() - CROSSING_LEAD_MINUTES);
+    const beforeMidnight = clockBeforeMidnight(anchor);
 
     // Seven upcoming events against a cap of six, so exactly one is hidden and
     // the refill has somewhere to come from. Offsets are relative to the

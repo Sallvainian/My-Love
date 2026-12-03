@@ -66,6 +66,8 @@ import {
 import { resolveWorkerPairIds, type WorkerPairIds } from '../../support/factories/events';
 import { abortReads, readsPast } from '../../support/helpers/abort-reads';
 import {
+  clockBeforeMidnight,
+  CROSSING_LEAD_MINUTES,
   isoDateDaysFromNow,
   pageDate,
   waitClearOfDailyTurns,
@@ -85,6 +87,7 @@ import { savedDailyDays, savedLocalCopy, writeSavedCopy } from '../../support/he
 import { runPsql } from '../../support/helpers/migration-replay';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import { COUPLE_STREAK_READ, DAILY_DAY_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
@@ -343,7 +346,7 @@ async function expectPlusOneOnce(
 test.describe("Daily: the streak's +1 waits for the day it is for", () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('[P0] a pushed streak opened offline plays no +1 over "Your half is in", then once when the reveal loads', async ({
+  test('[P0] a pushed streak opened offline plays no +1 beside the saved "Your pick", then once when the reveal loads', async ({
     page,
     supabaseAdmin,
     supabaseAsUser,
@@ -419,7 +422,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     );
   });
 
-  test('[P0] past midnight, a streak that marks yesterday done plays no +1 over yesterday\'s "Your half is in", then once beside today\'s question', async ({
+  test('[P0] past midnight, a streak that marks yesterday done plays no +1 beside yesterday\'s saved "Your pick", then once beside today\'s question', async ({
     page,
     supabaseAdmin,
     supabaseAsUser,
@@ -455,10 +458,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     // The evening before: the page's clock is five minutes before the midnight that
     // starts the live day, so its date is yesterday, behind real time and never ahead
     // of it (a clock ahead makes supabase-js refresh the token).
-    const CROSSING_LEAD_MINUTES = 5;
-    const beforeMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    beforeMidnight.setMinutes(beforeMidnight.getMinutes() - CROSSING_LEAD_MINUTES);
-    await page.clock.install({ time: beforeMidnight });
+    await page.clock.install({ time: clockBeforeMidnight(now) });
     // Moving the page's clock ahead leaves it minutes ahead of the browser's own animation
     // timeline, and the +1's motion, timed on both, would not start: with Reduce Motion the
     // +1 screen is drawn in its end state at once.
@@ -478,7 +478,13 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
       [halfDone.day_id]: { ...halfDone, partner_id: pair.partnerId },
     });
     const abortedAtOpen = aborted.count();
-    const eveningStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
+    // The page being left is still starting streak reads: Daily re-reads the streak when its
+    // Realtime channel joins, a moment after the first load. One started here is cut off by
+    // the reload with no response, so only the reloaded document's own read is observed.
+    const eveningStreak = observeReadAfterNavigation(page, {
+      method: 'POST',
+      url: COUPLE_STREAK_READ,
+    });
     await page.reload();
     expect((await eveningStreak).status).toBe(200);
     await readsPast(aborted, abortedAtOpen);

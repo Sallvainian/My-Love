@@ -6,6 +6,8 @@ import { eventDateFrom } from '../../support/factories/events';
 import {
   clockAnchor,
   clockAnchorAvoidingLeapDay,
+  clockBeforeMidnight,
+  CROSSING_LEAD_MINUTES,
   isoBirthdayDaysFromNow,
   isoDateDaysFromNow,
   msUntilClearOfDailyTurns,
@@ -191,6 +193,31 @@ describe('clockAnchor', () => {
 
   it('crosses a month end backwards', () => {
     expect(clockAnchor(new Date(2026, 9, 1, 8))).toEqual(new Date(2026, 8, 30, 12));
+  });
+});
+
+describe('clockBeforeMidnight', () => {
+  it('is five minutes before the midnight that starts the day, in the previous day', () => {
+    const day = new Date(2026, 8, 25, 15, 30);
+    const clock = clockBeforeMidnight(day);
+    expect(CROSSING_LEAD_MINUTES).toBe(5);
+    expect(clock).toEqual(new Date(2026, 8, 24, 23, 55, 0, 0));
+    expect(clock.getTime()).toBeLessThan(day.getTime());
+  });
+
+  it('stays behind an instant just past that midnight', () => {
+    const justPast = new Date(2026, 8, 25, 0, 0, 0, 1);
+    expect(clockBeforeMidnight(justPast)).toEqual(new Date(2026, 8, 24, 23, 55));
+  });
+
+  it('crosses a year start backwards', () => {
+    expect(clockBeforeMidnight(new Date(2027, 0, 1, 8))).toEqual(new Date(2026, 11, 31, 23, 55));
+  });
+
+  it('does not change the date it is given', () => {
+    const day = new Date(2026, 8, 25, 15, 30);
+    clockBeforeMidnight(day);
+    expect(day).toEqual(new Date(2026, 8, 25, 15, 30));
   });
 });
 

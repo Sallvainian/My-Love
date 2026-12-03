@@ -37,6 +37,10 @@
  *    time and never ahead), with yesterday's orange streak on screen. Once the
  *    clock passes 00:00:05 and the streak's re-read fails, the dock fire, Daily
  *    and the Partner card leave orange with no reload. Three pictures are saved.
+ *    This test checks the settled screen after each failed read, not every
+ *    frame: an installed page clock replaces `requestAnimationFrame` and
+ *    `performance.now`, so the frame recorder would sample the fake clock's
+ *    ticks, not frames the browser painted.
  *
  * Every test runs on this worker's own pooled pair, unstubbed: the pair's days
  * are cleared and seeded with `seedPairDays` and cleared again at teardown.
@@ -47,11 +51,17 @@
 import type { Page, TestInfo } from '@playwright/test';
 import type { CoupleStreak } from '../../../src/api/validation/dailyQuestionSchemas';
 import { test, expect } from '../../support/merged-fixtures';
-import { calendarWeekFrom, sevenDatesEnding } from '../../support/factories/calendar-week';
+import {
+  calendarWeekFrom,
+  sevenDatesEnding,
+  sundayOf,
+} from '../../support/factories/calendar-week';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
 import {
+  clockBeforeMidnight,
+  CROSSING_LEAD_MINUTES,
   isoDateDaysFromNow,
   pageDate,
   waitClearOfDailyTurns,
@@ -81,14 +91,6 @@ test.use({ trace: 'off', video: 'off', viewport: PHONE_VIEWPORT });
 type SavedStreak = CoupleStreak & { partner_id?: string | null };
 
 type Screen = 'daily' | 'partner';
-
-/** The Sunday of the calendar week holding `day` (`YYYY-MM-DD`), stepped on the UTC calendar. */
-function sundayOf(day: string): string {
-  const [year, month, date] = day.split('-').map(Number);
-  const at = new Date(Date.UTC(year, month - 1, date));
-  at.setUTCDate(at.getUTCDate() - at.getUTCDay());
-  return at.toISOString().slice(0, 10);
-}
 
 /** The positive signal before an absence check: a streak is in the store. */
 async function streakShown(page: Page): Promise<void> {
@@ -758,6 +760,24 @@ test.describe('The saved streak on a new day', () => {
     expect(await savedLocalCopy<SavedStreak>(page, 'daily-streak')).toEqual(stale);
     hold.release();
   });
+  type ShownOnNewDay = { today: string; doneDay: string; held: number };
+
+  /**
+   * `screen` on the new day, once settled: its chip (Daily) or card (Partner)
+   * grey, the held total, and the device's week in its row.
+   */
+  async function expectNewDayScreen(
+    page: Page,
+    screen: Screen,
+    shown: ShownOnNewDay
+  ): Promise<void> {
+    await expect(
+      page.getByTestId(screen === 'daily' ? 'daily-streak-chip' : 'partner-streak-card')
+    ).toHaveAttribute('data-state', 'grey');
+    await expect(page.getByTestId(`${screen}-streak-held`)).toHaveText(String(shown.held));
+    await expectRowOnNewDay(page, screen, shown.today, shown.doneDay);
+  }
+
   /**
    * Open `screen` with a tap on the new day and check it: every frame not yet
    * done with the device's week in its row, a frame holding the chip (Daily) or
@@ -768,7 +788,7 @@ test.describe('The saved streak on a new day', () => {
     page: Page,
     testInfo: TestInfo,
     screen: Screen,
-    shown: { today: string; doneDay: string; held: number },
+    shown: ShownOnNewDay,
     shot: string
   ): Promise<void> {
     await startFrames(page);
@@ -788,9 +808,7 @@ test.describe('The saved streak on a new day', () => {
       ),
       `a frame holds the ${screen === 'daily' ? 'chip on Daily' : 'Partner card'}, grey`
     ).toBe(true);
-    await expect(badge).toHaveAttribute('data-state', 'grey');
-    await expect(page.getByTestId(`${screen}-streak-held`)).toHaveText(String(shown.held));
-    await expectRowOnNewDay(page, screen, shown.today, shown.doneDay);
+    await expectNewDayScreen(page, screen, shown);
   }
 
   test("[P0] a grey streak saved yesterday opens with the device's date as today on every frame", async ({
@@ -856,11 +874,7 @@ test.describe('The saved streak on a new day', () => {
     // Five minutes before the live day's local midnight: the page's date is
     // yesterday, behind real time and never ahead of it (a clock ahead makes
     // supabase-js refresh the token).
-    const now = new Date();
-    const CROSSING_LEAD_MINUTES = 5;
-    const beforeMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    beforeMidnight.setMinutes(beforeMidnight.getMinutes() - CROSSING_LEAD_MINUTES);
-    await page.clock.install({ time: beforeMidnight });
+    await page.clock.install({ time: clockBeforeMidnight() });
 
     // The server still answers for the live day, so yesterday's answer is written
     // as the saved copy, and every streak read from here on is aborted.
@@ -886,30 +900,33 @@ test.describe('The saved streak on a new day', () => {
     await expect(daily).toHaveAttribute('data-flame', 'orange');
     await streakReadEnded(page);
 
-    // The clock passes midnight with the app left open; the 00:00:05 re-read fails
+    // The clock passes midnight with the app left open; the 00:00:05 re-read fails.
+    // From here the settled screen is checked, after the signal that a read was asked
+    // for and ended, and not every frame: under the installed clock the recorder's
+    // `requestAnimationFrame` and `performance.now` are the fake clock's (its frame
+    // times came back as whole milliseconds about 16 apart, with one 310,000 ms step
+    // at the jump), so its samples are that clock's ticks, not frames the browser
+    // painted. Tests 1 to 6 keep the every-frame checks, on the real clock.
     const abortedBefore = aborted.count();
-    await startFrames(page);
-    await letFramesPass(page, 3);
     // `fastForward` fires each due timer at most once: the 00:00:05 re-read.
     await page.clock.fastForward(CROSSING_LEAD_MINUTES * 60_000 + 10_000);
     await readsPast(aborted, abortedBefore);
     await streakReadEnded(page);
     expect(await pageDate(page), 'the page is on the live day').toBe(dates.today);
     await expect(daily).not.toHaveAttribute('data-flame');
-    await letFramesPass(page, 60);
     await page.screenshot({ path: testInfo.outputPath('past-midnight-dock.png') });
-    const flames = (await stopRecording(page)).frames.map((frame) => frame.dockFlame);
-    expect(flames[0], 'premise: the recording starts on the orange fire').toBe('orange');
-    const firstPlain = flames.indexOf(null);
-    expect(firstPlain, 'a frame shows the plain dock fire').toBeGreaterThan(0);
-    expect(
-      flames.slice(firstPlain).filter((flame) => flame !== null),
-      'once plain, the dock fire never turns orange again'
-    ).toEqual([]);
 
+    // Daily, then the Partner page, each opened with a tap: the opening asks for the
+    // streak again, and the screen is checked once that read has failed too
     const shown = { today: dates.today, doneDay: dates.yesterday.doneDay, held: stale.held };
-    await tapShowsNewDay(page, testInfo, 'daily', shown, 'past-midnight-daily.png');
-    await tapShowsNewDay(page, testInfo, 'partner', shown, 'past-midnight-partner.png');
+    for (const screen of ['daily', 'partner'] as const) {
+      const abortedBeforeTap = aborted.count();
+      await navigateTo(page, screen);
+      await readsPast(aborted, abortedBeforeTap);
+      await streakReadEnded(page);
+      await expectNewDayScreen(page, screen, shown);
+      await page.screenshot({ path: testInfo.outputPath(`past-midnight-${screen}.png`) });
+    }
     await expect(daily).not.toHaveAttribute('data-flame');
 
     // The stored copy is still the one the server gave yesterday

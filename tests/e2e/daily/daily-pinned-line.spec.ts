@@ -31,6 +31,7 @@ import { clearPairDaysAndBellItems, readPairDayWriter } from '../../support/fact
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
+import { clockBeforeMidnight, CROSSING_LEAD_MINUTES } from '../../support/helpers/events';
 import { goOffline } from '../../support/helpers/offline';
 import {
   DAILY_DAY_READ,
@@ -251,10 +252,7 @@ test.describe('Notification bell: the pinned Daily line', () => {
     // Five minutes before the live day's local midnight: the clock sits in the
     // PREVIOUS calendar day, behind real time, never ahead of it (a clock ahead
     // makes supabase-js refresh the token).
-    const now = new Date();
-    const CROSSING_LEAD_MINUTES = 5;
-    const beforeMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    beforeMidnight.setMinutes(beforeMidnight.getMinutes() - CROSSING_LEAD_MINUTES);
+    const beforeMidnight = clockBeforeMidnight();
 
     const functionCalls: string[] = [];
     page.on('request', (request) => {

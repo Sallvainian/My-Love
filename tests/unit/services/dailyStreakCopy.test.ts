@@ -19,6 +19,7 @@ import { calendarWeekFrom, sevenDatesEnding } from '../../support/factories/cale
 import {
   coupleStreak,
   linked,
+  streakOfDays,
   streakWeek,
   UNKNOWN_PARTNER,
   UNLINKED,
@@ -164,10 +165,15 @@ describe('readSavedStreak on a later date', () => {
   });
 
   it("reads yesterday's grey streak on the device's date and leaves the copy as saved", async () => {
+    // Saved on Thursday 03-07, not yet answered by both, after four done dates
     const stored = {
-      ...coupleStreak({ held: 4, today_state: 'grey', week: streakWeek(['done', 'open']) }),
+      ...streakOfDays(['done', 'done', 'done', 'done', 'open']),
       partner_id: PARTNER_X,
     };
+    expect(stored, 'premise: the saved streak is grey, held 4').toMatchObject({
+      today_state: 'grey',
+      held: 4,
+    });
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, stored);
 
     const read = await readSavedStreak(A, PARTNER_X, NEXT_DAY);
@@ -267,43 +273,47 @@ describe('streakOnDay', () => {
     expect(shown).toEqual(coupleStreak({ held: 4, today_state: todayState }));
   });
 
-  // Blue: a date was missed after the newest done one. Grey: the newest date is done or open.
+  // Blue: a date was missed after the newest done one, so the run is 0. Grey: the newest
+  // date before today is done, so nothing is missed and the run is 1.
   it.each([
-    ['blue', 'done', 'missed'],
-    ['grey', 'missed', 'done'],
+    ['blue', 'done', 'missed', { run: 0, missed: 1 }],
+    ['grey', 'missed', 'done', { run: 1, missed: 0 }],
   ] as const)(
     "moves a %s streak dated yesterday to the device's date, its colour and counts kept",
-    (todayState, tuesday, wednesday) => {
-      // Saved on Thursday 03-07, which nobody had finished
+    (todayState, tuesday, wednesday, counts) => {
+      // Saved on Thursday 03-07, which nobody had finished: Friday to Monday done and 25
+      // done dates before them, so 30 held with Tuesday's or Wednesday's, 17 chosen alike
       const saved = () =>
-        coupleStreak({
-          held: 4,
-          run: 1,
-          today_state: todayState,
-          milestones: 1,
-          same: 3,
-          done: 5,
-          missed: 1,
-          week: streakWeek([tuesday, wednesday, 'open']),
+        streakOfDays(['done', 'done', 'done', 'done', tuesday, wednesday, 'open'], {
+          earlier: 25,
+          same: 17,
         });
       const streak = saved();
+      expect(streak, 'premise: the server answers this colour and these counts').toMatchObject({
+        today_state: todayState,
+        held: 30,
+        milestones: 1,
+        same: 17,
+        done: 30,
+        ...counts,
+      });
 
       const shown = streakOnDay(streak, NEXT_DAY);
 
       expect(shown.today_state).toBe(todayState);
       // The device's date is today; Thursday stays open, never missed
       expect(shown.week).toEqual([
-        { day: '2030-03-02', state: 'open' },
-        { day: '2030-03-03', state: 'open' },
-        { day: '2030-03-04', state: 'open' },
+        { day: '2030-03-02', state: 'done' },
+        { day: '2030-03-03', state: 'done' },
+        { day: '2030-03-04', state: 'done' },
         { day: '2030-03-05', state: tuesday },
         { day: '2030-03-06', state: wednesday },
         { day: SAVED_DAY, state: 'open' },
         { day: NEXT_DAY, state: 'open' },
       ]);
       expect(shown.calendar_week).toEqual([
-        { day: '2030-03-03', state: 'open' },
-        { day: '2030-03-04', state: 'open' },
+        { day: '2030-03-03', state: 'done' },
+        { day: '2030-03-04', state: 'done' },
         { day: '2030-03-05', state: tuesday },
         { day: '2030-03-06', state: wednesday },
         { day: SAVED_DAY, state: 'open' },
@@ -311,14 +321,14 @@ describe('streakOnDay', () => {
         { day: '2030-03-09', state: 'upcoming' },
       ]);
       // Counts are the server's
-      expect(shown).toMatchObject({ held: 4, run: 1, milestones: 1, same: 3, done: 5, missed: 1 });
+      expect(shown).toMatchObject({ held: 30, milestones: 1, same: 17, done: 30, ...counts });
       // The streak passed in is not changed
       expect(streak).toEqual(saved());
     }
   );
 
   it('returns a streak it has already moved to the device date as the same object', () => {
-    const moved = streakOnDay(orange(), NEXT_DAY);
+    const moved = streakOnDay(streakOfDays(['missed', 'done', 'done']), NEXT_DAY);
 
     expect(streakOnDay(moved, NEXT_DAY)).toBe(moved);
   });
@@ -421,13 +431,14 @@ describe('streakOnDay', () => {
   });
 
   it('builds the later week of a blue streak and keeps it blue', () => {
-    // Saved on Thursday 03-07: Tuesday done, Wednesday missed. Read on Sunday 03-10.
-    const blue = coupleStreak({
-      held: 4,
-      run: 0,
+    // Saved on Thursday 03-07: Tuesday done (the pair's first day), Wednesday missed. Read
+    // on Sunday 03-10.
+    const blue = streakOfDays(['done', 'missed', 'open']);
+    expect(blue, 'premise: the server answers blue').toMatchObject({
       today_state: 'blue',
+      held: 1,
+      run: 0,
       missed: 1,
-      week: streakWeek(['done', 'missed', 'open']),
     });
 
     const shown = streakOnDay(blue, '2030-03-10');
@@ -443,7 +454,7 @@ describe('streakOnDay', () => {
       { day: '2030-03-10', state: 'open' },
     ]);
     expect(shown.calendar_week).toEqual(calendarWeekFrom('2030-03-10', '2030-03-10'));
-    expect(shown).toMatchObject({ held: 4, run: 0, missed: 1 });
+    expect(shown).toMatchObject({ held: 1, run: 0, missed: 1 });
   });
 
   it('rolls the week of a copy saved before the calendar week and adds none', () => {
@@ -491,18 +502,11 @@ describe('streakOnDay', () => {
 });
 
 describe("streakOnDay on the device's own date, where the UTC date differs", () => {
-  /** A grey streak dated `day`: the day before it done, `day` itself not yet. */
-  const greyOn = (day: string) => {
-    const dates = sevenDatesEnding(day);
-    return coupleStreak({
-      held: 3,
-      today_state: 'grey',
-      week: dates.map((date, index) => ({
-        day: date,
-        state: index === 5 ? ('done' as const) : ('open' as const),
-      })),
-    });
-  };
+  /**
+   * A grey streak dated `day`: the day before it done (the pair's first day), `day` itself
+   * not yet, in the calendar week holding `day`.
+   */
+  const greyOn = (day: string) => streakOfDays(['done', 'open'], { today: day });
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });

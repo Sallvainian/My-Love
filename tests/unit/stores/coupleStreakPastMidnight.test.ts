@@ -3,8 +3,10 @@
  * composed `useAppStore` moves an `ok` streak already in the store to the
  * device's date the moment a read is asked for (`streakOnDay`), before any
  * await, so the dock fire, Daily and the Partner card leave yesterday's orange
- * whether or not the server then answers. Only the Supabase client and the API
- * module are mocked; the `daily-streak` copy is real fake-indexeddb.
+ * whether or not the server then answers. The server's own answer is shown the
+ * same way when it lands dated before the device's date, and saved as given.
+ * Only the Supabase client and the API module are mocked; the `daily-streak`
+ * copy is real fake-indexeddb.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
@@ -40,7 +42,6 @@ vi.mock('../../../src/services/dateReminders', async (importOriginal) => {
 import { AccountDataError } from '../../../src/services/accountDataError';
 import { cancelDateReminders } from '../../../src/services/dateReminders';
 import { DAILY_STREAK_COPY_KIND } from '../../../src/services/dailyStreakCopy';
-import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteAccountImages } from '../../../src/services/imageCache';
 import {
   deleteAccountCopies,
@@ -50,11 +51,10 @@ import {
 import { moodService } from '../../../src/services/moodService';
 import { dockDailyFlame } from '../../../src/stores/dockDailyFlame';
 import { useAppStore } from '../../../src/stores/useAppStore';
-import { sevenDatesEnding } from '../../support/factories/calendar-week';
 import { accountDeletesSettled, deferred, setOnline } from './accountDataFixtures';
-import { coupleStreak, streakWeek } from './dailyQuestionFixture';
+import { okStreak, streakOfDays } from './dailyQuestionFixture';
+import { A, clearCopies, state } from './notificationsBellFixture';
 
-const A = 'USER-A-ID';
 /** The date the fixture's streaks are dated (Thursday), and the day after. */
 const STREAK_DAY = '2030-03-07';
 const NEXT_DAY = '2030-03-08';
@@ -63,16 +63,16 @@ const STREAK_NOON = new Date(2030, 2, 7, 12);
 const NEXT_NOON = new Date(2030, 2, 8, 12);
 const OFFLINE = 'You are offline. The streak needs a connection to load.';
 
-function state() {
-  return useAppStore.getState();
-}
+type OkStreak = ReturnType<typeof okStreak>;
 
-type OkStreak = { status: 'ok'; streak: ReturnType<typeof coupleStreak> };
+/**
+ * The server's answer on `STREAK_DAY` once both answered it, the pair's fourth done date
+ * in a row: orange, held 4.
+ */
+const doneOnStreakDay = (): OkStreak => okStreak(streakOfDays(['done', 'done', 'done', 'done']));
 
-const okStreak = (overrides: Parameters<typeof coupleStreak>[0] = {}): OkStreak => ({
-  status: 'ok',
-  streak: coupleStreak(overrides),
-});
+/** The server's answer on `STREAK_DAY` before both answered it: three done dates, grey. */
+const openOnStreakDay = (): OkStreak => okStreak(streakOfDays(['done', 'done', 'done', 'open']));
 
 /** The streak the store shows: fails the test when it holds no `ok` answer. */
 function shownStreak() {
@@ -82,15 +82,6 @@ function shownStreak() {
 }
 
 const offlineRefusal = () => new AccountDataError('offline', OFFLINE);
-
-async function clearCopies(): Promise<void> {
-  const db = await openMyLoveDB();
-  try {
-    await db.clear('local-copies');
-  } finally {
-    db.close();
-  }
-}
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -123,7 +114,7 @@ afterEach(async () => {
 
 describe('loadCoupleStreak with a streak in memory dated before the device date', () => {
   it("turns yesterday's orange streak grey as soon as a read is asked for, and the server's answer replaces it", async () => {
-    useAppStore.setState({ coupleStreak: okStreak({ held: 4 }) });
+    useAppStore.setState({ coupleStreak: doneOnStreakDay() });
     expect(dockDailyFlame(state()), 'premise: the dock fire is orange').toBe('orange');
     vi.setSystemTime(NEXT_NOON);
     const server = deferred<OkStreak>();
@@ -142,14 +133,9 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
     expect(dockDailyFlame(state())).toBeNull();
 
     // Both answered on the new date too
-    const answer = okStreak({
-      held: 5,
-      run: 2,
-      week: sevenDatesEnding(NEXT_DAY).map((day) => ({
-        day,
-        state: day >= STREAK_DAY ? ('done' as const) : ('open' as const),
-      })),
-    });
+    const answer = okStreak(
+      streakOfDays(['done', 'done', 'done', 'done', 'done'], { today: NEXT_DAY })
+    );
     server.settle(answer);
     await read;
 
@@ -158,9 +144,9 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
   });
 
   it('keeps it grey when the read fails, and leaves the saved copy as the server gave it', async () => {
-    const stored = { ...coupleStreak({ held: 4 }), partner_id: null };
+    const stored = { ...doneOnStreakDay().streak, partner_id: null };
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, stored);
-    useAppStore.setState({ coupleStreak: okStreak({ held: 4 }) });
+    useAppStore.setState({ coupleStreak: doneOnStreakDay() });
     vi.setSystemTime(NEXT_NOON);
     fetchCoupleStreak.mockRejectedValue(offlineRefusal());
 
@@ -177,16 +163,14 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
   });
 
   it("moves yesterday's grey streak to the device's date too, still grey", async () => {
-    useAppStore.setState({
-      coupleStreak: okStreak({ held: 4, today_state: 'grey', week: streakWeek(['done', 'open']) }),
-    });
+    useAppStore.setState({ coupleStreak: openOnStreakDay() });
     vi.setSystemTime(NEXT_NOON);
     fetchCoupleStreak.mockRejectedValue(offlineRefusal());
 
     await state().loadCoupleStreak();
 
     expect(fetchCoupleStreak).toHaveBeenCalledTimes(1);
-    expect(shownStreak()).toMatchObject({ today_state: 'grey', held: 4 });
+    expect(shownStreak()).toMatchObject({ today_state: 'grey', held: 3 });
     expect(shownStreak().week.slice(-3)).toEqual([
       { day: '2030-03-06', state: 'done' },
       { day: STREAK_DAY, state: 'open' },
@@ -195,7 +179,7 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
   });
 
   it('moves it at once for a call that arrives while an earlier read is still running', async () => {
-    useAppStore.setState({ coupleStreak: okStreak({ held: 4 }) });
+    useAppStore.setState({ coupleStreak: doneOnStreakDay() });
     // A read asked for just before midnight, not yet answered
     const running = deferred<OkStreak>();
     fetchCoupleStreak.mockReturnValueOnce(running.promise);
@@ -219,7 +203,7 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
   });
 
   it("leaves a streak dated the device's date alone: the same object, through a failed read", async () => {
-    const todays = okStreak({ held: 4 });
+    const todays = doneOnStreakDay();
     useAppStore.setState({ coupleStreak: todays });
     fetchCoupleStreak.mockRejectedValue(offlineRefusal());
 
@@ -243,7 +227,7 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
       NEXT_DAY
     );
     vi.setSystemTime(evening);
-    const todays = okStreak({ held: 4 });
+    const todays = doneOnStreakDay();
     useAppStore.setState({ coupleStreak: todays });
     fetchCoupleStreak.mockRejectedValue(offlineRefusal());
 
@@ -264,7 +248,7 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
       'premise: the UTC date is the day before'
     ).toBe(STREAK_DAY);
     vi.setSystemTime(afterMidnight);
-    useAppStore.setState({ coupleStreak: okStreak({ held: 4 }) });
+    useAppStore.setState({ coupleStreak: doneOnStreakDay() });
     fetchCoupleStreak.mockRejectedValue(offlineRefusal());
 
     await state().loadCoupleStreak();
@@ -273,5 +257,67 @@ describe('loadCoupleStreak with a streak in memory dated before the device date'
     expect(shownStreak()).toMatchObject({ today_state: 'grey', held: 4 });
     expect(shownStreak().week.at(-1)).toEqual({ day: NEXT_DAY, state: 'open' });
     expect(dockDailyFlame(state())).toBeNull();
+  });
+});
+
+describe("loadCoupleStreak with the server's answer dated before the device date", () => {
+  it("shows an answer worked out for yesterday on the device's date, and saves it as given", async () => {
+    // Before midnight only one of them has answered; a read is asked for and not yet answered
+    useAppStore.setState({ coupleStreak: openOnStreakDay() });
+    const running = deferred<OkStreak>();
+    fetchCoupleStreak.mockReturnValueOnce(running.promise);
+    const first = state().loadCoupleStreak();
+    await vi.waitFor(() => expect(fetchCoupleStreak).toHaveBeenCalledTimes(1));
+
+    // Past midnight the page comes back to the front: its read waits behind the running one
+    vi.setSystemTime(NEXT_NOON);
+    fetchCoupleStreak.mockRejectedValue(offlineRefusal());
+    const second = state().loadCoupleStreak();
+    expect(shownStreak().week.at(-1), "premise: what is shown is on the device's date").toEqual({
+      day: NEXT_DAY,
+      state: 'open',
+    });
+
+    // The running read lands with what the server worked out before midnight: both had answered
+    const answer = doneOnStreakDay();
+    running.settle(answer);
+    await Promise.all([first, second]);
+
+    // The follow-up read ran and failed, so the first read's answer is what stays on screen
+    expect(fetchCoupleStreak).toHaveBeenCalledTimes(2);
+    expect(state().coupleStreakError).toBe(OFFLINE);
+    expect(state().coupleStreakLoading).toBe(false);
+    expect(shownStreak()).toMatchObject({
+      today_state: 'grey',
+      held: 4,
+      run: 4,
+      milestones: 0,
+      same: 4,
+      done: 4,
+      missed: 0,
+    });
+    expect(shownStreak().week.slice(-2)).toEqual([
+      { day: STREAK_DAY, state: 'done' },
+      { day: NEXT_DAY, state: 'open' },
+    ]);
+    expect(dockDailyFlame(state())).toBeNull();
+    // The copy holds the answer as the server gave it: dated yesterday, today done
+    expect(await readLocalCopy(A, DAILY_STREAK_COPY_KIND)).toEqual({
+      ...answer.streak,
+      partner_id: null,
+    });
+  });
+
+  it("stores an answer dated the device's date as the very object the API returned", async () => {
+    const answer = doneOnStreakDay();
+    fetchCoupleStreak.mockResolvedValue(answer);
+
+    await state().loadCoupleStreak();
+
+    expect(fetchCoupleStreak).toHaveBeenCalledTimes(1);
+    expect(state().coupleStreakError).toBeNull();
+    expect(state().coupleStreak).toBe(answer);
+    expect(shownStreak()).toBe(answer.streak);
+    expect(dockDailyFlame(state())).toBe('orange');
   });
 });

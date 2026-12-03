@@ -15,11 +15,14 @@
  * (`shownPartnerId`), as the saved days are. It is read for the device's date:
  * a streak dated before it is shown as it stands on that date (the device's
  * date as today, an orange today not yet done, the device's week), until the
- * server answers (`streakOnDay`). A streak already in memory gets the same
- * whenever a read is asked for: `loadCoupleStreak` moves it to the device's date
- * at once, before any await, so an app kept open or behind past midnight leaves
- * yesterday's orange even when the read then fails; the saved copy is still
- * laid over nothing only. In the iOS shell the saved-streak step first
+ * server answers for that date (`streakOnDay`). A streak already in memory gets
+ * the same whenever a read is asked for: `loadCoupleStreak` moves it to the
+ * device's date at once, before any await, so an app kept open or behind past
+ * midnight leaves yesterday's orange even when the read then fails; the saved
+ * copy is still laid over nothing only. The server's own answer gets it too: an
+ * `ok` answer dated before the device's date when it lands (a read asked for
+ * before midnight, a server clock a little behind) is shown as it stands on the
+ * device's date, and saved to the copy as given. In the iOS shell the saved-streak step first
  * takes the streak a "You both answered" push left while the app was closed or
  * behind (`mergePushedStreak`, `services/pushedStreak.ts`): it is a
  * `get_couple_streak` answer newer than the copy, so it is written into the copy
@@ -106,7 +109,8 @@ export interface DailyStreakSlice {
   /**
    * Read the couple's streak from the server. Never throws; a failure keeps what
    * is shown. An `ok` streak already shown and dated before the device's date is
-   * first moved to that date (`streakOnDay`), before the read starts.
+   * first moved to that date (`streakOnDay`), before the read starts, and an
+   * `ok` answer dated before it is shown moved the same way.
    */
   loadCoupleStreak: () => Promise<void>;
   /**
@@ -154,15 +158,26 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   let pairEpoch = 0;
 
   /**
-   * The streak in memory, moved to the device's date (`streakOnDay`) with no
-   * await: a streak answered before midnight no longer says today is done.
-   * Written only when it moved; the stored copy is not touched.
+   * `answer` as the store shows it now: an `ok` streak dated before the
+   * device's date is moved to that date (`streakOnDay`). The very same object
+   * when nothing moved, and for `unlinked`.
+   */
+  const onDeviceDate = (answer: CoupleStreakAnswer): CoupleStreakAnswer => {
+    if (answer.status !== 'ok') return answer;
+    const onDay = streakOnDay(answer.streak, formatDateISO(new Date()));
+    return onDay === answer.streak ? answer : { status: 'ok', streak: onDay };
+  };
+
+  /**
+   * The streak in memory, moved to the device's date with no await: a streak
+   * answered before midnight no longer says today is done. Written only when
+   * it moved; the stored copy is not touched.
    */
   const showStreakOnDeviceDate = (): void => {
     const shown = get().coupleStreak;
-    if (shown?.status !== 'ok') return;
-    const onDay = streakOnDay(shown.streak, formatDateISO(new Date()));
-    if (onDay !== shown.streak) set({ coupleStreak: { status: 'ok', streak: onDay } });
+    if (!shown) return;
+    const onDay = onDeviceDate(shown);
+    if (onDay !== shown) set({ coupleStreak: onDay });
   };
 
   /**
@@ -205,11 +220,15 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
       // 2. The server's answer, shown and then saved.
       const answer = await fetchCoupleStreak();
       if (!isCurrent()) return;
+      // Shown as it stands on the device's date now: an answer worked out for an
+      // earlier date (the read was asked for before midnight, or the server's
+      // clock is a little behind) must not bring yesterday's orange back. The
+      // copy below still takes the answer as given.
       // A trailing pass already asked for runs next in this session and pair (a
       // change of either would have failed `isCurrent`), so the streak stays
       // loading until its answer: Daily's claim gate waits for a settled streak.
       set({
-        coupleStreak: answer,
+        coupleStreak: onDeviceDate(answer),
         coupleStreakLoading: trailingRequested(),
         coupleStreakError: null,
       });
@@ -250,8 +269,9 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
 
     loadCoupleStreak: () => {
       // Before the read, which may wait behind a running one, fail, or never be
-      // sent: what is shown leaves yesterday at once.
-      if (get().userId) showStreakOnDeviceDate();
+      // sent: what is shown leaves yesterday at once. Signed out there is no
+      // streak to move (`signedOutState()` clears it).
+      showStreakOnDeviceDate();
       return streakReads.call();
     },
 

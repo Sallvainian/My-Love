@@ -8,6 +8,7 @@ import {
   calendarWeekFrom,
   sevenDatesEnding,
   sevenDatesFrom,
+  sundayOf,
 } from '../../support/factories/calendar-week';
 
 export const DAY_ID = '00000000-0000-4000-8000-0000000000d1';
@@ -154,6 +155,64 @@ export function coupleStreak(overrides: Partial<CoupleStreak> = {}): CoupleStrea
     week,
     calendar_week,
     ...overrides,
+  };
+}
+
+/** An `ok` answer of `get_couple_streak` holding `coupleStreak(overrides)`. */
+export const okStreak = (overrides: Partial<CoupleStreak> = {}) => ({
+  status: 'ok' as const,
+  streak: coupleStreak(overrides),
+});
+
+/**
+ * A streak with every field as `couple_streak` derives it from the pair's days
+ * (`supabase/migrations/20261127020000_streak_calendar_week.sql`), so it is an answer the
+ * server can return. `states` are the newest dates of the week ending on `today`
+ * (2030-03-07 unless given). With fewer than seven, the dates before them are before the
+ * pair's first day, so `open`, and every count comes from `states` alone. With seven,
+ * `earlier` done dates lie before the week, none of them missed.
+ *
+ * - `held` and `done`: every done date; `milestones`: `held / 25`, whole.
+ * - `run`: the done dates after the newest missed one; `missed`: the missed dates after
+ *   the newest done one.
+ * - `today_state`: orange when `today` is done, else blue when `missed` is above 0, else
+ *   grey.
+ * - `same`: every done date unless given (the server counts the done dates both chose alike).
+ * - `calendar_week`: the Sunday-to-Saturday week holding `today`, later dates `upcoming`.
+ *
+ * Not checked here: after the pair's first day the server leaves a past date `open` only
+ * while it has not closed for both, so only the date before `today`.
+ */
+export function streakOfDays(
+  states: CoupleStreak['week'][number]['state'][],
+  options: { earlier?: number; same?: number; today?: string } = {}
+): CoupleStreak {
+  const { earlier = 0, today = '2030-03-07' } = options;
+  if (earlier > 0 && states.length < 7) {
+    throw new Error('streakOfDays: done dates before the week need all seven states');
+  }
+  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
+  const week = sevenDatesEnding(today).map((day, index) => ({ day, state: padded[index] }));
+  const newestMissed = padded.lastIndexOf('missed');
+  const newestDone = padded.lastIndexOf('done');
+  const held = earlier + padded.filter((state) => state === 'done').length;
+  const missed = padded.filter((state, index) => state === 'missed' && index > newestDone).length;
+  return {
+    held,
+    run:
+      padded.filter((state, index) => state === 'done' && index > newestMissed).length +
+      (newestMissed < 0 ? earlier : 0),
+    today_state: padded[6] === 'done' ? 'orange' : missed > 0 ? 'blue' : 'grey',
+    milestones: Math.floor(held / 25),
+    same: options.same ?? held,
+    done: held,
+    missed,
+    week,
+    calendar_week: calendarWeekFrom(
+      sundayOf(today),
+      today,
+      (day) => week.find((entry) => entry.day === day)?.state
+    ),
   };
 }
 
