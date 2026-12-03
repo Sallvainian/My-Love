@@ -232,19 +232,26 @@ describe('run lock', () => {
       portAnswers: nothingAnswers,
     });
 
-    it('takes the first free number from 1 up and holds it, leaving run 0 to test runs', async () => {
+    it('takes the highest number and holds it, leaving run 0 and the numbers next to it', async () => {
       const env: NodeJS.ProcessEnv = {};
-      expect(await holdRunNumber(env, options())).toBe(1);
-      expect(env).toEqual({ PLAYWRIGHT_RUN: '1', [RUN_HELD_ENV]: '1' });
-      await expectNotHeldHere(0);
-      await expectHeldHere(1);
+      expect(await holdRunNumber(env, options())).toBe(3);
+      expect(env).toEqual({ PLAYWRIGHT_RUN: '3', [RUN_HELD_ENV]: '3' });
+      await expectHeldHere(3);
+      for (const run of [0, 1, 2]) await expectNotHeldHere(run);
     });
 
-    it('gets number 1 without holding it when none is free, and does not stop', async () => {
+    it('takes the next one down when the highest is held', async () => {
+      await heldByAnother(3);
+      expect(await holdRunNumber({}, options())).toBe(2);
+      await expectHeldHere(2);
+      await expectNotHeldHere(1);
+    });
+
+    it('never takes run 0: with every other number held it gets the highest without holding it, and does not stop', async () => {
       for (const run of [1, 2, 3]) await heldByAnother(run);
       const env: NodeJS.ProcessEnv = {};
-      expect(await holdRunNumber(env, options())).toBe(1);
-      expect(env).toEqual({ PLAYWRIGHT_RUN: '1', [RUN_HELD_ENV]: '1' });
+      expect(await holdRunNumber(env, options())).toBe(3);
+      expect(env).toEqual({ PLAYWRIGHT_RUN: '3', [RUN_HELD_ENV]: '3' });
       await expectNotHeldHere(0);
     });
 

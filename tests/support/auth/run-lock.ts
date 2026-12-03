@@ -25,8 +25,9 @@
  *   - `playwright test` looks for one from 0 up.
  *   - Playwright's other commands that can run tests and stay alive (the
  *     `test-server` an editor's Playwright extension starts, the MCP test
- *     server) look from 1 up, so an idle one never keeps run 0, the one number
- *     that may have more than two workers, from the next test run.
+ *     server) look from the highest number down and never take 0. An idle one
+ *     then sits as far as it can from run 0 and from the numbers next to it,
+ *     which a run 0 with more than two workers needs for itself.
  *   - Anything else only reads the config (Knip and its editor language server,
  *     a unit test that imports it) and takes nothing: it never runs a test, and
  *     an editor helper would otherwise hold a number for as long as the editor
@@ -142,8 +143,8 @@ export type HoldRunNumberOptions = RunLockOptions & {
  *
  * Throws when PLAYWRIGHT_RUN is not a whole number, when it names a number a
  * live run holds, and when `playwright test` finds no number free. Another
- * Playwright command that finds none free gets number 1 without holding it;
- * global setup then refuses to run tests on it (ensureRunsHeld).
+ * Playwright command that finds none free gets the highest number without
+ * holding it; global setup then refuses to run tests on it (ensureRunsHeld).
  */
 export async function holdRunNumber(
   env: NodeJS.ProcessEnv = process.env,
@@ -154,7 +155,6 @@ export async function holdRunNumber(
 
   const { loader = configLoader(), portAnswers = answersOn, ...lock } = options;
   const testCommand = loader === 'test-run';
-  const from = testCommand ? 0 : 1;
 
   const raw = env.PLAYWRIGHT_RUN;
   const named = raw !== undefined && raw !== '';
@@ -175,7 +175,10 @@ export async function holdRunNumber(
     }
   } else {
     const numbers = runNumberCount();
-    for (let candidate = from; candidate < numbers; candidate++) {
+    const all = Array.from({ length: numbers }, (_, number) => number);
+    // A test run from 0 up; a tool from the top down, and never 0.
+    const candidates = testCommand ? all : all.slice(1).reverse();
+    for (const candidate of candidates) {
       if (!(await tryHoldRunLock(candidate, lock))) continue;
       if (await portAnswers(runPort(candidate))) {
         await releaseRunLock(candidate, lock);
@@ -187,13 +190,13 @@ export async function holdRunNumber(
     if (run === undefined) {
       if (testCommand) {
         throw new Error(
-          `None of the Playwright run numbers ${from} to ${numbers - 1} is free on this ` +
+          `None of the Playwright run numbers 0 to ${numbers - 1} is free on this ` +
             'machine: each is held by a live run, or something already answers on its dev ' +
-            `server port (${runPort(from)} to ${runPort(numbers - 1)}; a killed run can leave ` +
+            `server port (${runPort(0)} to ${runPort(numbers - 1)}; a killed run can leave ` +
             'its dev server there). Wait for a run to end, or stop what answers on those ports.'
         );
       }
-      run = from;
+      run = Math.max(1, numbers - 1);
     }
   }
 
