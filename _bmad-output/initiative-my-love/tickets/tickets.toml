@@ -110,8 +110,8 @@ covers = []
 [[epic]]
 id = 17
 slug = "epic-test-review-fixes-2026-12"
-title = "Test Review Fixes, December 2026"
-description = "The tests named by the 43 findings of the checked 2026-12-02 test review can no longer give a wrong result: none fails on a working app when a run crosses a day or minute change, and none passes while the behaviour it names is broken."
+title = "Test Review Fixes, Coverage Gaps and Four Bug Fixes, December 2026"
+description = "The tests named by the 43 findings of the checked 2026-12-02 test review can no longer give a wrong result; every P0 item and 80 of the 88 P1 items of the 2026-12-03 whole-app trace have a test for each behaviour they state; and four app bugs found on 2026-12-03 are fixed."
 covers = []
 
 [[epic]]
@@ -120,7 +120,7 @@ slug = "epic-edit-a-sent-love-note"
 title = "Edit a Sent Love Note"
 description = "The sender changes the words of a love note inside its bubble for 15 minutes after sending, both partners see the new words marked Edited, and nothing announces the edit; a notification already on the partner's iPhone keeps the words it arrived with."
 covers = []
-after = [{ epic = 17, needs = "stories 17.3, 17.5 and 17.6: their changes to tests/support/helpers/reads.ts, tests/api/push-love-note-trigger.spec.ts and the Love Notes component tests, which story 18.1 is likely to change too" }]
+after = [{ epic = 17, needs = "stories 17.3, 17.5 and 17.6: their changes to tests/support/helpers/reads.ts, tests/api/push-love-note-trigger.spec.ts and the Love Notes component tests, which story 18.1 is likely to change too; stories 17.7, 17.12 and 17.19: the love-note send code, the server test that nobody can edit a note and the Love Notes tests, which story 18.1 changes; story 17.23: the simulator driver, which story 18.3 extends" }]
 
 [[epic]]
 id = 10

@@ -1,6 +1,7 @@
-# Epic 17, Test Review Fixes, December 2026: every planned story in build order.
-# One story per section of the checked findings (_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md); section G rides with E in story 5.
-# Story 3 waits on stories 1 and 2: they change the same spec files. Built one at a time in this order.
+# Epic 17, Test Review Fixes, Coverage Gaps and Four Bug Fixes, December 2026: every planned story in build order.
+# Stories 1 to 6: one per section of the checked findings (_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md); section G rides with E in story 5.
+# Stories 7 to 10: the four app bugs of 2026-12-03; these change the app. Stories 11 to 23: the coverage gaps of the whole-app trace (_bmad-output/test-artifacts/trace/traceability-matrix-system.md), test files only.
+# Story 3 waits on stories 1 and 2: they change the same spec files. A later story names in `after` the earlier story whose files it changes. Built one at a time in this order.
 
 [[entry]]
 id = 1
@@ -84,4 +85,242 @@ context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02
 after = []
 hitl = false
 risk = "low"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "A love note stays in the box when the partner lookup fails"
+description = "When the app cannot find out who the partner is while a love note is being sent, the words and the picture stay in the box, nothing is sent, and Love Notes shows why instead of \"Partner not configured\". The box is kept the same way for an account with no partner and for any send that fails before a note reaches the thread."
+verify = "Unit and component tests fail the lookup during a text send, a picture send and a retry, and send from an account with no partner: the box keeps the words and the picture, no note is added or sent, and the reason shows once, in the Love Notes banner. The tests of what the fix changes fail with the fix reverted. A Playwright screenshot at 390x844 of the kept note and the reason is opened."
+covers = ["E17-REQ-33", "E17-REQ-34", "E17-REQ-35", "E17-REQ-42", "E17-REQ-43"]
+invariants = ["INV-5", "INV-6", "INV-8", "INV-9"]
+context = ["src/stores/slices/notesSlice.ts", "src/components/love-notes/MessageInput.tsx"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "A photo stays in the album when its stored file could not be deleted"
+description = "When deleting a photo's stored file fails, the photo stays in the album and the delete dialog says the delete failed, so no file is left behind without its photo. A photo whose file is already gone can still be deleted."
+verify = "Unit tests fail the file delete and see the album row kept and the delete reported failed, and delete a photo whose file is already gone. A browser test fails the file delete and sees the photo still in the album under \"Failed to delete photo. Please try again.\" The failed-delete tests fail with the fix reverted."
+covers = ["E17-REQ-36", "E17-REQ-37"]
+invariants = ["INV-5", "INV-6", "INV-8", "INV-9"]
+context = ["src/services/photoService.ts"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "The photo upload dialog has no Tags field"
+description = "The upload dialog loses its Tags field, which was never saved and could block Upload. Upload is enabled as soon as a picture is chosen."
+verify = "Component tests find no Tags field and Upload enabled once a picture is chosen. A Playwright test at 390x844 measures the dialog with a picture chosen: the panel sits inside the screen and clear of the safe areas, Upload keeps the size it has today, and no Tags field shows; it fails with the change reverted. A screenshot of the dialog is opened."
+covers = ["E17-REQ-38", "E17-REQ-39"]
+invariants = ["INV-5", "INV-6", "INV-8", "INV-9"]
+context = ["src/components/PhotoUpload/PhotoUpload.tsx"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "\"Together for\" counts calendar years"
+description = "The Home card counts a year on each anniversary of the start date and time, and its days from the latest anniversary, so it no longer turns a year one day early for every 29 February passed."
+verify = "Component tests with a controlled clock, on a start whose years include a 29 February: the card reads one year less the second before an anniversary and \"0 days\" with the new year count on it. A start on 29 February turns its year on 28 February in other years. Each fails with the fix reverted. A Playwright screenshot of the card at 390x844 is opened."
+covers = ["E17-REQ-40", "E17-REQ-41"]
+invariants = ["INV-5", "INV-6", "INV-8", "INV-9"]
+context = ["src/components/RelationshipTimers/TimeTogether.tsx"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 11
+type = "story"
+title = "Server tests refuse what the partner-request, bell and Daily rules forbid"
+description = "Server tests try what the server must refuse: a partner request in someone else's name, a second pending one, a third person's read of requests, a decline by a stranger, a repeated accept or decline, and an accept when one person is already linked. They also give a linked account a request from a non-partner in the bell, save a Daily answer while the push sender is down, and pin that the question pool holds 520 questions and picks at random."
+verify = "`supabase test db` and the changed `api` specs pass. Each of the 10 Missing lines has a test that fails with its rule or value broken on the local stack and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-20", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [5]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 12
+type = "story"
+title = "Server tests accept and refuse pictures as the rules say"
+description = "Server tests send love-note pictures whose contents are a JPEG, a WebP and a GIF, try to edit a note, and try to read or delete a note picture as the wrong person. For Photos they try a file over 10 MB, a file in another person's folder, and WebP and PNG uploads."
+verify = "The upload function's Deno tests, `supabase test db` and the changed `api` specs pass. Each of the 7 Missing lines has a test that fails with its rule broken on the local stack and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-21", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 13
+type = "story"
+title = "Sign-in screen tests check every message and button the screen has"
+description = "Component tests of the sign-in screen pin that it has no reset-password control and that \"Sign in\" stays off until both fields are filled. They read each message the screen can show: a short password, an unconfirmed email, the sign-in service's own message, an unexpected failure, and a Google redirect that cannot start."
+verify = "The sign-in screen's component tests pass. Each of the 7 Missing lines has a test that fails with its message or rule broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-18", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 14
+type = "story"
+title = "Sign-out tests show what is kept and what is deleted"
+description = "Tests run the real sign-out with an unsent love note waiting and a saved device setting and find both kept, and draw Home after an account change and find the first account's custom message gone. Browser tests log out offline and with the request failing, keep saved data on screen while the sign-in cannot be renewed, and read the device's saved thread, photo list and pictures after a log out."
+verify = "The changed unit files and browser specs pass. Each of the 8 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-19", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 15
+type = "story"
+title = "Daily tests read the labels and the +1 screen"
+description = "Component tests of Daily read the words other tests skip: \"Send my pick\", \"Your pick\" on the waiting and offline cards, \"You\" on the reveal, and \"Loading today's question…\". They also check the waiting card's dashed outline, and on the +1 screen the orange flame and the old number rolling to the new one."
+verify = "Daily's component tests pass. Each of the 8 Missing lines has a test that fails with its label or state removed and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-22", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 16
+type = "story"
+title = "Partner linking tests read the request rows and their messages"
+description = "Tests draw the Partner tab offline with nothing saved, read the whole \"Couldn't search just now. Check your connection and try again.\" sentence, and check a sent request's row: \"Pending\", its date, no withdraw control, and the email box emptied. A test taps Decline online and sees the row leave."
+verify = "The changed component files and browser specs pass. Each of the 6 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-23", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 17
+type = "story"
+title = "Home tests cover the message pick, the Together card and Upcoming"
+description = "Tests pin that there are 365 built-in messages and that a draft is never the day's message, that the Together card moves every second and reads \"Not set yet\" with no start date, and that Upcoming shows two cards per row with nothing saying more exist. They also keep cards on screen through a failed refresh and read the whole \"Unable to load events\" sentence."
+verify = "The changed unit and component files and browser specs pass. Each of the 8 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-24", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [10]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 18
+type = "story"
+title = "Date page tests cover no length limit, a real date and a date already deleted"
+description = "Tests type a long name and note into the New anniversary form, empty the date on an event's and an anniversary's Date page, and delete an anniversary the partner already deleted. They also read the whole \"Link a partner first to set your start date\" sentence on the Together since page."
+verify = "The changed component files and browser specs pass. Each of the 4 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-25", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [6]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 19
+type = "story"
+title = "Love Notes tests run the real picture checks and read the dialog's words"
+description = "Tests give the real picture check each allowed type, a refused type and files at and over 25 MB, run the real shrinking code in a browser, and check that the counter starts at 900 characters, a picture note being sent is marked uploading, and a retry reuses the shrunk picture. They also check the vibration on a partner's note and the words \"New message\", \"Remove this message?\" and \"Remove for me\"."
+verify = "The changed unit and component files and browser specs pass. Each of the 11 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-26", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [7]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 20
+type = "story"
+title = "Photo album and viewer tests read their words and delete a photo"
+description = "Tests read the album's end message and its failed-load card with \"Try Again\", and show the grey placeholders and the error state in a browser. They also check a partner's photo has no bin, read the delete warning, and delete a photo in a browser while online."
+verify = "The changed component files and browser specs pass. Each of the 7 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-27", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [8]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 21
+type = "story"
+title = "Photo upload tests run the real check, the limits and a whole upload"
+description = "Tests give the upload dialog's real check a refused type, a WebP and files at and over 25 MB, read the preview's sizes and the caption countdown, and finish an upload in a browser with a smaller file stored and the photo first in the album. They also work out how full storage is from real sizes at 79, 80, 94 and 95 percent, show the warning in the dialog, and retry a failed upload in a browser."
+verify = "The changed unit and component files and browser specs pass. Each of the 10 Missing lines has a test that fails with its behaviour broken and passes with it restored, or is already covered by story 19's tests of the shared picture check; both runs are in the plan."
+covers = ["E17-REQ-28", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [9, 19, 20]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 22
+type = "story"
+title = "Dock, bell and offline strip tests measure and read what shows"
+description = "Tests measure page content against the side dock on the folding phone's layout, pin the 1 second wait of a step back that gets no answer, and check unread bell lines are bold and read ones plain. They also show the bell's saved lines offline and after a failed refresh, and read the reconnecting strip's words, its 1.5 seconds and its place under the Past questions bar."
+verify = "The changed unit and component files and browser specs pass. Each of the 8 Missing lines has a test that fails with its behaviour broken and passes with it restored; both runs are in the plan."
+covers = ["E17-REQ-29", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md"]
+after = [3]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 23
+type = "story"
+title = "A simulator check proves the iPhone app's sign-out clears reminders, notifications and the badge"
+description = "A new check script signs out of the iPhone app on a simulator and reads the phone itself: no date reminder is still scheduled, Notification Center and the icon badge are empty, and the device's push registration is gone. It repeats the sign-out with the server unreachable, and checks an account switch without a log out."
+verify = "The script exits 0 on a booted simulator against the local stack and names the step on any failure; each of the 3 Missing lines has a step. With the sign-out's clearing calls taken out of a local build each step fails, a temporary break that is never committed. The plan records both runs."
+covers = ["E17-REQ-30", "E17-REQ-31", "E17-REQ-32"]
+invariants = ["INV-1", "INV-2", "INV-6", "INV-7"]
+context = ["_bmad-output/test-artifacts/trace/traceability-matrix-system.md", "scripts/sim-driver/README.md"]
+after = []
+hitl = false
+risk = "medium"
 refine = true

@@ -5,7 +5,7 @@ title: "You edit the words of a note you sent, inside its bubble"
 parent: epic-edit-a-sent-love-note
 covers: [E18-REQ-01, E18-REQ-02, E18-REQ-03, E18-REQ-04, E18-REQ-05, E18-REQ-06, E18-REQ-07, E18-REQ-08, E18-REQ-09, E18-REQ-10, E18-REQ-11, E18-REQ-12, E18-REQ-13, E18-REQ-14, E18-REQ-23, E18-REQ-24, E18-REQ-34]
 invariants: [INV-1, INV-2, INV-3, INV-4]
-after: ["17.3", "17.5", "17.6"]
+after: ["17.3", "17.5", "17.6", "17.7", "17.12", "17.19"]
 refined: true
 hitl: false
 risk: high
@@ -100,5 +100,6 @@ npm run typecheck && npm run lint && npm run test:unit && supabase test db
 - The 15-minute cases seed the stored time or pass an instant; no device clock is moved, and the page clock is installed at or behind real time.
 - Code, read 2026-12-03: `love_notes` has no edited-time column; `supabase/tests/database/26_love_notes_and_users_policies.sql` asserts its two policies; the thread's saved copy is the `love-notes` kind; the note's caption line is "name · time" with the trash button beside it; no component handles press and hold today. The database types are regenerated with `npm run db:types`, never by hand. The `love_notes_visible` view lists its columns as they were when it was made, so a new column reaches the thread only once the view is recreated, as migration `20260924010000` did.
 - Waits on stories 17.3, 17.5 and 17.6: they change test files this story is likely to change too (epic Notes).
+- Waits on stories 17.7, 17.12 and 17.19 (2026-12-03): 17.7 changes the love-note send code, 17.12 adds a server test that nobody can edit a note, which this story rewrites for the sender, and 17.19 changes the Love Notes tests.
 - Decision: 2026-12-03 (owner) the offline refusal comes at save, with the field left open; an offline edit is never kept to send later (epic Notes).
 - Decision: 2026-12-03 (owner) a note can be edited more than once inside its 15 minutes; the 15 minutes never restart (epic Notes).

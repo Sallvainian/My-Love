@@ -6,7 +6,7 @@ parent: epic-edit-a-sent-love-note
 covers: [E18-REQ-21, E18-REQ-22, E18-REQ-25, E18-REQ-26, E18-REQ-27, E18-REQ-28]
 invariants: [INV-4]
 context: [scripts/sim-driver/README.md]
-after: [1, 2]
+after: [1, 2, "17.23"]
 refined: true
 hitl: false
 risk: medium
@@ -73,3 +73,4 @@ npm run typecheck && npm run lint && npm run test:unit
 - The driver cannot type a note, and `sim provision` seeds its newest note 5 minutes old, so the simulator check runs on a note seeded on the local stack with a fresh stored time.
 - Simulators are shared across the Mac: check for other sessions before booting, erasing or deleting one.
 - Waits on story 1 (the field) and story 2 (both change the note's bubble).
+- Waits on story 17.23 (2026-12-03): both change the simulator driver and its manual.
