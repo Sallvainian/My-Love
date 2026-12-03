@@ -100,5 +100,5 @@ npm run typecheck && npm run lint && npm run test:unit && supabase test db
 - The 15-minute cases seed the stored time or pass an instant; no device clock is moved, and the page clock is installed at or behind real time.
 - Code, read 2026-12-03: `love_notes` has no edited-time column; `supabase/tests/database/26_love_notes_and_users_policies.sql` asserts its two policies; the thread's saved copy is the `love-notes` kind; the note's caption line is "name · time" with the trash button beside it; no component handles press and hold today. The database types are regenerated with `npm run db:types`, never by hand. The `love_notes_visible` view lists its columns as they were when it was made, so a new column reaches the thread only once the view is recreated, as migration `20260924010000` did.
 - Waits on stories 17.3, 17.5 and 17.6: they change test files this story is likely to change too (epic Notes).
-- Assumption: the offline refusal comes at save, with the field left open (epic Notes).
+- Decision: 2026-12-03 (owner) the offline refusal comes at save, with the field left open; an offline edit is never kept to send later (epic Notes).
 - Decision: 2026-12-03 (owner) a note can be edited more than once inside its 15 minutes; the 15 minutes never restart (epic Notes).
