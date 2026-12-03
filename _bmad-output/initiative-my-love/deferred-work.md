@@ -5302,14 +5302,14 @@ status: open
 origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
 location: src/components/DailyQuestion/DailyQuestion.tsx:425 (`DayCard`)
 severity: low
-reason: The streak marks a date done only when both have answered, so the saved day can be `none` beside it only when the own pick was made on another device and this one has not read it yet (a pushed streak opened offline, or a failed day read). `streakSaysDayDone` hides the "Your half is in" sentence, the Waiting card and the nudge sheet for a saved `me` day; the `none` and `partner` states were outside that fix, so the card still reads "<partner> hasn't picked yet" with the two choices and Send. A pick sent then is refused or queued as any offline pick is. Needs two devices on one account, so rare.
+reason: The streak marks a date done only when both have answered, so the saved day can be `none` beside it only when the own pick was made on another device and this one has not read it yet (a pushed streak opened offline, or a failed day read). `streakSaysDayDone` hides the "Your half is in" sentence, the Waiting card and the nudge sheet for a saved `me` day; the `none` and `partner` states were outside that fix, so the card still reads "<partner> hasn't picked yet" with the two choices and Send. Offline, a pick sent then is queued as any offline pick is; online, the server answers with the day it already holds, so Send brings the reveal. Needs two devices on one account, so rare.
 status: open
 
-### DW-655: The +1 wait reads the streak's seven-date week, so a half-answered day left on screen for more than seven days is not held back.
+### DW-655: The +1 wait reads the streak's seven-date week, so a half-answered day seven or more dates old, left on screen beside a streak whose today is not done, is not held back.
 origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
 location: src/components/DailyQuestion/streakClaimWait.ts:49
 severity: low
-reason: `streakSaysDayDone` looks the day on screen up in `streak.week`, the seven dates ending on the streak's date. A day older than that is not in it, so a streak that marks it done cannot make the +1 wait or hide the Waiting card. Reaching it needs the same day on screen for over a week with every day read failing, while streak reads succeed.
+reason: `streakSaysDayDone` looks the day on screen up in `streak.week`, the seven dates ending on the streak's date. A day seven or more dates before the streak's date is not in it, so a grey or blue streak cannot make the +1 wait beside it or hide the Waiting card (an orange streak still waits beside any day that is not its own date answered by both). Reaching it needs the same day on screen for a week with every day read failing, while streak reads succeed.
 status: open
 
 ### DW-656: After a both-answered push, Daily opened offline plays the +1 and shows the orange badge while the card still says "Your half is in", and the +1 does not replay when the reveal loads.
