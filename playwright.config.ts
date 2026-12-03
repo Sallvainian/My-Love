@@ -1,7 +1,8 @@
 import { execSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
-import { appBaseUrl, resolveRunNumber, runWebServer } from './tests/support/auth/worker-pool';
+import { holdRunNumber } from './tests/support/auth/run-lock';
+import { appBaseUrl, runWebServer } from './tests/support/auth/worker-pool';
 
 /**
  * Sign a JWT with ES256 using the EC private key from GoTrue's GOTRUE_JWT_KEYS.
@@ -88,10 +89,12 @@ try {
   // Supabase CLI unavailable — env vars must be set externally (CI)
 }
 
-// Several runs at once on the one local stack: PLAYWRIGHT_RUN numbers a run, and
-// the number picks its worker pairs and its dev server port (worker-pool.ts).
-// Unset is run 0: port 5173 and the first pairs, as it always was.
-const run = resolveRunNumber();
+// Several runs at once on the one local stack: every run holds a number, and the
+// number picks its worker pairs and its dev server port (worker-pool.ts). A run
+// started with PLAYWRIGHT_RUN takes that number or stops; a run started without
+// it takes the first number no live run holds (run-lock.ts), which is 0, port
+// 5173 and the first pairs, whenever it is the only run going.
+const run = holdRunNumber();
 
 /**
  * Playwright Test Configuration

@@ -43,9 +43,10 @@
  * ## Several runs at once on the one local stack
  *
  * Two Playwright runs going at the same time must not share pairs or a dev
- * server. `PLAYWRIGHT_RUN` gives a run a number, and the number picks both:
+ * server. Every run holds a number (run-lock.ts: the one PLAYWRIGHT_RUN names,
+ * or the first one no live run holds), and the number picks both:
  *
- *   run 0 (or unset): pairs from 0, dev server on 5173 — today's behaviour
+ *   run 0:            pairs from 0, dev server on 5173 — a run on its own
  *   run 1:            pairs 2-3,    dev server on 5174
  *   run 2:            pairs 4-5,    dev server on 5175
  *   run 3:            pairs 6-7,    dev server on 5176
@@ -60,11 +61,8 @@
  * signs in as, are run 0's: a numbered run never touches them.
  *
  * Every checkout running at the same time must have this numbering: a checkout
- * from before it provisions and audits the whole pool, whatever its number.
- * Two runs given the same number are refused twice over: Playwright will not
- * start a numbered run's dev server while its port answers, and global setup
- * holds the number's lock port for the life of the run (run-lock.ts), which
- * catches two runs started in the same second.
+ * from before it provisions and audits the whole pool and holds no number, so a
+ * run here cannot see it.
  */
 import { cpus } from 'node:os';
 
@@ -77,7 +75,9 @@ export const RUN_PAIRS = 2;
 const RUN_ZERO_PORT = 5173;
 
 /**
- * This run's number, from PLAYWRIGHT_RUN; 0 when unset or empty.
+ * This run's number, from PLAYWRIGHT_RUN; 0 when unset or empty. Inside a
+ * Playwright run it is always set: the runner writes the number it holds there
+ * before any worker starts (holdRunNumber in run-lock.ts).
  *
  * Throws on anything but a whole number of 0 or more. Do not fall back to 0: a
  * mistyped number would quietly put the run on run 0's pairs and dev server.

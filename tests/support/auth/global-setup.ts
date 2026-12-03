@@ -14,7 +14,6 @@ import type { TypedSupabaseClient } from '../factories';
 import { initializeAuthSystem } from './setup';
 import { authStorageInit } from '@seontechnologies/playwright-utils/auth-session';
 import { TEST_USER_PASSWORD } from '../test-credentials';
-import { holdRunLock } from './run-lock';
 import {
   getAuthPoolSize,
   getWorkerEmail,
@@ -144,10 +143,6 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   // legacy accounts are run 0's, so a numbered run leaves them alone too.
   const run = resolveRunNumber();
   const slots = runSlots(run, config.workers, authPoolSize);
-
-  // A numbered run holds its number's lock before it touches an account, so a
-  // second run given the same number stops here (run-lock.ts).
-  if (run > 0) await holdRunLock(run);
 
   // Initialize the auth system (provider + config) so authStorageInit works
   initializeAuthSystem();
