@@ -45,6 +45,11 @@
  * streak is in flight; the overlay belongs to the
  * session that raised it. The write sheet waits while the overlay
  * shows. Only Daily claims: the Partner page shows the count without playing it.
+ * A streak that says today is done is claimed only once the day on screen is
+ * that date with both answers in (`claimWaitsForDay`, `streakClaimWait.ts`): the
+ * push carries the streak without the day, and a streak read can answer while
+ * the day's read fails, so until the day's own answer arrives no +1 and no
+ * milestone screen shows and nothing is stored, and the +1 then plays once.
  *
  * The milestone (R5): when the same claim also says `milestone` (the streak's
  * milestone count is above the one this device last showed), the +1's button
@@ -103,7 +108,9 @@
  * belongs to the session and the day it was written from (DW-498).
  * The root carries `data-streak-claimed` (the held total of the last claim this
  * mount has had answered, whether or not it played), so a test can wait for the
- * answer before asserting that no overlay came.
+ * answer before asserting that no overlay came, and `data-streak-claim-waits`
+ * (the held total of a streak whose claim is waiting for its day), so a test can
+ * tell a claim that waits from one not yet decided.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -128,6 +135,7 @@ import { CARD, FAILURE_BOX, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../shared/k
 import { StreakRow } from '../shared/StreakWeek';
 import { Milestone } from './Milestone';
 import { NudgeSheet } from './NudgeSheet';
+import { claimWaitsForDay } from './streakClaimWait';
 import { StreakUp } from './StreakUp';
 import { useNudgeClosed, useNudgeSend } from './useNudgeSend';
 import { partnerGetsIt } from './writeDay';
@@ -772,8 +780,20 @@ export function DailyQuestion() {
   // by the +1 of a newer held total in the server's answer. A claim made while
   // an overlay is up (a re-read answering a higher total) never restarts it: see
   // `setCelebration` below.
-  const shownStreak =
+  const settledStreak =
     dailyDay?.status === 'ok' && readFor === sessionKey && !streakLoading ? streak : null;
+  // A streak that says today is done, beside a day on screen that is not that
+  // date answered by both (a pushed streak opened offline, or a day whose read
+  // failed), is not claimed yet: its +1 waits for the day's own answer, and
+  // nothing is stored meanwhile (`claimWaitsForDay`). The held total it waits
+  // with is on the root for tests.
+  const waitingHeld =
+    settledStreak !== null &&
+    dailyDay?.status === 'ok' &&
+    claimWaitsForDay(settledStreak, dailyDay.snapshot)
+      ? settledStreak.held
+      : null;
+  const shownStreak = waitingHeld === null ? settledStreak : null;
   // The held total stored on this device when this mount's first claim was made.
   const openedWith = useRef<{ session: string; held: number } | null>(null);
   useEffect(() => {
@@ -828,6 +848,7 @@ export function DailyQuestion() {
       className="min-h-screen bg-page"
       data-testid="daily-question-view"
       data-streak-claimed={claimedHeld ?? undefined}
+      data-streak-claim-waits={waitingHeld ?? undefined}
     >
       <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pt-3 pb-6">
         {showDayChanged && (

@@ -4,9 +4,16 @@
  */
 import type { CoupleStreak, DailyDaySnapshot } from '../../../src/api/validation/dailyQuestionSchemas';
 import type { PartnerTag } from '../../../src/services/dailyPartnerTag';
-import { calendarWeekFrom, sevenDatesFrom } from '../../support/factories/calendar-week';
+import {
+  calendarWeekFrom,
+  sevenDatesEnding,
+  sevenDatesFrom,
+} from '../../support/factories/calendar-week';
 
 export const DAY_ID = '00000000-0000-4000-8000-0000000000d1';
+
+/** The date of the fixture day (`dailySnapshot().day`): a Thursday. */
+export const FIXTURE_DAY = '2026-11-05';
 
 export const QUESTION = { this: 'Beach day', that: 'Mountain day' } as const;
 
@@ -14,7 +21,7 @@ export const QUESTION = { this: 'Beach day', that: 'Mountain day' } as const;
 export function dailySnapshot(overrides: Partial<DailyDaySnapshot> = {}): DailyDaySnapshot {
   return {
     day_id: DAY_ID,
-    day: '2026-11-05',
+    day: FIXTURE_DAY,
     question: { ...QUESTION },
     state: 'none',
     my_choice: null,
@@ -145,6 +152,27 @@ export function coupleStreak(overrides: Partial<CoupleStreak> = {}): CoupleStrea
     calendar_week,
     ...overrides,
   };
+}
+
+/**
+ * `coupleStreak` as the server answers it on the fixture day, beside `dailySnapshot`: its
+ * `week` is the seven dates ending on `FIXTURE_DAY` (the newest take `states`, as in
+ * `streakWeek`; today done by default) and its calendar week the one holding that date,
+ * 2026-11-01 to 11-07. Daily claims the +1 of a streak whose today is done only beside that
+ * date's reveal (`claimWaitsForDay`), which `coupleStreak`'s own date, 2030-03-07, never is.
+ */
+export function fixtureDayStreak(
+  overrides: Partial<CoupleStreak> = {},
+  states: CoupleStreak['week'][number]['state'][] = ['done']
+): CoupleStreak {
+  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
+  const week = sevenDatesEnding(FIXTURE_DAY).map((day, index) => ({ day, state: padded[index] }));
+  const calendar_week = calendarWeekFrom(
+    '2026-11-01',
+    FIXTURE_DAY,
+    (day) => week.find((entry) => entry.day === day)?.state
+  );
+  return coupleStreak({ week, calendar_week, ...overrides });
 }
 
 /** The partner the store holds once `loadPartner` has answered: `partner` and `partnerKnown` together. */

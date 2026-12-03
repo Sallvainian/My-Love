@@ -23,6 +23,56 @@ export async function dismissStreakUp(page: Page): Promise<void> {
   await expect(overlay).toHaveCount(0);
 }
 
+/** This mount's claim of `held` has answered (the overlay, if any, is in the same commit). */
+export async function expectClaimed(page: Page, held: number): Promise<void> {
+  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
+    'data-streak-claimed',
+    String(held)
+  );
+}
+
+/**
+ * This mount of Daily has decided about the streak of `held` it shows, which it
+ * does only once its own read of the day has finished: its claim has answered
+ * (`data-streak-claimed`), or its claim waits for the day's answer
+ * (`data-streak-claim-waits`). The positive signal before a check that no +1
+ * came and nothing was stored, where the claim may be one that waits.
+ */
+export async function expectClaimDecided(page: Page, held: number): Promise<void> {
+  const view = '[data-testid="daily-question-view"]';
+  await expect(
+    page.locator(
+      `${view}[data-streak-claimed="${held}"], ${view}[data-streak-claim-waits="${held}"]`
+    )
+  ).toHaveCount(1);
+}
+
+/**
+ * The +1 screen with the new held, the badge, the message and the button's
+ * label. `run` is the days in a row its message names: the held total when left
+ * out (a pair that has never missed a date).
+ */
+export async function expectStreakUp(
+  page: Page,
+  {
+    held,
+    otherName,
+    button,
+    run = held,
+  }: { held: number; otherName: string; button: string; run?: number }
+): Promise<void> {
+  await expect(page.getByTestId('daily-streak-up')).toBeVisible();
+  await expect(page.getByTestId('daily-streak-up-held')).toHaveText(String(held));
+  await expect(page.getByTestId('daily-streak-up-plus')).toHaveText('+1');
+  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
+    `You and ${otherName} both answered.`
+  );
+  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
+    `${run} days in a row!`
+  );
+  await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
+}
+
 /** The phone size the streak screens' buttons are measured at (story 16.2). */
 export const PHONE_VIEWPORT = { width: 390, height: 844 };
 

@@ -46,7 +46,12 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp, expectBarButton, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import {
+  dismissStreakUp,
+  expectBarButton,
+  expectClaimed,
+  PHONE_VIEWPORT,
+} from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const CELEBRATED_KIND = 'daily-celebrated';
@@ -164,14 +169,6 @@ const test = base.extend<{ setup: PairSetup }>({
     });
   },
 });
-
-/** This mount's claim of `held` has answered (the overlay, if any, is in the same commit). */
-async function expectClaimed(page: Page, held: number): Promise<void> {
-  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
-    'data-streak-claimed',
-    String(held)
-  );
-}
 
 /** The +1 screen with the new held 25, the message and the button's label. */
 async function expectStreakUp(
