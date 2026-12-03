@@ -21,10 +21,16 @@
  * run left behind (Playwright stops its server only when it ends normally), and
  * tests run against it would test that code, not this checkout's.
  *
- * `playwright test` looks for a number from 0 up. Anything else that loads the
- * config and stays alive (Playwright's MCP test server, `playwright
- * test-server`) looks from 1 up, so an idle one never keeps run 0, the one
- * number that may have more than two workers, from the next test run.
+ * Who takes a number depends on what loaded the config (configLoader):
+ *   - `playwright test` looks for one from 0 up.
+ *   - Playwright's other commands that can run tests and stay alive (the
+ *     `test-server` an editor's Playwright extension starts, the MCP test
+ *     server) look from 1 up, so an idle one never keeps run 0, the one number
+ *     that may have more than two workers, from the next test run.
+ *   - Anything else only reads the config (Knip and its editor language server,
+ *     a unit test that imports it) and takes nothing: it never runs a test, and
+ *     an editor helper would otherwise hold a number for as long as the editor
+ *     is open.
  *
  * The config loads again in every worker. The runner marks its environment
  * (PLAYWRIGHT_RUN_HELD) with the number it holds, its workers inherit that, and
@@ -106,16 +112,19 @@ export function answersOn(port: number): Promise<boolean> {
 }
 
 /**
- * Whether this process is `playwright test`: the command that runs tests and
- * ends, as against anything else that loads the config.
+ * What loaded the config: `playwright test` ('test-run'), another Playwright
+ * command ('playwright-tool'), or something that only reads it ('reader').
  */
-export function isPlaywrightTestCommand(argv: readonly string[] = process.argv): boolean {
-  return /playwright/.test(argv[1] ?? '') && argv[2] === 'test';
+export type ConfigLoader = 'test-run' | 'playwright-tool' | 'reader';
+
+export function configLoader(argv: readonly string[] = process.argv): ConfigLoader {
+  if (!/playwright/.test(argv[1] ?? '')) return 'reader';
+  return argv[2] === 'test' ? 'test-run' : 'playwright-tool';
 }
 
 export type HoldRunNumberOptions = RunLockOptions & {
-  /** Whether this process is `playwright test` (default: read from its command line). */
-  testCommand?: boolean;
+  /** What loaded the config (default: read from the command line). */
+  loader?: ConfigLoader;
   /** Whether something already answers on a dev server port. */
   portAnswers?: (port: number) => Promise<boolean>;
 };
@@ -128,10 +137,13 @@ export type HoldRunNumberOptions = RunLockOptions & {
  * helper that reads the number agree. In a process that inherited the mark it
  * returns that number.
  *
- * Throws when PLAYWRIGHT_RUN names a number a live run holds or is not a whole
- * number, and when `playwright test` finds no number free. Anything else that
- * finds none free (Knip reading the config, say) gets number 1 without holding
- * it; global setup then refuses to run tests on it (ensureRunsHeld).
+ * A process that only reads the config gets the number PLAYWRIGHT_RUN names, or
+ * 0, and takes and writes nothing.
+ *
+ * Throws when PLAYWRIGHT_RUN is not a whole number, when it names a number a
+ * live run holds, and when `playwright test` finds no number free. Another
+ * Playwright command that finds none free gets number 1 without holding it;
+ * global setup then refuses to run tests on it (ensureRunsHeld).
  */
 export async function holdRunNumber(
   env: NodeJS.ProcessEnv = process.env,
@@ -140,15 +152,19 @@ export async function holdRunNumber(
   const marked = env[RUN_HELD_ENV];
   if (marked !== undefined && marked !== '') return Number(marked);
 
-  const { testCommand = isPlaywrightTestCommand(), portAnswers = answersOn, ...lock } = options;
+  const { loader = configLoader(), portAnswers = answersOn, ...lock } = options;
+  const testCommand = loader === 'test-run';
   const from = testCommand ? 0 : 1;
 
   const raw = env.PLAYWRIGHT_RUN;
+  const named = raw !== undefined && raw !== '';
+  if (named && !/^\d+$/.test(raw)) {
+    throw new Error(`PLAYWRIGHT_RUN must be a whole number of 0 or more, got "${raw}".`);
+  }
+  if (loader === 'reader') return named ? Number(raw) : 0;
+
   let run: number | undefined;
-  if (raw !== undefined && raw !== '') {
-    if (!/^\d+$/.test(raw)) {
-      throw new Error(`PLAYWRIGHT_RUN must be a whole number of 0 or more, got "${raw}".`);
-    }
+  if (named) {
     run = Number(raw);
     if (!(await tryHoldRunLock(run, lock))) {
       throw new Error(
