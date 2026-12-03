@@ -23,6 +23,10 @@
  * is no status to assert, so the failure is the message. A body that is not JSON
  * gives `responseJson: null`, as `interceptNetworkCall` does, so the caller's
  * `status` assertion reports it.
+ *
+ * A read a route aborts or holds gets no response to observe, and the route
+ * counts the left page's requests with the loaded page's:
+ * {@link countAtNextDocument} gives the count to start from.
  */
 import type { Frame, Page, Request } from '@playwright/test';
 import { SECOND_CONTEXT_READ_TIMEOUT } from './reads';
@@ -121,4 +125,35 @@ export async function observeReadAfterNavigation(
     page.off('request', onRequest);
     page.off('framenavigated', onNavigated);
   }
+}
+
+/**
+ * The count `read` stands at when the main frame of `page` next commits a navigation
+ * that fetched a new document. `read` counts the requests a route took, as `abortReads`
+ * and `holdReads` (`abort-reads.ts`) answer it.
+ *
+ * A route counts every request it takes, whichever document sent it, and the page a
+ * `reload` or `goto` leaves can still send one (Daily re-reads the day when its Realtime
+ * channel joins). Start this before the navigation and pass what it resolves to
+ * `readsPast` after it: the count then passes only on a request the loaded document
+ * sent. A same-document change is not the navigation, as in
+ * {@link observeReadAfterNavigation}.
+ */
+export function countAtNextDocument(page: Page, read: { count: () => number }): Promise<number> {
+  return new Promise((resolve) => {
+    let documentRequested = false;
+    const onRequest = (candidate: Request) => {
+      if (candidate.isNavigationRequest() && candidate.frame() === page.mainFrame()) {
+        documentRequested = true;
+      }
+    };
+    const onNavigated = (frame: Frame) => {
+      if (frame !== page.mainFrame() || !documentRequested) return;
+      page.off('request', onRequest);
+      page.off('framenavigated', onNavigated);
+      resolve(read.count());
+    };
+    page.on('request', onRequest);
+    page.on('framenavigated', onNavigated);
+  });
 }

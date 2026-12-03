@@ -241,22 +241,42 @@ describe('streakOnDay', () => {
     expect(streak).toEqual(before);
   });
 
+  /**
+   * The server's streak on the saved date (Thursday 03-07) in each colour, four done dates
+   * held. Orange: Sunday missed, Monday to Thursday done. Blue: Saturday to Tuesday done,
+   * Wednesday missed, Thursday not yet done. Grey: Sunday to Wednesday done, Thursday not
+   * yet done.
+   */
+  const savedInColour = {
+    orange: () => streakOfDays(['missed', 'done', 'done', 'done', 'done']),
+    blue: () => streakOfDays(['done', 'done', 'done', 'done', 'missed', 'open']),
+    grey: () => streakOfDays(['done', 'done', 'done', 'done', 'open']),
+  };
+
   it('leaves an orange streak saved on the device date as it is, the same object', () => {
-    const streak = orange();
+    const streak = savedInColour.orange();
+    expect(streak, 'premise: the server answers orange').toMatchObject({
+      today_state: 'orange',
+      held: 4,
+    });
 
     const shown = streakOnDay(streak, SAVED_DAY);
 
     expect(shown).toBe(streak);
-    expect(shown).toEqual(orange());
+    expect(shown).toEqual(savedInColour.orange());
   });
 
   it('leaves an orange streak dated after the device date as it is, the same object', () => {
-    const streak = orange();
+    const streak = savedInColour.orange();
+    expect(streak, 'premise: the server answers orange').toMatchObject({
+      today_state: 'orange',
+      held: 4,
+    });
 
     const shown = streakOnDay(streak, DAY_BEFORE);
 
     expect(shown).toBe(streak);
-    expect(shown).toEqual(orange());
+    expect(shown).toEqual(savedInColour.orange());
   });
 
   it.each([
@@ -265,12 +285,16 @@ describe('streakOnDay', () => {
     ['grey', DAY_BEFORE],
     ['grey', SAVED_DAY],
   ] as const)('leaves a %s streak as it is on %s, the same object', (todayState, today) => {
-    const streak = coupleStreak({ held: 4, today_state: todayState });
+    const streak = savedInColour[todayState]();
+    expect(streak, 'premise: the server answers this colour').toMatchObject({
+      today_state: todayState,
+      held: 4,
+    });
 
     const shown = streakOnDay(streak, today);
 
     expect(shown).toBe(streak);
-    expect(shown).toEqual(coupleStreak({ held: 4, today_state: todayState }));
+    expect(shown).toEqual(savedInColour[todayState]());
   });
 
   // Blue: a date was missed after the newest done one, so the run is 0. Grey: the newest
@@ -368,13 +392,12 @@ describe('streakOnDay', () => {
   });
 
   it('hands on the next calendar week when the device date is in it', () => {
-    // Saved on Saturday 03-09, read on Sunday 03-10
-    const saturday = coupleStreak({
+    // Saved on Saturday 03-09, the third done date since the pair's first day (Thursday),
+    // read on Sunday 03-10
+    const saturday = streakOfDays(['done', 'done', 'done'], { today: '2030-03-09' });
+    expect(saturday, 'premise: the server answers orange, held 3').toMatchObject({
+      today_state: 'orange',
       held: 3,
-      week: sevenDatesEnding('2030-03-09').map((day) => ({
-        day,
-        state: day === '2030-03-09' ? ('done' as const) : ('open' as const),
-      })),
     });
     expect(saturday.calendar_week?.at(-1)).toEqual({ day: '2030-03-09', state: 'done' });
 
@@ -397,8 +420,18 @@ describe('streakOnDay', () => {
   });
 
   it('builds the later week of a streak saved mid-week: open up to the device date, then upcoming', () => {
-    // Saved on Thursday 03-07 (Friday and Saturday upcoming), read on Tuesday 03-12
-    const thursday = orange();
+    // Saved on Thursday 03-07 (Friday and Saturday upcoming), read on Tuesday 03-12: Tuesday
+    // missed, Wednesday and Thursday done, and before Tuesday the four done dates of the week
+    // and 25 more, so 31 held, 17 of them chosen alike
+    const thursday = streakOfDays(['done', 'done', 'done', 'done', 'missed', 'done', 'done'], {
+      earlier: 25,
+      same: 17,
+    });
+    const counts = { held: 31, run: 2, milestones: 1, same: 17, done: 31, missed: 0 };
+    expect(thursday, 'premise: the server answers orange with these counts').toMatchObject({
+      today_state: 'orange',
+      ...counts,
+    });
     expect(thursday.calendar_week?.slice(-2)).toEqual([
       { day: '2030-03-08', state: 'upcoming' },
       { day: '2030-03-09', state: 'upcoming' },
@@ -427,7 +460,7 @@ describe('streakOnDay', () => {
       { day: '2030-03-16', state: 'upcoming' },
     ]);
     // No date is marked missed and no count moves
-    expect(shown).toMatchObject({ held: 4, run: 2, milestones: 1, same: 3, done: 5, missed: 1 });
+    expect(shown).toMatchObject(counts);
   });
 
   it('builds the later week of a blue streak and keeps it blue', () => {

@@ -38,10 +38,14 @@
  *
  * In each test the wait is checked only after Daily has been left and opened
  * again: the "waits" attribute is set in the render that decides, so by itself
- * it does not show that a claim made instead had time to store or play. Every
- * frame of that second opening is recorded (`helpers/first-frames.ts`): Daily
- * shows the saved day's "Your pick" from its first frame, and on no frame the
- * sentence or the waiting card.
+ * it does not show that a claim made instead had time to store or play. In
+ * tests 1 and 2 every frame of that second opening is recorded
+ * (`helpers/first-frames.ts`): Daily shows the saved day's "Your pick" from its
+ * first frame, and on no frame the sentence or the waiting card. Test 3 runs
+ * under an installed page clock, which fakes `requestAnimationFrame` and
+ * `performance.now` too, so a recording there would hold that clock's ticks and
+ * not frames the browser drew: its second opening is checked on the settled
+ * screen, once the reads the opening starts have ended.
  *
  * A picture of each waiting screen and of the +1 that follows is saved under the
  * test's output folder, for the review to open. Nothing here links, unlinks or
@@ -87,7 +91,10 @@ import { savedDailyDays, savedLocalCopy, writeSavedCopy } from '../../support/he
 import { runPsql } from '../../support/helpers/migration-replay';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
+import {
+  countAtNextDocument,
+  observeReadAfterNavigation,
+} from '../../support/helpers/read-after-navigation';
 import { COUPLE_STREAK_READ, DAILY_DAY_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
@@ -274,31 +281,56 @@ async function expectWaitingScreen(page: Page, chip: 'orange' | 'grey'): Promise
  * writes whether or not its view is still there. Daily is left and reopened
  * through the store's own navigation, not the dock: a +1 on screen covers the
  * dock, and the checks below must be reached to name what went wrong.
+ *
+ * On the real clock every frame of the second opening is checked. Under an
+ * installed page clock (test 3) pass `clockedDayReads`, the route that aborts
+ * the page's reads of the day: the settled screen is checked instead, once the
+ * reads the opening starts have ended.
  */
 async function expectPlusOneWaits(
   page: Page,
   celebrated: SavedCelebrated,
-  chip: 'orange' | 'grey' = 'orange'
+  {
+    chip = 'orange',
+    clockedDayReads,
+  }: { chip?: 'orange' | 'grey'; clockedDayReads?: { count: () => number } } = {}
 ): Promise<void> {
   await expectWaitingScreen(page, chip);
   await page.evaluate(() => window.__APP_STORE__?.getState().setView('home'));
   await expect(page.getByTestId('daily-question-view')).toHaveCount(0);
-  await startFrames(page);
-  await page.evaluate(() => window.__APP_STORE__?.getState().setView('daily'));
-  await expectWaitingScreen(page, chip);
-  // The second opening has the streak and the day in memory: from its first frame Daily shows
-  // the saved day's pick, and on no frame anything that says the partner has not answered.
-  const daily = (await stopRecording(page)).frames.filter((frame) =>
-    frame.present.includes(DAILY_VIEW)
-  );
-  expect(daily.length, 'premise: frames of Daily were recorded').toBeGreaterThan(0);
-  expect(daily[0].present, "Daily's first frame shows the saved day's pick").toContain(
-    'daily-my-pick'
-  );
-  expect(
-    daily.flatMap((frame) => frame.present.filter((id) => WAITING_ON_PARTNER.includes(id))),
-    'no frame of Daily says the partner has not answered'
-  ).toEqual([]);
+  if (clockedDayReads) {
+    // No frame is counted here. Playwright's clock fakes `requestAnimationFrame` and
+    // `performance.now` with the timers, so the recorder's samples would be that clock's
+    // ticks, not frames the browser painted (measured on the past-midnight test of
+    // streak-new-day.spec.ts: whole milliseconds about 16 apart, and one 310,000 ms step at
+    // the jump). What can be checked is the settled screen, after the signal that the reads
+    // this opening starts have ended: its read of the day was sent and aborted (every
+    // `loadDailyDay` call gets a read started after it), and the "waits" attribute is set
+    // only once this mount's own read of the day has ended with no streak read in flight.
+    const abortedBeforeOpening = clockedDayReads.count();
+    await page.evaluate(() => window.__APP_STORE__?.getState().setView('daily'));
+    await readsPast(clockedDayReads, abortedBeforeOpening);
+    await expectClaimWaits(page, 2);
+    await expectWaitingScreen(page, chip);
+  } else {
+    await startFrames(page);
+    await page.evaluate(() => window.__APP_STORE__?.getState().setView('daily'));
+    await expectWaitingScreen(page, chip);
+    // The second opening has the streak and the day in memory: from its first frame Daily
+    // shows the saved day's pick, and on no frame anything that says the partner has not
+    // answered.
+    const daily = (await stopRecording(page)).frames.filter((frame) =>
+      frame.present.includes(DAILY_VIEW)
+    );
+    expect(daily.length, 'premise: frames of Daily were recorded').toBeGreaterThan(0);
+    expect(daily[0].present, "Daily's first frame shows the saved day's pick").toContain(
+      'daily-my-pick'
+    );
+    expect(
+      daily.flatMap((frame) => frame.present.filter((id) => WAITING_ON_PARTNER.includes(id))),
+      'no frame of Daily says the partner has not answered'
+    ).toEqual([]);
+  }
   await expect(page.getByTestId('daily-streak-up')).toHaveCount(0);
   await expect(page.getByTestId('daily-milestone')).toHaveCount(0);
   expect(await savedLocalCopy<SavedCelebrated>(page, CELEBRATED_KIND)).toEqual(celebrated);
@@ -314,7 +346,6 @@ async function expectPlusOneWaits(
 async function expectPlusOneOnce(
   page: Page,
   { partnerName, celebrated }: HalfDone,
-  interceptNetworkCall: Fixtures['interceptNetworkCall'],
   testInfo: TestInfo,
   shotName: string
 ): Promise<void> {
@@ -335,7 +366,10 @@ async function expectPlusOneOnce(
     }
   );
 
-  const reread = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
+  // The page being left can still start a read of the day (Daily re-reads it when its
+  // Realtime channel joins), which the reload cuts off with no response: only the reloaded
+  // document's own read is observed.
+  const reread = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
   await page.reload();
   expect((await reread).status).toBe(200);
   await expect(page.getByTestId('daily-reveal')).toBeVisible();
@@ -379,13 +413,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     const dayRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
     await goOffline(page, false);
     expect((await dayRead).status).toBe(200);
-    await expectPlusOneOnce(
-      page,
-      start,
-      interceptNetworkCall,
-      testInfo,
-      'pushed-reveal-loaded-plus-one.png'
-    );
+    await expectPlusOneOnce(page, start, testInfo, 'pushed-reveal-loaded-plus-one.png');
   });
 
   test('[P0] a done streak beside a day whose read failed plays no +1, then once when Retry loads the reveal', async ({
@@ -398,9 +426,14 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     const fixtures = { supabaseAdmin, supabaseAsUser, interceptNetworkCall, cleanup };
     const start = await openHalfDone(page, fixtures, testInfo, { shell: false });
 
-    // A reload: the streak read answers, the read of the day fails
+    // A reload: the streak read answers, the read of the day fails. The page being left can
+    // still start a streak read (Daily re-reads it when its Realtime channel joins), which the
+    // reload cuts off with no response: only the reloaded document's own read is observed.
     const aborted = await abortReads(page, DAILY_DAY_READ);
-    const streakRead = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
+    const streakRead = observeReadAfterNavigation(page, {
+      method: 'POST',
+      url: COUPLE_STREAK_READ,
+    });
     await page.reload();
     expect((await streakRead).status).toBe(200);
     await readsPast(aborted, 0);
@@ -413,13 +446,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     const dayRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
     await page.getByTestId('daily-retry').click();
     expect((await dayRead).status).toBe(200);
-    await expectPlusOneOnce(
-      page,
-      start,
-      interceptNetworkCall,
-      testInfo,
-      'day-read-retried-plus-one.png'
-    );
+    await expectPlusOneOnce(page, start, testInfo, 'day-read-retried-plus-one.png');
   });
 
   test('[P0] past midnight, a streak that marks yesterday done plays no +1 beside yesterday\'s saved "Your pick", then once beside today\'s question', async ({
@@ -467,7 +494,6 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     // The server answers the day for the live date, so yesterday's day is written as the
     // saved copy and every read of the day is aborted from here on. The streak is read.
     await dismissWelcomeSplash(page);
-    await installFirstFrames(page, { watch: WATCHED });
     const aborted = await abortReads(page, DAILY_DAY_READ);
     const firstStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
     await page.goto('/daily');
@@ -477,17 +503,19 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     await writeSavedCopy(page, 'daily-days', {
       [halfDone.day_id]: { ...halfDone, partner_id: pair.partnerId },
     });
-    const abortedAtOpen = aborted.count();
-    // The page being left is still starting streak reads: Daily re-reads the streak when its
-    // Realtime channel joins, a moment after the first load. One started here is cut off by
-    // the reload with no response, so only the reloaded document's own read is observed.
+    // The page being left is still starting reads: Daily re-reads the day and the streak
+    // when its Realtime channel joins, a moment after the first load. A streak read started
+    // here is cut off by the reload with no response, and a read of the day started here is
+    // aborted and counted like any other. So only the reloaded document's own streak read is
+    // observed, and its reads of the day are counted from the count at its load.
     const eveningStreak = observeReadAfterNavigation(page, {
       method: 'POST',
       url: COUPLE_STREAK_READ,
     });
+    const abortedAtReload = countAtNextDocument(page, aborted);
     await page.reload();
     expect((await eveningStreak).status).toBe(200);
-    await readsPast(aborted, abortedAtOpen);
+    await readsPast(aborted, await abortedAtReload);
 
     // Yesterday evening on the device: its day with the own half in, the streak at 1
     expect(await pageDate(page), "premise: the page's date is yesterday").toBe(yesterday);
@@ -528,7 +556,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     await readsPast(aborted, abortedBefore);
     expect(await pageDate(page), 'the page is on the live day').toBe(today);
 
-    await expectPlusOneWaits(page, celebrated!, 'grey');
+    await expectPlusOneWaits(page, celebrated!, { chip: 'grey', clockedDayReads: aborted });
     await page.screenshot({ path: testInfo.outputPath('past-midnight-plus-one-waits.png') });
 
     // Retry: the day's read answers with today's day, which nobody has answered
