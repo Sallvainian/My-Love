@@ -4,10 +4,14 @@
  * A streak can say today is done before this device holds the day's reveal: the
  * "You both answered" push carries the streak into the iOS shell (story 16.5)
  * but not the day, and a streak read can answer while the day's read fails.
- * Daily then still shows the saved day, "Your half is in. The streak lights up
- * when ... answers too.", so the +1 for today's done date waits: no +1 screen,
- * no milestone screen and nothing written to the `daily-celebrated` copy until
- * the day on screen is that date with both answers. It then plays, once.
+ * Daily then still shows the saved day, with only the own pick in, so the +1
+ * for today's done date waits: no +1 screen, no milestone screen and nothing
+ * written to the `daily-celebrated` copy until the day on screen is that date
+ * with both answers. It then plays, once. While it waits the page shows nothing
+ * that says the partner has not answered, because the streak says they have:
+ * the "Your half is in. The streak lights up when ... answers too." sentence and
+ * the "Waiting on ..." card with its Nudge button, both on screen before the
+ * partner answered, are gone, and the day card keeps "Your pick".
  *
  * Tests 1 and 2 start the same way, on this worker's own pooled pair, unstubbed:
  * both answered yesterday and the worker answered today (seeded), Daily is
@@ -19,12 +23,12 @@
  * 1. The pushed streak, offline: the page runs as the shell
  *    (`helpers/fake-shell.ts`), the server's own answer waits in the plugin's
  *    store as the push would leave it, and Daily is opened with no connection.
- *    The orange chip shows 2 beside "Your half is in", with no +1 and the copy
- *    still at 1. Back online the day's reveal loads and the +1 plays; a reload
+ *    The orange chip shows 2 beside the saved day's "Your pick", with no +1 and
+ *    the copy still at 1. Back online the day's reveal loads and the +1 plays; a reload
  *    does not replay it.
  * 2. No push: a reload whose read of the day is aborted while the streak read
  *    answers. The same wait; Retry loads the reveal and the +1 plays, once.
- * 3. Past midnight, the app left open: yesterday's day, "Your half is in", is
+ * 3. Past midnight, the app left open: yesterday's day, only the own pick in, is
  *    still on screen (the page's clock starts five minutes before the midnight
  *    that starts the live day and is moved past it; every read of the day is
  *    aborted), and the 00:00:05 re-read of the streak answers that yesterday is
@@ -34,7 +38,10 @@
  *
  * In each test the wait is checked only after Daily has been left and opened
  * again: the "waits" attribute is set in the render that decides, so by itself
- * it does not show that a claim made instead had time to store or play.
+ * it does not show that a claim made instead had time to store or play. Every
+ * frame of that second opening is recorded (`helpers/first-frames.ts`): Daily
+ * shows the saved day's "Your pick" from its first frame, and on no frame the
+ * sentence or the waiting card.
  *
  * A picture of each waiting screen and of the +1 that follows is saved under the
  * test's output folder, for the review to open. Nothing here links, unlinks or
@@ -69,6 +76,11 @@ import {
   storePushedStreak,
   waitingPushedStreak,
 } from '../../support/helpers/fake-shell';
+import {
+  installFirstFrames,
+  startFrames,
+  stopRecording,
+} from '../../support/helpers/first-frames';
 import { savedDailyDays, savedLocalCopy, writeSavedCopy } from '../../support/helpers/local-copy';
 import { runPsql } from '../../support/helpers/migration-replay';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -88,6 +100,11 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 // Tracing corrupts when the context goes offline (see network-status.spec.ts);
 // `use` cannot sit in a describe group, so the whole file runs without it.
 test.use({ trace: 'off', video: 'off', viewport: PHONE_VIEWPORT });
+
+/** What the frame recorder follows on Daily: the view, the day card's pick, and the two that go. */
+const DAILY_VIEW = 'daily-question-view';
+const WAITING_ON_PARTNER = ['daily-streak-waiting', 'daily-waiting'];
+const WATCHED = [DAILY_VIEW, 'daily-my-pick', ...WAITING_ON_PARTNER];
 
 /** The `daily-celebrated` copy as stored. */
 interface SavedCelebrated {
@@ -177,6 +194,7 @@ async function openHalfDone(
   const partnerName = await partnerNameOf(supabaseAdmin, pair);
 
   await dismissWelcomeSplash(page);
+  await installFirstFrames(page, { watch: WATCHED });
   if (shell) await installFakeShell(page, { plugin: true });
   const dayRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
   const streakRead = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
@@ -190,7 +208,9 @@ async function openHalfDone(
     await expect(page.getByTestId('daily-write-sheet')).toHaveCount(0);
   }
 
+  // Before the partner answers the page says it is waiting on them
   await expect(page.getByTestId('daily-streak-waiting')).toBeVisible();
+  await expect(page.getByTestId('daily-waiting')).toBeVisible();
   await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
   await expect(page.getByTestId('daily-streak-held')).toHaveText('1');
   const celebrated = await recurseUntil(
@@ -223,14 +243,20 @@ async function openHalfDone(
 
 /**
  * Daily shows the streak of held 2 (its chip `chip`: orange when it says today
- * is done) beside the saved day's "Your half is in", and says its claim of that
- * streak waits.
+ * is done) beside the saved day, its card on "Your pick" and no reveal, and says
+ * its claim of that streak waits. Nothing on it says the partner has not
+ * answered: no "Your half is in" sentence and no waiting card. Those two are
+ * checked last, once the streak that marks the day done is on screen and the
+ * claim is decided.
  */
 async function expectWaitingScreen(page: Page, chip: 'orange' | 'grey'): Promise<void> {
   await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', chip);
   await expect(page.getByTestId('daily-streak-held')).toHaveText('2');
-  await expect(page.getByTestId('daily-streak-waiting')).toBeVisible();
+  await expect(page.getByTestId('daily-my-pick')).toBeVisible();
+  await expect(page.getByTestId('daily-reveal')).toHaveCount(0);
   await expectClaimWaits(page, 2);
+  await expect(page.getByTestId('daily-streak-waiting')).toHaveCount(0);
+  await expect(page.getByTestId('daily-waiting')).toHaveCount(0);
 }
 
 /**
@@ -254,8 +280,22 @@ async function expectPlusOneWaits(
   await expectWaitingScreen(page, chip);
   await page.evaluate(() => window.__APP_STORE__?.getState().setView('home'));
   await expect(page.getByTestId('daily-question-view')).toHaveCount(0);
+  await startFrames(page);
   await page.evaluate(() => window.__APP_STORE__?.getState().setView('daily'));
   await expectWaitingScreen(page, chip);
+  // The second opening has the streak and the day in memory: from its first frame Daily shows
+  // the saved day's pick, and on no frame anything that says the partner has not answered.
+  const daily = (await stopRecording(page)).frames.filter((frame) =>
+    frame.present.includes(DAILY_VIEW)
+  );
+  expect(daily.length, 'premise: frames of Daily were recorded').toBeGreaterThan(0);
+  expect(daily[0].present, "Daily's first frame shows the saved day's pick").toContain(
+    'daily-my-pick'
+  );
+  expect(
+    daily.flatMap((frame) => frame.present.filter((id) => WAITING_ON_PARTNER.includes(id))),
+    'no frame of Daily says the partner has not answered'
+  ).toEqual([]);
   await expect(page.getByTestId('daily-streak-up')).toHaveCount(0);
   await expect(page.getByTestId('daily-milestone')).toHaveCount(0);
   expect(await savedLocalCopy<SavedCelebrated>(page, CELEBRATED_KIND)).toEqual(celebrated);
@@ -427,6 +467,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     // The server answers the day for the live date, so yesterday's day is written as the
     // saved copy and every read of the day is aborted from here on. The streak is read.
     await dismissWelcomeSplash(page);
+    await installFirstFrames(page, { watch: WATCHED });
     const aborted = await abortReads(page, DAILY_DAY_READ);
     const firstStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
     await page.goto('/daily');
@@ -445,6 +486,7 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     // Yesterday evening on the device: its day with the own half in, the streak at 1
     expect(await pageDate(page), "premise: the page's date is yesterday").toBe(yesterday);
     await expect(page.getByTestId('daily-streak-waiting')).toBeVisible();
+    await expect(page.getByTestId('daily-waiting')).toBeVisible();
     await expect(page.getByTestId('daily-streak-held')).toHaveText('1');
     const celebrated = await recurseUntil(
       () => savedLocalCopy<SavedCelebrated>(page, CELEBRATED_KIND),

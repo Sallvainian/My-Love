@@ -5,6 +5,8 @@
  * the push carries the streak without the day, and a streak read can answer
  * while the day's read fails. Nothing plays and nothing is stored while the day
  * on screen is that date short of both answers; the +1 then plays once.
+ * Meanwhile nothing on the page says the partner has not answered that day: no
+ * "Your half is in" sentence, no waiting card or Nudge button, no nudge prompt.
  *
  * A check that nothing played never follows `data-streak-claim-waits` alone:
  * that attribute appears in the very render that decides to wait, before a
@@ -22,6 +24,8 @@ import {
   dayAfterStreak,
   doneTodayStreak,
   FIXTURE_DAY,
+  nudgesSnapshot,
+  QUESTION,
   revealSnapshot,
   waitingSnapshot,
   yesterdayDoneStreak,
@@ -30,6 +34,7 @@ import {
   fetchCoupleStreak,
   fetchDailyDay,
   resetDailyQuestionMocks,
+  submitDailyPickRequest,
 } from '../../../../tests/unit/stores/dailyQuestionViewMocks';
 
 vi.mock('../../../api/supabaseClient', async () =>
@@ -110,6 +115,35 @@ async function expectClaimWaits(held: number, stored: Celebrated) {
   expect(await readCelebrated(USER)).toEqual(stored);
 }
 
+/**
+ * The claim of `held` waits in a mount that has already had an earlier claim
+ * answered: the wait is seen, then a second streak read is driven and awaited
+ * inside `act`, so the render that decided and every effect after it have run,
+ * and no +1 is up.
+ */
+async function laterClaimWaits(held: number) {
+  await waitFor(() => expect(view()).toHaveAttribute('data-streak-claim-waits', String(held)));
+  await act(async () => {
+    await useAppStore.getState().loadCoupleStreak();
+  });
+  expect(view()).toHaveAttribute('data-streak-claim-waits', String(held));
+  expect(screen.queryByTestId('daily-streak-up')).toBeNull();
+}
+
+/**
+ * The saved day's card is on screen with "Your pick", and nothing says the
+ * partner has not answered it: no "Your half is in" sentence, no waiting card,
+ * no Nudge button and no nudge prompt. Call it once the claim's wait is decided
+ * and drawn (`expectClaimWaits`, `laterClaimWaits`).
+ */
+function expectNothingSaysPartnerHasNotAnswered() {
+  expect(screen.getByTestId('daily-my-pick')).toHaveTextContent(QUESTION.this);
+  expect(screen.queryByTestId('daily-streak-waiting')).toBeNull();
+  expect(screen.queryByTestId('daily-waiting')).toBeNull();
+  expect(screen.queryByTestId('daily-nudge')).toBeNull();
+  expect(screen.queryByTestId('daily-nudge-sheet')).toBeNull();
+}
+
 /** Every claim asked for so far has answered, and Daily has drawn what it decided. */
 async function claimsAnswered() {
   await act(async () => {
@@ -154,7 +188,7 @@ describe('the streak +1 waits for the day it is for', () => {
     expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
     await expectClaimWaits(2, { held: 1, milestones: 0 });
     // The screen is the saved day beside the done streak.
-    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expectNothingSaysPartnerHasNotAnswered();
     expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
   });
 
@@ -202,7 +236,7 @@ describe('the streak +1 waits for the day it is for', () => {
 
     expect(await screen.findByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
     await expectClaimWaits(2, { held: 1, milestones: 0 });
-    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expectNothingSaysPartnerHasNotAnswered();
     expect(screen.queryByTestId('daily-error')).toBeNull();
 
     // Back online, the day's read answers with the reveal.
@@ -315,7 +349,7 @@ describe('past midnight, the app left open on the day before', () => {
       { day: FIXTURE_DAY, state: 'done' },
       { day: DAY_AFTER_FIXTURE_DAY, state: 'open' },
     ]);
-    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expectNothingSaysPartnerHasNotAnswered();
     expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
 
     // Back online: the server answers with today's day and today's streak.
@@ -337,7 +371,7 @@ describe('past midnight, the app left open on the day before', () => {
 
     expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
     await expectClaimWaits(2, { held: 1, milestones: 0 });
-    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expectNothingSaysPartnerHasNotAnswered();
     expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
     expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
 
@@ -359,5 +393,105 @@ describe('past midnight, the app left open on the day before', () => {
     await expectPlusOneBesideToday();
     expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
     expect(useAppStore.getState().coupleStreakError).toBe('The server is down');
+  });
+});
+
+describe('nothing says the partner has not answered a day the streak says is done', () => {
+  /** This device has celebrated held 1, the streak from before the partner answered today. */
+  async function celebratedOne() {
+    await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, {
+      held: 1,
+      milestones: 0,
+      partner_id: PARTNER,
+    });
+    // Both answered yesterday; today is open.
+    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak({ held: 1 })));
+  }
+
+  /** That streak's claim has answered: nothing to play, and Daily has drawn it. */
+  async function claimedOne() {
+    await waitFor(() => expect(view()).toHaveAttribute('data-streak-claimed', '1'));
+    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
+  }
+
+  /** The partner answers: the streak's read says today is done, held 2; the day's read fails. */
+  async function streakSaysDoneWhileDayReadFails() {
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(okStreak(doneTodayStreak()));
+    await readAgain();
+    expect(screen.getByTestId('daily-error')).toHaveTextContent('The server is down');
+  }
+
+  /** The ordinary waiting page: the sentence, the waiting card and its Nudge button. */
+  function expectWaitingOnPartner() {
+    expect(screen.getByTestId('daily-my-pick')).toHaveTextContent(QUESTION.this);
+    expect(screen.getByTestId('daily-streak-waiting')).toHaveTextContent(
+      'Your half is in. The streak lights up when Jessie answers too.'
+    );
+    const card = screen.getByTestId('daily-waiting');
+    expect(card).toHaveTextContent('Waiting on Jessie');
+    expect(card).toHaveTextContent("They can't see your pick until they make theirs.");
+    expect(screen.getByTestId('daily-nudge')).toHaveTextContent('Nudge Jessie');
+    expect(screen.getByTestId('daily-nudge')).toBeEnabled();
+  }
+
+  it('a streak that does not mark the day done: the sentence, the waiting card and Nudge all show', async () => {
+    await celebratedOne();
+    fetchDailyDay.mockResolvedValue(ok(nudgesSnapshot()));
+
+    render(<DailyQuestion />);
+
+    await claimedOne();
+    expectWaitingOnPartner();
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
+    expect(view()).not.toHaveAttribute('data-streak-claim-waits');
+  });
+
+  it("the streak then says the day is done while the day's read fails: all three go, and the reveal brings the both-answered page", async () => {
+    await celebratedOne();
+    fetchDailyDay.mockResolvedValue(ok(nudgesSnapshot()));
+    const user = userEvent.setup();
+    render(<DailyQuestion />);
+    await claimedOne();
+    expectWaitingOnPartner();
+
+    await streakSaysDoneWhileDayReadFails();
+
+    await laterClaimWaits(2);
+    expectNothingSaysPartnerHasNotAnswered();
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
+    expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
+
+    // The day's read answers with the reveal: the +1, then the both-answered page.
+    await revealLoads();
+    await user.click(await screen.findByTestId('daily-streak-up-continue'));
+    expect(screen.getByTestId('daily-reveal-mine')).toHaveTextContent(QUESTION.this);
+    expect(screen.getByTestId('daily-reveal-partner')).toHaveTextContent(QUESTION.that);
+    expect(screen.getByTestId('daily-reveal-mark')).toHaveTextContent('Different picks');
+    expect(screen.queryByTestId('daily-streak-waiting')).toBeNull();
+    expect(screen.queryByTestId('daily-waiting')).toBeNull();
+    expect(screen.queryByTestId('daily-error')).toBeNull();
+    expect(view()).not.toHaveAttribute('data-streak-claim-waits');
+  });
+
+  it('the nudge prompt, up after the own answer, goes once the streak says the partner answered', async () => {
+    await celebratedOne();
+    // Nobody has picked; the pick's own answer is the day with the own answer alone.
+    fetchDailyDay.mockResolvedValue(
+      ok(nudgesSnapshot({}, { state: 'none', my_choice: null, my_picked_at: null }))
+    );
+    submitDailyPickRequest.mockResolvedValue(nudgesSnapshot());
+    const user = userEvent.setup();
+    render(<DailyQuestion />);
+    await user.click(await screen.findByTestId('daily-option-this'));
+    await user.click(screen.getByTestId('daily-send-pick'));
+    expect(await screen.findByTestId('daily-nudge-sheet')).toBeInTheDocument();
+    await claimedOne();
+    expectWaitingOnPartner();
+
+    await streakSaysDoneWhileDayReadFails();
+
+    await laterClaimWaits(2);
+    expectNothingSaysPartnerHasNotAnswered();
   });
 });
