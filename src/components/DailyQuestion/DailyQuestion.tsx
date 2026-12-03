@@ -795,9 +795,16 @@ export function DailyQuestion() {
   // +1 claim wait for any finished read (`readFor`). Counts and flags, not
   // `dailyDayLoading`: a later background load must not take the sheet away
   // mid-typing, and a later answer only ever adds to the count.
+  // A read that answers after the view has closed sets nothing on it.
   useEffect(() => {
-    void loadDailyDay().then(() => setReadFor(sessionKey));
+    let open = true;
+    void loadDailyDay().then(() => {
+      if (open) setReadFor(sessionKey);
+    });
     void loadCoupleStreak();
+    return () => {
+      open = false;
+    };
   }, [loadDailyDay, loadCoupleStreak, sessionKey]);
 
   // Claim the +1 for each `ok` streak the view shows, once this mount's own
