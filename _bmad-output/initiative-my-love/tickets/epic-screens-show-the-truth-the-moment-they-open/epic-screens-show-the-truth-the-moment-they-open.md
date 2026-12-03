@@ -8,6 +8,7 @@ companions: []
 after: []
 refined: true
 risk: high
+status: done
 ---
 
 # Screens Show the Truth the Moment They Open
@@ -73,3 +74,4 @@ R6 (owner, 2026-12-02, item 6): When a signed-in session ends on the page (Log o
 - Decision: 2026-12-02 (owner, through the coordinator) story 5's approach (a notification service extension, a shared store, a small plugin) is proven first in story 5 itself; if it cannot be done the story stops and reports, with no workaround. The reinstall of the iPhone app after merge is the coordinator's, outside the story.
 - Decision: 2026-12-02 (owner, through the coordinator) all six stories approved.
 - Covers no initiative R line directly, as epics 12, 14 and 15 do not; stories 1, 4 and 5 serve initiative R7 (the streak's colours).
+- Decision: 2026-12-03 the epic is closed and its Done when accepted as met (owner, 2026-12-02, verdict accepted-with-open-items, on one condition: the retrospective's actions 1 to 4 go onto pull request #566 before it merges). The condition is met: `5db55a92` (the sign-in wait survives a second notice, S1), `2bea9d61` (a log-out on the admin panel closes it, S5), `68a27147` (failure recordings back on, V6) and `93e02fcc` (the new-day rule pinned to the phone's date and the clock set, V1 and V3) are on #566's branch, and every check is green at `93e02fcc`. R1 to R6 and every Done when line have evidence at `loop/integration` `177104c7` (the retrospective's own runs) and on #566. Caveats kept: each test failing with its change reverted, and the simulator proof of R5, are from the plans' records, not run again; R3 held on the tested paths until S1's fix; R4 covers a saved orange streak only, as the requirement says. Not yet known, and only after the deploy and the reinstall: the hosted server's streak read (DW-648) and a push to an app closed for a minute on a real phone (DW-650, which waits on the owner agreeing to that check). Open after closure: DW-641 to DW-652 from the builds; DW-656 to DW-661 from the retrospective (S2, S3, S4, S6, V5, repeated test steps); DW-641 and DW-642 are settled when #566 merges; the retrospective's rule actions 7 to 10 and open question 4 are the owner's. An unmerged follow-up branch, `fix/streak-day-edges-and-plus-one-wait`, builds on #566 and changes S2 and S3. Nothing was dropped. The code reaches main when #566 merges. Record: `epic-screens-show-the-truth-the-moment-they-open-retrospective.md`.

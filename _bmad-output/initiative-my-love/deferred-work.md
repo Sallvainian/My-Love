@@ -4852,12 +4852,12 @@ severity: low
 reason: Story 13.2 added the line under "Running and verifying" (AGENTS.md line 40), which lies between <!-- bmad:context --> (line 1) and <!-- /bmad:context --> (line 92); the block's header says edits inside it are replaced on refresh, and hand-kept rules belong under "Maintained by hand" (line 94). Moving it edits an agent-context file, which build-auto triage routes to defer.
 status: open
 
-### DW-599: supabase/functions/send-push/handler.test.ts is 1,792 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
+### DW-599: supabase/functions/send-push/handler.test.ts is 1,628 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
 origin: spec-deferred 773ff9d3967f
 location: supabase/functions/send-push/handler.test.ts
 source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
 severity: low
-reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story.
+reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story. Count corrected 2026-12-03 (epic 16 retrospective): 1,628 lines at `loop/integration` `650e36ec` (`wc -l`), down from 1,792 after story 16.5; still past the limit.
 status: open
 
 ### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
@@ -5246,7 +5246,7 @@ origin: spec-deferred 05b625c12aa6
 location: supabase/functions/send-push/handler.ts:672
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
-reason: handler.ts reads the streak in the same Promise.all as the name, devices and badge reads (readPushedStreak). A rejection or a non-object answer is caught and the push goes out without the streak, but nothing bounds how long the read may take. The three older reads in that Promise.all are unbounded too, so a stalled database already held the push before this story; what is new is one more call, to a heavier function. Unverified: whether couple_streak can stall on its own while the other reads answer was not shown. What would settle it: the hosted function's logs and durations for daily_both_answered after deploy, or a load test of couple_streak for a pair with a long history (see DW-518). A fix would race the read against a short timeout and send without the streak. (declared severity: medium (unverified))
+reason: handler.ts reads the streak in the same Promise.all as the name, devices and badge reads (readPushedStreak). A rejection or a non-object answer is caught and the push goes out without the streak, but nothing bounds how long the read may take. The three older reads in that Promise.all are unbounded too, so a stalled database already held the push before this story; what is new is one more call, to a heavier function. Unverified: whether couple_streak can stall on its own while the other reads answer was not shown. What would settle it: the hosted function's logs and durations for daily_both_answered after deploy, or a load test of couple_streak for a pair with a long history (see DW-518). A fix would race the read against a short timeout and send without the streak. Added 2026-12-03 (epic 16 retrospective): the streak read starts in the same Promise.all as the devices read (handler.ts lines 667 to 672), so it also runs when the recipient has no registered phone and no push will be sent; a fix should read it only once a device is known. (declared severity: medium (unverified))
 status: open
 
 ### DW-648: Nothing checks after a deploy that the hosted send-push can read couple_streak; a failure there only logs, and every both-answered push would go out without its streak.
@@ -5287,4 +5287,52 @@ location: src/services/pushedStreak.ts:104
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
 reason: mergePushedStreak checks the push's user_id but not its partner_id (src/services/pushedStreak.ts): it saves the streak tagged with the push's partner. readSavedStreak shows a copy only for the current partner, so a streak pushed for an earlier pairing and delivered late is never shown, but it has replaced the current pair's copy, and an offline start then has no saved streak until the server answers and rewrites it. It needs an account that changed partner and a push held from before the change, which this couple app is unlikely to see; filed as rare but real. A fix would pass the current partner into mergePushedStreak and drop a push for another one.
+status: open
+
+### DW-656: After a both-answered push, Daily opened offline plays the +1 and shows the orange badge while the card still says "Your half is in", and the +1 does not replay when the reveal loads.
+origin: epic 16 retrospective (S2), 2026-12-03
+location: src/components/DailyQuestion/DailyQuestion.tsx:753-776 (the +1 claim waits for any finished day read, `readFor`) and 864-871 (the "Your half is in" sentence); line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: medium
+reason: Read in the code, not run. The push carries the streak but not the day's question (story 16.5). When the app is opened offline after the push, or the day's read fails, the saved day is still `me` while the saved streak says today is done: the +1 is claimed and played, the badge is orange, and the card says the streak lights up when the partner answers. The claim is recorded, so the +1 does not play again when the reveal loads. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`db30fb67`, `7f97a638`, `2d494215`: the +1 waits for the day's own answer and Daily hides what the streak contradicts); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main; until then the fault is on `loop/integration` and on pull request #566.
+status: open
+
+### DW-657: A saved streak that is grey or blue and dated before the device's date is shown unchanged, so the week row marks yesterday's slot as today until the server answers, and for good offline.
+origin: epic 16 retrospective (S3), 2026-12-03
+location: src/services/dailyStreakCopy.ts:65 (`streakOnDay` returns any streak that is not orange as saved); line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: low
+reason: Verified in the code; as built, not a slip: story 16.4's ticket moved "today" to the device's date only for a saved orange streak, and `tests/unit/services/dailyStreakCopy.test.ts` pins it. It is the same-week twin of DW-644 and goes past the "day change only" exception the owner approved for story 16.4, so widening it was the retrospective's open question 2. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`13ce0427`, `d9d26629`, with AGENTS.md's Daily streak line reworded in `e80ae004` and `eaef92b0`); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main.
+status: open
+
+### DW-658: A both-answered push that lands in the same instant as a log-out can leave the outgoing account's streak file in the shared folder of the signed-out iPhone app until the next sign-in.
+origin: epic 16 retrospective (S4), 2026-12-03
+location: ios/App/Shared/PushedStreakStore.swift:45-54 (`save`) against 79-82 (`clear`); line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: low
+reason: Verified in the code, not reproduced. `save` reads the registered account, then writes `streak.json`; the notification extension is another process, so a log-out's `clear` can run between the two steps, and the file is then written after the folder was emptied. Nothing shows it: with no account registered the next `take` deletes any waiting streak and hands nothing over, and a streak for another account is deleted unread (lines 60-76). The cost is one account's streak file left on a signed-out phone until the next sign-in. A fix is a native change (write, then re-check the account and delete on a mismatch, with a case in `scripts/pushed-streak/main.swift`), so it needs a shell rebuild, the simulator check again and a reinstall. Sits beside DW-651, the same store's read-then-delete gap.
+status: open
+
+### DW-659: Unseen: in the iPhone app, after a Google sign-in the sign-in wait shows "Signing in..." with a spinner on the password button, which was not used, while the Google button still reads "Redirecting to Google...".
+origin: epic 16 retrospective (S6), 2026-12-03
+location: src/components/LoginScreen/LoginScreen.tsx:132 (`isLoading = submitting || signingIn`), 369-380 (the password button) and 401-405 (the Google button); line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: low
+reason: Read in the code, never seen on a screen: no test and no screenshot covers it. Story 16.3's wait raises `signingIn` for any sign-in from the login screen, and the password button shows its spinner and "Signing in..." whenever `isLoading` is true, whichever button started the sign-in. In the shell the Google sign-in sheet returns to the login screen, so both buttons could show a busy state for up to 1.5 s. What would settle it: a Playwright screenshot of the login screen with `signingIn` raised after the Google path, at 390x844; then decide which button, if either, shows the wait.
+status: open
+
+### DW-660: Nothing ties the iPhone app's field names for a pushed streak to the push the server really sends; its test and the simulator proof both use a push written by hand.
+origin: epic 16 retrospective (V5), 2026-12-03
+location: supabase/functions/send-push/payload.ts:106-110 (`PushedStreak`); ios/App/Shared/PushedStreakStore.swift:46-48; scripts/sim-driver/check-pushed-streak.zsh:255-277 (`make_payload`); line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: low
+reason: Verified in the code. The pushed streak's shape is written three times, in three languages: the server (`payload.ts`), the iPhone app (`PushedStreakStore.swift` reads `kind`, `streak` and `streak.user_id`) and the web code (`PushedStreakSchema`). `tests/api/push-daily-picks.spec.ts` parses the server's recorded push with the web code's schema, so those two are tied. The Swift side is checked only by `scripts/pushed-streak/test.zsh` and by `check-pushed-streak.zsh`, and both build their push by hand, so renaming a field on the server would fail neither while the app silently kept nothing. A fix: feed the Swift check a payload file that the API spec (or the Edge Function's own test) writes from the server's real output.
+status: open
+
+### DW-661: Epic 16's specs repeat each other's steps: the Settings log-out, the sign-in form, the every-frame fire check, the on-screen check and the saved-streak type are each written in two or three files.
+origin: epic 16 retrospective ("The same thing written twice by different tickets"), 2026-12-03
+location: tests/e2e/auth/logout.spec.ts:57 and 85-101; tests/e2e/auth/sign-in-first-frame.spec.ts:105 and 263-284; tests/e2e/daily/streak-pushed.spec.ts:68, 198-207, 264, 326 and 345-365; tests/e2e/daily/streak-new-day.spec.ts:66 and 90-146; tests/e2e/daily/streak-week-today.spec.ts:70-86; tests/support/helpers/streak-up.ts:39-82; tests/support/helpers/throwaway-account.ts:45-52; line numbers at `loop/integration` `650e36ec`
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
+severity: low
+reason: Verified in the code. Each story's build wrote its own copy because it did not know the other's, against AGENTS.md's shared-helpers rule. (1) Logging out from Settings with the `**/auth/v1/logout**` interception: logout.spec.ts, sign-in-first-frame.spec.ts and streak-pushed.spec.ts. (2) Filling in the sign-in form: `signInAgain` (logout.spec.ts) and `signInWithHeldReads` (sign-in-first-frame.spec.ts), beside the older `signIn` in throwaway-account.ts. (3) "Every frame shows this fire": helpers in streak-new-day.spec.ts, three hand-written loops in streak-pushed.spec.ts. (4) "Inside the screen and clear of the dock": `expectRowOnScreen` (streak-week-today.spec.ts) and `expectBarButton` (streak-up.ts). (5) `type SavedStreak`, identical in streak-new-day.spec.ts and streak-pushed.spec.ts. The phone screen size is DW-641, not repeated here. Move each to `tests/support/helpers/` and import it; the unmerged follow-up branch `fix/streak-day-edges-and-plus-one-wait` reworks several of these files, so check what is left once it lands.
 status: open
