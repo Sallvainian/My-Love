@@ -16,6 +16,9 @@ export const DAY_ID = '00000000-0000-4000-8000-0000000000d1';
 /** The date of the fixture day (`dailySnapshot().day`): a Thursday. */
 export const FIXTURE_DAY = '2026-11-05';
 
+/** The date before the fixture day, a Wednesday in the same calendar week. */
+export const DAY_BEFORE_FIXTURE_DAY = '2026-11-04';
+
 /** The date after the fixture day, a Friday in the same calendar week (`NEXT_DAY`'s date). */
 export const DAY_AFTER_FIXTURE_DAY = '2026-11-06';
 
@@ -109,10 +112,21 @@ export function writerSnapshot(
   };
 }
 
+/**
+ * `dates`, seven of them oldest first, as a `week`: the newest take `states`, and the dates
+ * before them are `open`.
+ */
+function weekOf(
+  dates: string[],
+  states: CoupleStreak['week'][number]['state'][]
+): CoupleStreak['week'] {
+  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
+  return dates.map((day, index) => ({ day, state: padded[index] }));
+}
+
 /** The seven dates ending 2030-03-07, oldest first, all `open` unless `states` overrides the newest ones. */
 export function streakWeek(states: CoupleStreak['week'][number]['state'][] = []): CoupleStreak['week'] {
-  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
-  return sevenDatesFrom('2030-03-01').map((day, index) => ({ day, state: padded[index] }));
+  return weekOf(sevenDatesFrom('2030-03-01'), states);
 }
 
 /** The Sunday the fixtures' calendar week starts on. */
@@ -191,8 +205,8 @@ export function streakOfDays(
   if (earlier > 0 && states.length < 7) {
     throw new Error('streakOfDays: done dates before the week need all seven states');
   }
-  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
-  const week = sevenDatesEnding(today).map((day, index) => ({ day, state: padded[index] }));
+  const week = weekOf(sevenDatesEnding(today), states);
+  const padded = week.map((entry) => entry.state);
   const newestMissed = padded.lastIndexOf('missed');
   const newestDone = padded.lastIndexOf('done');
   const held = earlier + padded.filter((state) => state === 'done').length;
@@ -217,54 +231,64 @@ export function streakOfDays(
 }
 
 /**
- * `coupleStreak` as the server answers it on the fixture day, beside `dailySnapshot`: its
- * `week` is the seven dates ending on `FIXTURE_DAY` (the newest take `states`, as in
- * `streakWeek`; today done by default) and its calendar week the one holding that date,
- * 2026-11-01 to 11-07. Daily claims the +1 of a streak whose today is done only beside that
- * date's reveal (`claimWaitsForDay`), which `coupleStreak`'s own date, 2030-03-07, never is.
- * `today` dates it another day of that calendar week instead (`DAY_AFTER_FIXTURE_DAY`).
+ * `coupleStreak` dated the fixture day, beside `dailySnapshot`: its `week` is the seven
+ * dates ending on `FIXTURE_DAY`, that date done and the rest open, and its calendar week the
+ * one holding that date, 2026-11-01 to 11-07. Daily claims the +1 of a streak whose today is
+ * done only beside that date's reveal (`claimWaitsForDay`), which `coupleStreak`'s own date,
+ * 2030-03-07, never is. `overrides` are taken as given, so a count they set is not checked
+ * against the week; `streakOfDays` builds a streak whose every field the server can answer.
  */
-export function fixtureDayStreak(
-  overrides: Partial<CoupleStreak> = {},
-  states: CoupleStreak['week'][number]['state'][] = ['done'],
-  today: string = FIXTURE_DAY
-): CoupleStreak {
-  const padded = [...Array<'open'>(7 - states.length).fill('open'), ...states];
-  const week = sevenDatesEnding(today).map((day, index) => ({ day, state: padded[index] }));
+export function fixtureDayStreak(overrides: Partial<CoupleStreak> = {}): CoupleStreak {
+  const week = weekOf(sevenDatesEnding(FIXTURE_DAY), ['done']);
   const calendar_week = calendarWeekFrom(
     '2026-11-01',
-    today,
+    FIXTURE_DAY,
     (day) => week.find((entry) => entry.day === day)?.state
   );
   return coupleStreak({ week, calendar_week, ...overrides });
 }
 
 /**
- * The server's streak once both have answered the fixture day, the day before done too:
- * orange, dated `FIXTURE_DAY`, held 2.
+ * A streak the server can answer (`streakOfDays`) dated `today`: `held` done dates in a
+ * row, then `after`, the states of the newest dates. The done dates fill the week up to
+ * `after`, and those that do not fit lie before the week.
  */
-export function doneTodayStreak(overrides: Partial<CoupleStreak> = {}): CoupleStreak {
-  return fixtureDayStreak({ held: 2, run: 2, ...overrides }, ['done', 'done']);
+function heldStreak(
+  held: number,
+  after: CoupleStreak['week'][number]['state'][],
+  today: string
+): CoupleStreak {
+  const inWeek = Math.min(held, 7 - after.length);
+  return streakOfDays([...Array<'done'>(inWeek).fill('done'), ...after], {
+    earlier: held - inWeek,
+    today,
+  });
+}
+
+/**
+ * The server's streak once both have answered the fixture day: orange, dated `FIXTURE_DAY`,
+ * with `held` done dates in a row ending on it (2 unless given: the day before is done too).
+ */
+export function doneTodayStreak(held = 2): CoupleStreak {
+  return heldStreak(held, [], FIXTURE_DAY);
 }
 
 /**
  * Yesterday is done and today, the fixture day, is not: the server's streak beside a day
- * not yet answered by both. Grey unless `overrides` says blue.
+ * not yet answered by both. Grey, with `held` done dates in a row ending yesterday (1 unless
+ * given).
  */
-export function yesterdayDoneStreak(overrides: Partial<CoupleStreak> = {}): CoupleStreak {
-  return fixtureDayStreak({ today_state: 'grey', ...overrides }, ['done', 'open']);
+export function yesterdayDoneStreak(held = 1): CoupleStreak {
+  return heldStreak(held, ['open'], FIXTURE_DAY);
 }
 
 /**
  * The server's streak on the date after the fixture day (`DAY_AFTER_FIXTURE_DAY`), before
- * anyone has answered that date: the fixture day done, the new date open, grey, held 2.
+ * anyone has answered that date: the fixture day and the day before it done, the new date
+ * open, grey, held 2.
  */
-export function dayAfterStreak(overrides: Partial<CoupleStreak> = {}): CoupleStreak {
-  return fixtureDayStreak(
-    { held: 2, run: 2, today_state: 'grey', ...overrides },
-    ['done', 'done', 'open'],
-    DAY_AFTER_FIXTURE_DAY
-  );
+export function dayAfterStreak(): CoupleStreak {
+  return heldStreak(2, ['open'], DAY_AFTER_FIXTURE_DAY);
 }
 
 /** The partner the store holds once `loadPartner` has answered: `partner` and `partnerKnown` together. */

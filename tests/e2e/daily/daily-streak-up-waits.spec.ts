@@ -55,7 +55,7 @@
 import type { Page, TestInfo } from '@playwright/test';
 import {
   type CoupleStreak,
-  CoupleStreakAnswerSchema,
+  CoupleStreakSchema,
   DailyDaySnapshotSchema,
 } from '../../../src/api/validation/dailyQuestionSchemas';
 import { test, expect } from '../../support/merged-fixtures';
@@ -69,6 +69,7 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds, type WorkerPairIds } from '../../support/factories/events';
 import { abortReads, readsPast } from '../../support/helpers/abort-reads';
+import { displayNameOf } from '../../support/helpers/display-name';
 import {
   clockBeforeMidnight,
   CROSSING_LEAD_MINUTES,
@@ -91,6 +92,7 @@ import { savedDailyDays, savedLocalCopy, writeSavedCopy } from '../../support/he
 import { runPsql } from '../../support/helpers/migration-replay';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { coupleStreakAnswerOf } from '../../support/helpers/push-requests';
 import {
   countAtNextDocument,
   observeReadAfterNavigation,
@@ -156,31 +158,6 @@ async function partnerAnswers(pair: WorkerPairIds, day: string, at: string): Pro
   expect(written.code, written.stderr).toBe(0);
 }
 
-/** The display name of this worker's pool partner. */
-async function partnerNameOf(
-  supabaseAdmin: TypedSupabaseClient,
-  pair: WorkerPairIds
-): Promise<string> {
-  const { data: partner, error: nameError } = await supabaseAdmin
-    .from('users')
-    .select('display_name')
-    .eq('id', pair.partnerId)
-    .single();
-  expect(nameError).toBeNull();
-  const partnerName = partner?.display_name?.trim() ?? '';
-  expect(partnerName, "premise: this worker's pool partner has a name").toBeTruthy();
-  return partnerName;
-}
-
-/** The server's own streak for the worker, as `get_couple_streak` answers it now. */
-async function serverStreakNow(supabaseAsUser: TypedSupabaseClient): Promise<CoupleStreak> {
-  const { data, error } = await supabaseAsUser.rpc('get_couple_streak');
-  expect(error).toBeNull();
-  const answer = CoupleStreakAnswerSchema.parse(data);
-  if (answer.status !== 'ok') throw new Error('premise: the pool pair is linked');
-  return answer.streak;
-}
-
 /**
  * Daily is open on today's day with only the worker's answer in, the streak at 1
  * and `daily-celebrated` seeded at 1; then the partner answers on the server
@@ -201,7 +178,8 @@ async function openHalfDone(
     { daysAgo: 1, picks: 'both' },
     { daysAgo: 0, picks: 'user' },
   ]);
-  const partnerName = await partnerNameOf(supabaseAdmin, pair);
+  const partnerName = await displayNameOf(supabaseAdmin, pair.partnerId);
+  expect(partnerName, "premise: this worker's pool partner has a name").toBeTruthy();
 
   await dismissWelcomeSplash(page);
   await installFirstFrames(page, { watch: WATCHED });
@@ -239,7 +217,9 @@ async function openHalfDone(
   );
 
   await partnerAnswers(pair, today, 'now()');
-  const serverStreak = await serverStreakNow(supabaseAsUser);
+  const serverStreak = CoupleStreakSchema.parse(
+    (await coupleStreakAnswerOf({ client: supabaseAsUser, name: 'the worker' })).streak
+  );
   expect(serverStreak, 'premise: the server says today is done, held 2').toMatchObject({
     held: 2,
     run: 2,
@@ -253,18 +233,18 @@ async function openHalfDone(
 
 /**
  * Daily shows the streak of held 2 (its chip `chip`: orange when it says today
- * is done) beside the saved day, its card on "Your pick" and no reveal, and says
- * its claim of that streak waits. Nothing on it says the partner has not
- * answered: no "Your half is in" sentence and no waiting card. Those two are
- * checked last, once the streak that marks the day done is on screen and the
- * claim is decided.
+ * is done) beside the saved day, its card on "Your pick", and says its claim of
+ * that streak waits. The day has no reveal, and nothing on the page says the
+ * partner has not answered: no "Your half is in" sentence and no waiting card.
+ * Those three are checked last, once the streak that marks the day done is on
+ * screen and the claim is decided.
  */
 async function expectWaitingScreen(page: Page, chip: 'orange' | 'grey'): Promise<void> {
   await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', chip);
   await expect(page.getByTestId('daily-streak-held')).toHaveText('2');
   await expect(page.getByTestId('daily-my-pick')).toBeVisible();
-  await expect(page.getByTestId('daily-reveal')).toHaveCount(0);
   await expectClaimWaits(page, 2);
+  await expect(page.getByTestId('daily-reveal')).toHaveCount(0);
   await expect(page.getByTestId('daily-streak-waiting')).toHaveCount(0);
   await expect(page.getByTestId('daily-waiting')).toHaveCount(0);
 }
@@ -468,7 +448,8 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
       { daysAgo: 2, picks: 'both' },
       { daysAgo: 1, picks: 'user' },
     ]);
-    const partnerName = await partnerNameOf(supabaseAdmin, pair);
+    const partnerName = await displayNameOf(supabaseAdmin, pair.partnerId);
+    expect(partnerName, "premise: this worker's pool partner has a name").toBeTruthy();
 
     // Yesterday's day as the server answers it to the worker: only its own answer in
     const yesterdayId = (await readPairDayIdsByDate(supabaseAdmin, pair))[yesterday];
@@ -534,7 +515,9 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const yesterdayNoon = `((date '${yesterday}' + time '12:00') at time zone '${zone}')`;
     await partnerAnswers(pair, yesterday, yesterdayNoon);
-    const serverStreak = await serverStreakNow(supabaseAsUser);
+    const serverStreak = CoupleStreakSchema.parse(
+      (await coupleStreakAnswerOf({ client: supabaseAsUser, name: 'the worker' })).streak
+    );
     expect(serverStreak, 'premise: held 2, and today is not done').toMatchObject({
       held: 2,
       run: 2,

@@ -37,6 +37,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
+import { displayNameOf } from '../../support/helpers/display-name';
 import { isoDateDaysFromNow } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -134,13 +135,7 @@ const test = base.extend<{ setup: PairSetup }>({
 
     const names: Record<string, string> = {};
     for (const id of [pair.userId, pair.partnerId]) {
-      const { data, error } = await supabaseAdmin
-        .from('users')
-        .select('display_name')
-        .eq('id', id)
-        .single();
-      expect(error).toBeNull();
-      names[id] = data?.display_name?.trim() ?? '';
+      names[id] = await displayNameOf(supabaseAdmin, id);
       expect(names[id], "premise: this worker's pool pair have names").toBeTruthy();
     }
 
