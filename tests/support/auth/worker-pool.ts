@@ -122,8 +122,8 @@ export function runWebServer(
  * Signed-in storage state is saved under this origin, so everything that opens
  * the app or builds a storage state reads it from here.
  */
-export function appBaseUrl(): string {
-  return process.env.BASE_URL || `http://localhost:${runPort(resolveRunNumber())}`;
+export function appBaseUrl(run: number = resolveRunNumber()): string {
+  return process.env.BASE_URL || `http://localhost:${runPort(run)}`;
 }
 
 /**

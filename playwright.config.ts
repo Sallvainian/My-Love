@@ -94,7 +94,7 @@ try {
 // started with PLAYWRIGHT_RUN takes that number or stops; a run started without
 // it takes the first number no live run holds (run-lock.ts), which is 0, port
 // 5173 and the first pairs, whenever it is the only run going.
-const run = holdRunNumber();
+const run = await holdRunNumber();
 
 /**
  * Playwright Test Configuration
@@ -138,7 +138,7 @@ export default defineConfig({
   },
 
   use: {
-    baseURL: appBaseUrl(),
+    baseURL: appBaseUrl(run),
     // Every test keeps a trace, so a local failure still has the step-by-step replay.
     // Screenshots only on failure. Video only on CI, kept for failed tests: each
     // video runs a recorder beside its browser, which a 16 GB Mac cannot spare,

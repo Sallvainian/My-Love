@@ -14,6 +14,10 @@ const fake = vi.hoisted(() => ({
   linked: [] as string[],
   /** Every identifier a storage-state folder was prepared for. */
   storageInit: [] as string[],
+  /** Every run number global setup asked to hold, and how many accounts existed then. */
+  held: [] as { run: number; createdBefore: number }[],
+  /** Set to make the hold fail, as it does when another run took the number. */
+  takenByAnother: false,
 }));
 
 /** A service-role client: every account is new, every profile resolves, every count is 0. */
@@ -49,6 +53,12 @@ function fakeAdmin() {
 }
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => fakeAdmin() }));
+vi.mock('../../support/auth/run-lock', () => ({
+  ensureRunHeld: async (run: number) => {
+    fake.held.push({ run, createdBefore: fake.created.length });
+    if (fake.takenByAnother) throw new Error(`Run ${run} was taken by another Playwright run`);
+  },
+}));
 vi.mock('@seontechnologies/playwright-utils/auth-session', () => ({
   setAuthProvider: () => {},
   getStorageStatePath: () => '',
@@ -72,6 +82,8 @@ describe('globalSetup', () => {
     fake.created.length = 0;
     fake.linked.length = 0;
     fake.storageInit.length = 0;
+    fake.held.length = 0;
+    fake.takenByAnother = false;
     vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', '8');
     vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role');
@@ -118,6 +130,27 @@ describe('globalSetup', () => {
     ]);
     expect(countedSlots(parseRowCounts(process.env[ROW_AUDIT_BASELINE_ENV]) ?? {})).toEqual([2, 3]);
     expect(log).toHaveBeenCalledWith('[global-setup] Run 1: provisioned worker pairs 2, 3');
+  });
+
+  it.each([
+    ['an unnumbered run', undefined, 0],
+    ['a numbered run', '2', 2],
+  ])("holds %s's number before it touches an account", async (_, raw, run) => {
+    vi.stubEnv('PLAYWRIGHT_RUN', raw);
+    await globalSetup(withWorkers(2));
+    expect(fake.held).toEqual([{ run, createdBefore: 0 }]);
+    expect(fake.created.length).toBeGreaterThan(0);
+  });
+
+  it('touches no account when another run took the number', async () => {
+    vi.stubEnv('PLAYWRIGHT_RUN', '2');
+    fake.takenByAnother = true;
+    await expect(globalSetup(withWorkers(2))).rejects.toThrow(
+      'Run 2 was taken by another Playwright run'
+    );
+    expect(fake.created).toEqual([]);
+    expect(fake.linked).toEqual([]);
+    expect(fake.storageInit).toEqual([]);
   });
 
   it('refuses a numbered run with more workers than its pairs before touching an account', async () => {

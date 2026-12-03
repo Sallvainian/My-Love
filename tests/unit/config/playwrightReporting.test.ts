@@ -7,6 +7,12 @@ vi.mock('child_process', () => {
   const execSync = () => { throw new Error('Infrastructure probes disabled in config test'); };
   return { execSync, default: { execSync } };
 });
+// The config holds a run number as it loads. A unit test must neither take a
+// real run's number nor depend on which ones are free.
+const runNumber = vi.hoisted(() => ({ held: 0 }));
+vi.mock('../../support/auth/run-lock', () => ({
+  holdRunNumber: async () => runNumber.held,
+}));
 vi.mock('@playwright/test', () => ({
   defineConfig: (config: unknown) => config,
   devices: { 'Desktop Chrome': {} },
@@ -15,6 +21,7 @@ vi.mock('@playwright/test', () => ({
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
+  runNumber.held = 0;
 });
 
 const BASE_REPORTERS = [
@@ -55,6 +62,25 @@ describe('Playwright shard reporting', () => {
 
     expect(config.reporter).toEqual(expectedReporters);
   }, CONFIG_IMPORT_TIMEOUT_MS);
+
+  it.each([
+    [0, 'http://localhost:5173', 'npx vite --mode test --port 5173 --strictPort', true],
+    [2, 'http://localhost:5175', 'npx vite --mode test --port 5175 --strictPort', false],
+  ])(
+    'serves and opens the app on the port of the run number it holds (run %i)',
+    async (run, url, command, reuseExistingServer) => {
+      runNumber.held = run;
+      vi.stubEnv('CI', undefined);
+      vi.stubEnv('BASE_URL', undefined);
+      const { default: config } = await vi.importActual<{ default: PlaywrightTestConfig }>(
+        '../../../playwright.config.ts'
+      );
+
+      expect(config.use?.baseURL).toBe(url);
+      expect(config.webServer).toMatchObject({ command, url, reuseExistingServer });
+    },
+    CONFIG_IMPORT_TIMEOUT_MS
+  );
 
   const readWorkflow = () => readFileSync('.github/workflows/test.yml', 'utf8');
   /** The body of one top-level job in test.yml, or '' when it is missing. */
