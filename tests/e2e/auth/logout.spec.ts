@@ -10,12 +10,20 @@
  * on exactly the request they always did.
  */
 import type { Page, Route } from '@playwright/test';
+import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { test, expect } from '../../support/merged-fixtures';
 import { createAuthBootstrapEvent } from '../../support/factories/auth-bootstrap-notification-order';
 import { readStore } from '../../support/helpers/indexed-db';
+import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { LOVE_NOTES_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import { watchFailedRequests } from '../../support/helpers/failed-requests';
+import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /**
  * What one account has saved on the device — its local copies, and the custom
@@ -46,6 +54,219 @@ async function ownedRowCounts(page: Page, owner: string, seed: { label: string; 
     strayCustom: (await all('messages')).filter((row) => row.isCustom).length,
   };
 }
+
+/** Fill the login form with a pool account and wait for the app to open. */
+async function signInAgain(page: Page, email: string) {
+  await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await page.getByTestId('submit-button').click();
+  await expect(page.getByTestId('app-container')).toBeVisible();
+  await expect(page.getByTestId('login-screen')).toHaveCount(0);
+}
+
+/** Home is what shows, at `/`: in the store first, then in the view. */
+async function expectHomeAfterSignIn(page: Page) {
+  await recurseUntil(
+    () =>
+      page.evaluate(() => {
+        const state = window.__APP_STORE__?.getState();
+        return { currentView: state?.currentView, signedIn: state?.userId != null };
+      }),
+    (v) => {
+      expect(v).toEqual({ currentView: 'home', signedIn: true });
+    }
+  );
+  await expect(page.getByTestId('home-view')).toBeVisible();
+  await homeShown(page);
+}
+
+/**
+ * End the session as the server does after a log-out elsewhere: it no longer
+ * knows the refresh token, and the access token has run out.
+ */
+async function endSessionFromServer(page: Page) {
+  await page.route(REFRESH_ROUTE, (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 400,
+        error_code: 'refresh_token_not_found',
+        msg: 'Invalid Refresh Token: Refresh Token Not Found',
+      }),
+    })
+  );
+  await expireStoredAccessToken(page);
+  await page.evaluate(async () => {
+    const path = '/src/api/supabaseClient.ts';
+    const { supabase } = await import(/* @vite-ignore */ path);
+    await supabase.auth.refreshSession();
+  });
+}
+
+test.describe('Signing in again after the session ends', () => {
+  test.use({ viewport: PHONE_VIEWPORT });
+
+  test('[P0] Log out from Settings, then sign in: Home opens at /', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    const signOutCall = interceptNetworkCall({
+      url: '**/auth/v1/logout**',
+      method: 'POST',
+      fulfillResponse: { status: 204, body: {} },
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('nav-dock')).toBeVisible();
+    const email = await signedInEmail(page);
+
+    await navigateTo(page, 'settings');
+    await expect(page.getByTestId('settings-view')).toBeVisible();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.getByTestId('settings-sign-out').click();
+    await signOutCall;
+    await userSignedOutInStore(page);
+    await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+    await expect(page).toHaveURL(/\/$/);
+
+    await signInAgain(page, email);
+
+    await expectHomeAfterSignIn(page);
+    await page.screenshot({ path: testInfo.outputPath('home-after-sign-in.png') });
+  });
+
+  test('[P0] Log out of all devices from Settings, then sign in: Home opens at /', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    const signOutCall = interceptNetworkCall({
+      url: '**/auth/v1/logout**',
+      method: 'POST',
+      fulfillResponse: { status: 204, body: {} },
+    });
+    // No real push registration is deleted.
+    const unregisterCall = interceptNetworkCall({
+      url: '**/rest/v1/rpc/unregister_all_push_devices*',
+      method: 'POST',
+      fulfillResponse: { status: 200, body: {} },
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('nav-dock')).toBeVisible();
+    const email = await signedInEmail(page);
+
+    await navigateTo(page, 'settings');
+    await expect(page.getByTestId('settings-view')).toBeVisible();
+    await page.getByTestId('settings-sign-out-everywhere').click();
+    await page
+      .getByTestId('settings-sign-out-everywhere-confirmation')
+      .getByRole('button', { name: 'Log out everywhere' })
+      .click();
+    await signOutCall;
+    await unregisterCall;
+    await userSignedOutInStore(page);
+    await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+    await expect(page).toHaveURL(/\/$/);
+
+    await signInAgain(page, email);
+
+    await expectHomeAfterSignIn(page);
+  });
+
+  // A read that starts after the session ends gets a 401 the app discards, at a
+  // moment set by timing; `watchFailedRequests` replaces the monitor here and
+  // still fails on every other error response (see its header).
+  test(
+    '[P0] the server ending the session elsewhere, then sign in: Home opens at /',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const failedRequests = watchFailedRequests(page);
+      await page.goto('/');
+      await navigateTo(page, 'daily');
+      await expect(page).toHaveURL(/\/daily$/);
+      const email = await signedInEmail(page);
+
+      await endSessionFromServer(page);
+      await userSignedOutInStore(page);
+      await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+      await expect(page).toHaveURL(/\/$/);
+
+      await signInAgain(page, email);
+
+      await expectHomeAfterSignIn(page);
+      expect(failedRequests()).toEqual([]);
+    }
+  );
+
+  // The admin panel has no log-out of its own, so the session ends there as it
+  // does in the test above. It is a switch in App, not a view, so going Home
+  // does not close it.
+  test(
+    '[P1] the session ending on the admin panel, then sign in: Home opens at /, not the panel',
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page }) => {
+      const failedRequests = watchFailedRequests(page);
+      await page.goto('/admin');
+      await expect(page.getByTestId('admin-title')).toBeVisible();
+      await expect(page).toHaveURL(/\/admin$/);
+      const email = await signedInEmail(page);
+
+      await endSessionFromServer(page);
+      await userSignedOutInStore(page);
+      await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
+      await expect(page).toHaveURL(/\/$/);
+
+      await signInAgain(page, email);
+
+      await expectHomeAfterSignIn(page);
+      await expect(page.getByTestId('admin-title')).toHaveCount(0);
+      expect(failedRequests()).toEqual([]);
+    }
+  );
+
+  test('[P1] an unreachable server signs nobody out and leaves the screen alone', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await navigateTo(page, 'daily');
+    await expect(page).toHaveURL(/\/daily$/);
+    const userId = await page.evaluate(() => window.__APP_STORE__?.getState().userId);
+    expect(userId).toBeTruthy();
+
+    await page.route(REFRESH_ROUTE, (route) => route.abort('internetdisconnected'));
+    await expireStoredAccessToken(page);
+    // The refresh has failed once the call returns its error: the positive signal.
+    const refreshError = await page.evaluate(async () => {
+      const path = '/src/api/supabaseClient.ts';
+      const { supabase } = await import(/* @vite-ignore */ path);
+      const { error } = await supabase.auth.refreshSession();
+      return error?.name ?? null;
+    });
+    expect(refreshError).toBe('AuthRetryableFetchError');
+
+    await expect(page.getByTestId('login-screen')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/daily$/);
+    expect(await page.evaluate(() => window.__APP_STORE__?.getState().currentView)).toBe('daily');
+    await expect(page.getByTestId('nav-dock')).toBeVisible();
+    expect(await page.evaluate(() => window.__APP_STORE__?.getState().userId)).toBe(userId);
+  });
+});
+
+test.describe('Signing in from a link opened while signed out', () => {
+  test.use({ authSessionEnabled: false });
+
+  test('[P1] /settings/profile keeps its page through sign-in', async ({ page }) => {
+    const pair = getWorkerPairEmails();
+    if (!pair) throw new Error('This test requires its worker-owned account pair');
+    await dismissWelcomeSplash(page);
+
+    await page.goto('/settings/profile');
+    await signInAgain(page, pair.user1Email);
+
+    await expect(page.getByTestId('settings-profile-header')).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/profile$/);
+  });
+});
 
 test.describe('Logout Flow', () => {
   // These tests need authenticated sessions (default behavior)

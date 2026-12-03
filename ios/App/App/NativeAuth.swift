@@ -93,6 +93,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NativeAuthPlugin())
         bridge?.registerPluginInstance(PushEnvironmentPlugin())
         bridge?.registerPluginInstance(AppBadgePlugin())
+        bridge?.registerPluginInstance(PushedStreakPlugin())
         // After the push plugin's load(), which sets the handler this one wraps.
         bridge?.registerPluginInstance(PushPresentationPlugin())
         startBackSwipe()

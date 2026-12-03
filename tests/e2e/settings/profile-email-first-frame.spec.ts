@@ -41,7 +41,7 @@ import {
 import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { REFRESH_ROUTE, pastExpiry } from '../../support/helpers/stored-session';
+import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
@@ -112,13 +112,7 @@ async function holdSessionRead(page: Page): Promise<() => void> {
   await page.route(REFRESH_ROUTE, (route) => {
     held.push(() => route.abort().catch(() => {}));
   });
-  await page.evaluate((expiresAt) => {
-    const key = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k));
-    if (!key) throw new Error('no stored session');
-    const stored = JSON.parse(localStorage.getItem(key)!);
-    stored.expires_at = expiresAt;
-    localStorage.setItem(key, JSON.stringify(stored));
-  }, pastExpiry());
+  await expireStoredAccessToken(page);
   return () => {
     for (const abort of held) void abort();
   };

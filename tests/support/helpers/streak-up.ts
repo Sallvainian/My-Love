@@ -8,7 +8,7 @@
  * screen), and the write sheet waits behind it. A spec whose step follows a
  * day being finished on a page it keeps using dismisses it first.
  */
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { expect } from '../merged-fixtures';
 
 /**
@@ -21,4 +21,65 @@ export async function dismissStreakUp(page: Page): Promise<void> {
   await expect(overlay).toBeVisible();
   await page.getByTestId('daily-streak-up-continue').click();
   await expect(overlay).toHaveCount(0);
+}
+
+/** The phone size the streak screens' buttons are measured at (story 16.2). */
+export const PHONE_VIEWPORT = { width: 390, height: 844 };
+
+/**
+ * The button on a full-screen streak screen (`screen`, the +1 or the
+ * milestone) is a 48 px bar like Daily's, not the tall oval the shared pill's
+ * `flex-1` drew in a column (story 16.2): 48 px tall, as wide as the column it
+ * sits in, inside the screen and above the dock. Then, once the screen's
+ * message has faded in (the +1's last step), saves a screenshot of the screen
+ * as `shotName` under the test's output folder, for the review to open. Call it
+ * with `page` at {@link PHONE_VIEWPORT}; a browser's safe-area insets are 0, so
+ * inside the viewport is clear of them.
+ */
+export async function expectBarButton(
+  page: Page,
+  screen: 'daily-streak-up' | 'daily-milestone',
+  shotName: string,
+  testInfo: TestInfo
+): Promise<void> {
+  const buttonTestId = `${screen}-continue`;
+  const button = page.getByTestId(buttonTestId);
+  await expect(button).toBeVisible();
+  const size = await button.evaluate((element) => {
+    let column = element.parentElement;
+    while (column && getComputedStyle(column).flexDirection !== 'column') {
+      column = column.parentElement;
+    }
+    const box = element.getBoundingClientRect();
+    const dock = document.querySelector('[data-testid="nav-dock"]')?.getBoundingClientRect();
+    return {
+      top: box.top,
+      left: box.left,
+      right: box.right,
+      bottom: box.bottom,
+      height: box.height,
+      width: box.width,
+      columnWidth: column?.getBoundingClientRect().width ?? -1,
+      dockTop: dock ? dock.top : null,
+      viewWidth: window.innerWidth,
+      viewHeight: window.innerHeight,
+    };
+  });
+  expect(size.viewWidth, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.width);
+  expect(size.viewHeight, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.height);
+  expect(Math.abs(size.height - 48), `${buttonTestId} height ${size.height}`).toBeLessThan(0.5);
+  expect(
+    Math.abs(size.width - size.columnWidth),
+    `${buttonTestId} width ${size.width}, column ${size.columnWidth}`
+  ).toBeLessThan(0.5);
+  expect(size.left).toBeGreaterThanOrEqual(0);
+  expect(size.top).toBeGreaterThanOrEqual(0);
+  expect(size.right).toBeLessThanOrEqual(size.viewWidth);
+  expect(size.bottom).toBeLessThanOrEqual(size.viewHeight);
+  expect(size.dockTop, 'premise: the dock is on the page').not.toBeNull();
+  expect(size.bottom, `${buttonTestId} bottom above the dock`).toBeLessThanOrEqual(
+    size.dockTop ?? 0
+  );
+  await expect(page.getByTestId(`${screen}-message`)).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: testInfo.outputPath(shotName) });
 }

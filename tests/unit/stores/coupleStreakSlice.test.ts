@@ -60,6 +60,8 @@ import { deferred, storeWritesDuring } from './loaderIdentityGuardsFixture';
 const A = 'USER-A-ID';
 const B = 'USER-B-ID';
 const C = 'USER-C-ID';
+/** Noon on the date the fixture's streaks are dated, so a saved orange today is today's. */
+const STREAK_DAY = new Date(2030, 2, 7, 12);
 
 function state() {
   return useAppStore.getState();
@@ -101,6 +103,9 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(moodService, 'deleteSyncedForUser');
   setOnline(true);
+  // Only Date is faked: the store's reads and `vi.waitFor` stay on the real timers.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(STREAK_DAY);
   state().clearAuth();
   state().setAuthUser(A);
   // After the identity setup: clearAuth's copy deletion is fire-and-forget.
@@ -115,6 +120,7 @@ afterEach(async () => {
     vi.mocked(moodService.deleteSyncedForUser),
     vi.mocked(cancelDateReminders)
   );
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await clearCopies();
 });

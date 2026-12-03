@@ -4,247 +4,57 @@ import type { ApnsClient } from './apns.ts';
 import {
   handleSendPush,
   secretsMatch,
-  type CoupleDayRow,
   type DailyNudgeRow,
-  type DailyPickRow,
   type DailyReminderRow,
-  type DateRow,
-  type DeviceRow,
-  type InteractionRow,
-  type MoodRow,
-  type NoteRow,
   PREFERENCE_FOR_KIND,
   type PartnerRequestRow,
-  type PhotoRow,
-  type PushDb,
   type PushKind,
   type PushPreference,
   type PushRequestRow,
 } from './handler.ts';
 
-const NOTE_ID = '11111111-1111-4111-8111-111111111111';
-const MOOD_ID = '22222222-2222-4222-8222-222222222222';
-const PHOTO_ID = '33333333-3333-4333-8333-333333333333';
-const INTERACTION_ID = '44444444-4444-4444-8444-444444444444';
-/** The id story 3.5's trigger posted under the `date` kind, which is gone. */
-const OLD_DATE_CHANGE_ID = '55555555-5555-4555-8555-555555555555';
-const PARTNER_REQUEST_ID = '66666666-6666-4666-8666-666666666666';
-const EVENT_ID = '77777777-7777-4777-8777-777777777777';
-const ANNIVERSARY_ID = '88888888-8888-4888-8888-888888888888';
-const DAILY_PICK_ID = '99999999-9999-4999-8999-999999999999';
-const DAILY_NUDGE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const DAILY_REMINDER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const COUPLE_DAY_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-const SECRET = 'a-shared-secret-for-tests';
-
-const textNote: NoteRow = {
-  id: NOTE_ID,
-  from_user_id: 'sender',
-  to_user_id: 'recipient',
-  content: 'Thinking of you',
-  image_url: null,
-};
-
-const happyGrateful: MoodRow = {
-  id: MOOD_ID,
-  user_id: 'sender',
-  mood_type: 'happy',
-  mood_types: ['happy', 'grateful'],
-};
-const photo: PhotoRow = { id: PHOTO_ID, user_id: 'sender' };
-/** Asked by `sender` (Casey) of `recipient`; the fake lists devices only for `recipient`. */
-const pendingRequest: PartnerRequestRow = {
-  id: PARTNER_REQUEST_ID,
-  from_user_id: 'sender',
-  to_user_id: 'recipient',
-  status: 'pending',
-};
-/** Asked by `recipient`, accepted by `sender`: the acceptance goes to `recipient`. */
-const acceptedRequest: PartnerRequestRow = {
-  id: PARTNER_REQUEST_ID,
-  from_user_id: 'recipient',
-  to_user_id: 'sender',
-  status: 'accepted',
-};
-const poke: InteractionRow = { id: INTERACTION_ID, from_user_id: 'sender', to_user_id: 'recipient', type: 'poke' };
-const event: DateRow = { id: EVENT_ID, user_id: 'sender', label: 'Paris trip' };
-const anniversary: DateRow = { id: ANNIVERSARY_ID, user_id: 'sender', label: 'First date' };
-
-/** The pair's day: `recipient` and `sender` are the two seats (the fake does not check their order). */
-const coupleDay: CoupleDayRow = {
-  id: COUPLE_DAY_ID,
-  user_a: 'recipient',
-  user_b: 'sender',
-};
-/** `sender` picked first: a first pick pushes nobody; the other seat is `recipient`. */
-const firstPick: DailyPickRow = { id: DAILY_PICK_ID, day_id: COUPLE_DAY_ID, user_id: 'sender', is_second: false };
-/** `sender` picked second (`daily_both_answered`). */
-const secondPick: DailyPickRow = { ...firstPick, is_second: true };
-/** From `sender` to `recipient`. */
-const dailyNudge: DailyNudgeRow = {
-  id: DAILY_NUDGE_ID,
-  from_user: 'sender',
-  to_user: 'recipient',
-  day_id: COUPLE_DAY_ID,
-  held: false,
-  released_at: null,
-};
-/** For `recipient`, whose partner is `sender` (these rows are used with `partnerId: 'sender'`). */
-const eveningSelf: DailyReminderRow = {
-  id: DAILY_REMINDER_ID,
-  user_id: 'recipient',
-  kind: 'evening_self',
-  day_id: COUPLE_DAY_ID,
-};
-/** Reminders of the kinds story 11.2's migration deletes; a row of either that is still read is no push. */
-const morningReminder: DailyReminderRow = { ...eveningSelf, kind: 'morning' };
-const eveningPartner: DailyReminderRow = { ...eveningSelf, kind: 'evening_partner' };
-
-function fakeDb(options: {
-  dailyPick?: DailyPickRow | null;
-  dailyNudge?: DailyNudgeRow | null;
-  dailyReminder?: DailyReminderRow | null;
-  coupleDay?: CoupleDayRow | null;
-  /**
-   * What `user_local_date` and `couple_streak` would answer, given to the fake as methods that are
-   * not on `PushDb` any more: the sender reads neither, and `legacyReads` records any call.
-   */
-  localDate?: string;
-  streak?: { held: number; run: number };
-  /** Every call to either method `PushDb` no longer has. */
-  legacyReads?: string[];
-  /** Every `getCoupleDay` call's day id. */
-  dayLookups?: string[];
-  note?: NoteRow | null;
-  mood?: MoodRow | null;
-  photo?: PhotoRow | null;
-  interaction?: InteractionRow | null;
-  partnerRequest?: PartnerRequestRow | null;
-  event?: DateRow | null;
-  anniversary?: DateRow | null;
-  /** The display name of every account; defaults to Casey for `sender` and Jessie for the rest. */
-  displayName?: string | null;
-  /** The user ids whose devices were listed. */
-  listed?: string[];
-  /** The owner's partner; defaults to the recipient. `null` is an unlinked owner. */
-  partnerId?: string | null;
-  partnerLookups?: string[];
-  devices?: DeviceRow[];
-  secret?: string | null;
-  claimed?: PushRequestRow[];
-  released?: string[];
-  deletedGone?: [string, number][];
-  failOn?: 'getNote' | 'isPushEnabled' | 'getCoupleDay';
-  /** `recipient`'s switches; one not listed is on, as is every switch of an account with no row. */
-  preferences?: Partial<Record<PushPreference, boolean>>;
-  /** `sender`'s own switches, read only when a push goes to `sender`; the default is all on. */
-  senderPreferences?: Partial<Record<PushPreference, boolean>>;
-  /** The devices listed for `sender`; the default is none. */
-  senderDevices?: DeviceRow[];
-  /** Every switch looked up, as `[userId, preference]`. */
-  preferenceLookups?: [string, PushPreference][];
-  /** The recipient's unread love-note count (the badge); defaults to 0. An Error makes the read fail. */
-  unreadCount?: number | Error;
-  /** Every user whose unread count was looked up. */
-  countLookups?: string[];
-}): PushDb {
-  const claimed = options.claimed ?? [];
-  const note = options.note === undefined ? textNote : options.note;
-  const db: PushDb = {
-    getSenderSecret: () => Promise.resolve(options.secret === undefined ? SECRET : options.secret),
-    getNote: () =>
-      options.failOn === 'getNote' ? Promise.reject(new Error('db down')) : Promise.resolve(note),
-    getMood: () => Promise.resolve(options.mood === undefined ? null : options.mood),
-    getPhoto: () => Promise.resolve(options.photo === undefined ? null : options.photo),
-    getInteraction: () => Promise.resolve(options.interaction === undefined ? null : options.interaction),
-    getPartnerRequest: () =>
-      Promise.resolve(options.partnerRequest === undefined ? null : options.partnerRequest),
-    getEvent: () => Promise.resolve(options.event === undefined ? null : options.event),
-    getAnniversary: () => Promise.resolve(options.anniversary === undefined ? null : options.anniversary),
-    getDailyPick: () => Promise.resolve(options.dailyPick === undefined ? null : options.dailyPick),
-    getDailyNudge: () => Promise.resolve(options.dailyNudge === undefined ? null : options.dailyNudge),
-    getDailyReminder: () => Promise.resolve(options.dailyReminder === undefined ? null : options.dailyReminder),
-    getCoupleDay: (dayId) => {
-      options.dayLookups?.push(dayId);
-      if (options.failOn === 'getCoupleDay') return Promise.reject(new Error('db down'));
-      return Promise.resolve(options.coupleDay === undefined ? coupleDay : options.coupleDay);
-    },
-    getPartnerId: (userId) => {
-      options.partnerLookups?.push(userId);
-      return Promise.resolve(options.partnerId === undefined ? 'recipient' : options.partnerId);
-    },
-    isPushEnabled: (userId, preference) => {
-      options.preferenceLookups?.push([userId, preference]);
-      if (options.failOn === 'isPushEnabled') return Promise.reject(new Error('db down'));
-      const switches = userId === 'sender' ? options.senderPreferences : options.preferences;
-      return Promise.resolve(switches?.[preference] ?? true);
-    },
-    getDisplayName: (userId) =>
-      Promise.resolve(
-        options.displayName !== undefined ? options.displayName : userId === 'sender' ? 'Casey' : 'Jessie'
-      ),
-    listDevices: (userId) => {
-      options.listed?.push(userId);
-      if (userId === 'sender') return Promise.resolve(options.senderDevices ?? []);
-      return Promise.resolve(userId === 'recipient' ? (options.devices ?? []) : []);
-    },
-    countUnreadNotes: (userId) => {
-      options.countLookups?.push(userId);
-      const count = options.unreadCount ?? 0;
-      return count instanceof Error ? Promise.reject(count) : Promise.resolve(count);
-    },
-    claimRequest: (row) => {
-      if (claimed.some((c) => c.kind === row.kind && c.source_id === row.source_id && c.token === row.token)) {
-        return Promise.resolve(false);
-      }
-      claimed.push(row);
-      return Promise.resolve(true);
-    },
-    releaseRequest: (_kind, _sourceId, token) => {
-      options.released?.push(token);
-      const index = claimed.findIndex((c) => c.token === token);
-      if (index >= 0) claimed.splice(index, 1);
-      return Promise.resolve();
-    },
-    deleteGoneDevice: (token, goneAt) => {
-      options.deletedGone?.push([token, goneAt]);
-      return Promise.resolve();
-    },
-  };
-  // The two reads the sender used to make are no longer on `PushDb`; a fake that still has them
-  // shows that nothing calls them (`legacyReads` stays empty).
-  return Object.assign(db, {
-    getUserLocalDate: (userId: string, atIso: string) => {
-      options.legacyReads?.push(`getUserLocalDate ${userId} ${atIso}`);
-      return Promise.resolve(options.localDate ?? '2027-01-15');
-    },
-    getCoupleStreak: (userA: string, userB: string, viewer: string, atIso: string) => {
-      options.legacyReads?.push(`getCoupleStreak ${userA} ${userB} ${viewer} ${atIso}`);
-      return Promise.resolve(options.streak ?? { held: 0, run: 0 });
-    },
-  });
-}
-
-function request(body: unknown, headers: Record<string, string> = { 'x-push-secret': SECRET }): Request {
-  return new Request('http://sender.test/send-push', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  });
-}
-
-/** The tests' fixed clock; a handler without a `now` override runs on the real one. */
-const NOW = 1800000000000;
-const DAY_MS = 86_400_000;
-/** Far in the future, so it is fresh on the real clock and on `now: () => NOW`, whenever the tests run. */
-const FRESH = '2100-01-01T00:00:00.000Z';
-/** 31 days before NOW: older than the 30-day limit. */
-const STALE = new Date(NOW - 31 * DAY_MS).toISOString();
-
-const TWO_DEVICES: DeviceRow[] = [
-  { token: 'tok-a', environment: 'sandbox', updated_at: FRESH },
-  { token: 'tok-b', environment: 'production', updated_at: FRESH },
-];
+import {
+  acceptedRequest,
+  anniversary,
+  ANNIVERSARY_ID,
+  BOTH_POST,
+  coupleDay,
+  DAILY_NUDGE_ID,
+  DAILY_PICK_ID,
+  DAILY_REMINDER_ID,
+  dailyNudge,
+  DAY_MS,
+  EVENING_POST,
+  eveningPartner,
+  eveningSelf,
+  event,
+  EVENT_ID,
+  fakeDb,
+  firstPick,
+  FRESH,
+  happyGrateful,
+  INTERACTION_ID,
+  KIT_STREAK,
+  MOOD_ID,
+  morningReminder,
+  NOTE_ID,
+  NOW,
+  NUDGE_POST,
+  OLD_DATE_CHANGE_ID,
+  PARTNER_REQUEST_ID,
+  pendingRequest,
+  photo,
+  PHOTO_ID,
+  poke,
+  postDaily,
+  request,
+  secondPick,
+  SECRET,
+  STALE,
+  textNote,
+  TWO_DEVICES,
+  ZEROS,
+} from './handlerTestKit.ts';
 
 Deno.test('unconfigured: every device gets a recorded request and nothing is sent', async () => {
   const claimed: PushRequestRow[] = [];
@@ -1221,17 +1031,28 @@ Deno.test('every kind records the recipient\'s unread count as aps.badge, zero i
 
 // ---- Story 3.9: the kind ----
 
-Deno.test('every kind records its own kind beside aps, and aps carries no kind', async () => {
+// Story 16.5: `daily_both_answered` alone has a third top-level key, `streak` (with
+// `aps['mutable-content']`); every other kind still has exactly `aps` and `kind`, reads no streak
+// and carries neither of the two.
+Deno.test('every kind records its own kind beside aps, and aps carries no kind; only both answered reads and carries a streak', async () => {
   for (const { kind, body, rows } of KIND_CASES) {
     const claimed: PushRequestRow[] = [];
+    const streakReads: string[] = [];
     await handleSendPush(request(body), {
-      db: fakeDb({ ...rows, devices: TWO_DEVICES, claimed }),
+      db: fakeDb({ ...rows, devices: TWO_DEVICES, claimed, streakReads }),
       apns: null,
     });
     assertEquals(claimed.length, 2, kind);
+    const carriesStreak = kind === 'daily_both_answered';
+    assertEquals(streakReads.length, carriesStreak ? 1 : 0, kind);
     for (const row of claimed) {
       assertEquals(row.payload.kind, kind);
-      assertEquals(Object.keys(row.payload).sort(), ['aps', 'kind'], kind);
+      assertEquals(
+        Object.keys(row.payload).sort(),
+        carriesStreak ? ['aps', 'kind', 'streak'] : ['aps', 'kind'],
+        kind
+      );
+      assertEquals('mutable-content' in row.payload.aps, carriesStreak, kind);
       assertFalse('kind' in row.payload.aps, kind);
     }
   }
@@ -1301,41 +1122,24 @@ Deno.test('a failed count read answers 500 and claims nothing', async () => {
 
 // ---- Stories 8.3 and 11.2: the three daily kinds ----
 
-const ZEROS = { sent: 0, recorded: 0, skipped: 0, failed: 0, gone: 0 };
-
-/** Posts one daily kind on the fixed clock and gives back the answer and what was claimed. */
-async function postDaily(
-  body: Record<string, string>,
-  options: Parameters<typeof fakeDb>[0],
-  devices: DeviceRow[] = [TWO_DEVICES[0]]
-) {
-  const claimed: PushRequestRow[] = [];
-  const response = await handleSendPush(request(body), {
-    db: fakeDb({ devices, claimed, ...options }),
-    apns: null,
-    now: () => NOW,
-  });
-  const status = response.status;
-  const answer = await response.json();
-  return { status, answer, claimed };
-}
-
-const BOTH_POST = { kind: 'daily_both_answered', id: DAILY_PICK_ID };
-const NUDGE_POST = { kind: 'daily_nudge', id: DAILY_NUDGE_ID };
-const EVENING_POST = { kind: 'daily_reminder', id: DAILY_REMINDER_ID };
 /** The two kinds story 11.2 removed: the triggers that posted them are gone. */
 const REMOVED_POSTS = [
   { kind: 'daily_question', id: DAILY_REMINDER_ID },
   { kind: 'daily_partner_picked', id: DAILY_PICK_ID },
 ];
 
-Deno.test('both answered tells the first picker, titled the same for everyone, with the default sound and no choice', async () => {
+// Story 16.5: the both-answered push now also carries the couple's streak as data (`streak`,
+// with `aps['mutable-content']`), so the exact payload below includes both, and the old "no
+// `getCoupleStreak` call" became "exactly one, for the recipient"; no date is read, as before.
+Deno.test('both answered tells the first picker, titled the same for everyone, with the default sound and no choice, and carries the streak the recipient would read', async () => {
   const listed: string[] = [];
   const legacyReads: string[] = [];
+  const streakReads: string[] = [];
   const { status, answer, claimed } = await postDaily(BOTH_POST, {
     dailyPick: secondPick,
     listed,
     legacyReads,
+    streakReads,
     // users.partner_id is not consulted for a pick: the pair decides.
     partnerId: 'someone-else',
   });
@@ -1343,15 +1147,19 @@ Deno.test('both answered tells the first picker, titled the same for everyone, w
   assertEquals(answer, { ...ZEROS, recorded: 1 });
   assertEquals(listed, ['recipient']);
   assertEquals(legacyReads, []);
+  // The day's pair in `couple_days` order, the recipient as the viewer, at the handler's clock.
+  assertEquals(streakReads, [`getCoupleStreak recipient sender recipient ${new Date(NOW).toISOString()}`]);
   assertEquals(claimed[0].kind, 'daily_both_answered');
   assertEquals(claimed[0].source_id, DAILY_PICK_ID);
   assertEquals(claimed[0].payload, {
     kind: 'daily_both_answered',
+    streak: { user_id: 'recipient', partner_id: 'sender', answer: { status: 'ok', streak: KIT_STREAK } },
     aps: {
       alert: { title: "You both answered today's question", body: 'Click to see what your partner answered!' },
       'thread-id': 'partner-activity',
       sound: 'default',
       badge: 0,
+      'mutable-content': 1,
     },
   });
   assertFalse(JSON.stringify(claimed[0].payload).includes('choice'));
@@ -1363,31 +1171,53 @@ Deno.test('a second pick made by the first seat goes to the second', async () =>
   assertEquals(listed, ['sender']);
 });
 
+// Story 16.5: the streak rides along as data, so "the same whatever the streak" is checked on
+// everything but `streak` (the alert, thread, sound, badge, mutable-content and kind: all the
+// person sees and hears), and each payload's `streak` is the one read, untouched. The forbidden
+// wording is looked for in `aps`, because `streak` legitimately holds the counts.
 Deno.test('both answered reads the same for a run of 0, 1 or 5, on a day that is not the recipient\'s date, and whoever the partner is', async () => {
   const reads: unknown[] = [];
+  const apsTexts: string[] = [];
   for (const streak of [
-    { held: 0, run: 0 },
-    { held: 9, run: 1 },
-    { held: 9, run: 5 },
+    { ...KIT_STREAK, held: 0, run: 0 },
+    { ...KIT_STREAK, held: 9, run: 1 },
+    { ...KIT_STREAK, held: 9, run: 5 },
   ]) {
     for (const localDate of ['2027-01-15', '2027-01-16']) {
       for (const displayName of ['Casey', null, 'Jordan']) {
         const legacyReads: string[] = [];
+        const streakReads: string[] = [];
         const { answer, claimed } = await postDaily(BOTH_POST, {
           dailyPick: secondPick,
           streak,
           localDate,
           displayName,
           legacyReads,
+          streakReads,
         });
         assertEquals(answer, { ...ZEROS, recorded: 1 });
         assertEquals(legacyReads, []);
-        reads.push(claimed[0].payload);
+        assertEquals(streakReads.length, 1);
+        const { streak: pushed, ...seen } = claimed[0].payload;
+        assertEquals(pushed, { user_id: 'recipient', partner_id: 'sender', answer: { status: 'ok', streak } });
+        reads.push(seen);
+        apsTexts.push(JSON.stringify(claimed[0].payload.aps));
       }
     }
   }
+  assertEquals(reads.length, 18);
   assertEquals(new Set(reads.map((payload) => JSON.stringify(payload))).size, 1);
-  const text = JSON.stringify(reads[0]);
+  assertEquals(reads[0], {
+    kind: 'daily_both_answered',
+    aps: {
+      alert: { title: "You both answered today's question", body: 'Click to see what your partner answered!' },
+      'thread-id': 'partner-activity',
+      sound: 'default',
+      badge: 0,
+      'mutable-content': 1,
+    },
+  });
+  const text = `${JSON.stringify(reads[0])}${apsTexts.join('')}`;
   for (const forbidden of ['day in a row', 'days in a row', 'Casey', 'Jordan', 'Your partner', 'That day counts.', 'See ']) {
     assertFalse(text.includes(forbidden), forbidden);
   }
@@ -1435,18 +1265,21 @@ Deno.test('a mis-posted first pick claims nothing, so the second pick posted lat
 Deno.test('a nudge goes to_user, titled with from_user, says the sender answered, reads no streak and plays the default sound', async () => {
   const listed: string[] = [];
   const legacyReads: string[] = [];
+  const streakReads: string[] = [];
   const dayLookups: string[] = [];
   const { status, answer, claimed } = await postDaily(NUDGE_POST, {
     dailyNudge,
     streak: { held: 12, run: 3 },
     listed,
     legacyReads,
+    streakReads,
     dayLookups,
   });
   assertEquals(status, 200);
   assertEquals(answer, { ...ZEROS, recorded: 1 });
   assertEquals(listed, ['recipient']);
   assertEquals(legacyReads, []);
+  assertEquals(streakReads, []);
   assertEquals(dayLookups, []);
   assertEquals(claimed[0].kind, 'daily_nudge');
   assertEquals(claimed[0].source_id, DAILY_NUDGE_ID);
@@ -1509,18 +1342,21 @@ Deno.test('a nudge that was never held sends with released_at null', async () =>
 Deno.test('the 8 PM reminder to whoever has not answered is one wording with the default sound, and reads no day, date or streak', async () => {
   const dayLookups: string[] = [];
   const legacyReads: string[] = [];
+  const streakReads: string[] = [];
   const listed: string[] = [];
   const { status, answer, claimed } = await postDaily(EVENING_POST, {
     dailyReminder: eveningSelf,
     partnerId: 'sender',
     dayLookups,
     legacyReads,
+    streakReads,
     listed,
   });
   assertEquals(status, 200);
   assertEquals(answer, { ...ZEROS, recorded: 1 });
   assertEquals(dayLookups, []);
   assertEquals(legacyReads, []);
+  assertEquals(streakReads, []);
   assertEquals(listed, ['recipient']);
   assertEquals(claimed[0].kind, 'daily_reminder');
   assertEquals(claimed[0].source_id, DAILY_REMINDER_ID);

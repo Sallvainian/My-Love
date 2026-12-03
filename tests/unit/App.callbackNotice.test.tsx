@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/App';
 import type { AuthCallbackOutcome } from '../../src/api/supabaseClient';
 import { useAppStore } from '../../src/stores/useAppStore';
+import { FIRST_SCREEN_ANSWERED } from './stores/firstScreenFixture';
 import { createAuthBootstrapSession } from '../support/factories/auth-bootstrap-notification-order';
 
 const auth = vi.hoisted(() => ({
@@ -220,7 +221,11 @@ describe('App callback notice lifetime', () => {
 
     // WHEN: they sign in from here -- the login screen unmounts with its own
     // local dismissal, so only App's cleared outcome keeps the notice away.
+    // A sign-in from the login screen now keeps that screen up until the first
+    // screen's reads have answered (story 16.3), so they answer here; only how
+    // long the test waits for `app-container` changed, not what it checks.
     await act(async () => auth.listener!(session()));
+    await act(async () => useAppStore.setState(FIRST_SCREEN_ANSWERED));
     expect(screen.getByTestId('app-container')).toBeInTheDocument();
     expect(screen.queryByTestId('login-notice')).toBeNull();
 

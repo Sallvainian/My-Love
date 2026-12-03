@@ -46,7 +46,7 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { dismissStreakUp, expectBarButton, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const CELEBRATED_KIND = 'daily-celebrated';
@@ -212,11 +212,12 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
 
   test('[P0] the second picker sees the +1 then the milestone, and a reload shows neither', async ({
     setup: { own, partner, ownIsWriter, ownId, ownName },
-  }) => {
-    await log.step('The worker picks and waits; the partner picks second');
+  }, testInfo) => {
+    await log.step('The worker picks and waits; the partner, at phone size, picks second');
     await pick(own, 'this');
     await expect(own.getByTestId('daily-waiting')).toBeVisible();
     await closeAfterPickSheet(own, ownIsWriter, 'decline');
+    await partner.setViewportSize(PHONE_VIEWPORT);
     await pick(partner, 'that');
 
     await log.step('The partner sees the +1 screen, held 25, then its button opens the milestone');
@@ -224,8 +225,11 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
       otherName: ownName,
       button: 'Continue',
     });
+    // Story 16.2: both screens' buttons are 48 px bars, not tall ovals.
+    await expectBarButton(partner, 'daily-streak-up', 'streak-up-continue.png', testInfo);
     await partner.getByTestId('daily-streak-up-continue').click();
     await expectMilestone(partner, { otherName: ownName });
+    await expectBarButton(partner, 'daily-milestone', 'milestone-continue.png', testInfo);
 
     await log.step('Continue reveals the card');
     await partner.getByTestId('daily-milestone-continue').click();

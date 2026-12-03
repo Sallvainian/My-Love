@@ -123,14 +123,17 @@ export function Milestone({
             </div>
           </div>
 
-          <button
-            type="button"
-            className={`${PRIMARY_BUTTON} w-full`}
-            onClick={onClose}
-            data-testid={`${PREFIX}-continue`}
-          >
-            Continue
-          </button>
+          {/* A row of its own, as Daily's button: in the column the pill's flex-1 grows it tall. */}
+          <div className="flex w-full">
+            <button
+              type="button"
+              className={PRIMARY_BUTTON}
+              onClick={onClose}
+              data-testid={`${PREFIX}-continue`}
+            >
+              Continue
+            </button>
+          </div>
         </div>
       </div>
     </div>

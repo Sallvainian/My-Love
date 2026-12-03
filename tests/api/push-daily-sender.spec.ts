@@ -19,7 +19,8 @@
  * skipped; one person's `daily_nudge` switch off records no nudge to them
  * while their reminder and the partner's nudge still record; a first pick records
  * nothing and a second pick, on its day or after it, records the one both-answered
- * wording whatever the streak; a posted `daily_question` or `daily_partner_picked` is a
+ * wording whatever the streak, carrying as data the streak `get_couple_streak` answers the
+ * recipient (story 16.5); a posted `daily_question` or `daily_partner_picked` is a
  * 400 that claims nothing; and a `morning` or `evening_partner` reminder row can no longer
  * be stored.
  *
@@ -50,6 +51,8 @@ import { isoDateDaysFromNow, waitClearOfDailyTurns, waitClearOfReminderTicks } f
 import { runPsql } from '../support/helpers/migration-replay';
 import {
   awaitRequests,
+  bothAnsweredPayload,
+  coupleStreakAnswerOf,
   dailyPayload,
   postKindToSender,
   postToSender,
@@ -249,12 +252,11 @@ test.describe('Daily push sender', () => {
       expect(error, `${party.name} ${day}`).toBeNull();
       return data!.id;
     }
-    const bothAnswered = dailyPayload(
-      'daily_both_answered',
-      "You both answered today's question",
-      'Click to see what your partner answered!',
-      'default'
-    );
+    // Story 16.5: the recorded payload is the both-answered wording as before plus the streak
+    // `get_couple_streak` answers Alice at that moment (and `mutable-content`), so each expected
+    // payload is built from a read made as Alice right after its row is recorded.
+    const bothAnsweredFor = async () =>
+      bothAnsweredPayload(alice.userId, bob.userId, await coupleStreakAnswerOf(alice));
 
     // ---- today's first pick (Alice): nobody is pushed, and no post of it records anything ----
     const alicePick = await pickOf(today, alice);
@@ -269,7 +271,10 @@ test.describe('Daily push sender', () => {
     const lateSecond = await pickOf(twoDaysAgo, bob);
     const lateRows = await awaitRequests(supabaseAdmin, lateSecond, 'daily_pick_id', 1);
     expect(lateRows.map((r) => r.token)).toEqual([aliceDevice]);
-    expect(lateRows[0].payload).toEqual(bothAnswered);
+    const lateExpected = await bothAnsweredFor();
+    expect(lateExpected.streak.answer.streak).toMatchObject({ held: 3, run: 0 });
+    expect(lateExpected.streak.answer.streak.today_state).not.toBe('orange');
+    expect(lateRows[0].payload).toEqual(lateExpected);
     expect(await postKindToSender(supabaseAdmin, 'daily_both_answered', lateSecond)).toEqual({ ...zeros, skipped: 1 });
 
     // ---- today's second pick (Bob): held is 4 and run 1, and the wording is the same ----
@@ -290,8 +295,14 @@ test.describe('Daily push sender', () => {
     const bobPick = await pickOf(today, bob);
     const bothRows = await awaitRequests(supabaseAdmin, bobPick, 'daily_pick_id', 1);
     expect(bothRows.map((r) => r.token)).toEqual([aliceDevice]);
-    expect(bothRows[0].payload).toEqual(bothAnswered);
-    expect(JSON.stringify(bothRows[0].payload)).not.toMatch(/in a row|That day counts|choice/);
+    const todayExpected = await bothAnsweredFor();
+    expect(todayExpected.streak.answer.streak).toMatchObject({ held: 4, run: 1, today_state: 'orange' });
+    expect(bothRows[0].payload).toEqual(todayExpected);
+    // The wording check is on `aps`, everything the person reads: `streak` is data and holds the
+    // counts. A pick's choice is in no part of the payload.
+    const todayPayload = bothRows[0].payload as { aps: unknown };
+    expect(JSON.stringify(todayPayload.aps)).not.toMatch(/in a row|That day counts|choice/);
+    expect(JSON.stringify(todayPayload)).not.toContain('choice');
     expect(await postKindToSender(supabaseAdmin, 'daily_both_answered', bobPick)).toEqual({ ...zeros, skipped: 1 });
   });
 });

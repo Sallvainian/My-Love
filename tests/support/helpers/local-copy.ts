@@ -1,6 +1,7 @@
 /**
  * Read one account's saved local copy (`services/localCopy.ts`) straight from
- * the app's IndexedDB, as a spec's witness that a copy was or was not saved.
+ * the app's IndexedDB, as a spec's witness that a copy was or was not saved,
+ * and delete or replace one so a reload starts from the copy a spec needs.
  *
  * Import by this deep path: `tests/support/helpers` has no barrel.
  */
@@ -83,6 +84,47 @@ export async function forgetSavedCopy(page: Page, kind: string): Promise<void> {
         };
       }),
     kind
+  );
+}
+
+/**
+ * Replace the signed-in account's saved `kind` in the `local-copies` store with
+ * `value`, as the app stores a row (`{ userId, kind, value, savedAt }`, keyed
+ * `[userId, kind]`), so a reload starts from a copy the spec chose. The app's
+ * write listeners are not told, and the running page keeps what it shows until
+ * it reads the copy again. Fails when there is no signed-in account or no
+ * `local-copies` store: a write that did nothing would leave the spec on the
+ * app's own copy.
+ */
+export async function writeSavedCopy<T>(page: Page, kind: string, value: T): Promise<void> {
+  await page.evaluate(
+    ({ copyKind, copyValue }) =>
+      new Promise<void>((resolve, reject) => {
+        const userId = window.__APP_STORE__?.getState().userId;
+        const open = indexedDB.open('my-love-db');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!userId || !db.objectStoreNames.contains('local-copies')) {
+            db.close();
+            reject(new Error('writeSavedCopy: no signed-in account or no local-copies store'));
+            return;
+          }
+          const tx = db.transaction('local-copies', 'readwrite');
+          tx.objectStore('local-copies').put({
+            userId,
+            kind: copyKind,
+            value: copyValue,
+            savedAt: Date.now(),
+          });
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { copyKind: kind, copyValue: value }
   );
 }
 

@@ -16,6 +16,7 @@ import { parseEventDate } from './services/eventsService';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from './stores/useAppStore';
+import { waitForFirstScreen } from './stores/firstScreenReady';
 // The Partner view is PartnerView (PartnerView/); PartnerMoodView and PokeKissInterface are no longer routed (epic 10).
 import type { Session } from '@supabase/supabase-js';
 import { getSession, onAuthStateChange } from './api/auth/sessionService';
@@ -158,6 +159,13 @@ function App() {
   // Which profile-name read is allowed to move the gate. Bumped by every new
   // read, by sign-out, and by a completed setup — see resolveDisplayNameGate.
   const displayNameReadRef = useRef(0);
+  // R3 (story 16.3): a sign-in from the login screen keeps that screen up,
+  // button reading "Signing in...", until the first screen's reads have
+  // answered or 1.5 s (the owner's decision) have passed; see the auth listener.
+  const [signingIn, setSigningIn] = useState(false);
+  // Whether the login screen is what the person sees right now. Set in an
+  // effect so the auth listener, which outlives every render, reads the latest.
+  const loginScreenUpRef = useRef(false);
 
   // App survives sign-out. A settled result belongs to one authentication
   // lifetime, even when the same account signs back in before React renders.
@@ -193,8 +201,9 @@ function App() {
   const [splashSource, setSplashSource] = useState<'auto' | 'manual'>('auto');
   // Decided once, by the URL the page was loaded with, so it belongs in the initializer
   // rather than in a mount effect that needs a second render to correct itself. Nothing
-  // re-derives this from the URL later: after mount the flag belongs entirely to
-  // handleAdminExit, whose pushState is URL bookkeeping and never reads back into state.
+  // re-derives this from the URL later: after mount only handleAdminExit, whose pushState
+  // is URL bookkeeping and never reads back into state, and a session ending on the page
+  // (the auth listener's signed-out branch) clear it.
   const [showAdmin, setShowAdmin] = useState(() => window.location.pathname.includes('/admin'));
   const [isPhotoUploadOpen, setIsPhotoUploadOpen] = useState(false);
   // The gallery header's Upload: where the upload dialog returns focus when the
@@ -280,9 +289,19 @@ function App() {
     };
   }, [setView, showSettingsPage, showPartnerPage]);
 
+  useEffect(() => {
+    loginScreenUpRef.current = !authLoading && !session;
+  }, [authLoading, session]);
+
   // Story 6.7: Check authentication status on mount
   useEffect(() => {
     let isMounted = true;
+    // The sign-in wait in progress, if any: the account the login screen is held
+    // for, and the newest session that account has sent. A later notification
+    // for the same account keeps the wait and replaces the session it hands over
+    // at its end; a sign-out or another account's notification drops it, so the
+    // wait finds itself superseded at its end and opens nothing.
+    let signInWait: { userId: string; session: Session } | null = null;
     let hasAuthNotification = false;
     // A notification that ESTABLISHED a session, which is the only thing that
     // retires a callback outcome. Kept apart from `hasAuthNotification` above,
@@ -395,14 +414,55 @@ function App() {
         // Every notification supersedes the pending initial snapshot, including
         // sign-out and same-user updates that keep the store session version.
         hasAuthNotification = true;
-        setSession(newSession);
 
         // Update store auth state for synchronous access by all slices
         const { setAuthUser, clearAuth: clearStoreAuth } = useAppStore.getState();
 
+        // R3 (story 16.3): a session that arrives while the login screen is up
+        // and the store has no user is a sign-in from that screen. The store
+        // user is set at once below, which starts every local-copy refresh as
+        // before, but the app opens only once the streak, own-profile and
+        // partner reads have answered or 1.5 s (owner decision) have passed, so
+        // the first screen already shows the dock fire and both names. A boot
+        // with a stored session, and an OAuth return, arrive on the
+        // auth-loading screen and open at once.
+        const holdsForFirstScreen =
+          Boolean(newSession?.user) &&
+          loginScreenUpRef.current &&
+          useAppStore.getState().userId === null;
+        // Computed above because it must see the store's null user; the wait
+        // itself starts only after `setAuthUser` below, since `initializeApp`
+        // reads `userId` when it is called.
+        const waitInProgress = signInWait;
+        if (holdsForFirstScreen) {
+          setSigningIn(true);
+        } else if (waitInProgress !== null && newSession?.user?.id === waitInProgress.userId) {
+          // A second notification for the account being waited for: the SDK
+          // repeats SIGNED_IN when the page becomes visible again. The store
+          // user is already set, so this is not a new sign-in, and opening the
+          // app here would cut the wait short. Keep the login screen up and let
+          // the wait, still capped from the first notification, hand over this
+          // newer session.
+          waitInProgress.session = newSession;
+        } else {
+          signInWait = null;
+          setSigningIn(false);
+          setSession(newSession);
+        }
+
         // Check if user needs to set display name (for signups without one)
         if (newSession?.user) {
           setAuthUser(newSession.user.id, newSession.user.email);
+          if (holdsForFirstScreen) {
+            const started = { userId: newSession.user.id, session: newSession };
+            signInWait = started;
+            void waitForFirstScreen().then(() => {
+              if (!isMounted || signInWait !== started) return;
+              signInWait = null;
+              setSigningIn(false);
+              setSession(started.session);
+            });
+          }
           // The callback that raised a notice is settled the moment a session
           // exists. Cleared here rather than on sign-out because LoginScreen
           // remounts fresh on the way back: a value left here would greet the
@@ -428,7 +488,18 @@ function App() {
 
           logger.debug('[App] Auth state changed:', { authenticated: true });
         } else {
+          // A session that ends on the page (Log out, or the server refusing it)
+          // leaves the old screen and address behind, and the next sign-in would
+          // open it. A boot with no session has no userId, so a signed-out link
+          // such as /settings/profile keeps its page through sign-in.
+          const wasSignedIn = useAppStore.getState().userId !== null;
           clearStoreAuth();
+          if (wasSignedIn) {
+            useAppStore.getState().setView('home');
+            // The admin panel is a switch of its own, not a view, so `setView`
+            // leaves it open: close it too, or the next sign-in opens it at `/`.
+            setShowAdmin(false);
+          }
           // Retire any in-flight profile read with the session that raised it,
           // so a late `unset` cannot open the setup modal over the login screen.
           displayNameReadRef.current += 1;
@@ -783,6 +854,7 @@ function App() {
       <ErrorBoundary>
         <LoginScreen
           callbackOutcome={callbackOutcome}
+          signingIn={signingIn}
           onLoginSuccess={() => {
             // Session will be updated by auth state listener
             logger.debug('[App] Login successful');

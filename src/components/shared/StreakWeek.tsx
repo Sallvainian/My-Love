@@ -4,16 +4,18 @@
  * Daily's week strip (through `StreakRow`), the last seven dates on the +1
  * screen.
  *
- * Computes nothing: each entry's `state` is the server's. With `today` (the
+ * Computes nothing: each entry's `state` is the server's (or the `open`
+ * `streakOnDay` gives a date of a saved streak read later). With `today` (the
  * calendar week) every date is a flame with no circle: filled orange for done,
  * filled blue for missed, filled grey for any other date, and the slot of
- * `today` (which alone carries `data-today`) an outline, orange once done and
- * grey until then; each slot reads its narrow weekday letter and nothing reads
- * "Today". Without `today` (the +1 screen) a done date is a check on fire, a
- * missed one a filled flame on cold, an open date a dashed ring, and the last
- * entry is today, ringed and reading "Today". The caller picks the test-id prefix
- * (`<prefix>-week` for the grid, `<prefix>-day` for each date) and the label's
- * colour class.
+ * `today` (which alone carries `data-today`) a grey outline until both have
+ * answered, then a flame filled orange with an ink edge (near-black in light,
+ * white in dark) so it reads finished beside the edgeless filled dates; each
+ * slot reads its narrow weekday letter and nothing reads "Today". Without
+ * `today` (the +1 screen) a done date is a check on fire, a missed one a filled
+ * flame on cold, an open date a dashed ring, and the last entry is today,
+ * ringed and reading "Today". The caller picks the test-id prefix (`<prefix>-week`
+ * for the grid, `<prefix>-day` for each date) and the label's colour class.
  *
  * `fillDay` names a date whose dot scales and fades in (the +1 screen's newest
  * done date); `reduceMotion` shows it filled with no movement. Without
@@ -36,8 +38,15 @@ function weekdayLetter(day: string): string {
   return date ? date.toLocaleDateString('en-US', { weekday: 'narrow' }) : '';
 }
 
-/** A calendar-week date: a flame alone, filled except on today. */
+/**
+ * A calendar-week date: a flame alone, filled except on today. Today is the grey
+ * outline until done, then filled orange (`fill-fire`) with its stroke, the edge
+ * the flame already has, in ink (`text-ink`); the box stays 26x26 either way.
+ */
 function WeekFlame({ state, isToday }: { state: WeekState; isToday: boolean }) {
+  if (isToday && state === 'done') {
+    return <Flame className="h-[26px] w-[26px] text-ink fill-fire" aria-hidden="true" />;
+  }
   const colour =
     state === 'done'
       ? 'text-fire'
@@ -90,8 +99,8 @@ export function StreakWeek({
   labelClass: string;
   /**
    * The viewer's date, which turns on the calendar-week look: weekday letters
-   * only and a flame for every date, outlined on this date alone. Omitted, the
-   * row draws as the +1 screen does.
+   * only and a flame for every date, outlined (or, once done, edged) on this date
+   * alone. Omitted, the row draws as the +1 screen does.
    */
   today?: string;
   /** A date whose dot fills in with a scale and fade; none by default. */
@@ -151,8 +160,10 @@ export function StreakWeek({
 /**
  * The streak's row on Daily and the Partner card: the server's `calendar_week`
  * when the streak has it, else a copy saved before story 11.3's `week` (oldest
- * first, today last). Today is `week`'s last date, the viewer's date the server
- * worked out, never the device clock.
+ * first, today last). Today is `week`'s last date: the viewer's date the server
+ * worked out, or, for a saved orange streak read on a later date, the device's
+ * date, which `readSavedStreak` put there (`streakOnDay`). This row never reads
+ * the device clock itself.
  */
 export function StreakRow({
   streak,

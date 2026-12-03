@@ -6,7 +6,10 @@
  * `blue` when it is blue (a frozen streak, held 0 included), and `null`, the
  * plain flame, for grey, no answer yet, `unlinked`, or a partner known to be
  * null. A failed read leaves `coupleStreak` as it was, so the flame keeps its
- * colour.
+ * colour. A streak shown from the saved copy has already been read for the
+ * device's date (`streakOnDay` in `services/dailyStreakCopy.ts`): an orange
+ * saved on an earlier date arrives here grey, so a new day opens on the plain
+ * flame.
  */
 
 import type { AppState } from './types';

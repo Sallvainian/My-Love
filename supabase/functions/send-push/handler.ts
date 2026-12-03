@@ -58,12 +58,29 @@
  * nothing to tell. The posted kind decides the copy and the sender never infers
  * order or variant: a reminder's stored `kind` must be `evening_self` and a
  * pick's stored `is_second` must be true for `daily_both_answered`, and a
- * mismatch is no push, claiming nothing. The sender reads no date and no
- * streak: the 8 PM reminder and both-answered wording take no argument. A nudge
+ * mismatch is no push, claiming nothing. The sender reads no date, and no
+ * wording depends on the streak: the 8 PM reminder and both-answered wording
+ * take no argument. A nudge
  * names no streak: its body is the same for every nudge, and a held one whose
  * `released_at` is still null is dropped the same way (the release posts it
  * again). The sender never selects a pick's `choice`, and no payload carries
  * one. Every kind but mood, poke and kiss carries `aps.sound`.
+ *
+ * ## The streak in the both-answered push
+ *
+ * `daily_both_answered`, and no other kind, also carries the couple's streak as
+ * data (story 16.5): a top-level `streak` of `{ user_id: <recipient>,
+ * partner_id: <the second picker>, answer: { status: 'ok', streak } }`, where
+ * `streak` is `couple_streak(day.user_a, day.user_b, <recipient>, <now>)` exactly
+ * as the database answers (`PushDb.getCoupleStreak`), which is what
+ * `get_couple_streak` gives the recipient; and `aps['mutable-content']: 1`,
+ * which has iOS start the shell's notification service extension to keep it.
+ * The shell then opens on the done day instead of waiting for its own streak
+ * read. The read runs with the name, devices and badge reads. It is never
+ * allowed to lose the push: a read that fails, or answers anything but an
+ * object, is logged and the push goes out without either key, exactly as it
+ * did before. The alert, thread, sound, badge and kind are the same with or
+ * without it.
  *
  * ## The receiver's switches
  *
@@ -142,8 +159,10 @@ import {
   buildDailyReminderPayload,
   type ApnsPayload,
   type PushMood,
+  type PushedStreak,
   withBadge,
   withKind,
+  withStreak,
 } from './payload.ts';
 
 /** What a push is about; each kind has its own column in `push_requests`. */
@@ -314,6 +333,12 @@ export interface PushDb {
   listDevices(userId: string): Promise<DeviceRow[]>;
   /** The partner love notes the user has not opened (the badge), 0 or more. */
   countUnreadNotes(userId: string): Promise<number>;
+  /**
+   * `couple_streak(user_a, user_b, viewer, at)` as the database answers it: the pair's streak as
+   * `viewer` sees it at `at` (an ISO instant). `userA` and `userB` are the pair in `couple_days`
+   * order. Read only for `daily_both_answered`, whose payload carries it.
+   */
+  getCoupleStreak(userA: string, userB: string, viewer: string, atIso: string): Promise<unknown>;
   /** Inserts the row unless (source, token) exists; true when this call inserted it. */
   claimRequest(row: PushRequestRow): Promise<boolean>;
   releaseRequest(kind: PushKind, sourceId: string, token: string): Promise<void>;
@@ -347,6 +372,8 @@ interface PushSource {
   recipientId: string | null;
   /** Null when this row is not a push (an interaction type that is neither poke nor kiss, a first pick, an unreleased nudge, a removed reminder kind). */
   buildPayload: ((senderName: string | null) => ApnsPayload) | null;
+  /** Only `daily_both_answered`: the day's pair, in `couple_days` order, whose streak the push carries. */
+  streakPair?: { userA: string; userB: string };
 }
 
 type Parsed =
@@ -400,7 +427,8 @@ async function resolveSource(db: PushDb, kind: PushKind, id: string): Promise<Pu
       if (!day) return null;
       // The pair's other member, not users.partner_id; the second picker is the sender and the
       // first picker the recipient. The wording is the same whatever the day or the streak, so
-      // no date and no streak is read.
+      // no date is read; the streak is read later, with the devices, only to be carried as data
+      // (`readPushedStreak`).
       const recipientId = otherInPair(day, pick.user_id);
       return {
         kind,
@@ -408,6 +436,7 @@ async function resolveSource(db: PushDb, kind: PushKind, id: string): Promise<Pu
         senderId: pick.user_id,
         recipientId,
         buildPayload: recipientId ? () => buildDailyBothAnsweredPayload() : null,
+        streakPair: { userA: day.user_a, userB: day.user_b },
       };
     }
     case 'daily_nudge': {
@@ -539,6 +568,39 @@ async function resolveSource(db: PushDb, kind: PushKind, id: string): Promise<Pu
   }
 }
 
+/**
+ * The streak a both-answered push carries for `recipientId`, whose partner `partnerId` picked
+ * second: `couple_streak` for the pair as the recipient sees it at `at`. Null when the read fails
+ * or answers anything but an object; both are logged, and the push then goes out without it.
+ * Never throws: the streak must not cost the recipient the push.
+ */
+async function readPushedStreak(
+  db: PushDb,
+  pair: { userA: string; userB: string },
+  recipientId: string,
+  partnerId: string,
+  at: number
+): Promise<PushedStreak | null> {
+  try {
+    const streak = await db.getCoupleStreak(pair.userA, pair.userB, recipientId, new Date(at).toISOString());
+    if (typeof streak !== 'object' || streak === null || Array.isArray(streak)) {
+      console.error('[send-push] couple_streak answered no streak object; the push goes without one');
+      return null;
+    }
+    return {
+      user_id: recipientId,
+      partner_id: partnerId,
+      answer: { status: 'ok', streak: streak as Record<string, unknown> },
+    };
+  } catch (error) {
+    console.error(
+      '[send-push] streak read failed; the push goes without one:',
+      error instanceof Error ? error.message : error
+    );
+    return null;
+  }
+}
+
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -602,12 +664,18 @@ export async function handleSendPush(req: Request, deps: SendPushDeps): Promise<
       return json(200, { sent, recorded, skipped, failed, gone });
     }
 
-    const [senderName, devices, unread] = await Promise.all([
+    const [senderName, devices, unread, pushedStreak] = await Promise.all([
       deps.db.getDisplayName(source.senderId),
       deps.db.listDevices(source.recipientId),
       deps.db.countUnreadNotes(source.recipientId),
+      source.streakPair
+        ? readPushedStreak(deps.db, source.streakPair, source.recipientId, source.senderId, now())
+        : null,
     ]);
-    const payload = withKind(withBadge(source.buildPayload(senderName), unread), source.kind);
+    const payload = withStreak(
+      withKind(withBadge(source.buildPayload(senderName), unread), source.kind),
+      pushedStreak
+    );
     const staleCutoff = now() - STALE_AFTER_MS;
 
     await Promise.all(

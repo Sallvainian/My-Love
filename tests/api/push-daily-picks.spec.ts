@@ -13,12 +13,14 @@
  *
  *   1. yesterday: Alice picks (a late first pick), which records nothing, then Bob (a late
  *      second pick): Alice hears "You both answered today's question" / "Click to see what
- *      your partner answered!", the same wording as on the day;
+ *      your partner answered!", the same wording as on the day, and the push carries the
+ *      streak `get_couple_streak` answers Alice (story 16.5), for the iOS shell;
  *   2. today: Alice picks, so Bob's two devices hear nothing (a hand post of the pick as
  *      both answered answers all zeros, and a posted `daily_partner_picked` is a 400); a
  *      retried pick stores no second row;
  *   3. today: Bob picks, so Alice hears the same wording although her streak now counts two
- *      days (two days ago stays missed); the retry posted nothing;
+ *      days (two days ago stays missed), and the streak the push carries says today is done
+ *      (`today_state: 'orange'`); the retry posted nothing;
  *   4. Alice turns `daily_both_answered` off, then two days ago: Alice then Bob pick
  *      late, and nothing is recorded for either pick.
  *
@@ -35,10 +37,12 @@
  * the `api` project runs one worker, so this file and
  * the other push specs never run at once.
  */
+import { PushedStreakSchema } from '../../src/api/validation/dailyQuestionSchemas';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../support/helpers/events';
 import {
   awaitRequests,
-  dailyPayload,
+  bothAnsweredPayload,
+  coupleStreakAnswerOf,
   postKindToSender,
   postToSender,
   requestsFor,
@@ -100,12 +104,11 @@ test.describe('Daily pick pushes', () => {
       return ids[0];
     }
 
-    const bothAnswered = dailyPayload(
-      'daily_both_answered',
-      "You both answered today's question",
-      'Click to see what your partner answered!',
-      'default'
-    );
+    // Story 16.5: the recorded payload is the both-answered wording as before plus the streak
+    // `get_couple_streak` answers Alice at that moment (and `mutable-content`), so each expected
+    // payload is built from a read made as Alice right after its row is recorded.
+    const bothAnsweredFor = async () =>
+      bothAnsweredPayload(alice.userId, bob.userId, await coupleStreakAnswerOf(alice));
 
     // ---- 1. yesterday: a late first pick records nothing, a late second pick says both answered ----
     await submitPick(alice, yesterday);
@@ -113,7 +116,14 @@ test.describe('Daily pick pushes', () => {
     const lateSecond = await pickOf(yesterday, bob);
     const lateRows = await awaitRequests(supabaseAdmin, lateSecond, 'daily_pick_id', 1);
     expect(lateRows.map((r) => r.token)).toEqual([aliceDevice]);
-    expect(lateRows[0].payload).toEqual(bothAnswered);
+    const lateExpected = await bothAnsweredFor();
+    // Yesterday is done and today has no pick yet: today is not done in the streak it carries.
+    expect(lateExpected.streak.answer.streak.today_state).not.toBe('orange');
+    expect(lateRows[0].payload).toEqual(lateExpected);
+    // What the sender built from the real database is what the phone's own check accepts
+    // (`mergePushedStreak` parses a pushed streak with this schema and drops one that fails).
+    const lateStreak = (lateRows[0].payload as { streak?: unknown }).streak;
+    expect(PushedStreakSchema.safeParse(lateStreak).success).toBe(true);
 
     const lateFirst = await pickOf(yesterday, alice);
     expect(await postKindToSender(supabaseAdmin, 'daily_both_answered', lateFirst)).toEqual(zeros);
@@ -136,8 +146,16 @@ test.describe('Daily pick pushes', () => {
     const bobPick = await pickOf(today, bob);
     const bothRows = await awaitRequests(supabaseAdmin, bobPick, 'daily_pick_id', 1);
     expect(bothRows.map((r) => r.token)).toEqual([aliceDevice]);
-    expect(bothRows[0].payload).toEqual(bothAnswered);
-    expect(JSON.stringify(bothRows[0].payload)).not.toMatch(/in a row|That day counts|choice/);
+    const todayExpected = await bothAnsweredFor();
+    expect(todayExpected.streak.answer.streak.today_state).toBe('orange');
+    expect(bothRows[0].payload).toEqual(todayExpected);
+    const todayStreak = (bothRows[0].payload as { streak?: unknown }).streak;
+    expect(PushedStreakSchema.safeParse(todayStreak).success).toBe(true);
+    // The wording check is on `aps`, everything the person reads: `streak` is data and holds the
+    // counts. A pick's choice is in no part of the payload.
+    const todayPayload = bothRows[0].payload as { aps: unknown };
+    expect(JSON.stringify(todayPayload.aps)).not.toMatch(/in a row|That day counts|choice/);
+    expect(JSON.stringify(todayPayload)).not.toContain('choice');
     // Bob's pick is in, so any post Alice's first pick had made would be in too: it recorded nothing,
     // and the retry queued no call (pinned by 49_daily_pick_pushes.sql DAILY-PICK-010).
     expect(await requestsFor(supabaseAdmin, alicePick, 'daily_pick_id')).toEqual([]);

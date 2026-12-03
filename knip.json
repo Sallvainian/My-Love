@@ -3,7 +3,9 @@
   "entry": [
     "scripts/provision-claude-bot.mjs",
     "scripts/provision-push-fixtures.mjs",
+    "scripts/sim-driver/apns-send.mjs",
     "scripts/sim-driver/dates.ts",
+    "scripts/sim-driver/hold-proxy.mjs",
     "scripts/sim-driver/provision.ts",
     "tests/live/*.spec.ts",
     "tests/support/harnesses/*.{ts,tsx}"

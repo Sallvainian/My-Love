@@ -83,6 +83,12 @@ interface LoginScreenProps {
    * left the person here with nothing to read (DW-95, DW-96).
    */
   callbackOutcome?: AuthCallbackOutcome;
+  /**
+   * True from the moment a sign-in is accepted until the app opens (story
+   * 16.3): the button keeps "Signing in..." while App waits for the first
+   * screen's reads, so no screen shows between the login and Home.
+   */
+  signingIn?: boolean;
 }
 
 /**
@@ -113,10 +119,17 @@ const CALLBACK_NOTICES: Record<Exclude<AuthCallbackOutcome, null>, string> = {
     'That sign-in link has expired or was already used, so nothing changed. Just sign in again below.',
 };
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, callbackOutcome }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({
+  onLoginSuccess,
+  callbackOutcome,
+  signingIn = false,
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  // handleSubmit's `finally` drops `submitting` as soon as the sign-in call
+  // resolves, which is after the SIGNED_IN notification that raises `signingIn`.
+  const isLoading = submitting || signingIn;
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A new sign-in attempt retires the notice: from that moment the attempt's
@@ -159,7 +172,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, callba
       return;
     }
 
-    setIsLoading(true);
+    setSubmitting(true);
 
     try {
       const result = await signIn({ email, password });
@@ -198,7 +211,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, callba
       console.error('[LoginScreen] Unexpected error:', err);
       setError('An unexpected error occurred. Please try again.');
     } finally {
-      setIsLoading(false);
+      setSubmitting(false);
     }
   };
 

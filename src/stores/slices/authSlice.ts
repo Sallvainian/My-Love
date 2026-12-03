@@ -17,6 +17,7 @@ import { deleteAccountImages } from '../../services/imageCache';
 import { deleteAccountCopies } from '../../services/localCopy';
 import { moodService } from '../../services/moodService';
 import { clearDeliveredNotifications, stopDevicePushes } from '../../services/pushNotifications';
+import { clearPushedStreak } from '../../services/pushedStreak';
 import type { AppState, AppStateCreator } from '../types';
 import { revokePreviewUrlsFromNotes } from './notesSlice';
 
@@ -53,7 +54,11 @@ function getAccountOwner(): string | null {
  * (anniversaries, partner, couple settings, custom messages and favorites, …),
  * its cached images and its synced `moods` rows, and the native shell's pending
  * date reminders (`cancelDateReminders`: they are planned from those copies, and
- * the next account on the device must not get them; a no-op on the web).
+ * the next account on the device must not get them; a no-op on the web) and
+ * the shell's shared `PushedStreak` store (`clearPushedStreak`: the streak a
+ * "You both answered" push left and the account it was kept for, so the
+ * notification extension keeps nothing more until the next account's first
+ * streak read; a no-op on the web).
  * Nothing else — unsynced `moods` rows and any other queued write stay for
  * their owner to send on the next sign-in. The server keeps everything, so the
  * next signed-in refresh brings it back.
@@ -79,6 +84,9 @@ function deleteAccountData(userId: string): void {
   });
   cancelDateReminders().catch((error: unknown) => {
     console.error('[AuthSlice] Failed to cancel the outgoing account\'s date reminders:', error);
+  });
+  clearPushedStreak().catch((error: unknown) => {
+    console.error('[AuthSlice] Failed to clear the outgoing account\'s pushed streak:', error);
   });
 }
 
