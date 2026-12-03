@@ -115,12 +115,20 @@ description = "The tests named by the 43 findings of the checked 2026-12-02 test
 covers = []
 
 [[epic]]
+id = 18
+slug = "epic-edit-a-sent-love-note"
+title = "Edit a Sent Love Note"
+description = "The sender changes the words of a love note inside its bubble for 15 minutes after sending, both partners see the new words marked Edited, and the note's notification still on the partner's iPhone shows them, with nothing announcing the edit."
+covers = []
+after = [{ epic = 17, needs = "story 17.5: its change to send-push/payload.test.ts, which story 18.5 also changes; stories 17.3, 17.5 and 17.6: their changes to tests/support/helpers/reads.ts, tests/api/push-love-note-trigger.spec.ts and the Love Notes component tests, which story 18.1 is likely to change too" }]
+
+[[epic]]
 id = 10
 slug = "epic-remove-moods-and-interactions"
 title = "Remove Moods and Poke/Kiss/Fart"
 description = "No mood or Poke/Kiss/Fart screen, code path, push kind, Settings switch, server row or device copy remains, while the shared Realtime registry and the partner-linked signal keep working."
 covers = ["R15", "R16", "R19"]
-after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }, { epic = 13, needs = "story 13.2: the default sound it gives every push builder in send-push/payload.ts, beside the mood, poke and kiss builders this epic deletes" }, { epic = 14, needs = "story 14.1: Love Notes off react-window, so the story that deletes the mood Timeline can uninstall react-window and react-window-infinite-loader" }, { epic = 16, needs = "its changes to the sign-out code and log-out tests (story 6), start-up and sign-in (story 3), and the shell's push handling and send-push's both-answered push (story 5), beside the mood code this epic deletes" }, { epic = 17, needs = "story 17.5: its change to send-push/payload.test.ts, beside the mood, poke and kiss builder tests this epic deletes" }]
+after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, needs = "the Partner page no longer reading moods or interactions" }, { epic = 8, needs = "the new push kinds and switches beside the ones this epic deletes in send-push and the Settings notifications page" }, { epic = 9, needs = "its migrations and regenerated database types, so the two epics do not change them at once" }, { epic = 11, needs = "its changes to send-push, the daily push switches and the Settings notifications page, beside the ones this epic deletes" }, { epic = 13, needs = "story 13.2: the default sound it gives every push builder in send-push/payload.ts, beside the mood, poke and kiss builders this epic deletes" }, { epic = 14, needs = "story 14.1: Love Notes off react-window, so the story that deletes the mood Timeline can uninstall react-window and react-window-infinite-loader" }, { epic = 16, needs = "its changes to the sign-out code and log-out tests (story 6), start-up and sign-in (story 3), and the shell's push handling and send-push's both-answered push (story 5), beside the mood code this epic deletes" }, { epic = 17, needs = "story 17.5: its change to send-push/payload.test.ts, beside the mood, poke and kiss builder tests this epic deletes" }, { epic = 18, needs = "its migration and regenerated database types, story 18.5's changes to send-push and its love-note push tests, and story 18.2's live edit event if it goes through the shared Realtime registry, so the two epics do not change them at once" }]
 
 [[epic]]
 id = 15

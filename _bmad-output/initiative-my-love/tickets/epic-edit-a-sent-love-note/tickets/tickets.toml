@@ -1,0 +1,71 @@
+# Epic 18, Edit a Sent Love Note: every planned ticket in build order.
+# Stories 1 to 3 are the edit itself; the spike and story 5 are the notification on the partner's iPhone.
+# Built one at a time in this order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "You edit the words of a note you sent, inside its bubble"
+description = "Press and hold a note you sent in the last 15 minutes, choose Edit, change the words in the bubble and save; your thread shows the new words and Edited, also after a reload. The server refuses anyone but the sender, anything but the words, and anything after 15 minutes."
+verify = "Playwright: a sender edits a text note and a picture note's words and sees the new words and Edited after a reload; offline, late and failed saves leave the old words; the menu, the field and its buttons are measured at 390x844. Database tests refuse the partner, a change to anything but the words, and an instant past 15 minutes."
+covers = ["E18-REQ-01", "E18-REQ-02", "E18-REQ-03", "E18-REQ-04", "E18-REQ-05", "E18-REQ-06", "E18-REQ-07", "E18-REQ-08", "E18-REQ-09", "E18-REQ-10", "E18-REQ-11", "E18-REQ-12", "E18-REQ-13", "E18-REQ-14", "E18-REQ-23", "E18-REQ-24", "E18-REQ-34"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+after = ["17.3", "17.5", "17.6"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Your partner sees the edit in their thread"
+description = "After story 1's edit is accepted, the partner's open thread shows the new words and Edited without a reload, a closed app shows them on its next open, and its saved copy shows them offline. Nothing alerts the partner."
+verify = "Playwright, two sessions: the sender edits and the partner's open thread shows the new words and Edited with no reload and the reader's place kept; a partner who was away sees them on opening, and again offline; no bell line is added."
+covers = ["E18-REQ-15", "E18-REQ-16", "E18-REQ-17", "E18-REQ-18", "E18-REQ-19", "E18-REQ-20"]
+invariants = ["INV-2", "INV-4"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "The edit field opens like Apple Messages, and press and hold works in the iPhone app"
+description = "The bubble widens into the edit field and shrinks back, the field sits inside the screen and above the keyboard, and the edited note stays on screen. In the iPhone app, press and hold opens the app's menu and never the system's text selection."
+verify = "Playwright at 390x844 measures the bubble widening to the field's width and back, the keyboard clearance, the Reduce Motion fade and the note staying on screen; on the simulator, a new press-and-hold step opens the menu with no system selection."
+covers = ["E18-REQ-21", "E18-REQ-22", "E18-REQ-25", "E18-REQ-26", "E18-REQ-27", "E18-REQ-28"]
+invariants = ["INV-4"]
+context = ["scripts/sim-driver/README.md"]
+after = [1, 2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "spike"
+title = "Find how a delivered love-note notification's words change with no new alert"
+description = "Proves on the simulator, through Apple's sandbox push service, whether a push can rewrite a love-note notification already on the iPhone with no banner, sound or badge change, and whether an edit can be kept from adding a notification once the first one is gone. Story 5 builds on the answer."
+verify = "The spike's plan records both answers, each with the simulator run behind it, and names what story 5 changes: the server alone, or the iPhone app too."
+covers = ["E18-REQ-29", "E18-REQ-30"]
+invariants = ["INV-4"]
+context = ["scripts/sim-driver/README.md"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "The notification on your partner's iPhone shows the edited words"
+description = "When an edit is accepted and the note's notification is still on the partner's iPhone, it shows the new words with no banner or sound; when it is gone, nothing appears. Built the way the spike proved, or blocked with the spike's reason if it proved none."
+verify = "On the simulator through Apple's sandbox push service: a love note's notification shows the new words after an edit, no banner shows, and an edit after the notification is gone adds none; or the story is blocked with the spike's reason."
+covers = ["E18-REQ-31", "E18-REQ-32", "E18-REQ-33"]
+invariants = ["INV-4"]
+context = ["scripts/sim-driver/README.md"]
+after = [1, 4, "17.5"]
+hitl = false
+risk = "high"
+refine = true
