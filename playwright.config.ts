@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
+import { appBaseUrl, resolveRunNumber, runPort } from './tests/support/auth/worker-pool';
 
 /**
  * Sign a JWT with ES256 using the EC private key from GoTrue's GOTRUE_JWT_KEYS.
@@ -87,6 +88,12 @@ try {
   // Supabase CLI unavailable — env vars must be set externally (CI)
 }
 
+// Several runs at once on the one local stack: PLAYWRIGHT_RUN numbers a run, and
+// the number picks its worker pairs and its dev server port (worker-pool.ts).
+// Unset is run 0: port 5173 and the first pairs, as it always was.
+const run = resolveRunNumber();
+const devServerPort = runPort(run);
+
 /**
  * Playwright Test Configuration
  * @see https://playwright.dev/docs/test-configuration
@@ -129,7 +136,7 @@ export default defineConfig({
   },
 
   use: {
-    baseURL: process.env.BASE_URL || 'http://localhost:5173',
+    baseURL: appBaseUrl(),
     // Every test keeps a trace, so a local failure still has the step-by-step replay.
     // Screenshots only on failure. Video only on CI, kept for failed tests: each
     // video runs a recorder beside its browser, which a 16 GB Mac cannot spare,
@@ -189,10 +196,16 @@ export default defineConfig({
   // --mode test makes Vite load .env.test (plain-text local Supabase values);
   // the encrypted production credentials live in fnox.toml, not in any .env file.
   // In CI, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY directly.
+  //
+  // --strictPort: without it Vite moves to the next free port when its own is
+  // taken, which is another run's. A numbered run (1 and up) never reuses a
+  // server, so Playwright refuses to start it when something already answers on
+  // its port: that port is how a number already in use shows. Run 0 still
+  // reuses a server on 5173 locally, as before.
   webServer: {
-    command: 'npx vite --mode test',
-    url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
+    command: `npx vite --mode test --port ${devServerPort} --strictPort`,
+    url: `http://localhost:${devServerPort}`,
+    reuseExistingServer: !process.env.CI && run === 0,
     timeout: 120 * 1000,
   },
 });

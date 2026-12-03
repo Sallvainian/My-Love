@@ -4,6 +4,7 @@ import globalTeardown from '../../support/global-teardown';
 import {
   ROW_AUDIT_BASELINE_ENV,
   countPoolRows,
+  countedSlots,
   diffRowCounts,
   formatRowDiff,
   parseRowCounts,
@@ -125,15 +126,25 @@ describe('countPoolRows', () => {
 
   it('counts every audited table for both roles of every slot', async () => {
     fakeDb.counts.set('moods|id-testworker1-partner@test.example.com', 2);
-    const counts = await countPoolRows(fakeAdmin() as unknown as TypedSupabaseClient, 2);
+    const counts = await countPoolRows(fakeAdmin() as unknown as TypedSupabaseClient, [0, 1]);
     expect(Object.keys(counts)).toHaveLength(13 * 2 * 2);
     expect(counts['moods|1|partner']).toBe(2);
     expect(counts['moods|1|worker']).toBe(0);
   });
 
+  it('counts only the slots it is given, under their own numbers', async () => {
+    fakeDb.counts.set('moods|id-testworker0@test.example.com', 4);
+    fakeDb.counts.set('moods|id-testworker3-partner@test.example.com', 2);
+    const counts = await countPoolRows(fakeAdmin() as unknown as TypedSupabaseClient, [2, 3]);
+    expect(countedSlots(counts)).toEqual([2, 3]);
+    expect(Object.keys(counts)).toHaveLength(13 * 2 * 2);
+    expect(counts['moods|3|partner']).toBe(2);
+    expect(counts['moods|0|worker']).toBeUndefined();
+  });
+
   it('throws naming the table and email when a count query fails', async () => {
     fakeDb.failingTable = 'photos';
-    await expect(countPoolRows(fakeAdmin() as unknown as TypedSupabaseClient, 1)).rejects.toThrow(
+    await expect(countPoolRows(fakeAdmin() as unknown as TypedSupabaseClient, [0])).rejects.toThrow(
       /Could not count photos rows for testworker0@test\.example\.com: permission denied/
     );
   });
@@ -145,7 +156,6 @@ describe('globalTeardown', () => {
   beforeEach(() => {
     fakeDb.counts.clear();
     fakeDb.failingTable = null;
-    vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', '1');
     vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role');
     log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -156,9 +166,9 @@ describe('globalTeardown', () => {
     log.mockRestore();
   });
 
-  async function baselineNow(): Promise<string> {
+  async function baselineNow(slots: readonly number[] = [0]): Promise<string> {
     const admin = fakeAdmin() as unknown as TypedSupabaseClient;
-    return serializeRowCounts(await countPoolRows(admin, 1));
+    return serializeRowCounts(await countPoolRows(admin, slots));
   }
 
   it('skips with a log and does not throw when there is no baseline', async () => {
@@ -179,6 +189,22 @@ describe('globalTeardown', () => {
     vi.stubEnv(ROW_AUDIT_BASELINE_ENV, await baselineNow());
     fakeDb.counts.set('moods|id-testworker0@test.example.com', 1);
     await expect(globalTeardown()).rejects.toThrow(/moods slot 0 worker: 0 → 1 \(\+1\)/);
+  });
+
+  it("passes when only another run's pair gained rows", async () => {
+    vi.stubEnv(ROW_AUDIT_BASELINE_ENV, await baselineNow([2, 3]));
+    fakeDb.counts.set('moods|id-testworker0@test.example.com', 1);
+    fakeDb.counts.set('events|id-testworker4-partner@test.example.com', 3);
+    await expect(globalTeardown()).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith(
+      '[row-audit] no leftover rows: every pool-account count matches setup'
+    );
+  });
+
+  it("fails on a row one of the run's own pairs gained, named by its pool slot", async () => {
+    vi.stubEnv(ROW_AUDIT_BASELINE_ENV, await baselineNow([2, 3]));
+    fakeDb.counts.set('moods|id-testworker3@test.example.com', 1);
+    await expect(globalTeardown()).rejects.toThrow(/moods slot 3 worker: 0 → 1 \(\+1\)/);
   });
 
   it('reports a shrink without failing', async () => {

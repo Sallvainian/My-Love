@@ -10,7 +10,7 @@ import type { AuthOptions } from '@seontechnologies/playwright-utils/auth-sessio
 import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-session';
 import { initializeAuthSystem } from '../auth/setup';
 import { SupabaseAuthProvider } from '../auth/supabase-auth-provider';
-import { getAuthPoolSize, poolSlot } from '../auth/worker-pool';
+import { getAuthPoolSize, poolSlot, resolveRunNumber } from '../auth/worker-pool';
 
 // Must run before any auth operations
 initializeAuthSystem();
@@ -34,7 +34,7 @@ export const test = base.extend<AuthTestFixtures, AuthWorkerFixtures>({
   // live workers share one.
   authOptions: [
     async ({}, use, workerInfo) => {
-      const slot = poolSlot(workerInfo.parallelIndex, getAuthPoolSize());
+      const slot = poolSlot(workerInfo.parallelIndex, getAuthPoolSize(), resolveRunNumber());
       await use({
         environment: 'local',
         userIdentifier: `worker-${slot}`,
@@ -94,7 +94,7 @@ export const test = base.extend<AuthTestFixtures, AuthWorkerFixtures>({
   // Worker-scoped: partner user identifier for two-context specs
   partnerUserIdentifier: [
     async ({}, use, workerInfo) => {
-      const slot = poolSlot(workerInfo.parallelIndex, getAuthPoolSize());
+      const slot = poolSlot(workerInfo.parallelIndex, getAuthPoolSize(), resolveRunNumber());
       await use(`worker-${slot}-partner`);
     },
     { scope: 'worker' },

@@ -39,10 +39,86 @@
  * setup refuses to start a run whose worker count exceeds the pool, and
  * poolSlot() throws rather than wrapping an out-of-range slot, so a
  * misconfigured run fails loudly instead of quietly sharing accounts.
+ *
+ * ## Several runs at once on the one local stack
+ *
+ * Two Playwright runs going at the same time must not share pairs or a dev
+ * server. `PLAYWRIGHT_RUN` gives a run a number, and the number picks both:
+ *
+ *   run 0 (or unset): pairs from 0, dev server on 5173 — today's behaviour
+ *   run 1:            pairs 2-3,    dev server on 5174
+ *   run 2:            pairs 4-5,    dev server on 5175
+ *   run 3:            pairs 6-7,    dev server on 5176
+ *
+ * A worker's pair is `run * RUN_PAIRS + parallelIndex`. A numbered run (1 and
+ * up) has at most RUN_PAIRS workers, so it never reaches the next run's pairs;
+ * run 0 may use more workers, as it always could, and then reaches into run 1's
+ * pairs, so it is raised only for a run that has the Mac to itself. Global
+ * setup provisions, and the row audit counts, only the run's own pairs
+ * (runSlots()), because touching another run's accounts while it is mid-test is
+ * the collision this exists to prevent.
  */
 import { cpus } from 'node:os';
 
 export const MIN_AUTH_POOL_SIZE = 8;
+
+/** Pairs a numbered run owns, and so the most workers it may have. */
+export const RUN_PAIRS = 2;
+
+/** The dev server port of run 0; run N listens on this plus N. */
+const RUN_ZERO_PORT = 5173;
+
+/**
+ * This run's number, from PLAYWRIGHT_RUN; 0 when unset or empty.
+ *
+ * Throws on anything but a whole number of 0 or more. Do not fall back to 0: a
+ * mistyped number would quietly put the run on run 0's pairs and dev server.
+ */
+export function resolveRunNumber(): number {
+  const raw = process.env.PLAYWRIGHT_RUN;
+  if (raw === undefined || raw === '') return 0;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`PLAYWRIGHT_RUN must be a whole number of 0 or more, got "${raw}".`);
+  }
+  return Number(raw);
+}
+
+/** The port run `run`'s dev server listens on. */
+export function runPort(run: number): number {
+  return RUN_ZERO_PORT + run;
+}
+
+/**
+ * The app's origin for this run: BASE_URL when set, else this run's dev server.
+ * Signed-in storage state is saved under this origin, so everything that opens
+ * the app or builds a storage state reads it from here.
+ */
+export function appBaseUrl(): string {
+  return process.env.BASE_URL || `http://localhost:${runPort(resolveRunNumber())}`;
+}
+
+/**
+ * The pool pairs a run with `workers` workers owns: one per worker, starting at
+ * the run's first pair. Throws when a numbered run asks for more workers than
+ * RUN_PAIRS, or when the pairs would pass the end of the pool.
+ */
+export function runSlots(run: number, workers: number, poolSize: number): number[] {
+  if (run > 0 && workers > RUN_PAIRS) {
+    throw new Error(
+      `Run ${run} (PLAYWRIGHT_RUN) has ${workers} workers but a numbered run owns only ` +
+        `${RUN_PAIRS} worker pairs. Run it with ${RUN_PAIRS} workers or fewer.`
+    );
+  }
+  const first = run * RUN_PAIRS;
+  if (first + workers > poolSize) {
+    throw new Error(
+      `Run ${run} with ${workers} workers needs worker pairs ${first} to ${first + workers - 1} ` +
+        `but the auth pool has only ${poolSize} pairs. Use a lower PLAYWRIGHT_RUN, run with ` +
+        'fewer workers or raise PLAYWRIGHT_AUTH_POOL_SIZE.'
+    );
+  }
+  return Array.from({ length: workers }, (_, index) => first + index);
+}
 
 /**
  * Number of worker user pairs the suite provisions and cycles through.
@@ -65,18 +141,29 @@ export function getAuthPoolSize(): number {
 }
 
 /**
- * The pool pair a parallel slot owns: the slot itself. Throws when the slot is
- * outside the pool rather than wrapping, because wrapping is what put two live
- * workers on one pair.
+ * The pool pair a parallel slot owns in run `run`: the run's first pair plus the
+ * slot. Throws when the pair is outside the pool rather than wrapping, because
+ * wrapping is what put two live workers on one pair, and when a numbered run's
+ * slot is past its own RUN_PAIRS, because that pair is the next run's.
  */
-export function poolSlot(parallelIndex: number, poolSize: number): number {
-  if (!Number.isInteger(parallelIndex) || parallelIndex < 0 || parallelIndex >= poolSize) {
+export function poolSlot(parallelIndex: number, poolSize: number, run: number): number {
+  if (!Number.isInteger(parallelIndex) || parallelIndex < 0) {
+    throw new Error(`Worker slot ${parallelIndex} is not a slot.`);
+  }
+  if (run > 0 && parallelIndex >= RUN_PAIRS) {
     throw new Error(
-      `Worker slot ${parallelIndex} is outside the auth pool of ${poolSize} pairs. ` +
+      `Worker slot ${parallelIndex} is outside run ${run}'s ${RUN_PAIRS} worker pairs. ` +
+        `A numbered run (PLAYWRIGHT_RUN) takes ${RUN_PAIRS} workers or fewer.`
+    );
+  }
+  const pair = run * RUN_PAIRS + parallelIndex;
+  if (pair >= poolSize) {
+    throw new Error(
+      `Worker slot ${parallelIndex} of run ${run} is outside the auth pool of ${poolSize} pairs. ` +
         'Run with fewer workers or raise PLAYWRIGHT_AUTH_POOL_SIZE.'
     );
   }
-  return parallelIndex;
+  return pair;
 }
 
 export function getWorkerEmail(slot: number): string {
@@ -120,7 +207,7 @@ export function getWorkerPairEmails(): { user1Email: string; user2Email: string 
   const parallelIndex = resolveParallelIndexFromEnv();
   if (parallelIndex === null) return null;
 
-  const index = poolSlot(parallelIndex, getAuthPoolSize());
+  const index = poolSlot(parallelIndex, getAuthPoolSize(), resolveRunNumber());
   return {
     user1Email: getWorkerEmail(index),
     user2Email: getWorkerPartnerEmail(index),
