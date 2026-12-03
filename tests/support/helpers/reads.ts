@@ -148,3 +148,25 @@ export const DAILY_DAY_BY_ID_READ = '**/rest/v1/rpc/get_daily_day_by_id';
 
 /** A nudge's send (`dailyQuestionApi.sendDailyNudge`): the `send_daily_nudge` RPC. Observe it with `method: 'POST'`. */
 export const DAILY_NUDGE_SEND = '**/rest/v1/rpc/send_daily_nudge';
+
+/**
+ * Every RPC the app calls only to read. PostgREST takes an RPC as a POST, so a
+ * watch for writes cannot tell these from a write by method and names them to
+ * skip them (`isReadOnlyRpc`). tests/unit/helpers/reads.test.ts keeps the list
+ * equal to the read RPCs `src` calls: the bell's read was added after the first
+ * such watch and was counted as a write whenever it landed inside one.
+ */
+export const READ_ONLY_RPCS = [
+  'find_partner_by_email',
+  'get_couple_streak',
+  'get_daily_day',
+  'get_daily_day_by_id',
+  'get_daily_history',
+  'get_my_pending_partner_requests',
+  'get_notification_lines',
+] as const;
+
+/** Whether a request path is one of the app's read-only RPCs. */
+export function isReadOnlyRpc(pathname: string): boolean {
+  return READ_ONLY_RPCS.some((name) => pathname === `/rest/v1/rpc/${name}`);
+}

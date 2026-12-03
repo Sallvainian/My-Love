@@ -2,10 +2,12 @@ import { createServer, type Server } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RUN_HELD_ENV,
+  RUN_WORKERS_ENV,
   answersOn,
   ensureRunsHeld,
   configLoader,
   holdRunNumber,
+  holdRunWorkers,
   releaseRunLock,
   runLockPort,
   runNumberCount,
@@ -297,6 +299,67 @@ describe('run lock', () => {
       await expect(holdRunNumber({ PLAYWRIGHT_RUN: 'one' }, options())).rejects.toThrow(
         'PLAYWRIGHT_RUN must be a whole number of 0 or more, got "one".'
       );
+    });
+  });
+
+  describe('holdRunWorkers', () => {
+    const options = () => ({ ...lock(), loader: 'test-run' as const });
+
+    it('makes a local run 0 four workers wide and takes the next number with it', async () => {
+      const env: NodeJS.ProcessEnv = {};
+      expect(await holdRunWorkers(0, env, options())).toBe(4);
+      expect(env).toEqual({ [RUN_WORKERS_ENV]: '4' });
+      await expectHeldHere(1);
+      await expectNotHeldHere(2);
+    });
+
+    it('keeps a local run 0 at two workers when a live run holds the next number', async () => {
+      await heldByAnother(1);
+      const env: NodeJS.ProcessEnv = {};
+      expect(await holdRunWorkers(0, env, options())).toBe(2);
+      expect(env).toEqual({ [RUN_WORKERS_ENV]: '2' });
+    });
+
+    it.each([1, 2, 3])('gives run %i two workers and takes nothing', async (run) => {
+      expect(await holdRunWorkers(run, {}, options())).toBe(2);
+      for (const number of [0, 1, 2, 3]) await expectNotHeldHere(number);
+    });
+
+    it('is two in CI, whatever PLAYWRIGHT_WORKERS says, and takes nothing', async () => {
+      const env: NodeJS.ProcessEnv = { CI: 'true', PLAYWRIGHT_WORKERS: '6' };
+      expect(await holdRunWorkers(0, env, options())).toBe(2);
+      await expectNotHeldHere(1);
+    });
+
+    it('is what PLAYWRIGHT_WORKERS says locally, and leaves the numbers to global setup', async () => {
+      const env: NodeJS.ProcessEnv = { PLAYWRIGHT_WORKERS: '3' };
+      expect(await holdRunWorkers(0, env, options())).toBe(3);
+      expect(env).toEqual({ PLAYWRIGHT_WORKERS: '3', [RUN_WORKERS_ENV]: '3' });
+      await expectNotHeldHere(1);
+    });
+
+    it('falls back to two for a PLAYWRIGHT_WORKERS that is not a number', async () => {
+      await heldByAnother(1);
+      expect(await holdRunWorkers(0, { PLAYWRIGHT_WORKERS: 'many' }, options())).toBe(2);
+    });
+
+    it('stays at two when the pool has one run number only', async () => {
+      vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', '2');
+      expect(await holdRunWorkers(0, {}, options())).toBe(2);
+      await expectNotHeldHere(1);
+    });
+
+    it("uses the runner's count in a process that inherited it, and takes nothing", async () => {
+      const env: NodeJS.ProcessEnv = { [RUN_WORKERS_ENV]: '4' };
+      expect(await holdRunWorkers(0, env, options())).toBe(4);
+      await expectNotHeldHere(1);
+    });
+
+    it('is two, taking and writing nothing, in a process that only reads the config', async () => {
+      const env: NodeJS.ProcessEnv = {};
+      expect(await holdRunWorkers(0, env, { ...lock(), loader: 'reader' })).toBe(2);
+      expect(env).toEqual({});
+      await expectNotHeldHere(1);
     });
   });
 
