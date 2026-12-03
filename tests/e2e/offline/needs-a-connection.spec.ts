@@ -15,8 +15,10 @@
  * Background reads still go out on some screens after the tap is armed — seen
  * in runs: other mount-time reads on Photos and Love Notes, and
  * PartnerView's pending-request read on Partner. Tests on those screens
- * narrow the count to writes (every method but GET, less the read-only RPCs in
- * `READ_RPCS`), and say so. The pending-request read is a POST to
+ * narrow the count to writes (every method but GET, less the app's read-only
+ * RPCs, `READ_ONLY_RPCS` in reads.ts), and say so. The bell's read
+ * (`rpc/get_notification_lines`) can land after any tap. The pending-request
+ * read is a POST to
  * `rpc/get_my_pending_partner_requests`, and it can go out after the device is
  * offline: it waits on `auth.getUser()` first, and StrictMode sends it twice.
  * The reads those writes would have made first are pinned by unit tests. The
@@ -52,6 +54,7 @@ import {
   LOVE_NOTES_READ,
   PHOTOS_LIST_READ,
   OWN_PROFILE_READ,
+  isReadOnlyRpc,
   partnerRecordRead,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -72,13 +75,10 @@ const PNG_FILE = { name: 'offline.png', mimeType: 'image/png', buffer: PNG_BYTES
 
 const SUPABASE_PATHS = ['/rest/v1', '/storage/v1', '/auth/v1', '/functions/v1'];
 
-/** POSTs that only read, so a writes-only watch skips them like a GET. */
-const READ_RPCS = ['/rest/v1/rpc/get_my_pending_partner_requests'];
-
 /**
  * Record every request to the local Supabase API from now on. Arm it after
  * `goOffline(page, true)` and just before the tap. `writesOnly` skips GETs and
- * `READ_RPCS`, for screens where a background read is known to run (see the
+ * the read-only RPCs, for screens where a background read is known to run (see the
  * header); `partnerLookups` records the partner lookups either way.
  */
 function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
@@ -94,7 +94,7 @@ function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
     if (sameOrigin && url.pathname === '/rest/v1/users' && url.searchParams.get('select') === 'partner_id') {
       partnerLookups.push(`${request.method()} ${url.pathname}${url.search}`);
     }
-    if (writesOnly && (request.method() === 'GET' || READ_RPCS.includes(url.pathname))) return;
+    if (writesOnly && (request.method() === 'GET' || isReadOnlyRpc(url.pathname))) return;
     if (sameOrigin && SUPABASE_PATHS.some((path) => url.pathname.startsWith(path))) {
       seen.push(`${request.method()} ${url.pathname}${url.search}`);
     }
