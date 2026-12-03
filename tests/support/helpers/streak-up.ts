@@ -23,6 +23,12 @@ export async function dismissStreakUp(page: Page): Promise<void> {
   await expect(overlay).toHaveCount(0);
 }
 
+/**
+ * The local copy holding the held total and milestone count this device last
+ * celebrated (`DAILY_CELEBRATED_KIND`, `src/services/dailyCelebrated.ts`).
+ */
+export const CELEBRATED_KIND = 'daily-celebrated';
+
 /** This mount's claim of `held` has answered (the overlay, if any, is in the same commit). */
 export async function expectClaimed(page: Page, held: number): Promise<void> {
   await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
@@ -32,34 +38,27 @@ export async function expectClaimed(page: Page, held: number): Promise<void> {
 }
 
 /**
- * This mount of Daily has decided about the streak of `held` it shows, which it
- * does only once its own read of the day has finished: its claim has answered
- * (`data-streak-claimed`), or its claim waits for the day's answer
- * (`data-streak-claim-waits`). The positive signal before a check that no +1
- * came and nothing was stored, where the claim may be one that waits.
+ * Daily on `page` holds back its claim of `held` until the day's own answer
+ * (`data-streak-claim-waits`). The attribute is set in the very render that
+ * decides to wait, so it never shows that a claim had time to run: before a
+ * check that no +1 came and nothing was stored, drive and await a later event
+ * (leave Daily and open it again) and wait for this once more.
  */
-export async function expectClaimDecided(page: Page, held: number): Promise<void> {
-  const view = '[data-testid="daily-question-view"]';
-  await expect(
-    page.locator(
-      `${view}[data-streak-claimed="${held}"], ${view}[data-streak-claim-waits="${held}"]`
-    )
-  ).toHaveCount(1);
+export async function expectClaimWaits(page: Page, held: number): Promise<void> {
+  await expect(page.getByTestId('daily-question-view')).toHaveAttribute(
+    'data-streak-claim-waits',
+    String(held)
+  );
 }
 
 /**
  * The +1 screen with the new held, the badge, the message and the button's
- * label. `run` is the days in a row its message names: the held total when left
- * out (a pair that has never missed a date).
+ * label. Its message names `held` days in a row: every caller's pair has never
+ * missed a date, so its days in a row are its held total.
  */
 export async function expectStreakUp(
   page: Page,
-  {
-    held,
-    otherName,
-    button,
-    run = held,
-  }: { held: number; otherName: string; button: string; run?: number }
+  { held, otherName, button }: { held: number; otherName: string; button: string }
 ): Promise<void> {
   await expect(page.getByTestId('daily-streak-up')).toBeVisible();
   await expect(page.getByTestId('daily-streak-up-held')).toHaveText(String(held));
@@ -68,7 +67,7 @@ export async function expectStreakUp(
     `You and ${otherName} both answered.`
   );
   await expect(page.getByTestId('daily-streak-up-message')).toContainText(
-    `${run} days in a row!`
+    `${held} days in a row!`
   );
   await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
 }

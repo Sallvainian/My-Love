@@ -1,19 +1,30 @@
 /**
  * The streak's +1 waits for the day it is for (DailyQuestion.tsx,
  * streakClaimWait.ts) against the real store, with only the API module mocked.
- * A streak that says today is done can be on the device before that date's
- * reveal is: the push carries the streak without the day, and a streak read can
- * answer while the day's read fails. Nothing plays and nothing is stored until
- * the day on screen is that date with both answers in; the +1 then plays once.
+ * A streak can say a date is done before that date's reveal is on the device:
+ * the push carries the streak without the day, and a streak read can answer
+ * while the day's read fails. Nothing plays and nothing is stored while the day
+ * on screen is that date short of both answers; the +1 then plays once.
+ *
+ * A check that nothing played never follows `data-streak-claim-waits` alone:
+ * that attribute appears in the very render that decides to wait, before a
+ * claim made instead could have answered. The store's claim action is wrapped
+ * (`claims`), and each check follows an event the test drives and awaits inside
+ * `act`, which returns once the render and every effect have run.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
+  dailySnapshot,
+  DAY_AFTER_FIXTURE_DAY,
   DAY_ID,
-  fixtureDayStreak,
+  dayAfterStreak,
+  doneTodayStreak,
+  FIXTURE_DAY,
   revealSnapshot,
   waitingSnapshot,
+  yesterdayDoneStreak,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
 import {
   fetchCoupleStreak,
@@ -33,14 +44,20 @@ vi.mock('../../../api/dailyQuestionApi', async (importOriginal) =>
   )
 );
 
+import type { CoupleStreak } from '../../../api/dailyQuestionApi';
 import { AccountDataError } from '../../../services/accountDataError';
-import { DAILY_CELEBRATED_KIND, readCelebrated } from '../../../services/dailyCelebrated';
+import {
+  type Celebrated,
+  DAILY_CELEBRATED_KIND,
+  readCelebrated,
+} from '../../../services/dailyCelebrated';
 import { DAILY_DAYS_COPY_KIND } from '../../../services/dailyDaysCopy';
 import { DAILY_STREAK_COPY_KIND } from '../../../services/dailyStreakCopy';
 import { writeLocalCopy } from '../../../services/localCopy';
 import { useAppStore } from '../../../stores/useAppStore';
 import { DailyQuestion } from '../DailyQuestion';
 import {
+  NEXT_DAY,
   ok,
   resetDailyQuestionView,
   restoreDailyQuestionView,
@@ -50,15 +67,22 @@ import { setOnline } from '../../../../tests/unit/stores/navigatorFixtures';
 const USER = 'USER-A-ID';
 const PARTNER = 'USER-B-ID';
 
-/** The server's streak once both answered the fixture day: orange, dated that day. */
-const doneToday = (overrides: Parameters<typeof fixtureDayStreak>[0] = {}) => ({
-  status: 'ok' as const,
-  streak: fixtureDayStreak({ held: 2, run: 2, ...overrides }, ['done', 'done']),
-});
+const okStreak = (streak: CoupleStreak) => ({ status: 'ok' as const, streak });
+
+/** The day after the fixture day, as the server first answers it: nobody has picked. */
+const todayAfterMidnight = () =>
+  dailySnapshot({ day_id: '00000000-0000-4000-8000-0000000000d2', day: DAY_AFTER_FIXTURE_DAY });
+
+const serverDown = () => new AccountDataError('transport', 'The server is down');
 
 const view = () => screen.getByTestId('daily-question-view');
 
-/** The device holds today's day with only the own answer in, and last celebrated `held`. */
+type ClaimAction = ReturnType<typeof useAppStore.getState>['claimStreakCelebration'];
+const realClaim: ClaimAction = useAppStore.getState().claimStreakCelebration;
+/** The store's claim action, wrapped: every claim Daily asks for in a test, and its answer. */
+let claims: Mock<ClaimAction>;
+
+/** The device holds the fixture day with only the own answer in, and last celebrated `held`. */
 async function savedHalfDone(held: number, milestones = 0) {
   await writeLocalCopy(USER, DAILY_DAYS_COPY_KIND, {
     [DAY_ID]: { ...waitingSnapshot(), partner_id: PARTNER },
@@ -67,16 +91,38 @@ async function savedHalfDone(held: number, milestones = 0) {
 }
 
 /**
- * This mount has decided about the streak of `held`, which it does only after its
- * own read of the day has finished: the claim answered, or it waits for the day.
+ * The claim of `held` waits: Daily never asked the store for it, no screen is
+ * up and the device still holds `stored`. The wait is seen first; then a second
+ * streak read is driven and awaited inside `act`, so the render that decided
+ * and every effect after it have run before the checks. A view that claimed
+ * instead of waiting has called the action by then.
  */
-async function claimDecided(held: number) {
-  await waitFor(() =>
-    expect([
-      view().getAttribute('data-streak-claimed'),
-      view().getAttribute('data-streak-claim-waits'),
-    ]).toContain(String(held))
-  );
+async function expectClaimWaits(held: number, stored: Celebrated) {
+  await waitFor(() => expect(view()).toHaveAttribute('data-streak-claim-waits', String(held)));
+  await act(async () => {
+    await useAppStore.getState().loadCoupleStreak();
+  });
+  expect(claims).not.toHaveBeenCalled();
+  expect(view()).toHaveAttribute('data-streak-claim-waits', String(held));
+  expect(view()).not.toHaveAttribute('data-streak-claimed');
+  expect(screen.queryByTestId('daily-streak-up')).toBeNull();
+  expect(screen.queryByTestId('daily-milestone')).toBeNull();
+  expect(await readCelebrated(USER)).toEqual(stored);
+}
+
+/** Every claim asked for so far has answered, and Daily has drawn what it decided. */
+async function claimsAnswered() {
+  await act(async () => {
+    await Promise.all(claims.mock.results.map((result) => result.value));
+  });
+}
+
+/** The day's and the streak's reads both answer again, and Daily has drawn the answers. */
+async function readAgain() {
+  await act(async () => {
+    await useAppStore.getState().loadDailyDay();
+    await useAppStore.getState().loadCoupleStreak();
+  });
 }
 
 /** The day's own read answers with the reveal (a retry, a reconnect, the partner's pick). */
@@ -88,25 +134,25 @@ async function revealLoads() {
 beforeEach(async () => {
   resetDailyQuestionMocks();
   await resetDailyQuestionView();
+  claims = vi.fn(realClaim);
+  useAppStore.setState({ claimStreakCelebration: claims });
 });
 
-afterEach(restoreDailyQuestionView);
+afterEach(() => {
+  restoreDailyQuestionView();
+  useAppStore.setState({ claimStreakCelebration: realClaim });
+});
 
 describe('the streak +1 waits for the day it is for', () => {
   it("the day's read fails beside a done streak: no +1, no milestone, nothing stored", async () => {
     await savedHalfDone(1);
-    fetchDailyDay.mockRejectedValue(new AccountDataError('transport', 'The server is down'));
-    fetchCoupleStreak.mockResolvedValue(doneToday());
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(okStreak(doneTodayStreak()));
 
     render(<DailyQuestion />);
 
     expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
-    await claimDecided(2);
-    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
-    expect(screen.queryByTestId('daily-milestone')).toBeNull();
-    expect(await readCelebrated(USER)).toEqual({ held: 1, milestones: 0 });
-    expect(view()).toHaveAttribute('data-streak-claim-waits', '2');
-    expect(view()).not.toHaveAttribute('data-streak-claimed');
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
     // The screen is the saved day beside the done streak.
     expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
     expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
@@ -114,12 +160,11 @@ describe('the streak +1 waits for the day it is for', () => {
 
   it('the reveal then loads: the +1 plays once, over it, and the new held is stored', async () => {
     await savedHalfDone(1);
-    fetchDailyDay.mockRejectedValue(new AccountDataError('transport', 'The server is down'));
-    fetchCoupleStreak.mockResolvedValue(doneToday());
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(okStreak(doneTodayStreak()));
     const user = userEvent.setup();
     render(<DailyQuestion />);
-    await claimDecided(2);
-    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
 
     await revealLoads();
 
@@ -127,21 +172,25 @@ describe('the streak +1 waits for the day it is for', () => {
     expect(screen.getByTestId('daily-streak-up-continue')).toHaveTextContent("See Jessie's pick");
     expect(await readCelebrated(USER)).toEqual({ held: 2, milestones: 0 });
     expect(view()).not.toHaveAttribute('data-streak-claim-waits');
+    expect(claims).toHaveBeenCalledTimes(1);
 
-    // Once: closed, a second answer of the day and of the streak plays nothing.
+    // Once: closed, a second answer of the day and of the streak is claimed again, and that
+    // claim has answered before the screen is checked.
     await user.click(screen.getByTestId('daily-streak-up-continue'));
     expect(screen.getByTestId('daily-reveal')).toBeInTheDocument();
-    await useAppStore.getState().loadDailyDay();
-    await useAppStore.getState().loadCoupleStreak();
+    await readAgain();
+    expect(claims).toHaveBeenCalledTimes(2);
+    await claimsAnswered();
     expect(screen.queryByTestId('daily-streak-up')).toBeNull();
     expect(view()).toHaveAttribute('data-streak-claimed', '2');
+    expect(await readCelebrated(USER)).toEqual({ held: 2, milestones: 0 });
   });
 
   it('offline, the pushed streak saved beside the saved day: the same wait, no error', async () => {
     await savedHalfDone(1);
     // What `mergePushedStreak` leaves: the push's streak as the saved copy.
     await writeLocalCopy(USER, DAILY_STREAK_COPY_KIND, {
-      ...doneToday().streak,
+      ...doneTodayStreak(),
       partner_id: PARTNER,
     });
     setOnline(false);
@@ -152,9 +201,7 @@ describe('the streak +1 waits for the day it is for', () => {
     render(<DailyQuestion />);
 
     expect(await screen.findByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
-    await claimDecided(2);
-    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
-    expect(await readCelebrated(USER)).toEqual({ held: 1, milestones: 0 });
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
     expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
     expect(screen.queryByTestId('daily-error')).toBeNull();
 
@@ -166,16 +213,15 @@ describe('the streak +1 waits for the day it is for', () => {
 
   it('a milestone total waits too: neither screen, then the +1 and its milestone', async () => {
     await savedHalfDone(24);
-    fetchDailyDay.mockRejectedValue(new AccountDataError('transport', 'The server is down'));
-    fetchCoupleStreak.mockResolvedValue(doneToday({ held: 25, run: 25, milestones: 1 }));
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(
+      okStreak(doneTodayStreak({ held: 25, run: 25, milestones: 1 }))
+    );
     const user = userEvent.setup();
 
     render(<DailyQuestion />);
 
-    await claimDecided(25);
-    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
-    expect(screen.queryByTestId('daily-milestone')).toBeNull();
-    expect(await readCelebrated(USER)).toEqual({ held: 24, milestones: 0 });
+    await expectClaimWaits(25, { held: 24, milestones: 0 });
 
     await revealLoads();
     await user.click(await screen.findByTestId('daily-streak-up-continue'));
@@ -197,26 +243,21 @@ describe('the streak +1 waits for the day it is for', () => {
         day: '2026-11-04',
       }),
     });
-    fetchDailyDay.mockRejectedValue(new AccountDataError('transport', 'The server is down'));
-    fetchCoupleStreak.mockResolvedValue(doneToday());
+    fetchDailyDay.mockRejectedValue(serverDown());
+    fetchCoupleStreak.mockResolvedValue(okStreak(doneTodayStreak()));
 
     render(<DailyQuestion />);
 
     expect(await screen.findByTestId('daily-error')).toBeInTheDocument();
-    await claimDecided(2);
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
     expect(screen.getByTestId('daily-reveal')).toBeInTheDocument();
-    expect(screen.queryByTestId('daily-streak-up')).toBeNull();
-    expect(await readCelebrated(USER)).toEqual({ held: 1, milestones: 0 });
   });
 
   it("today not done: an earlier day's +1 plays beside the waiting day, with no wait", async () => {
     await savedHalfDone(1);
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot()));
     // Both answered yesterday; today only this account has.
-    fetchCoupleStreak.mockResolvedValue({
-      status: 'ok' as const,
-      streak: fixtureDayStreak({ held: 2, today_state: 'grey' }, ['done', 'open']),
-    });
+    fetchCoupleStreak.mockResolvedValue(okStreak(yesterdayDoneStreak({ held: 2 })));
 
     render(<DailyQuestion />);
 
@@ -225,5 +266,98 @@ describe('the streak +1 waits for the day it is for', () => {
     expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
     expect(await readCelebrated(USER)).toEqual({ held: 2, milestones: 0 });
     expect(view()).not.toHaveAttribute('data-streak-claim-waits');
+  });
+});
+
+describe('past midnight, the app left open on the day before', () => {
+  /** The store as the evening left it: the fixture day with the own answer alone, and `streak`. */
+  async function leftOpenOnHalfDone(streak: CoupleStreak) {
+    await savedHalfDone(1);
+    useAppStore.setState({ dailyDay: ok(waitingSnapshot()), coupleStreak: okStreak(streak) });
+    vi.setSystemTime(NEXT_DAY);
+  }
+
+  /** Today's question is on screen, with yesterday's +1 over it, once, and stored. */
+  async function expectPlusOneBesideToday() {
+    expect(await screen.findByTestId('daily-streak-up-held')).toHaveTextContent('2');
+    await claimsAnswered();
+    expect(screen.getAllByTestId('daily-streak-up')).toHaveLength(1);
+    expect(screen.getByTestId('daily-streak-up-continue')).toHaveTextContent('Continue');
+    expect(screen.queryByTestId('daily-streak-waiting')).toBeNull();
+    expect(screen.getByTestId('daily-option-this')).toBeInTheDocument();
+    expect(await readCelebrated(USER)).toEqual({ held: 2, milestones: 0 });
+    expect(view()).not.toHaveAttribute('data-streak-claim-waits');
+    expect(view()).toHaveAttribute('data-streak-claimed', '2');
+  }
+
+  it('offline, the pushed streak says yesterday is done: no +1 over "Your half is in", then once beside today\'s question', async () => {
+    // The push's streak (orange, dated yesterday) is in memory and saved, its +1 still waiting.
+    await leftOpenOnHalfDone(doneTodayStreak());
+    await writeLocalCopy(USER, DAILY_STREAK_COPY_KIND, {
+      ...doneTodayStreak(),
+      partner_id: PARTNER,
+    });
+    setOnline(false);
+    const offline = new AccountDataError('offline', 'You are offline.');
+    fetchDailyDay.mockRejectedValue(offline);
+    fetchCoupleStreak.mockRejectedValue(offline);
+
+    render(<DailyQuestion />);
+
+    // Nothing is saved for the new date, so yesterday's day stays on screen; the streak has
+    // left yesterday's orange and stands on the new date, yesterday done and today open.
+    expect(await screen.findByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
+    const shown = useAppStore.getState().coupleStreak;
+    if (shown?.status !== 'ok') throw new Error('premise: a streak is shown');
+    expect(shown.streak).toMatchObject({ today_state: 'grey', held: 2 });
+    expect(shown.streak.week.slice(-2)).toEqual([
+      { day: FIXTURE_DAY, state: 'done' },
+      { day: DAY_AFTER_FIXTURE_DAY, state: 'open' },
+    ]);
+    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
+
+    // Back online: the server answers with today's day and today's streak.
+    setOnline(true);
+    fetchDailyDay.mockResolvedValue(ok(todayAfterMidnight()));
+    fetchCoupleStreak.mockResolvedValue(okStreak(dayAfterStreak()));
+    await readAgain();
+    await expectPlusOneBesideToday();
+  });
+
+  it("the streak read answers for the new date while the day's read fails: the same wait, then once beside today's question", async () => {
+    // In memory: yesterday's streak from before the partner answered (held 1, yesterday open).
+    await leftOpenOnHalfDone(yesterdayDoneStreak({ held: 1 }));
+    fetchDailyDay.mockRejectedValue(serverDown());
+    // The server's streak on the new date: yesterday done, today open, held 2.
+    fetchCoupleStreak.mockResolvedValue(okStreak(dayAfterStreak()));
+
+    render(<DailyQuestion />);
+
+    expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
+    await expectClaimWaits(2, { held: 1, milestones: 0 });
+    expect(screen.getByTestId('daily-streak-waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
+    expect(screen.getByTestId('daily-streak-held')).toHaveTextContent('2');
+
+    // The day's read then answers with today's day.
+    fetchDailyDay.mockResolvedValue(ok(todayAfterMidnight()));
+    await readAgain();
+    await expectPlusOneBesideToday();
+  });
+
+  it("yesterday's orange streak still in memory, today's day answers and the streak read fails: yesterday's +1 plays", async () => {
+    await leftOpenOnHalfDone(doneTodayStreak());
+    fetchDailyDay.mockResolvedValue(ok(todayAfterMidnight()));
+    fetchCoupleStreak.mockRejectedValue(serverDown());
+
+    render(<DailyQuestion />);
+
+    // The streak in memory was moved to the new date when the read started, so it no longer
+    // says today is done and its +1 is an earlier day's.
+    await expectPlusOneBesideToday();
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
+    expect(useAppStore.getState().coupleStreakError).toBe('The server is down');
   });
 });

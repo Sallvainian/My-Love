@@ -51,7 +51,11 @@ import { calendarWeekFrom, sevenDatesEnding } from '../../support/factories/cale
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
-import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
+import {
+  isoDateDaysFromNow,
+  pageDate,
+  waitClearOfDailyTurns,
+} from '../../support/helpers/events';
 import {
   firstCountedFrame,
   installFirstFrames,
@@ -105,15 +109,6 @@ async function streakReadEnded(page: Page): Promise<void> {
       expect(loading).toBe(false);
     }
   );
-}
-
-/** The page's own local date, `YYYY-MM-DD`, read from its clock. */
-async function pageDate(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const now = new Date();
-    const pad = (part: number) => String(part).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  });
 }
 
 /** Every counted frame of `recording` that breaks `fault`'s rule, as "frame N (ms): what". */

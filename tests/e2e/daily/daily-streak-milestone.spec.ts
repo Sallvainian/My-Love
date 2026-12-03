@@ -47,14 +47,14 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
+  CELEBRATED_KIND,
   dismissStreakUp,
   expectBarButton,
   expectClaimed,
+  expectStreakUp,
   PHONE_VIEWPORT,
 } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const CELEBRATED_KIND = 'daily-celebrated';
 
 interface PairSetup {
   /** The worker's page. */
@@ -170,20 +170,6 @@ const test = base.extend<{ setup: PairSetup }>({
   },
 });
 
-/** The +1 screen with the new held 25, the message and the button's label. */
-async function expectStreakUp(
-  page: Page,
-  { otherName, button }: { otherName: string; button: string }
-): Promise<void> {
-  await expect(page.getByTestId('daily-streak-up')).toBeVisible();
-  await expect(page.getByTestId('daily-streak-up-held')).toHaveText('25');
-  await expect(page.getByTestId('daily-streak-up-plus')).toHaveText('+1');
-  await expect(page.getByTestId('daily-streak-up-message')).toContainText(
-    `You and ${otherName} both answered.`
-  );
-  await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
-}
-
 /** The milestone screen for 25 days: the badge block 25 (colour), 50, 75 and 100 (grey). */
 async function expectMilestone(page: Page, { otherName }: { otherName: string }): Promise<void> {
   await expect(page.getByTestId('daily-milestone')).toBeVisible();
@@ -219,6 +205,7 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
 
     await log.step('The partner sees the +1 screen, held 25, then its button opens the milestone');
     await expectStreakUp(partner, {
+      held: 25,
       otherName: ownName,
       button: 'Continue',
     });
@@ -262,6 +249,7 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
     await log.step('The worker comes back: the +1, then the milestone, closed with Close');
     await navigateTo(own, 'daily');
     await expectStreakUp(own, {
+      held: 25,
       otherName: partnerName,
       button: 'Continue',
     });
@@ -279,7 +267,7 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
     await expect(own.getByTestId('daily-waiting')).toBeVisible();
     await closeAfterPickSheet(own, ownIsWriter, 'decline');
     await pick(partner, 'that');
-    await expectStreakUp(partner, { otherName: ownName, button: 'Continue' });
+    await expectStreakUp(partner, { held: 25, otherName: ownName, button: 'Continue' });
 
     await log.step('The partner reloads before pressing the button');
     await partner.reload();
@@ -305,7 +293,7 @@ test.describe('Daily: every 25 days the milestone screen shows its badge', () =>
     await expect(own.getByTestId('daily-question-view')).toHaveCount(0);
     await pick(partner, 'that');
     await navigateTo(own, 'daily');
-    await expectStreakUp(own, { otherName: partnerName, button: 'Continue' });
+    await expectStreakUp(own, { held: 25, otherName: partnerName, button: 'Continue' });
 
     await log.step('Back leaves Daily with the +1 still up');
     await own.goBack();

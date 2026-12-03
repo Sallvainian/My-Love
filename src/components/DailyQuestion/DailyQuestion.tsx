@@ -45,11 +45,15 @@
  * streak is in flight; the overlay belongs to the
  * session that raised it. The write sheet waits while the overlay
  * shows. Only Daily claims: the Partner page shows the count without playing it.
- * A streak that says today is done is claimed only once the day on screen is
- * that date with both answers in (`claimWaitsForDay`, `streakClaimWait.ts`): the
- * push carries the streak without the day, and a streak read can answer while
- * the day's read fails, so until the day's own answer arrives no +1 and no
- * milestone screen shows and nothing is stored, and the +1 then plays once.
+ * A streak that says a date is done is never claimed over that date's unfinished
+ * day (`claimWaitsForDay`, `streakClaimWait.ts`). One that says today is done is
+ * claimed only once the day on screen is that date with both answers in; one
+ * that marks the date of the day on screen as done (past midnight, yesterday's
+ * "Your half is in" still up beside a streak already on the new date) only once
+ * that day has both answers or today's day has replaced it. The push carries
+ * the streak without the day, and a streak read can answer while the day's read
+ * fails, so until the day's own answer arrives no +1 and no milestone screen
+ * shows and nothing is stored, and the +1 then plays once.
  *
  * The milestone (R5): when the same claim also says `milestone` (the streak's
  * milestone count is above the one this device last showed), the +1's button
@@ -110,7 +114,9 @@
  * mount has had answered, whether or not it played), so a test can wait for the
  * answer before asserting that no overlay came, and `data-streak-claim-waits`
  * (the held total of a streak whose claim is waiting for its day), so a test can
- * tell a claim that waits from one not yet decided.
+ * tell a claim that waits from one not yet decided. That one is set in the
+ * render that decides, so it never shows that a claim had time to run: a test
+ * drives and awaits a later event before asserting that nothing played.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -782,11 +788,12 @@ export function DailyQuestion() {
   // `setCelebration` below.
   const settledStreak =
     dailyDay?.status === 'ok' && readFor === sessionKey && !streakLoading ? streak : null;
-  // A streak that says today is done, beside a day on screen that is not that
-  // date answered by both (a pushed streak opened offline, or a day whose read
-  // failed), is not claimed yet: its +1 waits for the day's own answer, and
-  // nothing is stored meanwhile (`claimWaitsForDay`). The held total it waits
-  // with is on the root for tests.
+  // A streak that says a date is done, beside a day on screen that should be
+  // that date's reveal and is not (a pushed streak opened offline, a day whose
+  // read failed, or yesterday's half-answered day still up past midnight), is
+  // not claimed yet: its +1 waits for the day's own answer, and nothing is
+  // stored meanwhile (`claimWaitsForDay`). The held total it waits with is on
+  // the root for tests.
   const waitingHeld =
     settledStreak !== null &&
     dailyDay?.status === 'ok' &&

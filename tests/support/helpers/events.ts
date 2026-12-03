@@ -28,7 +28,7 @@
  * project and the `chromium` project alike. Same call as
  * `tests/support/helpers/rls-security.ts`, which this module's shape follows.
  */
-import type { TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { getWorkerPairEmails } from '../auth/worker-pool';
 import type { TypedSupabaseClient } from '../factories';
 import { formatDateISO } from '../../../src/utils/dateUtils';
@@ -188,6 +188,15 @@ export function isoDateDaysFromNow(dayOffset: number, anchor: Date): string {
   // on the target day and normalize into the following date.
   const date = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + dayOffset);
   return formatDateISO(date);
+}
+
+/** The page's own local date, `YYYY-MM-DD`, read from its clock (an installed one included). */
+export async function pageDate(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const now = new Date();
+    const pad = (part: number) => String(part).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  });
 }
 
 /**

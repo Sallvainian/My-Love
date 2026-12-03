@@ -12,11 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   dailySnapshot,
   DAY_ID,
-  fixtureDayStreak,
   legacyNudgeSnapshot,
   nudgesSnapshot,
   revealSnapshot,
   waitingSnapshot,
+  yesterdayDoneStreak,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
 import { setOnline } from '../../../../tests/unit/stores/navigatorFixtures';
 
@@ -570,15 +570,14 @@ describe('the nudge prompt after an answer', () => {
 
   describe('behind the overlays', () => {
     // The +1 is for a day finished before today: the streak beside a day only this account
-    // has answered says today is not done, and its +1 does not wait for today's reveal.
-    const caughtUp = (overrides: Parameters<typeof fixtureDayStreak>[0]) => ({
-      status: 'ok' as const,
-      streak: fixtureDayStreak({ today_state: 'grey', ...overrides }, ['done', 'open']),
-    });
-
+    // has answered says today is not done (`yesterdayDoneStreak`), and its +1 does not wait
+    // for today's reveal.
     it('waits for the +1, then shows when it closes', async () => {
       await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, { held: 1, milestones: 0 });
-      fetchCoupleStreak.mockResolvedValue(caughtUp({ held: 2 }));
+      fetchCoupleStreak.mockResolvedValue({
+        status: 'ok',
+        streak: yesterdayDoneStreak({ held: 2 }),
+      });
 
       const { user } = await pickWith(nudgesSnapshot());
 
@@ -592,7 +591,10 @@ describe('the nudge prompt after an answer', () => {
 
     it('waits for the milestone screen too', async () => {
       await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, { held: 24, milestones: 0 });
-      fetchCoupleStreak.mockResolvedValue(caughtUp({ held: 25, milestones: 1 }));
+      fetchCoupleStreak.mockResolvedValue({
+        status: 'ok',
+        streak: yesterdayDoneStreak({ held: 25, milestones: 1 }),
+      });
 
       const { user } = await pickWith(nudgesSnapshot());
 

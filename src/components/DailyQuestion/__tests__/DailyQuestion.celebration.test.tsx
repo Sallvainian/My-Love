@@ -15,6 +15,7 @@ import {
   revealSnapshot,
   waitingSnapshot,
   writerSnapshot,
+  yesterdayDoneStreak,
 } from '../../../../tests/unit/stores/dailyQuestionFixture';
 import { setOnline } from '../../../../tests/unit/stores/navigatorFixtures';
 
@@ -88,9 +89,6 @@ const okStreak = (...streak: Parameters<typeof fixtureDayStreak>) => ({
   status: 'ok' as const,
   streak: fixtureDayStreak(...streak),
 });
-/** Yesterday is done and today is not: the streak beside a day not yet answered by both. */
-const okStreakBeforeToday = (held: number) =>
-  okStreak({ held, today_state: 'grey' }, ['done', 'open']);
 
 /** The device last celebrated `held`; the server now answers `streak`. */
 async function celebratedAt(held: number, milestones = 0) {
@@ -245,7 +243,8 @@ describe('the streak +1 on Daily', () => {
   it('catch-up: the snapshot is not both, so the button says Continue', async () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
-    fetchCoupleStreak.mockResolvedValue(okStreakBeforeToday(2));
+    // Yesterday is done and today is not: the streak beside a day not yet answered by both.
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak({ held: 2 }) });
 
     render(<DailyQuestion />);
 
@@ -328,7 +327,7 @@ describe('the streak +1 on Daily', () => {
   it('a partner pick arriving while Daily is open plays it for the first picker', async () => {
     await celebratedAt(1);
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot()));
-    fetchCoupleStreak.mockResolvedValue(okStreakBeforeToday(1));
+    fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: yesterdayDoneStreak({ held: 1 }) });
 
     render(<DailyQuestion />);
     await screen.findByTestId('daily-streak-chip');

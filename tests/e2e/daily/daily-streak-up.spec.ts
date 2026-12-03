@@ -51,6 +51,7 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
+  CELEBRATED_KIND,
   dismissStreakUp,
   expectBarButton,
   expectClaimed,
@@ -58,8 +59,6 @@ import {
   PHONE_VIEWPORT,
 } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const CELEBRATED_KIND = 'daily-celebrated';
 
 interface PairSetup {
   /** The worker's page. */
