@@ -14,10 +14,10 @@ const fake = vi.hoisted(() => ({
   linked: [] as string[],
   /** Every identifier a storage-state folder was prepared for. */
   storageInit: [] as string[],
-  /** Every run number a lock was asked for, and what the accounts were then. */
-  locks: [] as { run: number; createdBefore: number }[],
-  /** Set to make the lock refuse, as it does when the number is already held. */
-  lockHeld: false,
+  /** Every set of run numbers global setup asked to hold, and how many accounts existed then. */
+  held: [] as { runs: number[]; createdBefore: number }[],
+  /** Set to make the hold fail, as it does when a live run holds one of the numbers. */
+  takenByAnother: false,
 }));
 
 /** A service-role client: every account is new, every profile resolves, every count is 0. */
@@ -54,10 +54,9 @@ function fakeAdmin() {
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => fakeAdmin() }));
 vi.mock('../../support/auth/run-lock', () => ({
-  holdRunLock: async (run: number) => {
-    fake.locks.push({ run, createdBefore: fake.created.length });
-    if (fake.lockHeld) throw new Error(`Run ${run} (PLAYWRIGHT_RUN) is already going`);
-    return async () => {};
+  ensureRunsHeld: async (runs: readonly number[]) => {
+    fake.held.push({ runs: [...runs], createdBefore: fake.created.length });
+    if (fake.takenByAnother) throw new Error('a live Playwright run holds that number');
   },
 }));
 vi.mock('@seontechnologies/playwright-utils/auth-session', () => ({
@@ -83,8 +82,8 @@ describe('globalSetup', () => {
     fake.created.length = 0;
     fake.linked.length = 0;
     fake.storageInit.length = 0;
-    fake.locks.length = 0;
-    fake.lockHeld = false;
+    fake.held.length = 0;
+    fake.takenByAnother = false;
     vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', '8');
     vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role');
@@ -112,7 +111,6 @@ describe('globalSetup', () => {
       'worker-1-partner',
     ]);
     expect(countedSlots(parseRowCounts(process.env[ROW_AUDIT_BASELINE_ENV]) ?? {})).toEqual([0, 1]);
-    expect(fake.locks).toEqual([]);
     expect(log).toHaveBeenCalledWith(
       '[global-setup] Run 0: provisioned worker pairs 0, 1 + legacy users'
     );
@@ -134,18 +132,31 @@ describe('globalSetup', () => {
     expect(log).toHaveBeenCalledWith('[global-setup] Run 1: provisioned worker pairs 2, 3');
   });
 
-  it("holds a numbered run's lock before it touches an account", async () => {
-    vi.stubEnv('PLAYWRIGHT_RUN', '2');
-    await globalSetup(withWorkers(2));
-    expect(fake.locks).toEqual([{ run: 2, createdBefore: 0 }]);
-    expect(fake.created).toEqual([...pair(4), ...pair(5)]);
-  });
+  it.each([
+    ['run 0 with 2 workers', undefined, 2, [0], [...LEGACY, ...pair(0), ...pair(1)]],
+    ['run 2 with 2 workers', '2', 2, [2], [...pair(4), ...pair(5)]],
+    [
+      'run 0 with 4 workers, which reaches into run 1',
+      undefined,
+      4,
+      [0, 1],
+      [...LEGACY, ...pair(0), ...pair(1), ...pair(2), ...pair(3)],
+    ],
+  ])(
+    'holds the numbers of every pair it uses before it touches an account: %s',
+    async (_, raw, workers, runs, accounts) => {
+      vi.stubEnv('PLAYWRIGHT_RUN', raw);
+      await globalSetup(withWorkers(workers));
+      expect(fake.held).toEqual([{ runs, createdBefore: 0 }]);
+      expect(fake.created).toEqual(accounts);
+    }
+  );
 
-  it('touches no account when the number is already held by a live run', async () => {
-    vi.stubEnv('PLAYWRIGHT_RUN', '2');
-    fake.lockHeld = true;
-    await expect(globalSetup(withWorkers(2))).rejects.toThrow(
-      'Run 2 (PLAYWRIGHT_RUN) is already going'
+  it('touches no account when a live run holds a number it needs', async () => {
+    vi.stubEnv('PLAYWRIGHT_RUN', undefined);
+    fake.takenByAnother = true;
+    await expect(globalSetup(withWorkers(4))).rejects.toThrow(
+      'a live Playwright run holds that number'
     );
     expect(fake.created).toEqual([]);
     expect(fake.linked).toEqual([]);
@@ -155,7 +166,7 @@ describe('globalSetup', () => {
   it('refuses a numbered run with more workers than its pairs before touching an account', async () => {
     vi.stubEnv('PLAYWRIGHT_RUN', '1');
     await expect(globalSetup(withWorkers(3))).rejects.toThrow(
-      'Run 1 (PLAYWRIGHT_RUN) has 3 workers but a numbered run owns only 2 worker pairs.'
+      'Run 1 has 3 workers but a run numbered 1 or more owns only 2 worker pairs.'
     );
     expect(fake.created).toEqual([]);
     expect(fake.linked).toEqual([]);

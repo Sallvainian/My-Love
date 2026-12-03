@@ -1,7 +1,8 @@
 import { execSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
-import { appBaseUrl, resolveRunNumber, runWebServer } from './tests/support/auth/worker-pool';
+import { holdRunNumber } from './tests/support/auth/run-lock';
+import { appBaseUrl, runWebServer } from './tests/support/auth/worker-pool';
 
 /**
  * Sign a JWT with ES256 using the EC private key from GoTrue's GOTRUE_JWT_KEYS.
@@ -88,10 +89,12 @@ try {
   // Supabase CLI unavailable — env vars must be set externally (CI)
 }
 
-// Several runs at once on the one local stack: PLAYWRIGHT_RUN numbers a run, and
-// the number picks its worker pairs and its dev server port (worker-pool.ts).
-// Unset is run 0: port 5173 and the first pairs, as it always was.
-const run = resolveRunNumber();
+// Several runs at once on the one local stack: every run holds a number, and the
+// number picks its worker pairs and its dev server port (worker-pool.ts). A run
+// started with PLAYWRIGHT_RUN takes that number or stops; a run started without
+// it takes the first free number (run-lock.ts), which is 0, port 5173 and the
+// first pairs, when no other run is going and nothing answers on 5173.
+const run = await holdRunNumber();
 
 /**
  * Playwright Test Configuration
@@ -135,7 +138,7 @@ export default defineConfig({
   },
 
   use: {
-    baseURL: appBaseUrl(),
+    baseURL: appBaseUrl(run),
     // Every test keeps a trace, so a local failure still has the step-by-step replay.
     // Screenshots only on failure. Video only on CI, kept for failed tests: each
     // video runs a recorder beside its browser, which a 16 GB Mac cannot spare,
@@ -195,9 +198,10 @@ export default defineConfig({
   // --mode test makes Vite load .env.test (plain-text local Supabase values);
   // the encrypted production credentials live in fnox.toml, not in any .env file.
   // In CI, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY directly.
-  // The command, port and server reuse follow the run number (runWebServer).
+  // The command and port follow the run number; no run reuses a server
+  // (runWebServer).
   webServer: {
-    ...runWebServer(run, !!process.env.CI),
+    ...runWebServer(run),
     timeout: 120 * 1000,
   },
 });
