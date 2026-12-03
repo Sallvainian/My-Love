@@ -64,11 +64,11 @@ describe('Playwright shard reporting', () => {
   }, CONFIG_IMPORT_TIMEOUT_MS);
 
   it.each([
-    [0, 'http://localhost:5173', 'npx vite --mode test --port 5173 --strictPort', true],
-    [2, 'http://localhost:5175', 'npx vite --mode test --port 5175 --strictPort', false],
+    [0, 'http://localhost:5173', 'npx vite --mode test --port 5173 --strictPort'],
+    [2, 'http://localhost:5175', 'npx vite --mode test --port 5175 --strictPort'],
   ])(
-    'serves and opens the app on the port of the run number it holds (run %i)',
-    async (run, url, command, reuseExistingServer) => {
+    'serves and opens the app on the port of the run number it holds (run %i), reusing no server',
+    async (run, url, command) => {
       runNumber.held = run;
       vi.stubEnv('CI', undefined);
       vi.stubEnv('BASE_URL', undefined);
@@ -77,7 +77,7 @@ describe('Playwright shard reporting', () => {
       );
 
       expect(config.use?.baseURL).toBe(url);
-      expect(config.webServer).toMatchObject({ command, url, reuseExistingServer });
+      expect(config.webServer).toMatchObject({ command, url, reuseExistingServer: false });
     },
     CONFIG_IMPORT_TIMEOUT_MS
   );

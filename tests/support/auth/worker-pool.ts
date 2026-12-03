@@ -46,19 +46,20 @@
  * server. Every run holds a number (run-lock.ts: the one PLAYWRIGHT_RUN names,
  * or the first one no live run holds), and the number picks both:
  *
- *   run 0:            pairs from 0, dev server on 5173 — a run on its own
+ *   run 0:            pairs from 0, dev server on 5173 — the first run going
  *   run 1:            pairs 2-3,    dev server on 5174
  *   run 2:            pairs 4-5,    dev server on 5175
  *   run 3:            pairs 6-7,    dev server on 5176
  *
- * A worker's pair is `run * RUN_PAIRS + parallelIndex`. A numbered run (1 and
- * up) has at most RUN_PAIRS workers, so it never reaches the next run's pairs;
- * run 0 may use more workers, as it always could, and then reaches into run 1's
- * pairs, so it is raised only for a run that has the Mac to itself. Global
+ * A worker's pair is `run * RUN_PAIRS + parallelIndex`. A run numbered 1 or
+ * more has at most RUN_PAIRS workers, so it never reaches the next run's pairs;
+ * run 0 may use more workers, as it always could, and then reaches into the next
+ * runs' pairs, so global setup holds those runs' numbers too and stops if one is
+ * going (runsCovering(), ensureRunsHeld in run-lock.ts). Global
  * setup provisions, and the row audit counts, only the run's own pairs
  * (runSlots()), because touching another run's accounts while it is mid-test is
  * the collision this exists to prevent. The two legacy accounts, which no spec
- * signs in as, are run 0's: a numbered run never touches them.
+ * signs in as, are run 0's: a run numbered 1 or more never touches them.
  *
  * Every checkout running at the same time must have this numbering: a checkout
  * from before it provisions and audits the whole pool and holds no number, so a
@@ -68,7 +69,7 @@ import { cpus } from 'node:os';
 
 export const MIN_AUTH_POOL_SIZE = 8;
 
-/** Pairs a numbered run owns, and so the most workers it may have. */
+/** Pairs a run numbered 1 or more owns, and so the most workers it may have. */
 export const RUN_PAIRS = 2;
 
 /** The dev server port of run 0; run N listens on this plus N. */
@@ -101,20 +102,28 @@ export function runPort(run: number): number {
  * playwright.config.ts takes it.
  *
  * --strictPort: without it Vite moves to the next free port when its own is
- * taken, which is another run's. A numbered run (1 and up) never reuses a
- * server, so Playwright refuses to start it while something answers on its
- * port. Run 0 still reuses a server on its port outside CI, as before.
+ * taken, which is another run's. No run reuses a server: one already on the
+ * port is another checkout's, or one a killed run left behind, and the tests
+ * would run against that code. A run given no number never lands on such a
+ * port (holdRunNumber in run-lock.ts passes over it); for a run forced onto
+ * one, Playwright refuses to start.
  */
-export function runWebServer(
-  run: number,
-  ci: boolean
-): { command: string; url: string; reuseExistingServer: boolean } {
+export function runWebServer(run: number): {
+  command: string;
+  url: string;
+  reuseExistingServer: boolean;
+} {
   const port = runPort(run);
   return {
     command: `npx vite --mode test --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
-    reuseExistingServer: !ci && run === 0,
+    reuseExistingServer: false,
   };
+}
+
+/** The run numbers whose pairs `slots` covers: its own, and more only for a run 0 with many workers. */
+export function runsCovering(slots: readonly number[]): number[] {
+  return [...new Set(slots.map((slot) => Math.floor(slot / RUN_PAIRS)))].sort((a, b) => a - b);
 }
 
 /**
@@ -128,22 +137,23 @@ export function appBaseUrl(run: number = resolveRunNumber()): string {
 
 /**
  * The pool pairs a run with `workers` workers owns: one per worker, starting at
- * the run's first pair. Throws when a numbered run asks for more workers than
+ * the run's first pair. Throws when a run numbered 1 or more asks for more workers than
  * RUN_PAIRS, or when the pairs would pass the end of the pool.
  */
 export function runSlots(run: number, workers: number, poolSize: number): number[] {
   if (run > 0 && workers > RUN_PAIRS) {
     throw new Error(
-      `Run ${run} (PLAYWRIGHT_RUN) has ${workers} workers but a numbered run owns only ` +
-        `${RUN_PAIRS} worker pairs. Run it with ${RUN_PAIRS} workers or fewer.`
+      `Run ${run} has ${workers} workers but a run numbered 1 or more owns only ` +
+        `${RUN_PAIRS} worker pairs. Run it with ${RUN_PAIRS} workers or fewer, or start it when ` +
+        'no other run is going, so it is run 0.'
     );
   }
   const first = run * RUN_PAIRS;
   if (first + workers > poolSize) {
     throw new Error(
       `Run ${run} with ${workers} workers needs worker pairs ${first} to ${first + workers - 1} ` +
-        `but the auth pool has only ${poolSize} pairs. Use a lower PLAYWRIGHT_RUN, run with ` +
-        'fewer workers or raise PLAYWRIGHT_AUTH_POOL_SIZE.'
+        `but the auth pool has only ${poolSize} pairs. Run with fewer workers or raise ` +
+        'PLAYWRIGHT_AUTH_POOL_SIZE.'
     );
   }
   return Array.from({ length: workers }, (_, index) => first + index);
@@ -171,7 +181,7 @@ export function getAuthPoolSize(): number {
 /**
  * The pool pair a parallel slot owns in run `run`: the run's first pair plus the
  * slot. Throws when the pair is outside the pool rather than wrapping, because
- * wrapping is what put two live workers on one pair, and when a numbered run's
+ * wrapping is what put two live workers on one pair, and when a run numbered 1 or more's
  * slot is past its own RUN_PAIRS, because that pair is the next run's.
  */
 export function poolSlot(parallelIndex: number, poolSize: number, run: number): number {
@@ -181,7 +191,7 @@ export function poolSlot(parallelIndex: number, poolSize: number, run: number): 
   if (run > 0 && parallelIndex >= RUN_PAIRS) {
     throw new Error(
       `Worker slot ${parallelIndex} is outside run ${run}'s ${RUN_PAIRS} worker pairs. ` +
-        `A numbered run (PLAYWRIGHT_RUN) takes ${RUN_PAIRS} workers or fewer.`
+        `A run numbered 1 or more takes ${RUN_PAIRS} workers or fewer.`
     );
   }
   const pair = run * RUN_PAIRS + parallelIndex;

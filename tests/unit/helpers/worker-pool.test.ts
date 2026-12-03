@@ -8,6 +8,7 @@ import {
   runPort,
   runSlots,
   runWebServer,
+  runsCovering,
 } from '../../support/auth/worker-pool';
 
 afterEach(() => {
@@ -55,24 +56,28 @@ describe('runPort / appBaseUrl', () => {
 });
 
 describe('runWebServer', () => {
-  it('reuses a server on 5173 for run 0 outside CI, as before', () => {
-    expect(runWebServer(0, false)).toEqual({
-      command: 'npx vite --mode test --port 5173 --strictPort',
-      url: 'http://localhost:5173',
-      reuseExistingServer: true,
-    });
-  });
-
-  it('never reuses a server in CI', () => {
-    expect(runWebServer(0, true).reuseExistingServer).toBe(false);
-  });
-
-  it('gives a numbered run its own port and never a server already there', () => {
-    expect(runWebServer(2, false)).toEqual({
-      command: 'npx vite --mode test --port 5175 --strictPort',
-      url: 'http://localhost:5175',
+  it.each([
+    [0, 5173],
+    [2, 5175],
+  ])("starts run %i's own server on port %i and never reuses one already there", (run, port) => {
+    expect(runWebServer(run)).toEqual({
+      command: `npx vite --mode test --port ${port} --strictPort`,
+      url: `http://localhost:${port}`,
       reuseExistingServer: false,
     });
+  });
+});
+
+describe('runsCovering', () => {
+  it("is the run's own number for the pairs of one run", () => {
+    expect(runsCovering([0, 1])).toEqual([0]);
+    expect(runsCovering([4, 5])).toEqual([2]);
+    expect(runsCovering([6])).toEqual([3]);
+  });
+
+  it('names every run whose pairs a many-worker run 0 reaches into', () => {
+    expect(runsCovering([0, 1, 2])).toEqual([0, 1]);
+    expect(runsCovering([0, 1, 2, 3, 4])).toEqual([0, 1, 2]);
   });
 });
 
@@ -90,7 +95,7 @@ describe('poolSlot', () => {
 
   it("refuses a numbered run's slot past its own pairs, which is the next run's pair", () => {
     expect(() => poolSlot(2, 8, 1)).toThrow(
-      "Worker slot 2 is outside run 1's 2 worker pairs. A numbered run (PLAYWRIGHT_RUN) takes 2 workers or fewer."
+      "Worker slot 2 is outside run 1's 2 worker pairs. A run numbered 1 or more takes 2 workers or fewer."
     );
   });
 
@@ -122,8 +127,8 @@ describe('runSlots', () => {
 
   it('refuses a numbered run with more workers than its pairs', () => {
     expect(() => runSlots(1, 3, 8)).toThrow(
-      'Run 1 (PLAYWRIGHT_RUN) has 3 workers but a numbered run owns only 2 worker pairs. ' +
-        'Run it with 2 workers or fewer.'
+      'Run 1 has 3 workers but a run numbered 1 or more owns only 2 worker pairs. Run it with ' +
+        '2 workers or fewer, or start it when no other run is going, so it is run 0.'
     );
   });
 

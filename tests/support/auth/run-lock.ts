@@ -7,31 +7,33 @@
  * playwright.config.ts awaits holdRunNumber() as it loads, before the dev server
  * starts and before global setup touches an account: a run started with
  * PLAYWRIGHT_RUN takes that number or stops, and a run started without it takes
- * the first number no live run holds, so runs started side by side stay apart
- * without anyone choosing numbers.
+ * the first free number, so runs started side by side stay apart without anyone
+ * choosing numbers.
  *
  * The lock is a listening TCP port, 15173 plus the number. The operating system
  * lets one process hold it, on every checkout of this machine, and frees it
- * when that process ends however it ends, so there is nothing to clear after a
- * killed run and no lock file to go stale.
+ * when that process ends however it ends, so no lock is left behind by a killed
+ * run. A process holds its number for as long as it lives.
  *
- * Who holds it, and when:
- *   - `playwright test` holds its number from the moment the config loads, so
- *     two runs started in the same second cannot choose the same one, and gives
- *     it back when global teardown ends or the process does.
- *   - Anything else that loads the config (a unit test that imports it, Knip,
- *     Playwright's MCP server between runs) only looks for a free number and
- *     holds nothing; when such a process does run tests, global setup takes the
- *     number then, or stops if another run took it meanwhile.
+ * A number is free when no process holds its lock and nothing answers on its
+ * dev server port. The second half matters because no run ever reuses a dev
+ * server: a server already on the port is another checkout's, or one a killed
+ * run left behind (Playwright stops its server only when it ends normally), and
+ * tests run against it would test that code, not this checkout's.
+ *
+ * `playwright test` looks for a number from 0 up. Anything else that loads the
+ * config and stays alive (Playwright's MCP test server, `playwright
+ * test-server`) looks from 1 up, so an idle one never keeps run 0, the one
+ * number that may have more than two workers, from the next test run.
  *
  * The config loads again in every worker. The runner marks its environment
- * (PLAYWRIGHT_RUN_HELD) with the number it chose, its workers inherit that, and
+ * (PLAYWRIGHT_RUN_HELD) with the number it holds, its workers inherit that, and
  * a process that carries the mark uses that number and takes nothing.
  */
 import { connect, createServer, type Server } from 'node:net';
 import { RUN_PAIRS, getAuthPoolSize, runPort } from './worker-pool';
 
-/** Set by the runner to the number it chose; inherited by its workers. */
+/** Set by the runner to the number it holds; inherited by its workers. */
 export const RUN_HELD_ENV = 'PLAYWRIGHT_RUN_HELD';
 
 /** Run N's lock port is this plus N. Clear of the dev server ports (5173+N). */
@@ -44,6 +46,11 @@ const held = new Map<number, Server>();
 
 export function runLockPort(run: number, { basePort = RUN_LOCK_PORT_BASE }: RunLockOptions = {}) {
   return basePort + run;
+}
+
+/** How many run numbers there are: one for every RUN_PAIRS pairs of the pool, and at least one. */
+export function runNumberCount(): number {
+  return Math.max(1, Math.floor(getAuthPoolSize() / RUN_PAIRS));
 }
 
 /** A server listening on `port`, or null when another process already is. */
@@ -62,13 +69,9 @@ function listenOn(port: number): Promise<Server | null> {
   });
 }
 
-function close(server: Server): Promise<void> {
-  return new Promise((resolve) => server.close(() => resolve()));
-}
-
 /**
- * Take run `run`'s lock for this process. True when this process now holds it
- * (or already did), false when another process does.
+ * Take run `run`'s lock for this process, for as long as it lives. True when
+ * this process now holds it (or already did), false when another process does.
  */
 export async function tryHoldRunLock(run: number, options: RunLockOptions = {}): Promise<boolean> {
   const port = runLockPort(run, options);
@@ -85,17 +88,7 @@ export async function releaseRunLock(run: number, options: RunLockOptions = {}):
   const server = held.get(port);
   if (!server) return;
   held.delete(port);
-  await close(server);
-}
-
-/** Whether no other process holds run `run`'s lock right now. Holds nothing. */
-export async function isRunLockFree(run: number, options: RunLockOptions = {}): Promise<boolean> {
-  const port = runLockPort(run, options);
-  if (held.has(port)) return true;
-  const server = await listenOn(port);
-  if (!server) return false;
-  await close(server);
-  return true;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
 /** Whether something accepts connections on localhost:`port`. */
@@ -121,36 +114,34 @@ export function isPlaywrightTestCommand(argv: readonly string[] = process.argv):
 }
 
 export type HoldRunNumberOptions = RunLockOptions & {
-  /** Hold the number now (default: only in `playwright test`); otherwise only find a free one. */
-  hold?: boolean;
+  /** Whether this process is `playwright test` (default: read from its command line). */
+  testCommand?: boolean;
   /** Whether something already answers on a dev server port. */
   portAnswers?: (port: number) => Promise<boolean>;
 };
 
 /**
- * This process's run number. Awaited once, as playwright.config.ts loads.
+ * This process's run number, held. Awaited once, as playwright.config.ts loads.
  *
- * In the runner it chooses the number and writes it into `env` (PLAYWRIGHT_RUN
+ * In the runner it takes the number and writes it into `env` (PLAYWRIGHT_RUN
  * and the PLAYWRIGHT_RUN_HELD mark), so the dev server, the workers and every
  * helper that reads the number agree. In a process that inherited the mark it
  * returns that number.
  *
- * With PLAYWRIGHT_RUN unset it is the first number no live run holds, skipping
- * a number from 1 up whose dev server port already answers: such a run never
- * reuses a server, so Playwright would refuse to start it there.
- *
- * Throws when PLAYWRIGHT_RUN names a number a live run holds, when it is not a
- * whole number, or when no number is free.
+ * Throws when PLAYWRIGHT_RUN names a number a live run holds or is not a whole
+ * number, and when `playwright test` finds no number free. Anything else that
+ * finds none free (Knip reading the config, say) gets number 1 without holding
+ * it; global setup then refuses to run tests on it (ensureRunsHeld).
  */
 export async function holdRunNumber(
   env: NodeJS.ProcessEnv = process.env,
-  { hold = isPlaywrightTestCommand(), portAnswers = answersOn, ...lock }: HoldRunNumberOptions = {}
+  options: HoldRunNumberOptions = {}
 ): Promise<number> {
   const marked = env[RUN_HELD_ENV];
   if (marked !== undefined && marked !== '') return Number(marked);
 
-  const take = (candidate: number) =>
-    hold ? tryHoldRunLock(candidate, lock) : isRunLockFree(candidate, lock);
+  const { testCommand = isPlaywrightTestCommand(), portAnswers = answersOn, ...lock } = options;
+  const from = testCommand ? 0 : 1;
 
   const raw = env.PLAYWRIGHT_RUN;
   let run: number | undefined;
@@ -159,7 +150,7 @@ export async function holdRunNumber(
       throw new Error(`PLAYWRIGHT_RUN must be a whole number of 0 or more, got "${raw}".`);
     }
     run = Number(raw);
-    if (!(await take(run))) {
+    if (!(await tryHoldRunLock(run, lock))) {
       throw new Error(
         `Run ${run} (PLAYWRIGHT_RUN) is already going on this machine: its lock port ` +
           `${runLockPort(run, lock)} is held. Leave PLAYWRIGHT_RUN unset and the run takes ` +
@@ -167,22 +158,26 @@ export async function holdRunNumber(
       );
     }
   } else {
-    const numbers = Math.floor(getAuthPoolSize() / RUN_PAIRS);
-    for (let candidate = 0; candidate < numbers; candidate++) {
-      if (!(await take(candidate))) continue;
-      if (candidate > 0 && (await portAnswers(runPort(candidate)))) {
-        if (hold) await releaseRunLock(candidate, lock);
+    const numbers = runNumberCount();
+    for (let candidate = from; candidate < numbers; candidate++) {
+      if (!(await tryHoldRunLock(candidate, lock))) continue;
+      if (await portAnswers(runPort(candidate))) {
+        await releaseRunLock(candidate, lock);
         continue;
       }
       run = candidate;
       break;
     }
     if (run === undefined) {
-      throw new Error(
-        `None of the ${numbers} Playwright run numbers is free on this machine: each is ` +
-          'held by a live run, or something already answers on its dev server port ' +
-          `(${runPort(1)} to ${runPort(numbers - 1)}). Wait for a run to end.`
-      );
+      if (testCommand) {
+        throw new Error(
+          `None of the Playwright run numbers ${from} to ${numbers - 1} is free on this ` +
+            'machine: each is held by a live run, or something already answers on its dev ' +
+            `server port (${runPort(from)} to ${runPort(numbers - 1)}; a killed run can leave ` +
+            'its dev server there). Wait for a run to end, or stop what answers on those ports.'
+        );
+      }
+      run = from;
     }
   }
 
@@ -192,14 +187,21 @@ export async function holdRunNumber(
 }
 
 /**
- * Hold run `run`'s lock from here on, for global setup: a no-op when this
- * process took it as the config loaded. Throws when another run holds it, which
- * happens only to a process that chose its number without holding it.
+ * Hold every run number in `runs` from here on, for global setup: the run's
+ * own, which this process usually took as the config loaded, and, for a run 0
+ * with more than RUN_PAIRS workers, the numbers whose pairs it reaches into.
+ * Throws when a live run holds one of them.
  */
-export async function ensureRunHeld(run: number, options: RunLockOptions = {}): Promise<void> {
-  if (await tryHoldRunLock(run, options)) return;
-  throw new Error(
-    `Run ${run} was taken by another Playwright run after this one chose it (lock port ` +
-      `${runLockPort(run, options)}). Start this run again and it takes a free number.`
-  );
+export async function ensureRunsHeld(
+  runs: readonly number[],
+  options: RunLockOptions = {}
+): Promise<void> {
+  for (const run of runs) {
+    if (await tryHoldRunLock(run, options)) continue;
+    throw new Error(
+      `This run needs the worker pairs of run ${run}, and a live Playwright run holds that ` +
+        `number (lock port ${runLockPort(run, options)}). Run it with ${RUN_PAIRS} workers or ` +
+        'fewer, or wait for that run to end.'
+    );
+  }
 }

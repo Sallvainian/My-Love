@@ -3,16 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   RUN_HELD_ENV,
   answersOn,
-  ensureRunHeld,
+  ensureRunsHeld,
   holdRunNumber,
   isPlaywrightTestCommand,
-  isRunLockFree,
   releaseRunLock,
   runLockPort,
+  runNumberCount,
   tryHoldRunLock,
 } from '../../support/auth/run-lock';
 
-/** A port another process would hold: a listener this file opens outside the lock module. */
+/** A listener on `port` that this file opens outside the lock module, as another process would. */
 function occupy(port: number): Promise<Server> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -21,35 +21,73 @@ function occupy(port: number): Promise<Server> {
   });
 }
 
+const closeAll = (servers: Server[]) =>
+  Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
+
+/** How many lock ports one test may touch: numbers 0 to 4. */
+const NUMBERS = 5;
+
+/**
+ * A base whose NUMBERS ports are all free right now, far from the real lock
+ * ports (15173 and up), so this file never takes or meets the lock of a live
+ * Playwright run, nor a port something else on the machine listens on.
+ */
+async function freeBasePort(): Promise<number> {
+  for (;;) {
+    const base = 20_000 + Math.floor(Math.random() * 20_000);
+    const taken: Server[] = [];
+    try {
+      for (let offset = 0; offset < NUMBERS; offset++) taken.push(await occupy(base + offset));
+      return base;
+    } catch {
+      // Something listens in this stretch: try another.
+    } finally {
+      await closeAll(taken);
+    }
+  }
+}
+
 describe('run lock', () => {
-  // A base of its own for every test, far from the real lock ports (15173 and
-  // up), so this file never takes or meets the lock of a live Playwright run.
   let basePort: number;
   let others: Server[];
   const lock = () => ({ basePort });
   const heldByAnother = async (run: number) => others.push(await occupy(basePort + run));
+  /** Passes only while another process could take the number, and takes it as one would. */
+  const expectNotHeldHere = (run: number) => heldByAnother(run);
+  const expectHeldHere = (run: number) =>
+    expect(occupy(basePort + run)).rejects.toMatchObject({ code: 'EADDRINUSE' });
   const nothingAnswers = async () => false;
 
-  beforeEach(() => {
-    basePort = 20_000 + Math.floor(Math.random() * 20_000);
+  beforeEach(async () => {
+    basePort = await freeBasePort();
     others = [];
     vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', '8');
   });
 
   afterEach(async () => {
     vi.unstubAllEnvs();
-    await Promise.all([0, 1, 2, 3, 4].map((run) => releaseRunLock(run, lock())));
-    await Promise.all(others.map((server) => new Promise((done) => server.close(done))));
+    for (let run = 0; run < NUMBERS; run++) await releaseRunLock(run, lock());
+    await closeAll(others);
   });
 
   it("puts run N's lock on port 15173+N", () => {
     expect([0, 1, 2, 3].map((run) => runLockPort(run))).toEqual([15173, 15174, 15175, 15176]);
   });
 
+  it.each([
+    ['8', 4],
+    ['10', 5],
+    ['3', 1],
+    ['1', 1],
+  ])('has one number for every two pairs of a pool of %s, and at least one', (pool, numbers) => {
+    vi.stubEnv('PLAYWRIGHT_AUTH_POOL_SIZE', pool);
+    expect(runNumberCount()).toBe(numbers);
+  });
+
   describe('tryHoldRunLock', () => {
-    it('takes a free number, and then no other listener can', async () => {
+    it('takes a free number, and then no other process can', async () => {
       expect(await tryHoldRunLock(1, lock())).toBe(true);
-      await expect(occupy(basePort + 1)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await expectHeldHere(1);
     });
 
     it('refuses a number another process holds', async () => {
@@ -73,26 +111,13 @@ describe('run lock', () => {
     it('gives the number back, so another process can take it', async () => {
       await tryHoldRunLock(1, lock());
       await releaseRunLock(1, lock());
-      await heldByAnother(1);
-      expect(await tryHoldRunLock(1, lock())).toBe(false);
+      await expectNotHeldHere(1);
     });
 
-    it('does nothing for a number this process does not hold', async () => {
+    it("leaves another process's hold alone", async () => {
       await heldByAnother(1);
       await releaseRunLock(1, lock());
-      expect(await isRunLockFree(1, lock())).toBe(false);
-    });
-  });
-
-  describe('isRunLockFree', () => {
-    it('says a free number is free and leaves it free', async () => {
-      expect(await isRunLockFree(1, lock())).toBe(true);
-      await heldByAnother(1);
-    });
-
-    it('says a number another process holds is not free', async () => {
-      await heldByAnother(1);
-      expect(await isRunLockFree(1, lock())).toBe(false);
+      expect(await tryHoldRunLock(1, lock())).toBe(false);
     });
   });
 
@@ -109,8 +134,10 @@ describe('run lock', () => {
       [['node', '/repo/node_modules/@playwright/test/cli.js', 'test'], true],
       [['node', '/repo/node_modules/.bin/playwright', 'test', '--list'], true],
       [['node', '/repo/node_modules/.bin/playwright', 'run-test-mcp-server'], false],
+      [['node', '/repo/node_modules/.bin/playwright', 'test-server'], false],
       [['node', '/repo/node_modules/.bin/playwright', 'show-report'], false],
       [['node', '/repo/node_modules/vitest/vitest.mjs', 'run'], false],
+      [['node', '/repo/node_modules/vitest/vitest.mjs', 'test'], false],
       [['node', '/repo/node_modules/.bin/knip'], false],
       [['node'], false],
     ])('%j is %s', (argv, expected) => {
@@ -119,13 +146,13 @@ describe('run lock', () => {
   });
 
   describe('holdRunNumber in playwright test', () => {
-    const options = () => ({ ...lock(), hold: true, portAnswers: nothingAnswers });
+    const options = () => ({ ...lock(), testCommand: true, portAnswers: nothingAnswers });
 
     it('gives a run started with no number run 0 when nothing else is going, and holds it', async () => {
       const env: NodeJS.ProcessEnv = {};
       expect(await holdRunNumber(env, options())).toBe(0);
       expect(env).toEqual({ PLAYWRIGHT_RUN: '0', [RUN_HELD_ENV]: '0' });
-      await expect(occupy(basePort)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await expectHeldHere(0);
     });
 
     it('gives it the first number no live run holds', async () => {
@@ -134,48 +161,43 @@ describe('run lock', () => {
       const env: NodeJS.ProcessEnv = { PLAYWRIGHT_RUN: '' };
       expect(await holdRunNumber(env, options())).toBe(2);
       expect(env).toEqual({ PLAYWRIGHT_RUN: '2', [RUN_HELD_ENV]: '2' });
-      await expect(occupy(basePort + 2)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await expectHeldHere(2);
     });
 
-    it('passes over a number from 1 up whose dev server port already answers, holding nothing there', async () => {
-      await heldByAnother(0);
+    it('passes over every number whose dev server port already answers, run 0 included, holding nothing there', async () => {
       const asked: number[] = [];
       const portAnswers = async (port: number) => {
         asked.push(port);
-        return port === 5174;
+        return port === 5173 || port === 5174;
       };
-      expect(await holdRunNumber({}, { ...lock(), hold: true, portAnswers })).toBe(2);
-      expect(asked).toEqual([5174, 5175]);
-      expect(await isRunLockFree(1, lock())).toBe(true);
-      await heldByAnother(1);
+      expect(await holdRunNumber({}, { ...lock(), testCommand: true, portAnswers })).toBe(2);
+      expect(asked).toEqual([5173, 5174, 5175]);
+      await expectNotHeldHere(0);
+      await expectNotHeldHere(1);
+      await expectHeldHere(2);
     });
 
-    it('takes run 0 whatever answers on 5173: a run on its own reuses that server', async () => {
-      const asked: number[] = [];
-      const portAnswers = async (port: number) => {
-        asked.push(port);
-        return true;
-      };
-      expect(await holdRunNumber({}, { ...lock(), hold: true, portAnswers })).toBe(0);
-      expect(asked).toEqual([]);
-    });
-
-    it('stops when no number is free: one for each two pairs of the pool', async () => {
-      for (const run of [0, 1, 2, 3]) await heldByAnother(run);
+    it('stops when no number is free: held, or its dev server port answering', async () => {
+      for (const run of [0, 1, 2]) await heldByAnother(run);
       const env: NodeJS.ProcessEnv = {};
-      await expect(holdRunNumber(env, options())).rejects.toThrow(
-        'None of the 4 Playwright run numbers is free on this machine'
+      const portAnswers = async (port: number) => port === 5176;
+      await expect(
+        holdRunNumber(env, { ...lock(), testCommand: true, portAnswers })
+      ).rejects.toThrow(
+        'None of the Playwright run numbers 0 to 3 is free on this machine: each is held by a ' +
+          'live run, or something already answers on its dev server port (5173 to 5176; a killed ' +
+          'run can leave its dev server there).'
       );
       expect(env).toEqual({});
-      expect(await isRunLockFree(4, lock())).toBe(true);
+      await expectNotHeldHere(3);
     });
 
     it('takes the number PLAYWRIGHT_RUN names, past lower free ones', async () => {
       const env: NodeJS.ProcessEnv = { PLAYWRIGHT_RUN: '3' };
       expect(await holdRunNumber(env, options())).toBe(3);
       expect(env).toEqual({ PLAYWRIGHT_RUN: '3', [RUN_HELD_ENV]: '3' });
-      expect(await isRunLockFree(0, lock())).toBe(true);
-      await expect(occupy(basePort + 3)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await expectNotHeldHere(0);
+      await expectHeldHere(3);
     });
 
     it('stops a run whose PLAYWRIGHT_RUN names a number a live run holds', async () => {
@@ -192,25 +214,33 @@ describe('run lock', () => {
       await expect(holdRunNumber({ PLAYWRIGHT_RUN: raw }, options())).rejects.toThrow(
         `PLAYWRIGHT_RUN must be a whole number of 0 or more, got "${raw}".`
       );
-      expect(await isRunLockFree(0, lock())).toBe(true);
+      await expectNotHeldHere(0);
     });
 
     it("uses the runner's number in a process that inherited its mark, and takes nothing", async () => {
       const env: NodeJS.ProcessEnv = { PLAYWRIGHT_RUN: '2', [RUN_HELD_ENV]: '2' };
       expect(await holdRunNumber(env, options())).toBe(2);
-      await heldByAnother(2);
+      await expectNotHeldHere(2);
     });
   });
 
   describe('holdRunNumber anywhere else', () => {
-    const options = () => ({ ...lock(), hold: false, portAnswers: nothingAnswers });
+    const options = () => ({ ...lock(), testCommand: false, portAnswers: nothingAnswers });
 
-    it('finds the first free number and holds nothing', async () => {
-      await heldByAnother(0);
+    it('takes the first free number from 1 up and holds it, leaving run 0 to test runs', async () => {
       const env: NodeJS.ProcessEnv = {};
       expect(await holdRunNumber(env, options())).toBe(1);
       expect(env).toEqual({ PLAYWRIGHT_RUN: '1', [RUN_HELD_ENV]: '1' });
-      await heldByAnother(1);
+      await expectNotHeldHere(0);
+      await expectHeldHere(1);
+    });
+
+    it('gets number 1 without holding it when none is free, and does not stop', async () => {
+      for (const run of [1, 2, 3]) await heldByAnother(run);
+      const env: NodeJS.ProcessEnv = {};
+      expect(await holdRunNumber(env, options())).toBe(1);
+      expect(env).toEqual({ PLAYWRIGHT_RUN: '1', [RUN_HELD_ENV]: '1' });
+      await expectNotHeldHere(0);
     });
 
     it('still stops on a PLAYWRIGHT_RUN a live run holds', async () => {
@@ -221,22 +251,20 @@ describe('run lock', () => {
     });
   });
 
-  describe('ensureRunHeld', () => {
-    it('takes a number this process only chose', async () => {
-      await ensureRunHeld(1, lock());
-      await expect(occupy(basePort + 1)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+  describe('ensureRunsHeld', () => {
+    it('takes every number it is given that this process does not hold yet', async () => {
+      await tryHoldRunLock(0, lock());
+      await ensureRunsHeld([0, 1], lock());
+      await expectHeldHere(0);
+      await expectHeldHere(1);
     });
 
-    it('is a no-op for a number this process already holds', async () => {
-      await tryHoldRunLock(1, lock());
-      await expect(ensureRunHeld(1, lock())).resolves.toBeUndefined();
-    });
-
-    it('stops when another run took the number meanwhile', async () => {
+    it('stops when a live run holds one of them, naming it', async () => {
+      await tryHoldRunLock(0, lock());
       await heldByAnother(1);
-      await expect(ensureRunHeld(1, lock())).rejects.toThrow(
-        `Run 1 was taken by another Playwright run after this one chose it (lock port ${basePort + 1}). ` +
-          'Start this run again and it takes a free number.'
+      await expect(ensureRunsHeld([0, 1], lock())).rejects.toThrow(
+        'This run needs the worker pairs of run 1, and a live Playwright run holds that number ' +
+          `(lock port ${basePort + 1}). Run it with 2 workers or fewer, or wait for that run to end.`
       );
     });
   });

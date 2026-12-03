@@ -12,17 +12,6 @@ import {
   serializeRowCounts,
 } from '../../support/helpers/row-audit';
 
-const lock = vi.hoisted(() => ({
-  /** Every run number global teardown gave back. */
-  released: [] as number[],
-}));
-
-vi.mock('../../support/auth/run-lock', () => ({
-  releaseRunLock: async (run: number) => {
-    lock.released.push(run);
-  },
-}));
-
 const fakeDb = vi.hoisted(() => ({
   /** Rows each audited query counts, keyed `table|userId`; absent means 0. */
   counts: new Map<string, number>(),
@@ -167,8 +156,6 @@ describe('globalTeardown', () => {
   beforeEach(() => {
     fakeDb.counts.clear();
     fakeDb.failingTable = null;
-    lock.released.length = 0;
-    vi.stubEnv('PLAYWRIGHT_RUN', '2');
     vi.stubEnv('SUPABASE_URL', 'http://127.0.0.1:54321');
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role');
     log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -188,13 +175,11 @@ describe('globalTeardown', () => {
     vi.stubEnv(ROW_AUDIT_BASELINE_ENV, '');
     await expect(globalTeardown()).resolves.toBeUndefined();
     expect(log).toHaveBeenCalledWith(expect.stringContaining('[row-audit] skipped'));
-    expect(lock.released).toEqual([2]);
   });
 
   it('logs "no leftover rows" and passes when nothing changed', async () => {
     vi.stubEnv(ROW_AUDIT_BASELINE_ENV, await baselineNow());
     await expect(globalTeardown()).resolves.toBeUndefined();
-    expect(lock.released).toEqual([2]);
     expect(log).toHaveBeenCalledWith(
       '[row-audit] no leftover rows: every pool-account count matches setup'
     );
@@ -204,7 +189,6 @@ describe('globalTeardown', () => {
     vi.stubEnv(ROW_AUDIT_BASELINE_ENV, await baselineNow());
     fakeDb.counts.set('moods|id-testworker0@test.example.com', 1);
     await expect(globalTeardown()).rejects.toThrow(/moods slot 0 worker: 0 → 1 \(\+1\)/);
-    expect(lock.released).toEqual([2]);
   });
 
   it("passes when only another run's pair gained rows", async () => {

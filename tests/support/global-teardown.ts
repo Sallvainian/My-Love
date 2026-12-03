@@ -1,5 +1,5 @@
 /**
- * Global Teardown: leftover-row audit, then the run's number goes back
+ * Global Teardown: leftover-row audit
  *
  * Recounts the rows each of the run's own worker-pool accounts owns in each
  * seeded table (the pairs the baseline covers) and compares them with the
@@ -8,14 +8,9 @@
  * shrank is reported but does not fail.
  *
  * Read-only: nothing is written, deleted or reset here.
- *
- * Last, whatever the audit found, the run's number is given back (run-lock.ts),
- * so a process that outlives its run does not go on holding it.
  */
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../../src/types/database.types';
-import { releaseRunLock } from './auth/run-lock';
-import { resolveRunNumber } from './auth/worker-pool';
 import {
   ROW_AUDIT_BASELINE_ENV,
   countPoolRows,
@@ -26,14 +21,6 @@ import {
 } from './helpers/row-audit';
 
 export default async function globalTeardown(): Promise<void> {
-  try {
-    await auditLeftoverRows();
-  } finally {
-    await releaseRunLock(resolveRunNumber());
-  }
-}
-
-async function auditLeftoverRows(): Promise<void> {
   const before = parseRowCounts(process.env[ROW_AUDIT_BASELINE_ENV]);
   if (!before) {
     console.log(

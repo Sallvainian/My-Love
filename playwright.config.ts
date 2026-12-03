@@ -92,8 +92,8 @@ try {
 // Several runs at once on the one local stack: every run holds a number, and the
 // number picks its worker pairs and its dev server port (worker-pool.ts). A run
 // started with PLAYWRIGHT_RUN takes that number or stops; a run started without
-// it takes the first number no live run holds (run-lock.ts), which is 0, port
-// 5173 and the first pairs, whenever it is the only run going.
+// it takes the first free number (run-lock.ts), which is 0, port 5173 and the
+// first pairs, when no other run is going and nothing answers on 5173.
 const run = await holdRunNumber();
 
 /**
@@ -198,9 +198,10 @@ export default defineConfig({
   // --mode test makes Vite load .env.test (plain-text local Supabase values);
   // the encrypted production credentials live in fnox.toml, not in any .env file.
   // In CI, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY directly.
-  // The command, port and server reuse follow the run number (runWebServer).
+  // The command and port follow the run number; no run reuses a server
+  // (runWebServer).
   webServer: {
-    ...runWebServer(run, !!process.env.CI),
+    ...runWebServer(run),
     timeout: 120 * 1000,
   },
 });

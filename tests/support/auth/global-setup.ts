@@ -14,13 +14,14 @@ import type { TypedSupabaseClient } from '../factories';
 import { initializeAuthSystem } from './setup';
 import { authStorageInit } from '@seontechnologies/playwright-utils/auth-session';
 import { TEST_USER_PASSWORD } from '../test-credentials';
-import { ensureRunHeld } from './run-lock';
+import { ensureRunsHeld } from './run-lock';
 import {
   getAuthPoolSize,
   getWorkerEmail,
   getWorkerPartnerEmail,
   resolveRunNumber,
   runSlots,
+  runsCovering,
 } from './worker-pool';
 import {
   ROW_AUDIT_BASELINE_ENV,
@@ -141,14 +142,15 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   // worker, from the run's first pair (worker-pool.ts). Another run going at the
   // same time owns the other pairs, and resetting an account's password, name or
   // partner link under a live test is what a second run must never do. The two
-  // legacy accounts are run 0's, so a numbered run leaves them alone too.
+  // legacy accounts are run 0's, so a run numbered 1 or more leaves them alone too.
   const run = resolveRunNumber();
   const slots = runSlots(run, config.workers, authPoolSize);
 
-  // The run's number is held from here to global teardown, before any account is
-  // touched. `playwright test` took it as the config loaded; a process that only
-  // chose it then takes it now, or stops if another run did first (run-lock.ts).
-  await ensureRunHeld(run);
+  // Every run number whose pairs this run uses is held before any account is
+  // touched: its own, taken as the config loaded, and for a run 0 with more than
+  // two workers the next runs' too, or it stops if one of those is going
+  // (run-lock.ts).
+  await ensureRunsHeld(runsCovering(slots));
 
   // Initialize the auth system (provider + config) so authStorageInit works
   initializeAuthSystem();
