@@ -4,8 +4,8 @@
  * Hits a real local Supabase instance. Import from merged-fixtures to access
  * supabaseAdmin and composed fixtures. Do NOT import from bare '@playwright/test'.
  *
- * @see _bmad/bmm/testarch/knowledge/test-levels-framework.md
- * @see _bmad/bmm/testarch/knowledge/api-testing-patterns.md
+ * @see .agents/skills/bmod-tea/knowledge/test-levels-framework.md
+ * @see .agents/skills/bmod-tea/knowledge/api-testing-patterns.md
  */
 import { test, expect } from '../support/merged-fixtures';
 
