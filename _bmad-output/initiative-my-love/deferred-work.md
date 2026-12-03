@@ -5215,7 +5215,8 @@ location: src/stores/slices/dailyStreakSlice.ts:147
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
 severity: medium
 reason: Story 16.4 re-dates the streak only where the saved copy is read (streakOnDay in readSavedStreak), and showSavedStreakStep lays that copy over an empty store only (`get().coupleStreak === null`, src/stores/slices/dailyStreakSlice.ts). A page that was backgrounded overnight and brought back with no reload, or left on screen across midnight, still holds yesterday's answer in the store: useDailyDayRereads calls loadCoupleStreak on `visibilitychange` and at 00:00:05, the guard skips the saved copy, and the dock fire, Daily's chip and the Partner card stay orange until the server answers, or for good offline. The ticket puts "an app left open across midnight whose re-read fails" out and says "this story covers opening the app", so the build did not change it. How often the iPhone app resumes rather than starts fresh is UNVERIFIED, so the grade is the higher one. A fix would pass the store's own streak through streakOnDay when a read starts; that changes what an app left open shows, which
-status: open
+status: done 2026-12-03
+resolution: `loadCoupleStreak` passes a streak already in memory through `streakOnDay` before the read starts, and the store shows the server's own answer through it when that lands dated before the device's date (src/stores/slices/dailyStreakSlice.ts), so an app kept open or behind past midnight leaves yesterday's orange at once and stays right when the read fails; the stored copy is unchanged. `fix(daily): a streak dated before the device's date is shown on the device's date` and its review fix; tests/unit/stores/coupleStreakPastMidnight.test.ts and the past-midnight test in tests/e2e/daily/streak-new-day.spec.ts.
 
 ### DW-644: A saved orange streak read in a later calendar week shows the saved week's flames under this week's weekday letters, with no today slot, until the server answers.
 origin: spec-deferred bcd7b3d68d8a
@@ -5223,7 +5224,8 @@ location: src/services/dailyStreakCopy.ts:74
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
 severity: low
 reason: streakOnDay (src/services/dailyStreakCopy.ts) hands a saved `calendar_week` that does not hold the device's date on exactly as saved, and StreakRow draws it: on a Sunday after a Saturday save, or any later week, Daily's strip and the Partner card show last week's seven flames under S M T W T F S with none marked today, so last week's done dates read as this week's. Story 16.4's screenshots new-week-daily.png and new-week-partner.png (tests/e2e/daily/streak-new-day.spec.ts, "a streak saved in an earlier week") show a Saturday flame filled orange on a Wednesday. The dock fire, the chip and the card are right (plain and grey). Before story 16.4 the same stale week showed with its last date drawn as today's done flame, so this is not new; that story took the today mark off. Rare: the row is only on Daily and the Partner page, and online the server's answer has usually arrived before either is opened, so it shows on a slow answer or offline in a new week; that is why it is filed rather than
-status: open
+status: done 2026-12-03
+resolution: `streakOnDay` builds the device's Sunday-to-Saturday week when the saved `calendar_week` does not hold the device's date (open up to the device's date, upcoming after), so the row shows this week with today marked and no flame under the wrong letter (src/services/dailyStreakCopy.ts). Same commits as DW-643; tests/unit/services/dailyStreakCopy.test.ts and 'a streak saved in an earlier week shows this week with today marked' in tests/e2e/daily/streak-new-day.spec.ts.
 
 ### DW-645: A both-answered push taken late can replace a newer saved streak of the same date, so the dock can lose its orange fire until the server answers, or for good offline.
 origin: spec-deferred 64af0f6dbbb6
@@ -5287,6 +5289,27 @@ location: src/services/pushedStreak.ts:104
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
 reason: mergePushedStreak checks the push's user_id but not its partner_id (src/services/pushedStreak.ts): it saves the streak tagged with the push's partner. readSavedStreak shows a copy only for the current partner, so a streak pushed for an earlier pairing and delivered late is never shown, but it has replaced the current pair's copy, and an offline start then has no saved streak until the server answers and rewrites it. It needs an account that changed partner and a push held from before the change, which this couple app is unlikely to see; filed as rare but real. A fix would pass the current partner into mergePushedStreak and drop a push for another one.
+status: open
+
+### DW-653: Past midnight, a day left on screen whose re-read fails keeps the "Today's question" label above yesterday's date.
+origin: follow-up build to the epic 16 retrospective (S2, S3), 2026-12-03
+location: src/components/DailyQuestion/DailyQuestion.tsx:195 (`StreakHeader`)
+severity: low
+reason: `StreakHeader` always titles the day "Today's question". When the app is kept open or behind past midnight and the day's re-read fails or the app is offline, `dailyDaySlice` keeps the day on screen unless a saved day for the new date exists, so the label sits above yesterday's date (seen in the past-midnight screenshot of tests/e2e/daily/daily-streak-up-waits.spec.ts: "Today's question / Tuesday, December 1" on 2 December). The streak beside it is now on the device's date, and the sentence and Waiting card are hidden when the streak marks that day done; the label is the part left. Fixing it needs either new words for a day that is not today or hiding the label, which is the owner's choice.
+status: open
+
+### DW-654: A day on screen with no own pick, beside a streak that marks its date done, still says the partner "hasn't picked yet" and offers Send.
+origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
+location: src/components/DailyQuestion/DailyQuestion.tsx:425 (`DayCard`)
+severity: low
+reason: The streak marks a date done only when both have answered, so the saved day can be `none` beside it only when the own pick was made on another device and this one has not read it yet (a pushed streak opened offline, or a failed day read). `streakSaysDayDone` hides the "Your half is in" sentence, the Waiting card and the nudge sheet for a saved `me` day; the `none` and `partner` states were outside that fix, so the card still reads "<partner> hasn't picked yet" with the two choices and Send. A pick sent then is refused or queued as any offline pick is. Needs two devices on one account, so rare.
+status: open
+
+### DW-655: The +1 wait reads the streak's seven-date week, so a half-answered day left on screen for more than seven days is not held back.
+origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
+location: src/components/DailyQuestion/streakClaimWait.ts:49
+severity: low
+reason: `streakSaysDayDone` looks the day on screen up in `streak.week`, the seven dates ending on the streak's date. A day older than that is not in it, so a streak that marks it done cannot make the +1 wait or hide the Waiting card. Reaching it needs the same day on screen for over a week with every day read failing, while streak reads succeed.
 status: open
 
 ### DW-656: After a both-answered push, Daily opened offline plays the +1 and shows the orange badge while the card still says "Your half is in", and the +1 does not replay when the reveal loads.
