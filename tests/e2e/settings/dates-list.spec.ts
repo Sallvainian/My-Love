@@ -9,13 +9,17 @@
  * page, and Back returns to the top page.
  *
  * Seeds its own rows through the admin client and deletes only those by id, so
- * the pair's other rows are left alone. Bottom-dock form on a phone viewport, as
+ * the pair's other rows are left alone. The linked-account test also seeds the
+ * start date, the wedding date and both birthdays on the worker's own pair before
+ * sign-in, and teardown puts those columns back as they were, pass or fail
+ * (`seedPairDates`). Bottom-dock form on a phone viewport, as
  * `partner-page.spec.ts` runs.
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { eventDateFrom, seedEvents, type EventSpec } from '../../support/factories/events';
-import { dayMonth, listDate } from '../../support/helpers/dates-list-format';
+import { listDate } from '../../support/helpers/dates-list-format';
 import { EVENTS_PAGE_SIZE, localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
+import { seedPairDates } from '../../support/helpers/pair-dates';
 import {
   COUPLE_SETTINGS_READ,
   HISTORY_PAGE_READ,
@@ -62,14 +66,22 @@ test.describe('Settings > Dates', () => {
     page,
     supabaseAdmin,
     interceptNetworkCall,
+    cleanup,
   }) => {
-    // GIVEN: a linked account with one upcoming and one past event of its own
+    // GIVEN: a linked account with a start date, a wedding date and both birthdays stored, in
+    // fixed past years so the list writes each couple date with its year
+    const { partnerId } = await seedPairDates(supabaseAdmin, cleanup, {
+      ownBirthday: '1994-04-04',
+      partnerBirthday: '1996-11-23',
+      relationshipStart: '2019-06-15T12:00:00Z',
+      weddingDate: '2021-09-18',
+    });
+    // GIVEN: one upcoming and one past event of its own
     const anchor = new Date();
     const [upcoming, past] = await seed(supabaseAdmin, anchor, [
       { dayOffset: 3, label: 'Dates list upcoming' },
       { dayOffset: -3, label: 'Dates list past' },
     ]);
-    const { partnerId } = await resolveOwnPair(supabaseAdmin);
     // The reads whose answers the list shows, armed before the sign-in that sends them
     const partnerRead = interceptNetworkCall({ method: 'GET', url: partnerRecordRead(partnerId) });
     const profileRead = interceptNetworkCall({ method: 'GET', url: OWN_PROFILE_READ });
@@ -84,6 +96,12 @@ test.describe('Settings > Dates', () => {
     );
     const partnerName = (partner?.display_name ?? '').trim();
     expect(partnerName).not.toBe('');
+    // The reads answered the seeded dates; the start date is an instant, whatever offset it is
+    // written with
+    expect(partner?.birthday).toBe('1996-11-23');
+    expect(own?.birthday).toBe('1994-04-04');
+    expect(Date.parse(couple?.relationship_start ?? '')).toBe(Date.parse('2019-06-15T12:00:00Z'));
+    expect(couple?.wedding_date).toBe('2021-09-18');
 
     // WHEN: the Dates row is tapped
     await expect(page.getByTestId('settings-dates-row')).toHaveText('Dates');
@@ -93,23 +111,21 @@ test.describe('Settings > Dates', () => {
     await expect(page).toHaveURL(/\/settings\/dates$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
 
-    // THEN: each couple and birthday value is exactly what the reads answered, or Not set
+    // THEN: each couple date is the seeded one, written with its year
     const now = new Date();
-    const start = couple?.relationship_start ? listDate(new Date(couple.relationship_start), now) : 'Not set';
-    const wedding = couple?.wedding_date ? listDate(localDateFromIso(couple.wedding_date), now) : 'Not set';
-    const birthday = (value: string | null | undefined) =>
-      value ? dayMonth(localDateFromIso(value)) : 'Not set';
     await expect(page.getByRole('heading', { level: 2 }).first()).toHaveText('Together');
     await expect(page.getByTestId('settings-dates-together-since')).toHaveAccessibleName(
-      `Together since, ${start}`
+      'Together since, 15 Jun 2019'
     );
-    await expect(page.getByTestId('settings-dates-wedding')).toHaveAccessibleName(`Wedding, ${wedding}`);
+    await expect(page.getByTestId('settings-dates-wedding')).toHaveAccessibleName(
+      'Wedding, 18 Sep 2021'
+    );
 
-    // THEN: Birthdays holds You, then the partner by name
+    // THEN: Birthdays holds You, then the partner by name, each with its seeded birthday
     const birthdays = page.getByTestId('settings-dates-birthdays').getByRole('button');
     await expect(birthdays).toHaveCount(2);
-    await expect(birthdays.nth(0)).toHaveAccessibleName(`You, ${birthday(own?.birthday)}`);
-    await expect(birthdays.nth(1)).toHaveAccessibleName(`${partnerName}, ${birthday(partner?.birthday)}`);
+    await expect(birthdays.nth(0)).toHaveAccessibleName('You, 4 Apr');
+    await expect(birthdays.nth(1)).toHaveAccessibleName(`${partnerName}, 23 Nov`);
 
     // THEN: Events and Past show the seeded rows with their dates on the right
     const upcomingRow = page

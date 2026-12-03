@@ -5377,3 +5377,11 @@ source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-browser-tests
 severity: low
 reason: Story 17.1 gave `waitClearOfDailyTurns(testInfo, timeZone?, turnHours?)` and `msUntilClearOfDailyTurns` an optional list of whole wall-clock hours that replaces 00:00 and 08:00 (`tests/support/helpers/events.ts`); `tests/e2e/daily/daily-late-answer.spec.ts` passes 10 and 11 on UTC, the midnights of Pacific/Kiritimati and Pacific/Pago_Pago. AGENTS.md, Known pitfalls ("A test that seeds or reads a date from the host clock calls `waitClearOfDailyTurns(testInfo)`...") still names only "midnight and 08:00; pass 'UTC' where the data turns on UTC". The story could not edit AGENTS.md: INV-1 keeps it to test files and INV-2 sends any other change to the ledger. Fix: add to that rule that a test whose data turns at other hours passes them as the third argument. Found by the story's review (2026-12-03, quick lens).
 status: open
+
+### DW-664: A seeded Settings date can still leave a bell reminder on the pool pair when a test holds it across 9:00 on a reminder day.
+origin: spec-deferred e38a1dc43a6d
+location: tests/support/helpers/pair-dates.ts
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-settings-date-tests-check-dates-they-seeded-themselves-plan.md`
+severity: low
+reason: seedPairDates (tests/support/helpers/pair-dates.ts) stamps each seeded date's updated_at with the seed instant, so the local stack's date-reminder-lines job (every 5 minutes) passes over it: plan_date_reminder_lines keeps a line only when its 9:00 moment is at or after the date's changed_at (supabase/migrations/20261129030000_server_date_reminder_lines.sql:202). One window is left: a test that seeds before 9:00:00 in the account's stored zone and still holds the date when the job's 9:00 tick runs, on one of the days the fixed dates have a line (own birthday 4 Apr: 4-5 Mar, 28-29 Mar, 3-5 Apr; partner birthday 23 Nov: 23-24 Oct, 16-17 Nov, 22-24 Nov; the start date 15 Jun and wedding date 18 Sep the same way when the pair's couple_settings row already existed). The job then inserts notifications rows of kind date_reminder and date_reminder_lines_written rows for both partners; teardown restores only the seeded columns and the row audit does not count notifications
+status: open

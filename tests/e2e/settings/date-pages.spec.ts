@@ -9,13 +9,14 @@
  * list. The save and Clear paths are driven in `couple-start-date.spec.ts` and
  * `birthdays-wedding.spec.ts`.
  *
- * Seeds nothing and writes nothing, so there is nothing to clean up; the unlinked
- * answer is a route on this browser only. Bottom-dock form on a phone viewport,
- * as `dates-list.spec.ts` runs.
+ * The partner's birthday test seeds that birthday on the worker's own pair through
+ * the admin client before sign-in, and teardown puts the column back as it was,
+ * pass or fail (`seedPairDates`). The other tests seed nothing and write nothing;
+ * the unlinked answer is a route on this browser only. Bottom-dock form on a phone
+ * viewport, as `dates-list.spec.ts` runs.
  */
 import { test, expect } from '../../support/merged-fixtures';
-import { dayMonth } from '../../support/helpers/dates-list-format';
-import { localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
+import { seedPairDates } from '../../support/helpers/pair-dates';
 import { OWN_PROFILE_READ, partnerRecordRead } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -36,9 +37,13 @@ test.describe('Settings > Dates > date pages', () => {
     page,
     supabaseAdmin,
     interceptNetworkCall,
+    cleanup,
   }) => {
-    // GIVEN: a linked account, the partner record read armed before the sign-in that sends it
-    const { partnerId } = await resolveOwnPair(supabaseAdmin);
+    // GIVEN: a linked account whose partner has a birthday stored, and the partner record read
+    // armed before the sign-in that sends it
+    const { partnerId } = await seedPairDates(supabaseAdmin, cleanup, {
+      partnerBirthday: '1996-11-23',
+    });
     const partnerRead = interceptNetworkCall({ method: 'GET', url: partnerRecordRead(partnerId) });
     await openSettingsFromHome(page, interceptNetworkCall);
     const partner = firstRow<{ display_name: string | null; birthday: string | null }>(
@@ -46,6 +51,7 @@ test.describe('Settings > Dates > date pages', () => {
     );
     const partnerName = (partner?.display_name ?? '').trim();
     expect(partnerName).not.toBe('');
+    expect(partner?.birthday).toBe('1996-11-23');
 
     // WHEN: the partner's row on the Dates list is tapped
     await page.getByTestId('settings-dates-row').click();
@@ -57,10 +63,9 @@ test.describe('Settings > Dates > date pages', () => {
       page.getByRole('heading', { level: 1, name: `${partnerName}'s birthday` })
     ).toBeVisible();
 
-    // THEN: the Date row is read-only and shows the partner's birthday as the list does
+    // THEN: the Date row is read-only and shows the seeded birthday as the list does
     const row = page.getByTestId('settings-partner-birthday-date');
-    const shown = partner?.birthday ? dayMonth(localDateFromIso(partner.birthday)) : 'Not set';
-    await expect(row).toHaveText(new RegExp(`^Date${shown}$`));
+    await expect(row).toHaveText(/^Date23 Nov$/);
     await expect(row.locator('button, svg')).toHaveCount(0);
     await expect(page.getByTestId('settings-date-row')).toHaveCount(0);
 
