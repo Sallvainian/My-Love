@@ -1,0 +1,87 @@
+# Epic 17, Test Review Fixes, December 2026: every planned story in build order.
+# One story per section of the checked findings (_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md); section G rides with E in story 5.
+# Story 3 waits on stories 1 and 2: they change the same spec files. Built one at a time in this order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Browser tests no longer fail when a run crosses a day change"
+description = "The ten browser specs named by section A's eleven findings wait clear of the day change their dates depend on before they seed or read, so none fails on a working app at midnight. The late-answer tests also wait clear of midnight in the two zones their pages use."
+verify = "The helper's new unit cases pass and fail with the helper change taken out; each of the ten specs calls the wait before its first date-dependent seed, clear or read, and all ten still pass."
+covers = ["E17-REQ-01", "E17-REQ-02", "E17-REQ-03", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Settings date tests check dates they seeded themselves"
+description = "The two Settings date tests of section B seed the couple dates and birthdays they expect and assert their literal text, so a page that cannot show a stored date fails them on a clean run."
+verify = "Both specs pass; with the page made unable to show or format a stored date each fails, and passes again with the code restored."
+covers = ["E17-REQ-04", "E17-REQ-05", "E17-REQ-06", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Browser checks after a reload wait for the server's answer"
+description = "The nine checks of section C run only after the reloaded page's own server read has answered, so a wrong answer from the server fails them every time instead of passing from the copy saved on the device."
+verify = "All eight specs pass; with the reload's server answer made wrong in a way the server can answer (or, for the hidden-dot check, the dot left on), each changed test fails on three runs in a row, and passes again with the code restored."
+covers = ["E17-REQ-07", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = [1, 2]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Service unit tests fail when the error or query they name is wrong"
+description = "The four unit tests of section D assert the exact error message or code, and the number of queries sent, so removing the code they name turns them red."
+verify = "The two test files pass; with each named line of the service removed or bypassed its test fails, and passes again with the code restored."
+covers = ["E17-REQ-08", "E17-REQ-09", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Push API and send-push tests pin the exact value they name"
+description = "The API tests named by section E's three findings assert the nudge's held flag, its closing instant and the refusal code as exact values, and section G's payload test asserts a love note with an image carries the default sound."
+verify = "The two API specs and the send-push Deno tests pass; with each named value made wrong its test fails, and passes again with the code restored."
+covers = ["E17-REQ-10", "E17-REQ-11", "E17-REQ-12", "E17-REQ-13", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Component and Daily API unit tests hold at any hour and pin what they name"
+description = "Five component tests of section F pin the clock so they pass at midnight and on a minute change, and the Daily API tests assert the real request timeout and the transport error code."
+verify = "For items 1 to 5 the old test fails under a faked clock crossing the boundary with app code untouched and the fixed test passes; for items 8 and 9 each test fails with the named code broken; all six files pass."
+covers = ["E17-REQ-14", "E17-REQ-15", "E17-REQ-16", "E17-REQ-17"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5", "INV-6"]
+context = ["_bmad-output/test-artifacts/test-review/verified-findings-2026-12-02.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
