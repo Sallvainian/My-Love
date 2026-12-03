@@ -81,7 +81,7 @@ function WeekDot({ state }: { state: WeekState }) {
     );
   }
   return (
-    <span className="h-[26px] w-[26px] rounded-full border-2 border-dashed border-line-strong" />
+    <span className="block h-[26px] w-[26px] rounded-full border-2 border-dashed border-line-strong" />
   );
 }
 

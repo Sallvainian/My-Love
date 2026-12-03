@@ -132,3 +132,49 @@ export async function expectBarButton(
   await expect(page.getByTestId(`${screen}-message`)).toHaveCSS('opacity', '1');
   await page.screenshot({ path: testInfo.outputPath(shotName) });
 }
+
+/** The side, in px, of a date's dot in the +1 screen's week row (`WeekDot`, StreakWeek.tsx). */
+const WEEK_DOT_SIDE = 26;
+
+/**
+ * A date not yet done in the +1 screen's week row is a ring the size of the
+ * dots beside it: a box `WEEK_DOT_SIDE` px wide and tall, on the same line as the
+ * done and missed dates' dots. The ring was a bare inline `<span>`, which takes
+ * no width or height, so it drew as a dashed bar 4 px wide (seen only on a
+ * screenshot of the screen). Expects an open date, and a done or missed date
+ * other than the newest done one, whose dot scales in. Call it once the screen
+ * has settled, as after {@link expectBarButton}.
+ */
+export async function expectOpenDatesRinged(page: Page): Promise<void> {
+  const dots = await page.getByTestId('daily-streak-up-day').evaluateAll((slots) =>
+    slots.map((slot) => {
+      // The dot is the only child of the slot's first child, or of the wrapper that fills it in.
+      const inner = slot.firstElementChild?.firstElementChild ?? null;
+      const filling = inner?.getAttribute('data-testid') === 'daily-streak-up-day-fill';
+      const box = (filling ? inner?.firstElementChild : inner)?.getBoundingClientRect();
+      return {
+        state: slot.getAttribute('data-state'),
+        filling,
+        width: box?.width ?? -1,
+        height: box?.height ?? -1,
+        top: box?.top ?? -1,
+      };
+    })
+  );
+  const rings = dots.filter((dot) => dot.state === 'open');
+  const filled = dots.filter((dot) => dot.state !== 'open' && !dot.filling);
+  expect(rings.length, 'premise: the week row holds an open date').toBeGreaterThan(0);
+  expect(
+    filled.length,
+    'premise: the week row holds a done or missed date whose dot is not moving'
+  ).toBeGreaterThan(0);
+  for (const dot of [...filled, ...rings]) {
+    const name = `a date that is ${dot.state}`;
+    expect(Math.abs(dot.width - WEEK_DOT_SIDE), `${name}: width ${dot.width}`).toBeLessThan(0.5);
+    expect(Math.abs(dot.height - WEEK_DOT_SIDE), `${name}: height ${dot.height}`).toBeLessThan(0.5);
+    expect(
+      Math.abs(dot.top - filled[0].top),
+      `${name}: top ${dot.top}, a filled dot's ${filled[0].top}`
+    ).toBeLessThan(0.5);
+  }
+}

@@ -55,6 +55,7 @@ import {
   dismissStreakUp,
   expectBarButton,
   expectClaimed,
+  expectOpenDatesRinged,
   expectStreakUp,
   PHONE_VIEWPORT,
 } from '../../support/helpers/streak-up';
@@ -187,6 +188,8 @@ test.describe('Daily: the streak goes up by one', () => {
     });
     // Story 16.2: the button is a 48 px bar, not a tall oval.
     await expectBarButton(partner, 'daily-streak-up', 'streak-up-see-pick.png', testInfo);
+    // The five dates before yesterday are not done: each a ring as big as a dot, not a bar.
+    await expectOpenDatesRinged(partner);
 
     await log.step('Closing it reveals the card; a reload shows no +1 screen');
     await partner.getByTestId('daily-streak-up-continue').click();
