@@ -1,4 +1,7 @@
-<!-- Story 7's on-screen readout, verbatim from its plan's Setup. `sim build --readout`
+<!-- Story 7's on-screen readout, from its plan's Setup, plus one line story 16.5 added:
+     `dock flame orange|blue|plain|none`, the dock Daily button's `data-flame` (plain: the
+     button has none; none: no dock on the page, as on the login screen), which
+     `check-pushed-streak.zsh` reads. `sim build --readout`
      and `sim serve-update --readout` insert this file before the closing head tag of a
      staged build's index.html; `sim readout` prints its text. Never in the repo's builds. -->
 <script>
@@ -23,6 +26,7 @@
       prevInsets = insets;
       eventSincePoll = false;
       const r = edge.getBoundingClientRect();
+      const daily = document.querySelector('[data-testid="nav-daily"]');
       box.textContent = [
         'inset T/R/B/L ' + insets,
         'safe box x' + Math.round(r.left) + '-' + Math.round(r.right) + ' y' + Math.round(r.top) + '-' + Math.round(r.bottom),
@@ -33,6 +37,7 @@
         'orient ' + (screen.orientation ? screen.orientation.type : '-') + '  standalone ' + matchMedia('(display-mode: standalone)').matches,
         'last event ' + last,
         'last tap ' + tap,
+        'dock flame ' + (daily ? daily.getAttribute('data-flame') || 'plain' : 'none'),
       ].join('\n');
     };
     const on = (name) => () => { last = name + ' @' + now(); eventSincePoll = true; };

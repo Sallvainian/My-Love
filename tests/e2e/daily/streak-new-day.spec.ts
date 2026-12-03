@@ -51,7 +51,7 @@ import {
   type Recording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy, writeSavedCopy } from '../../support/helpers/local-copy';
-import { navigateTo } from '../../support/helpers/navigation';
+import { dockShown, navigateTo } from '../../support/helpers/navigation';
 import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -84,12 +84,6 @@ async function streakShown(page: Page): Promise<void> {
       expect(status).toBe('ok');
     }
   );
-}
-
-/** The app is past its start-up screen, with the dock on the page. */
-async function dockShown(page: Page): Promise<void> {
-  await expect(page.getByTestId('nav-dock')).toBeVisible();
-  await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
 }
 
 /** Every counted frame of `recording` that breaks `fault`'s rule, as "frame N (ms): what". */

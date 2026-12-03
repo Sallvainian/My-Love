@@ -6,7 +6,9 @@
 # (RunnerUITests/Drive.swift); it also answers the permission alert, pushes,
 # and reads banners (pushed, or watched for with nothing pushed),
 # Notification Center and the badge (Notify.swift), for
-# the shell or, with --host, the runner's own host app. It also lists an app's
+# the shell or, with --host, the runner's own host app. A push can also go to
+# the shell through Apple's sandbox push service (apns-send.mjs), which is the
+# only kind that starts the shell's notification service extension. It also lists an app's
 # scheduled (pending) local notifications from the simulator's own
 # UserNotifications files (pending.py), and has the host schedule and remove
 # requests on command so that reader is proven against known ones. `sim help`
@@ -124,7 +126,34 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          (the shell from the last sim build's App.app; it
                          loses its sign-in, so run sim signin again).
   push FILE [--host]     Send FILE, JSON with an aps object (simctl push).
+                         simctl hands it straight to the app: the shell's
+                         notification service extension never runs for it.
+  sandbox-push FILE [--token TOKEN]
+                         Send FILE to the shell through Apple's sandbox push
+                         service (api.sandbox.push.apple.com, topic
+                         dev.sallvain.mylove), as a real push arrives, so
+                         a mutable-content push starts the notification
+                         service extension. Prints "apns 200"; a refusal
+                         prints "apns <status> <reason>" and exits 1. Needs
+                         APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID in the
+                         environment (run it as fnox exec -- sim sandbox-push
+                         ...) and the internet; with any of the three unset
+                         it exits 2 naming them before anything runs. The
+                         token, when not given, is the one sandbox token the
+                         local stack's push_devices holds for a fixture
+                         account (a sign-in on the simulator registers it, a
+                         log-out deletes it): none exits 1 saying to sign in
+                         first, more than one exits 2 naming the accounts.
+                         Never prints the key or a provider token. To a
+                         closed shell, send it within a second or two of
+                         closing it (pass --token, found beforehand): about
+                         18 s after the shell's process ends the simulator
+                         has Apple hold its pushes until it next runs, and
+                         Apple still answers 200.
+  push-token             Print that one registered sandbox token, so a check
+                         can keep it across a log-out (--token).
   banner FILE [--tap cold|background | --front] [--host]
+         [--sandbox [--token TOKEN]]
                          Put Settings in front, push FILE, print the banner's
                          label. --tap taps it, the app first terminated
                          (cold) or launched (background), and prints the
@@ -132,7 +161,14 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          itself in front instead of Settings, pushes FILE and
                          watches: the shell shows no banner for a foreground
                          push, so a pass ends in "no banner" (exit 1). It
-                         cannot be combined with --tap (exit 2).
+                         cannot be combined with --tap (exit 2). --sandbox
+                         sends FILE as sandbox-push does instead of simctl
+                         push (the shell only, so not with --host; the same
+                         three variables, checked first); a send Apple
+                         refuses ends the step at once with
+                         "apns <status> <reason>" (exit 1). --tap cold
+                         closes the app only once the watch is ready, so
+                         the push leaves right after it (see sandbox-push).
   watch [--front] [--for SECONDS] [--host]
                          Put Settings in front (--front: the app itself),
                          push nothing, and wait up to SECONDS (default 120,
@@ -192,7 +228,9 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          Launches the host, so it comes to the front.
 
 The device is --device, else $SIM_DEVICE, else the only booted simulator.
-SIM_SUPABASE_URL overrides the local stack's URL (default: .env.test's).
+SIM_SUPABASE_URL overrides the local stack's URL (default: .env.test's), for
+the driver's own reads and for the shell build makes (a local address only,
+such as hold-proxy.mjs's).
 SIM_IDLE_NAMES="Class,method,method" replaces the private XCUITest names the
 center patches to skip idle waits (to check the warning).
 Work dir: $SIM_DRIVER_WORK, default ~/Library/Caches/my-love-sim-driver/
@@ -489,14 +527,23 @@ sync_stage() {
 
 # Builds the web code in a stage against .env.test. Inherited VITE_* values
 # are dropped first: Vite gives process.env priority over .env.test, and
-# fnox's would point the bundle at production.
+# fnox's would point the bundle at production. SIM_SUPABASE_URL goes into the
+# stage's .env.test.local, which Vite reads above .env.test, not into the
+# environment: where mise's shim for npx loads fnox's values, an exported
+# VITE_SUPABASE_URL is replaced with the hosted one, vite.config.ts drops that
+# in test mode, and the bundle would quietly fall back to .env.test's address.
+# The build fails unless the bundle holds the address the driver uses.
 build_web() {
   local dir=$1 id=$2 update_url=$3 readout=$4
+  local url=$(supabase_url)
+  rm -f $dir/.env.test.local
+  [[ -z ${SIM_SUPABASE_URL:-} ]] || print -r -- "VITE_SUPABASE_URL=$SIM_SUPABASE_URL" >$dir/.env.test.local
   stage vite zsh -c '
     for v in ${(k)parameters[(I)VITE_*]}; do unset $v; done
-    [[ -n ${SIM_SUPABASE_URL:-} ]] && export VITE_SUPABASE_URL=$SIM_SUPABASE_URL
     cd $1 && GITHUB_SHA=$2 VITE_LIVE_UPDATE_URL=$3 npx vite build --mode test' \
     sim-vite $dir $id $update_url
+  grep -rlF -- "$url" $dir/dist/assets >/dev/null 2>&1 ||
+    die 1 "vite: the built bundle in $dir/dist does not hold $url, so the shell would talk to another server"
   if [[ $readout == 1 ]]; then
     node -e '
       const fs = require("fs");
@@ -828,13 +875,132 @@ cmd_push() {
   xcrun simctl push $UDID $TARGET $REST[1] >&2 || die 6 "simctl push failed"
 }
 
+# ---- sandbox push --------------------------------------------------------------
+
+# The signing key's three variables, as `fnox exec --` fills them. They are
+# only ever tested for being set here and handed on to apns-send.mjs through
+# the environment: never printed, never written, never an argument.
+APNS_VARS=(APNS_KEY_P8 APNS_KEY_ID APNS_TEAM_ID)
+
+# Exits 2 naming each missing variable. It is the first thing a sandbox step
+# does, before a file is read or a process started, so a run without the key
+# starts nothing and sends nothing. The check lives here and not only in
+# apns-send.mjs because mise's shim for node can load fnox's values itself, so
+# the sender would never see them missing.
+require_apns_key() {
+  local what=$1 v
+  local -a missing
+  for v in $APNS_VARS; do
+    [[ -n ${(P)v:-} ]] || missing+=$v
+  done
+  (( $#missing == 0 )) ||
+    die 2 "$what: ${(j:, :)missing} not set (run it as fnox exec -- sim $what ...); nothing was sent"
+}
+
+is_push_token() { [[ $1 =~ '^[0-9a-fA-F]{64,200}$' ]]; }
+
+# Prints the one sandbox token the local stack's push_devices holds for a
+# fixture account. None: exit 1 (sign in first). More than one: exit 2 naming
+# the accounts. Call it as `token=$(registered_token) || exit $?`: a die
+# inside $(...) ends only that subshell.
+registered_token() {
+  require_supabase_cli
+  require_stack
+  local key=$(stack_secret)
+  [[ -n $key ]] || die 1 "supabase status gave no SECRET_KEY: run supabase start"
+  local out code=0
+  out=$(SIM_SUPABASE_URL=$(supabase_url) SIM_SUPABASE_SECRET_KEY=$key node -e '
+    const url = process.env.SIM_SUPABASE_URL, key = process.env.SIM_SUPABASE_SECRET_KEY;
+    const emails = process.argv.slice(1);
+    const read = async (path) => {
+      const answer = await fetch(`${url}/rest/v1/${path}`, { headers: { apikey: key, authorization: `Bearer ${key}` } });
+      if (!answer.ok) throw new Error(`${path.split("?")[0]} answered ${answer.status}`);
+      return answer.json();
+    };
+    (async () => {
+      const users = await read(`users?select=id,email&email=in.(${emails.join(",")})`);
+      if (!users.length) throw new Error("no fixture accounts on the local stack: run sim provision");
+      const rows = await read(
+        `push_devices?select=user_id,token&environment=eq.sandbox&user_id=in.(${users.map((u) => u.id).join(",")})`
+      );
+      const who = (row) => users.find((u) => u.id === row.user_id).email;
+      if (rows.length === 0) {
+        console.log("no sandbox push token is registered to a fixture account: sign in on the simulator first (sim signin), and allow notifications");
+        process.exit(1);
+      }
+      if (rows.length > 1) {
+        console.log("more than one sandbox push token is registered to fixture accounts (" +
+          [...new Set(rows.map(who))].sort().join(", ") + "): pass --token, or run sim provision and sign in again");
+        process.exit(2);
+      }
+      console.log(rows[0].token);
+    })().catch((e) => { console.log("reading push_devices: " + e.message); process.exit(1); });
+  ' -- $EMAILS) || code=$?
+  (( code == 0 )) || die $code "$out"
+  is_push_token $out || die 1 "push_devices holds a token that is not a device push token"
+  print -r -- $out
+}
+
+# Sends FILE to TOKEN through Apple's sandbox and prints the sender's one
+# line; returns the sender's exit code (0 sent, 1 refused or unreachable).
+send_sandbox() {
+  node $TOOL/apns-send.mjs $1 $2
+}
+
+cmd_push_token() {
+  (( $# == 0 )) || die 2 "push-token takes nothing"
+  local token
+  token=$(registered_token) || exit $?
+  print -r -- $token
+}
+
+cmd_sandbox_push() {
+  require_apns_key sandbox-push
+  local file= token=
+  while (( $# )); do
+    case $1 in
+      --token) token=${2:-}; [[ -n $token ]] || die 2 "sandbox-push: --token needs a token"; shift 2 ;;
+      -*) die 2 "sandbox-push: unknown option $1" ;;
+      *) [[ -z $file ]] || die 2 "sandbox-push takes one FILE [--token TOKEN]"; file=$1; shift ;;
+    esac
+  done
+  [[ -n $file ]] || die 2 "sandbox-push takes FILE [--token TOKEN]"
+  check_payload $file
+  if [[ -n $token ]]; then
+    is_push_token $token || die 2 "sandbox-push: --token is not a device push token (hex)"
+  else
+    token=$(registered_token) || exit $?
+  fi
+  send_sandbox $token $file || die 1 "sandbox-push: the push was not sent"
+}
+
 # The watch must run before the push, since a banner lasts seconds and a
 # runner step takes 6-12 s to start: the step goes to the background, its
 # log is polled for "watching", then the push goes, then the step ends.
 cmd_banner() {
   target_args "$@"
+  # --sandbox and --token come out first, wherever they stand; what is left
+  # is read as before.
+  local sandbox= token= a
+  local -a rest
+  while (( $#REST )); do
+    a=$REST[1]; shift REST
+    case $a in
+      --sandbox) sandbox=1 ;;
+      --token)
+        (( $#REST )) || die 2 "banner: --token needs a token"
+        token=$REST[1]; shift REST ;;
+      *) rest+=$a ;;
+    esac
+  done
+  REST=($rest)
+  # Before anything is read or started, as sandbox-push does.
+  [[ -z $sandbox ]] || require_apns_key banner
+  [[ -z $token || -n $sandbox ]] || die 2 "banner: --token goes with --sandbox"
+  [[ -z $sandbox ]] || (( ! IS_HOST )) ||
+    die 2 "banner: --sandbox pushes to the shell only, so not with --host"
   local file=${REST[1]:-} tap= front=
-  [[ -n $file ]] || die 2 "banner takes FILE [--tap cold|background | --front] (and --host)"
+  [[ -n $file ]] || die 2 "banner takes FILE [--tap cold|background | --front] (and --host, --sandbox [--token TOKEN])"
   if (( $#REST > 1 )); then
     if (( ${REST[(I)--front]} && ${REST[(I)--tap]} )); then
       die 2 "banner: --front and --tap cannot be combined"
@@ -845,10 +1011,18 @@ cmd_banner() {
     elif [[ $REST[2] == --tap ]]; then
       die 2 "banner: --tap takes cold or background"
     else
-      die 2 "banner takes FILE [--tap cold|background | --front] (and --host)"
+      die 2 "banner takes FILE [--tap cold|background | --front] (and --host, --sandbox [--token TOKEN])"
     fi
   fi
   check_payload $file
+  if [[ -n $sandbox ]]; then
+    # Found before the watch starts: the lookup must not eat into the watch.
+    if [[ -n $token ]]; then
+      is_push_token $token || die 2 "banner: --token is not a device push token (hex)"
+    else
+      token=$(registered_token) || exit $?
+    fi
+  fi
   require_booted
   ensure_runner
   local -a fields=(banner $TARGET "$ICON" ${tap:+$tap} ${front:+front})
@@ -869,9 +1043,24 @@ cmd_banner() {
     fi
     sleep 0.25
   done
-  # A refused push (an app with permission denied) leaves the watch to end
-  # in "no banner", which is what a check of that case looks for.
-  xcrun simctl push $UDID $TARGET $file >&2 || say "simctl push failed; the watch will see no banner"
+  if [[ -n $sandbox ]]; then
+    # A push Apple refused never arrives, so the watch is ended at once
+    # with Apple's answer instead of running out in "no banner".
+    local sent
+    if ! sent=$(send_sandbox $token $file); then
+      kill $STEP_PID 2>/dev/null
+      wait $STEP_PID 2>/dev/null || true
+      STEP_PID=
+      sed -n 's/^NOTIFY //p' $log
+      print -r -- $sent
+      die 1 "banner: the sandbox push was not sent"
+    fi
+    say $sent
+  else
+    # A refused push (an app with permission denied) leaves the watch to end
+    # in "no banner", which is what a check of that case looks for.
+    xcrun simctl push $UDID $TARGET $file >&2 || say "simctl push failed; the watch will see no banner"
+  fi
   wait $STEP_PID || code=$?
   STEP_PID=
   finish_step Notify banner $code
@@ -1262,6 +1451,8 @@ case $cmd in
   uninstall) require_booted; xcrun simctl uninstall $UDID $BUNDLE; say "uninstalled $BUNDLE" ;;
   permission) cmd_permission "$@" ;;
   push) cmd_push "$@" ;;
+  sandbox-push) cmd_sandbox_push "$@" ;;
+  push-token) cmd_push_token "$@" ;;
   banner) cmd_banner "$@" ;;
   watch) cmd_watch "$@" ;;
   center) cmd_center "$@" ;;

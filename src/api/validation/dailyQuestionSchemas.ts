@@ -125,6 +125,18 @@ export const CoupleStreakAnswerSchema = z.discriminatedUnion('status', [
 export type CoupleStreakAnswer = z.infer<typeof CoupleStreakAnswerSchema>;
 
 /**
+ * The `streak` object a "You both answered" push carries into the iOS shell
+ * (`supabase/functions/send-push`, story 16.5): who it is for, their partner,
+ * and `get_couple_streak`'s `ok` answer for that account. The sender never
+ * pushes an `unlinked` answer, so anything but `ok` is a wrong shape.
+ */
+export const PushedStreakSchema = z.object({
+  user_id: z.string(),
+  partner_id: z.string(),
+  answer: z.object({ status: z.literal('ok'), streak: CoupleStreakSchema }),
+});
+
+/**
  * `get_daily_history`: the pair's done days as day snapshots, newest first, at
  * most 30 per page. An unlinked caller gets `[]`, not a status.
  */

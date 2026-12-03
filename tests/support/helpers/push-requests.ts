@@ -137,6 +137,42 @@ export const dailyPayload = (kind: string, title: string, body: string, sound?: 
 });
 
 /**
+ * What a second pick records (story 16.5): the both-answered wording, plus the couple's streak as
+ * data for the iOS shell (`streak`: who it is for, the second picker, and `answer`, which is what
+ * `get_couple_streak` answers the recipient) and `aps['mutable-content']`, which starts the
+ * shell's notification service extension. Read `answer` with `coupleStreakAnswerOf(recipient)`
+ * right after the row is recorded, before any other pick changes the streak.
+ */
+export const bothAnsweredPayload = <Answer>(
+  recipientId: string,
+  partnerId: string,
+  answer: Answer
+) => {
+  const worded = dailyPayload(
+    'daily_both_answered',
+    "You both answered today's question",
+    'Click to see what your partner answered!',
+    'default'
+  );
+  return {
+    ...worded,
+    streak: { user_id: recipientId, partner_id: partnerId, answer },
+    aps: { ...worded.aps, 'mutable-content': 1 },
+  };
+};
+
+/** `get_couple_streak` as `party` reads it: `{ status: 'ok', streak }` for a linked account. */
+export async function coupleStreakAnswerOf(party: { client: TypedSupabaseClient; name: string }) {
+  const { data, error } = await party.client.rpc('get_couple_streak');
+  expect(error, `${party.name} reads the streak`).toBeNull();
+  expect(data, `${party.name}'s streak answer`).toMatchObject({
+    status: 'ok',
+    streak: expect.any(Object),
+  });
+  return data as { status: 'ok'; streak: { today_state: string; held: number; run: number } };
+}
+
+/**
  * A throwaway account named `<prefix> <ROLE> <suffix>`, deleted at teardown; `prefix` is also the
  * account-name prefix `createOutsiderClient` takes (as `${prefix}-${role}`).
  */

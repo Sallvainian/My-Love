@@ -10,8 +10,9 @@
  * `photos`, `interactions`, `partner_requests`, `events` and `anniversaries`, and (stories 5 to 7)
  * by those on `daily_picks`, `daily_nudges` and `daily_reminders`; see `handler.ts` for the
  * contract. The daily reads are column-listed (never `daily_picks.choice`), and a couple day is
- * read for its pair alone: no question, date or streak. This file is only the serve binding and
- * the real database and APNs wiring.
+ * read for its pair alone: no question or date. The both-answered push also carries the pair's
+ * streak as the recipient sees it (`couple_streak`), as data for the iOS shell. This file is only
+ * the serve binding and the real database and APNs wiring.
  *
  * Secrets (never in source): APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, and
  * optionally APNS_TOPIC (default dev.sallvain.mylove). With any of the first
@@ -178,6 +179,17 @@ const db: PushDb = {
     const { data, error } = await admin.rpc('unread_love_note_count', { p_user_id: userId });
     if (error) throw new Error(error.message);
     return Number(data ?? 0);
+  },
+  async getCoupleStreak(userA, userB, viewer, atIso) {
+    // Service role only; `get_couple_streak` wraps the same function for a signed-in caller.
+    const { data, error } = await admin.rpc('couple_streak', {
+      user_a: userA,
+      user_b: userB,
+      viewer,
+      at: atIso,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   },
   async claimRequest(row) {
     const column = SOURCE_COLUMN[row.kind];

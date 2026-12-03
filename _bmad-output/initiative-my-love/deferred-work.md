@@ -5224,3 +5224,67 @@ source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/b
 severity: low
 reason: streakOnDay (src/services/dailyStreakCopy.ts) hands a saved `calendar_week` that does not hold the device's date on exactly as saved, and StreakRow draws it: on a Sunday after a Saturday save, or any later week, Daily's strip and the Partner card show last week's seven flames under S M T W T F S with none marked today, so last week's done dates read as this week's. Story 16.4's screenshots new-week-daily.png and new-week-partner.png (tests/e2e/daily/streak-new-day.spec.ts, "a streak saved in an earlier week") show a Saturday flame filled orange on a Wednesday. The dock fire, the chip and the card are right (plain and grey). Before story 16.4 the same stale week showed with its last date drawn as today's done flame, so this is not new; that story took the today mark off. Rare: the row is only on Daily and the Partner page, and online the server's answer has usually arrived before either is opened, so it shows on a slow answer or offline in a new week; that is why it is filed rather than
 status: open
+
+### DW-645: A both-answered push taken late can replace a newer saved streak of the same date, so the dock can lose its orange fire until the server answers, or for good offline.
+origin: spec-deferred 64af0f6dbbb6
+location: src/services/pushedStreak.ts:65
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: low
+reason: mergePushedStreak drops a pushed streak only when the saved copy's date (the last day of its week) is later (savedCopyIsNewer, src/services/pushedStreak.ts). On the same date it always replaces the copy, and showSavedStreakStep then lays it over what is shown. The plan assumed a both-answered push always says today is done; it does not: a late second pick on yesterday's question sends a push whose streak is dated today with today not done (tests/api/push-daily-picks.spec.ts asserts exactly that payload). If such a push is delivered or taken after the app saved a later answer of the same date (Apple holds a push for a phone that is off; on the simulator a push for a closed shell arrives a second after the launch, after start-up's own read), the older streak replaces the newer copy: online for the length of one server read, offline until the next answer. It needs a late delivery and a state that changed in between, so it is rare; that is why it is filed rather than rejected. A fix needs
+status: open
+
+### DW-646: At start-up a pushed streak can be laid over the server's answer when that answer lands during the saved-streak step's two storage reads.
+origin: spec-deferred 0aca8564563f
+location: src/stores/slices/dailyStreakSlice.ts:161
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: low
+reason: showSavedStreakStep (src/stores/slices/dailyStreakSlice.ts) sets the store when `pushed` is true whatever is shown, and showSavedStreak's isCurrent does not include the read counter. Start-up's showSavedStreak and the refresher's loadCoupleStreak share one take and both learn `pushed`; if the refresher's server answer were set between showSavedStreak's take and its own set, the pushed streak would replace that answer in the store until the next streak read (the copy ends up the server's). The window is two IndexedDB reads against a whole network round trip that starts after the same reads, so it was not reproduced and is very unlikely; filed as rare but real. A fix: remember what was shown when the step began and overwrite only if it is still that, with a test that holds a storage read open.
+status: open
+
+### DW-647: The both-answered push waits on the couple_streak read with no time limit, so a read that stalls instead of failing could hold the push until the function is killed.
+origin: spec-deferred 05b625c12aa6
+location: supabase/functions/send-push/handler.ts:672
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: medium
+reason: handler.ts reads the streak in the same Promise.all as the name, devices and badge reads (readPushedStreak). A rejection or a non-object answer is caught and the push goes out without the streak, but nothing bounds how long the read may take. The three older reads in that Promise.all are unbounded too, so a stalled database already held the push before this story; what is new is one more call, to a heavier function. Unverified: whether couple_streak can stall on its own while the other reads answer was not shown. What would settle it: the hosted function's logs and durations for daily_both_answered after deploy, or a load test of couple_streak for a pair with a long history (see DW-518). A fix would race the read against a short timeout and send without the streak. (declared severity: medium (unverified))
+status: open
+
+### DW-648: Nothing checks after a deploy that the hosted send-push can read couple_streak; a failure there only logs, and every both-answered push would go out without its streak.
+origin: spec-deferred 5dd83795b38e
+location: supabase/functions/send-push/index.ts:183
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: medium
+reason: By design a failed streak read is logged with console.error in the Edge Function's log and the push is sent as before, so a hosted failure (a grant or signature that differs from the local stack's) would show nowhere a person looks. Every check of story 16.5 ran against the local stack. Unverified: the hosted project has the same migration that grants couple_streak to service_role, so the read is expected to work. What would settle it: after the deploy, read the newest hosted push_requests row whose daily_pick_id is set and confirm its payload holds `streak` and aps['mutable-content']. (declared severity: medium (unverified))
+status: open
+
+### DW-649: AGENTS.md's new sandbox-push line forbids printing a device push token or passing it as an argument, but sim push-token prints it and --token passes it.
+origin: spec-deferred dafd78a225db
+location: AGENTS.md:42
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: low
+reason: The line story 16.5 added under Running and verifying ends "Never print, write or pass as an argument the three APNS_* values or a device's push token." The driver the same line documents does both with the token: `sim push-token` prints it for a check to capture, and `sim sandbox-push --token TOKEN`, `sim banner --sandbox --token TOKEN` and `apns-send.mjs TOKEN FILE` take it as an argument. The team id is also already public as DEVELOPMENT_TEAM in ios/App/App.xcodeproj/project.pbxproj. The rule that holds: the key and the key id are never printed, written or passed as an argument; a push token never goes into a plan, a report, a commit or a saved output. Deferred because a review may not edit AGENTS.md; the sentence should be reworded to that.
+status: open
+
+### DW-650: UNVERIFIED on a real iPhone: the simulator holds a push for a shell closed about 18 s or more until it next runs; a phone doing the same would never open orange from closed.
+origin: spec-deferred 703270606dbc
+location: scripts/sim-driver/README.md
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: medium
+reason: Seen on the iOS 27.2 simulator on 2026-12-02: when the shell's process ends, SpringBoard moves its push topic "from Enabled to Opportunistic", and about 18 s later the simulator's push service tells Apple. From then on Apple answers 200 and holds the push until the shell next runs (a push to a shell closed for 3 minutes did not arrive in 60 s and arrived within a second of `xcrun simctl launch`). The simulator proof therefore pushes within a second or two of closing the shell. If a real phone held a push for a closed app the same way, the banner would not show while the app is closed and the notification extension would run only after the app was opened, so the closed case of story 16.5 would do nothing there (the background case is not affected). Whether a phone does this is unverified; pushes to a closed phone are the app's existing feature, which suggests it does not. What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer (declared severity: medium (unverified))
+status: open
+
+### DW-651: PushedStreakStore.take reads streak.json and then deletes it, so a push the notification extension saves between the two steps is deleted unread.
+origin: spec-deferred 0c7040dd2bbf
+location: ios/App/Shared/PushedStreakStore.swift:60
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: low
+reason: take (ios/App/Shared/PushedStreakStore.swift) reads the file with Data(contentsOf:) and then calls removeStreak(); the extension is another process and can write a newer streak.json in between, which the delete then removes while the older one is returned. The window is microseconds and a server read follows every take, so online the server's answer corrects it at once; offline the older pushed streak would show. Not reproduced; filed as rare but real. A fix: move the file aside first, then read and delete the moved file, with a case in scripts/pushed-streak/main.swift; it is a native change, so it needs a shell rebuild and the simulator check again.
+status: open
+
+### DW-652: A pushed streak from a former partner (a late push after re-pairing) replaces the current pair's saved streak, which then shows nothing offline until the server answers.
+origin: spec-deferred 95611a4234d6
+location: src/services/pushedStreak.ts:104
+source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
+severity: low
+reason: mergePushedStreak checks the push's user_id but not its partner_id (src/services/pushedStreak.ts): it saves the streak tagged with the push's partner. readSavedStreak shows a copy only for the current partner, so a streak pushed for an earlier pairing and delivered late is never shown, but it has replaced the current pair's copy, and an offline start then has no saved streak until the server answers and rewrites it. It needs an account that changed partner and a push held from before the change, which this couple app is unlikely to see; filed as rare but real. A fix would pass the current partner into mergePushedStreak and drop a push for another one.
+status: open

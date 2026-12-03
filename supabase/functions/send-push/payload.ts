@@ -96,9 +96,24 @@ export interface PushNote {
   image_url: string | null;
 }
 
+/**
+ * The couple's streak a both-answered push carries for the iOS shell: who the push is for, the
+ * second picker, and `get_couple_streak`'s answer for the recipient, exactly as the database gives
+ * it. The shell's notification service extension keeps it and the app shows it before its own
+ * streak read answers (`src/services/pushedStreak.ts`). It is data: nothing here reads a count
+ * out of it, and it never changes the words of the push.
+ */
+export interface PushedStreak {
+  user_id: string;
+  partner_id: string;
+  answer: { status: 'ok'; streak: Record<string, unknown> };
+}
+
 export interface ApnsPayload {
   /** The `PushKind` this push is about; the web code's tap routing key. Set by `withKind`. */
   kind?: string;
+  /** Only on `daily_both_answered`, when the streak could be read. Set by `withStreak`. */
+  streak?: PushedStreak;
   aps: {
     alert: { title: string; body: string };
     'thread-id': string;
@@ -106,6 +121,8 @@ export interface ApnsPayload {
     badge?: number;
     /** `default` for every push but mood, poke and kiss, which are silent. */
     sound?: string;
+    /** Has iOS start the shell's notification service extension. Set by `withStreak`, with `streak`. */
+    'mutable-content'?: 1;
   };
 }
 
@@ -117,6 +134,16 @@ export function withBadge(payload: ApnsPayload, count: number): ApnsPayload {
 /** A copy of the payload carrying the top-level `kind`; the input is not changed. */
 export function withKind(payload: ApnsPayload, kind: string): ApnsPayload {
   return { ...payload, kind };
+}
+
+/**
+ * A copy of the payload carrying the top-level `streak` and `aps['mutable-content']: 1`, the two
+ * keys that go together; the input is not changed. `null` (no streak could be read) gives the
+ * payload back as it is, so the push goes out as it did before it carried a streak.
+ */
+export function withStreak(payload: ApnsPayload, pushed: PushedStreak | null): ApnsPayload {
+  if (pushed === null) return payload;
+  return { ...payload, streak: pushed, aps: { ...payload.aps, 'mutable-content': 1 } };
 }
 
 /**

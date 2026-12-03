@@ -19,8 +19,10 @@ import {
   PARTNER_ACTIVITY_THREAD_ID,
   PICTURE_ONLY_BODY,
   PUSH_SOUND,
+  type PushedStreak,
   withBadge,
   withKind,
+  withStreak,
 } from './payload.ts';
 
 Deno.test('a text note is titled with the sender and carries its text', () => {
@@ -241,6 +243,41 @@ Deno.test('withBadge keeps a kind already on the payload', () => {
   assertEquals(badged.kind, 'photo');
   assertEquals(badged.aps.badge, 4);
   assertEquals(withKind(badged, 'photo').aps.badge, 4);
+});
+
+// ---- Story 16.5: the streak a both-answered push carries ----
+
+const PUSHED: PushedStreak = {
+  user_id: 'recipient',
+  partner_id: 'sender',
+  answer: { status: 'ok', streak: { held: 3, run: 1, today_state: 'orange' } },
+};
+
+Deno.test('withStreak adds exactly the top-level streak and aps mutable-content, and does not change its input', () => {
+  const payload = withKind(withBadge(buildDailyBothAnsweredPayload(), 2), 'daily_both_answered');
+  const before = structuredClone(payload);
+  const carrying = withStreak(payload, PUSHED);
+  assertEquals(carrying, {
+    ...before,
+    streak: PUSHED,
+    aps: { ...before.aps, 'mutable-content': 1 },
+  });
+  assertEquals(Object.keys(carrying).sort(), ['aps', 'kind', 'streak']);
+  assertEquals(Object.keys(carrying.aps).sort(), ['alert', 'badge', 'mutable-content', 'sound', 'thread-id']);
+  // The streak object is the one given, not a reworked copy.
+  assertEquals(carrying.streak, PUSHED);
+  assertEquals(payload, before);
+  assertFalse('streak' in payload);
+  assertFalse('mutable-content' in payload.aps);
+});
+
+Deno.test('withStreak with no streak gives the payload back as it is', () => {
+  const payload = withKind(withBadge(buildDailyBothAnsweredPayload(), 0), 'daily_both_answered');
+  const before = structuredClone(payload);
+  const same = withStreak(payload, null);
+  assertEquals(same, before);
+  assertFalse('streak' in same);
+  assertFalse('mutable-content' in same.aps);
 });
 
 // ---- Stories 8.3 and 11.2: the three daily kinds (push-copy.md) ----

@@ -8,6 +8,7 @@
  * next navigation change costs one file rather than every spec.
  */
 import type { Page } from '@playwright/test';
+import { expect } from '../merged-fixtures';
 
 /** The dock's destinations and Settings: a subset of ViewType in navigationSlice.ts. */
 export type NavDestination =
@@ -26,4 +27,10 @@ export type NavDestination =
  */
 export async function navigateTo(page: Page, view: NavDestination): Promise<void> {
   await page.getByTestId(`nav-${view}`).click();
+}
+
+/** The app is past its start-up screen, with the dock on the page. */
+export async function dockShown(page: Page): Promise<void> {
+  await expect(page.getByTestId('nav-dock')).toBeVisible();
+  await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
 }

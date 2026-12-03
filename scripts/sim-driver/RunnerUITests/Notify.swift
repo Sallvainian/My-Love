@@ -13,7 +13,11 @@ import XCTest
 //                           put Settings in front, say "watching" once no
 //                           earlier banner remains (sim then pushes), print
 //                           the banner's label; cold terminates the app
-//                           first, background launches it first, and both
+//                           just before "watching" (so the push goes within
+//                           a second or two of the app closing: a simulator
+//                           stops receiving Apple's pushes for an app about
+//                           18 s after it closed, until it next runs),
+//                           background launches it first, and both
 //                           tap the banner, printing the app's state before
 //                           and after; front puts the app itself in front
 //                           instead of Settings, which is how a push to the
@@ -112,7 +116,6 @@ final class Notify: XCTestCase {
     // the watch spanned the time a local notification was due.
     func banner(_ app: XCUIApplication, _ icon: String, tap: String?, front: Bool = false,
                 timeout: TimeInterval = 20, stamped: Bool = false) throws {
-        if tap == "cold" { app.terminate() }
         // activate, not launch: launch would end a running instance, and
         // "background" means the app the caller left running.
         if tap == "background" {
@@ -137,6 +140,12 @@ final class Notify: XCTestCase {
         }
         let banners = any(springboard, "identifier == 'NotificationShortLookView'")
         if !until(20, { banners.count == 0 }) { return XCTFail("an earlier banner never went away") }
+        // Closed last, right before the push is asked for: about 18 s after an
+        // app's process ends the simulator's push service tells Apple to hold
+        // its pushes until it next runs, and a push sent after that never
+        // arrives while the app stays closed (story 16.5 saw "no banner" with
+        // Apple answering 200). A simctl push is not held, so this order suits both.
+        if tap == "cold" { app.terminate() }
         say(stamped ? "watching from \(clock())" : "watching")
         // SpringBoard's label starts with the app's name in capitals.
         let banner = any(springboard, "identifier == 'NotificationShortLookView' AND label BEGINSWITH[c] %@", icon + ",").firstMatch

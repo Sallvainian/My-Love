@@ -14,7 +14,13 @@
  * partner it was read with and shown only for the current partner
  * (`shownPartnerId`), as the saved days are. It is read for the device's date:
  * a saved orange today dated before it is shown as not yet done, until the
- * server answers (`streakOnDay`). Overlapping calls collapse: one read
+ * server answers (`streakOnDay`). In the iOS shell the saved-streak step first
+ * takes the streak a "You both answered" push left while the app was closed or
+ * behind (`mergePushedStreak`, `services/pushedStreak.ts`): it is a
+ * `get_couple_streak` answer newer than the copy, so it is written into the copy
+ * and then shown over a streak already in memory too, until the server's read
+ * answers. Start-up (`showSavedStreak`) and coming back to the front
+ * (`loadCoupleStreak`) both pass that step. Overlapping calls collapse: one read
  * runs per signed-in identity and pair, and a call that arrives meanwhile asks for
  * one more read after it (never joins it, so the read starts after its cause) and
  * gets that trailing pass's promise; the call that started the running read keeps
@@ -67,6 +73,7 @@ import {
   saveStreakAnswer,
 } from '../../services/dailyStreakCopy';
 import { registerLocalCopy } from '../../services/localCopy';
+import { mergePushedStreak } from '../../services/pushedStreak';
 import { formatDateISO } from '../../utils/dateUtils';
 import { mergePartnerId, NO_PARTNER_TAG, shownPartnerId } from '../dailyPartnerIds';
 import type { AppState, AppStateCreator } from '../types';
@@ -93,7 +100,8 @@ export interface DailyStreakSlice {
   /** Read the couple's streak from the server. Never throws; a failure keeps what is shown. */
   loadCoupleStreak: () => Promise<void>;
   /**
-   * Show the saved streak without asking the server, over nothing only:
+   * Show the saved streak without asking the server, over nothing only (or over
+   * what is shown, when a push just brought a newer one into the shell):
    * start-up calls it so a reload onto Partner opens on the streak. Never
    * throws, and nothing is written once the session or pair changed.
    */
@@ -135,16 +143,22 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   // started for the new pair never joins one started for the old pair.
   let pairEpoch = 0;
 
-  /** Step 1 of a streak read: the saved streak, laid over nothing only, while `isCurrent()`. */
+  /**
+   * Step 1 of a streak read, while `isCurrent()`: the saved streak, laid over
+   * nothing only, unless a push just brought a newer one (the shell only), which
+   * is saved first and then laid over whatever is shown.
+   */
   const showSavedStreakStep = async (
     requestedBy: string,
     isCurrent: () => boolean
   ): Promise<void> => {
+    const pushed = await mergePushedStreak(requestedBy, isCurrent);
+    if (!isCurrent()) return;
     const savedFor = await shownPartnerId(get, requestedBy);
     if (!isCurrent()) return;
     const saved = await readSavedStreak(requestedBy, savedFor, formatDateISO(new Date()));
     if (!isCurrent()) return;
-    if (saved && get().coupleStreak === null) {
+    if (saved && (pushed || get().coupleStreak === null)) {
       set({ coupleStreak: { status: 'ok', streak: saved } });
     }
   };

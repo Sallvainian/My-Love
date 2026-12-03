@@ -41,6 +41,8 @@ import {
 } from '../support/helpers/daily-clock';
 import {
   awaitRequests,
+  bothAnsweredPayload,
+  coupleStreakAnswerOf,
   createParty as createThrowawayParty,
   dailyPayload,
   link,
@@ -157,13 +159,10 @@ test.describe('Daily reminders on each person\'s clock', () => {
     const bobPick = picks!.find((p) => p.user_id === bob.userId)!.id;
     const bothRows = await awaitRequests(supabaseAdmin, bobPick, 'daily_pick_id', 1);
     expect(bothRows.map((r) => r.token)).toEqual([aliceDevice]);
+    // Story 16.5: the both-answered wording as before, plus the streak `get_couple_streak` answers
+    // Alice (and `mutable-content`), read as Alice right after the row is recorded.
     expect(bothRows[0].payload).toEqual(
-      dailyPayload(
-        'daily_both_answered',
-        "You both answered today's question",
-        'Click to see what your partner answered!',
-        'default'
-      )
+      bothAnsweredPayload(alice.userId, bob.userId, await coupleStreakAnswerOf(alice))
     );
     // Altogether the pair was pushed twice: the reminder to Bob and both answered to Alice, and Alice's
     // own first pick pushed nobody.
