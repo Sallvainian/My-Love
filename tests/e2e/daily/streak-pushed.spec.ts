@@ -62,7 +62,7 @@ import { userSignedOutInStore } from '../../support/helpers/signed-in-store';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
-test.use({ trace: 'off', video: 'off', viewport: PHONE_VIEWPORT });
+test.use({ viewport: PHONE_VIEWPORT });
 
 /** The `daily-streak` copy: the server's streak and the partner it was read with. */
 type SavedStreak = CoupleStreak & { partner_id?: string | null };
