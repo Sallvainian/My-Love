@@ -5,7 +5,7 @@
  * playwright-utils fixtures in ../merged-fixtures.ts.
  *
  * Pattern: Pure function → fixture wrapper
- * @see _bmad/bmm/testarch/knowledge/fixture-architecture.md
+ * @see .agents/skills/bmod-tea/knowledge/fixture-architecture.md
  */
 import { createClient } from '@supabase/supabase-js';
 import { test as base } from '@playwright/test';

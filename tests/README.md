@@ -325,11 +325,11 @@ npm run test:ci-local          # Simulate CI locally
 
 ## Knowledge Base References
 
-- `_bmad/tea/testarch/knowledge/overview.md` — Playwright utils overview
-- `_bmad/tea/testarch/knowledge/fixtures-composition.md` — mergeTests patterns
-- `_bmad/tea/testarch/knowledge/data-factories.md` — Test data factories
-- `_bmad/tea/testarch/knowledge/network-first.md` — Network testing patterns
-- `_bmad/tea/testarch/knowledge/auth-session.md` — Auth session management
-- `_bmad/tea/testarch/knowledge/network-error-monitor.md` — HTTP error detection
-- `_bmad/tea/testarch/knowledge/test-levels-framework.md` — Unit/integration/E2E selection guide
-- `_bmad/tea/testarch/knowledge/api-testing-patterns.md` — Pure API testing without browser
+- `.agents/skills/bmod-tea/knowledge/overview.md` — Playwright utils overview
+- `.agents/skills/bmod-tea/knowledge/fixtures-composition.md` — mergeTests patterns
+- `.agents/skills/bmod-tea/knowledge/data-factories.md` — Test data factories
+- `.agents/skills/bmod-tea/knowledge/network-first.md` — Network testing patterns
+- `.agents/skills/bmod-tea/knowledge/auth-session.md` — Auth session management
+- `.agents/skills/bmod-tea/knowledge/network-error-monitor.md` — HTTP error detection
+- `.agents/skills/bmod-tea/knowledge/test-levels-framework.md` — Unit/integration/E2E selection guide
+- `.agents/skills/bmod-tea/knowledge/api-testing-patterns.md` — Pure API testing without browser

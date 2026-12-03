@@ -5,7 +5,7 @@
  * Import { test, expect } from this file in all test files.
  *
  * @see https://github.com/seontechnologies/playwright-utils
- * @see _bmad/bmm/testarch/knowledge/fixtures-composition.md
+ * @see .agents/skills/bmod-tea/knowledge/fixtures-composition.md
  */
 import { test as base, mergeTests, type TestType } from '@playwright/test';
 
