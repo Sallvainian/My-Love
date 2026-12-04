@@ -1,8 +1,8 @@
 {
   "skills": {
     "bmad": {
-      "commit": "3c8dddea4d6e5fe684b59194ed61cf0cb66f3482",
-      "computedHash": "0ff11826128c5501f7fb17afbefd142b4c306d172f5a05f004b99d82476b5e64",
+      "commit": "c7f4b1e015e61de53a2d5a88a2ad246f07afa6a5",
+      "computedHash": "44b574a7baceed86aeb86b69fe45f7e4cb4c461dfc24890b1ee110c45e3305f8",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
