@@ -49,8 +49,8 @@ const PLUGIN = 'PushedStreak';
 const PushedStreak = registerPlugin<PushedStreakPlugin>(PLUGIN);
 
 /**
- * Logged, once, for a pushed streak that fails `PushedStreakSchema`, followed by
- * the fields that failed (their names, never their values); the shell has
+ * Logged, once, for a pushed streak that fails `PushedStreakSchema`, followed
+ * by the fields that failed (their names, never their values); the shell has
  * already deleted it.
  */
 export const PUSHED_STREAK_WRONG_SHAPE =
