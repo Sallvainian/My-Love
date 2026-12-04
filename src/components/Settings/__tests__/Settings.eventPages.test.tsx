@@ -110,6 +110,10 @@ const replacesTo = (spy: { mock: { calls: unknown[][] } }, route: string) =>
 describe('Settings > Dates > an event\'s page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Only `Date` is faked, so Testing Library's waits keep their real timers. Every
+    // `daysFromToday()` fixture and the page's own "today" count from this one moment.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 3, 12, 0));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     capacitor.isNativePlatform.mockReturnValue(false);
     capacitor.isPluginAvailable.mockReturnValue(true);
@@ -289,9 +293,6 @@ describe('Settings > Dates > an event\'s page', () => {
     });
 
     it('counts today as upcoming', async () => {
-      // Only `Date` is faked, so the event's day and the page's "today" are one fixed date.
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date(2026, 8, 25, 12, 0, 0));
       capacitor.isNativePlatform.mockReturnValue(true);
       setEvents([makeEvent({ date: daysFromToday(0) })]);
       renderAt('dates/event/event-1');
