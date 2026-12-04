@@ -40,7 +40,6 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [caption, setCaption] = useState('');
-  const [tags, setTags] = useState('');
   const [error, setError] = useState<string>('');
   const [warning, setWarning] = useState<string>('');
 
@@ -147,7 +146,6 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     setSelectedFile(null);
     setPreviewUrl('');
     setCaption('');
-    setTags('');
     setError('');
     setWarning('');
 
@@ -218,24 +216,6 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     setError('');
     setStep('preview');
   };
-
-  const parsedTags = tags
-    ? tags
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter((tag) => tag.length > 0)
-    : [];
-
-  const tagErrors = [];
-  if (parsedTags.length > 10) {
-    tagErrors.push('Maximum 10 tags allowed');
-  }
-  const tooLongTags = parsedTags.filter((tag) => tag.length > 50);
-  if (tooLongTags.length > 0) {
-    tagErrors.push(`Tag too long (max 50 characters): "${tooLongTags[0].substring(0, 20)}..."`);
-  }
-
-  const isFormValid = selectedFile && tagErrors.length === 0;
 
   // One error block, placed by step: a rejected pick leaves the dialog on the
   // select step, an upload failure on the preview/error steps. The steps are
@@ -412,64 +392,6 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                       </div>
                     </div>
 
-                    {/* Tags */}
-                    <div>
-                      <label
-                        htmlFor="photo-tags"
-                        className="mb-2 block text-[13px] font-semibold text-ink"
-                      >
-                        Tags (optional)
-                      </label>
-                      <input
-                        id="photo-tags"
-                        type="text"
-                        value={tags}
-                        onChange={(e) => setTags(e.target.value)}
-                        placeholder="beach, sunset, memories"
-                        className="h-12 w-full rounded-[14px] bg-field px-4 text-base text-ink ring-1 ring-line-strong ring-inset placeholder:text-muted focus:ring-2 focus:ring-accent focus:outline-hidden"
-                        data-testid="photo-upload-tags-input"
-                      />
-                      <div className="mt-2 space-y-1">
-                        <p className="text-sm text-muted">
-                          Comma-separated, max 10 tags, 50 characters each
-                        </p>
-                        {parsedTags.length > 0 && (
-                          <div className="flex flex-wrap gap-2">
-                            {parsedTags.slice(0, 10).map((tag, index) => (
-                              <span
-                                key={index}
-                                className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                  tag.length > 50 ? 'bg-dtint text-danger' : 'bg-tint text-accent'
-                                }`}
-                                data-testid={`photo-upload-tag-${index}`}
-                              >
-                                {tag.length > 50 ? `${tag.substring(0, 20)}...` : tag}
-                              </span>
-                            ))}
-                            {parsedTags.length > 10 && (
-                              <span className="rounded-full bg-card2 px-2.5 py-1 text-xs font-semibold text-ink">
-                                +{parsedTags.length - 10} more (max 10)
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {tagErrors.length > 0 && (
-                          <div className="space-y-1">
-                            {tagErrors.map((err, index) => (
-                              <p
-                                key={index}
-                                className="text-sm text-danger"
-                                role="alert"
-                                data-testid="photo-upload-tag-error"
-                              >
-                                {err}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
                     {/* Error Display */}
                     {errorAlert}
 
@@ -505,8 +427,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                       {step === 'preview' && (
                         <button
                           onClick={handleUpload}
-                          disabled={!isFormValid}
-                          className="flex h-12 items-center gap-2 rounded-full bg-fill px-6 text-[15px] font-semibold text-white transition-opacity hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+                          className="flex h-12 items-center gap-2 rounded-full bg-fill px-6 text-[15px] font-semibold text-white transition-opacity hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
                           data-testid="photo-upload-submit-button"
                         >
                           <Upload className="h-5 w-5" aria-hidden="true" />
