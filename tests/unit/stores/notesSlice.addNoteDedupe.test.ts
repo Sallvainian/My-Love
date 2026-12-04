@@ -15,7 +15,7 @@
  * The slice is created bare, with no backend fake, because `addNote` is a pure
  * `set()` over the notes array and touches neither Supabase nor Storage.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { create, type StateCreator } from 'zustand';
 import type { LoveNote } from '../../../src/types/models';
 
@@ -29,7 +29,9 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 }));
 
 import { createNotesSlice, type NotesSlice } from '../../../src/stores/slices/notesSlice';
-import { copyWritesEnded } from './notesSliceQueueFixture';
+// For the `afterEach` it registers: every test here ends only once the copy save
+// it started has ended (see `copyWritesEnded`).
+import './notesSliceQueueFixture';
 
 type TestStore = NotesSlice & { userId: string | null };
 
@@ -51,11 +53,6 @@ function note(overrides: Partial<LoveNote> = {}): LoveNote {
 }
 
 describe('notesSlice.addNote deduplication', () => {
-  afterEach(async () => {
-    // A note added to the thread starts the thread's copy save without waiting for it.
-    await copyWritesEnded();
-  });
-
   it('stores one note when the same id arrives twice', () => {
     const store = createTestStore();
 
