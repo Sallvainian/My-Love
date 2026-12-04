@@ -18,8 +18,8 @@ import type { Page } from '@playwright/test';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 const PHOTOS_KEY = 'my-love-photos-over-mobile-data';
 
 /** A phone that reports its connection type, as Chrome on Android does. */

@@ -43,6 +43,7 @@ import {
 } from '../../support/helpers/reads';
 import { findLightSurfaces } from '../../support/helpers/light-surfaces';
 import { homeEventsSettled, openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 type Scheme = 'light' | 'dark';
 
@@ -198,7 +199,7 @@ async function openSignedInScreen(
   interceptNetworkCall: InterceptNetworkCallFn,
   supabaseAdmin: TypedSupabaseClient
 ): Promise<void> {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
 
   if (!screen.read) {
@@ -227,7 +228,7 @@ async function openSignedInScreen(
 
 /** Opens the signed-out sign-in screen at phone size in the given OS theme. */
 async function openSignIn(page: Page, colorScheme: Scheme): Promise<void> {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await page.goto('/');
   await expect(page.getByTestId('login-screen')).toBeVisible();

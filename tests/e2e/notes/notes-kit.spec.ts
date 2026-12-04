@@ -21,6 +21,8 @@ import {
   UPLOAD_FUNCTION,
 } from '../../support/helpers/love-notes';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
+import { KIT_INK } from '../../support/helpers/kit-colours';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 type Scheme = 'light' | 'dark';
 
@@ -37,11 +39,6 @@ const KIT_CARD = {
 const KIT_CARD2 = {
   light: 'rgb(246, 238, 242)', // #f6eef2
   dark: 'rgb(28, 34, 48)', // #1c2230
-} as const;
-
-const KIT_INK = {
-  light: 'rgb(31, 36, 48)', // #1f2430
-  dark: 'rgb(243, 244, 246)', // #f3f4f6
 } as const;
 
 /** `fill` is the same pink in both themes. */
@@ -73,7 +70,7 @@ const KIT_ON_FILL = 'rgb(255, 255, 255)'; // #ffffff
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 async function openNotes(page: Page, colorScheme: Scheme) {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await page.goto('/notes');
   await expect(page.getByTestId('notes-partner-row')).toBeVisible();

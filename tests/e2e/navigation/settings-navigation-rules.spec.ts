@@ -30,9 +30,8 @@ import {
   openSettingsFromHome,
   reloadDatesList,
 } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);
 

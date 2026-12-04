@@ -22,6 +22,7 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
+import { KIT_INK } from '../../support/helpers/kit-colours';
 import { navigateTo } from '../../support/helpers/navigation';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
@@ -31,7 +32,6 @@ const SCHEMES = ['light', 'dark'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
 const FIRE = 'rgb(249, 115, 22)';
-const INK: Record<Scheme, string> = { light: 'rgb(31, 36, 48)', dark: 'rgb(243, 244, 246)' };
 const ASH_INK: Record<Scheme, string> = { light: 'rgb(91, 98, 112)', dark: 'rgb(154, 163, 178)' };
 
 type Screen = 'daily' | 'partner';
@@ -152,7 +152,7 @@ test.describe("Today's flame in the streak week row", () => {
 
           if (done) {
             expect(today.fill).toBe(FIRE);
-            expect(today.stroke).toBe(INK[scheme]);
+            expect(today.stroke).toBe(KIT_INK[scheme]);
           } else {
             expect(today.fill).toBe('none');
             expect(today.stroke).toBe(ASH_INK[scheme]);

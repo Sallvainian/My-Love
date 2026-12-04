@@ -24,9 +24,8 @@ import { localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
 import { fillNewEventForm, openNewDateForm } from '../../support/helpers/new-date-forms';
 import { navigateTo } from '../../support/helpers/navigation';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 test.describe('Settings > Dates > adding a date', () => {
   let createdLabels: string[] = [];

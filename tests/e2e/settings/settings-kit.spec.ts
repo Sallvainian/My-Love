@@ -15,6 +15,7 @@ import { dismissWelcomeSplash, WELCOME_SPLASH_KEY } from '../../support/helpers/
 import type { Page } from '@playwright/test';
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 const KIT_CARD = {
   light: 'rgb(255, 255, 255)', // #ffffff
@@ -31,7 +32,7 @@ async function openSettings(
   interceptNetworkCall: InterceptNetworkCallFn,
   colorScheme: 'light' | 'dark'
 ) {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await openSettingsFromHome(page, interceptNetworkCall);
 }
