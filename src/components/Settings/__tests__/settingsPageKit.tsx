@@ -1,15 +1,35 @@
 /**
  * Shared by the Settings page tests: opening Settings at a path as a fresh
- * load, and the event rows they seed. Import from here rather than copying
+ * load, the linked partner and couple, and the event rows they seed. Import
+ * from here rather than copying
  * (AGENTS.md, shared test helpers); `settingsStackKit.ts` holds the popstate
  * listener and `tests/unit/stores/accountDataFixtures.ts` the `navigator`
  * stubs (`setOnline`, `setConnection`).
  */
 import { render } from '@testing-library/react';
 import { StrictMode } from 'react';
+import type { PartnerInfo } from '../../../api/partnerService';
 import type { CoupleEvent } from '../../../services/eventsService';
+import type { CoupleSettings } from '../../../stores/slices/datesSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
+
+/** The linked partner the store holds. */
+export const PARTNER: PartnerInfo = {
+  id: 'partner-1',
+  email: 'harper@example.com',
+  displayName: 'Harper',
+  linkedSince: null,
+  birthday: '1991-04-04',
+};
+
+/** The couple settings of an account linked to {@link PARTNER}, with no date set. */
+export const LINKED: Extract<CoupleSettings, { status: 'linked' }> = {
+  status: 'linked',
+  partnerId: 'partner-1',
+  relationshipStart: null,
+  weddingDate: null,
+};
 
 /**
  * A fresh load at `/settings/<path>`: no history state, so a page goes up by

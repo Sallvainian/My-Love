@@ -70,6 +70,11 @@ export const CUSTOM_MESSAGE_SAVE = '**/rest/v1/custom_messages*';
  * reads are {@link UPCOMING_EVENTS_READ} and {@link PAST_EVENTS_READ}. */
 export const EVENTS_WRITE = '**/rest/v1/events*';
 
+/** An anniversaries write from an anniversary's page or the New anniversary
+ * form (`anniversariesService`): the POST insert, the PATCH update or the
+ * DELETE. Observe it with that `method`; the read is {@link ANNIVERSARIES_READ}. */
+export const ANNIVERSARIES_WRITE = '**/rest/v1/anniversaries*';
+
 /** The couple's settings row (`coupleSettingsService`). */
 export const COUPLE_SETTINGS_READ = '**/rest/v1/couple_settings*';
 

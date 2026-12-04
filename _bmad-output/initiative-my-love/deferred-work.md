@@ -5489,3 +5489,27 @@ source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-home-tests-co
 severity: low
 reason: Read at 09e7928c, not run in the app. `updateCurrentMessage` (src/stores/slices/messagesSlice.ts:464) recomputes only when the remembered id is missing from `messages`; it never checks the id against `rotationPool`, the list with drafts (custom messages with `active: false`) left out. `updateCustomMessage` (messagesSlice.ts:702-750, reached from the edit form's active switch) sets `active` and reloads `messages`, and nothing removes the id from `messageHistory.shownMessages`; the only prune is the sign-out one (authSlice.ts:476-479). So a message shown today and then switched off is still today's message after a reload. Rare: the person must switch off the very message Home shows that day. Story 17.17's requirement says a draft is "never the day's message"; its new test ("updateCurrentMessage with a draft custom message > never picks the draft, on any of 30 days in a row", tests/unit/stores/updateCurrentMessageStaleCache.test.ts) covers the pick with nothing remembered, which is the
 status: open
+
+### DW-678: Six Settings test files still declare their own PARTNER, and five their own LINKED, instead of importing the two fixtures settingsPageKit.tsx now exports.
+origin: spec-deferred ce7b600d35df
+location: src/components/Settings/__tests__/settingsPageKit.tsx:18
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: src/components/Settings/__tests__/. `grep -l "const PARTNER: PartnerInfo"` lists Settings.anniversaryPages, Settings.dates, Settings.eventPages, Settings.datePages, Settings.partner and Settings.newDatePages (.test.tsx); `grep -l "^const LINKED"` lists the first four and Settings.newDatePages. Five of the six PARTNER copies are identical to the kit's (id partner-1, Harper, linkedSince null, birthday 1991-04-04); Settings.partner.test.tsx:41 differs (linkedSince set, birthday null). Three LINKED copies equal the kit's (both dates null); Settings.dates.test.tsx:54 and Settings.datePages.test.tsx set both dates. AGENTS.md (Where things are, shared test helpers) says to import a fixture from a `__tests__/*Kit` file rather than copy it, as DW-313 did for other files. Present before story 17.18, whose review found it: that story's new file would have been the seventh copy, so it added `PARTNER` and `LINKED` to settingsPageKit.tsx:18-32 and imports them; the sibling files were left alone
+status: open
+
+### DW-679: The already-deleted anniversary browser test fails on a working app if the app re-reads anniversaries on its own between the partner's delete and the Delete tap.
+origin: spec-deferred e355fe2c48e2
+location: tests/e2e/settings/anniversary-pages.spec.ts:227
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: tests/e2e/settings/anniversary-pages.spec.ts, "[P1] a delete of an anniversary the partner already deleted is done, and it leaves the list". Before the admin client deletes the row the test asks the store for one more read and waits for it, which covers every read the app had started by then (the queue in src/services/accountDataQueue.ts sends them in call order). It cannot cover a read the app starts afterwards: src/hooks/useDatesChangedListener.ts re-reads on a Realtime re-join (a SUBSCRIBED after the channel's first join, line 65) and on a return to the front (line 52). Such a read answered after the delete replaces the whole list (`mirrorAnniversaries`, datesSlice.ts), the open page leaves for the Dates list (AnniversaryPages.tsx:116-118), and the tap on `settings-anniversary-delete` finds no button. UNVERIFIED as a failure: read from the code, never seen in a run (the spec passed on each of its runs in story 17.18). The window is the two admin calls and one tap, well under a
+status: open
+
+### DW-680: events-write-failures.spec.ts:276 asserts that no settings-date-error box shows, but that box belongs to the event page, which is already gone, so the check cannot fail.
+origin: spec-deferred 082bee251e2a
+location: tests/e2e/settings/events-write-failures.spec.ts:276
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: tests/e2e/settings/events-write-failures.spec.ts, "[P1] a delete of an event deleted elsewhere is done, and it leaves the list". Line 275 waits for the URL `/settings/dates`; line 276 then asserts `settings-date-error` has count 0. That test id is the Error box of the event's own page (`DatePage` in src/components/Settings/DatePages.tsx:78, which EventPages renders); the Dates list's box is `settings-dates-error` (DatesPage.tsx:232). Once the URL check has passed the event page is unmounted, so the box cannot be there, and "no error is shown" rests on the URL check alone. Present before story 17.18; its review found the same line in the anniversary test the story modelled on this one, where it was replaced. Fix, as applied there: `await expect(page.getByRole('alert')).toHaveCount(0)` after the Dates heading is visible (every Settings Error box is an `ErrorBox` with `role="alert"`). Not changed in story 17.18, which adds tests and rewrites none of the existing ones.
+status: open
