@@ -106,6 +106,8 @@ describe('heldImages', () => {
 
       expect(await settled(loaded)).toBe(true);
       expect(heldImageUrl(A, P1)).toBeNull();
+      // Gone from the held list, not only unanswered: the next batch reads it again
+      expect(unheldImagePaths(A, [P1])).toEqual([P1]);
       expect(revokeObjectURL).toHaveBeenCalledWith(url);
     });
   });
@@ -326,6 +328,8 @@ describe('heldImages', () => {
       await done;
 
       expect(heldImageUrl(A, P1)).toBeNull();
+      // Gone from the held list, not only unanswered: the next batch reads it again
+      expect(unheldImagePaths(A, [P1])).toEqual([P1]);
       expect(revokeObjectURL).toHaveBeenCalledTimes(1);
     });
   });
