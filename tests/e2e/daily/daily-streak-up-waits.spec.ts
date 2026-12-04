@@ -34,7 +34,15 @@
  *    aborted), and the 00:00:05 re-read of the streak answers that yesterday is
  *    done and today open, held 2. That streak does not say today is done, yet
  *    its +1 is for the day on screen, so it waits the same way; Retry loads
- *    today's question and the +1 plays beside it, once.
+ *    today's question and the +1 plays beside it, once. The header's title
+ *    follows the day on screen: "Today's question" the evening before,
+ *    "Yesterday's question" above the same date once midnight has passed, and
+ *    "Today's question" again above today's date when today's question loads.
+ * 4. The own answer was made on another device: this one holds today's day with
+ *    nobody's pick, both then answer on the server alone, and a reload's read of
+ *    the day is aborted while the streak read answers. Under the two options the
+ *    card says the partner has picked (the streak says today is done), Send is
+ *    still offered, and sending a pick brings the reveal and the +1.
  *
  * In each test the wait is checked only after Daily has been left and opened
  * again: the "waits" attribute is set in the render that decides, so by itself
@@ -74,6 +82,7 @@ import {
   clockBeforeMidnight,
   CROSSING_LEAD_MINUTES,
   isoDateDaysFromNow,
+  localDateFromIso,
   pageDate,
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
@@ -97,7 +106,11 @@ import {
   countAtNextDocument,
   observeReadAfterNavigation,
 } from '../../support/helpers/read-after-navigation';
-import { COUPLE_STREAK_READ, DAILY_DAY_READ } from '../../support/helpers/reads';
+import {
+  COUPLE_STREAK_READ,
+  DAILY_DAY_READ,
+  DAILY_PICK_SEND,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
   CELEBRATED_KIND,
@@ -143,19 +156,37 @@ interface HalfDone {
 
 /**
  * The partner answers the question of `day` second, at `at` (a SQL `timestamptz`
- * expression), on the server only: no broadcast reaches a page.
+ * expression), on the server only: no broadcast reaches a page. With
+ * `workerFirst` the worker's own answer is written just before it, as one made
+ * on another device.
  */
-async function partnerAnswers(pair: WorkerPairIds, day: string, at: string): Promise<void> {
+async function partnerAnswers(
+  pair: WorkerPairIds,
+  day: string,
+  at: string,
+  { workerFirst = false }: { workerFirst?: boolean } = {}
+): Promise<void> {
   const pick = {
-    userId: pair.partnerId,
     at,
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     // East-positive, as the app sends it.
     offsetMinutes: -new Date().getTimezoneOffset(),
-    isSecond: true,
   };
-  const written = await runPsql(`${pairDaySql(pair, day, [pick]).join('\n')}\n`);
+  const picks = [
+    ...(workerFirst ? [{ ...pick, userId: pair.userId, isSecond: false }] : []),
+    { ...pick, userId: pair.partnerId, isSecond: true },
+  ];
+  const written = await runPsql(`${pairDaySql(pair, day, picks).join('\n')}\n`);
   expect(written.code, written.stderr).toBe(0);
+}
+
+/** The header's date line for `day` (`YYYY-MM-DD`): "Thursday, November 5". */
+function headerDate(day: string): string {
+  return localDateFromIso(day).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
 }
 
 /**
@@ -500,6 +531,9 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
 
     // Yesterday evening on the device: its day with the own half in, the streak at 1
     expect(await pageDate(page), "premise: the page's date is yesterday").toBe(yesterday);
+    // The day on screen is the page's own date: the header calls it today's
+    await expect(page.getByTestId('daily-date')).toHaveText(headerDate(yesterday));
+    await expect(page.getByTestId('daily-header')).toContainText("Today's question");
     await expect(page.getByTestId('daily-streak-waiting')).toBeVisible();
     await expect(page.getByTestId('daily-waiting')).toBeVisible();
     await expect(page.getByTestId('daily-streak-held')).toHaveText('1');
@@ -540,6 +574,11 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     expect(await pageDate(page), 'the page is on the live day').toBe(today);
 
     await expectPlusOneWaits(page, celebrated!, { chip: 'grey', clockedDayReads: aborted });
+    // The same day is still on screen and is no longer today's: the header says so
+    await expect(page.getByTestId('daily-date')).toHaveText(headerDate(yesterday));
+    await expect(page.getByTestId('daily-header')).toContainText("Yesterday's question");
+    await expect(page.getByTestId('daily-title')).toHaveText("Yesterday's question");
+    await expect(page.getByTestId('daily-header')).not.toContainText("Today's question");
     await page.screenshot({ path: testInfo.outputPath('past-midnight-plus-one-waits.png') });
 
     // Retry: the day's read answers with today's day, which nobody has answered
@@ -552,6 +591,9 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
     await page.screenshot({ path: testInfo.outputPath('past-midnight-today-loaded-plus-one.png') });
     await dismissStreakUp(page);
     await expect(page.getByTestId('daily-option-this')).toBeVisible();
+    await expect(page.getByTestId('daily-date')).toHaveText(headerDate(today));
+    await expect(page.getByTestId('daily-header')).toContainText("Today's question");
+    await expect(page.getByTestId('daily-header')).not.toContainText("Yesterday's question");
     await expect(page.getByTestId('daily-streak-waiting')).toHaveCount(0);
     await recurseUntil(
       () => savedLocalCopy<SavedCelebrated>(page, CELEBRATED_KIND),
@@ -560,5 +602,101 @@ test.describe("Daily: the streak's +1 waits for the day it is for", () => {
       }
     );
     await expectClaimed(page, 2);
+  });
+
+  test('[P1] a day with no own pick on this device, beside a streak that says it is done, says the partner has picked above the options and Send', async ({
+    page,
+    supabaseAdmin,
+    supabaseAsUser,
+    interceptNetworkCall,
+    cleanup,
+  }, testInfo) => {
+    await waitClearOfDailyTurns(testInfo);
+    const today = isoDateDaysFromNow(0, new Date());
+    const pair = await resolveWorkerPairIds(supabaseAdmin);
+    await clearPairDays(supabaseAdmin, pair);
+    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+    // Both answered yesterday; nobody has answered today.
+    await seedPairDays(supabaseAdmin, pair, [{ daysAgo: 1, picks: 'both' }]);
+    const partnerName = await displayNameOf(supabaseAdmin, pair.partnerId);
+    expect(partnerName, "premise: this worker's pool partner has a name").toBeTruthy();
+
+    await dismissWelcomeSplash(page);
+    const dayRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
+    const streakRead = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
+    await page.goto('/daily');
+    expect((await dayRead).status).toBe(200);
+    expect((await streakRead).status).toBe(200);
+
+    // Nobody has picked: the card says so, and the device saves the day that way
+    await expect(page.getByTestId('daily-partner-status')).toHaveText(
+      `${partnerName} hasn't picked yet`
+    );
+    await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'grey');
+    await expect(page.getByTestId('daily-streak-held')).toHaveText('1');
+    await recurseUntil(
+      () => savedLocalCopy<SavedCelebrated>(page, CELEBRATED_KIND),
+      (saved) => {
+        expect(saved).toEqual({ held: 1, milestones: 0, partner_id: pair.partnerId });
+      }
+    );
+    await recurseUntil(
+      () => savedDailyDays(page),
+      (days) => {
+        expect(days.filter((entry) => entry.day === today).map((entry) => entry.state)).toEqual([
+          'none',
+        ]);
+      }
+    );
+
+    // Both answer on the server alone, the worker as on another device: the server's
+    // streak now says today is done, and this device still holds the day with no pick.
+    await partnerAnswers(pair, today, 'now()', { workerFirst: true });
+    const serverStreak = CoupleStreakSchema.parse(
+      (await coupleStreakAnswerOf({ client: supabaseAsUser, name: 'the worker' })).streak
+    );
+    expect(serverStreak, 'premise: the server says today is done, held 2').toMatchObject({
+      held: 2,
+      today_state: 'orange',
+    });
+
+    // A reload: the streak read answers, the read of the day fails (see the second test)
+    const aborted = await abortReads(page, DAILY_DAY_READ);
+    const streakAgain = observeReadAfterNavigation(page, {
+      method: 'POST',
+      url: COUPLE_STREAK_READ,
+    });
+    await page.reload();
+    expect((await streakAgain).status).toBe(200);
+    await readsPast(aborted, 0);
+    await expect(page.getByTestId('daily-error')).toBeVisible();
+    await expect(page.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
+    await expect(page.getByTestId('daily-streak-held')).toHaveText('2');
+    await expectClaimWaits(page, 2);
+
+    // The streak says the partner has answered, and so does the card; it still takes a pick
+    await expect(page.getByTestId('daily-partner-status')).toHaveText(
+      `${partnerName} has picked`
+    );
+    await expect(page.getByTestId('daily-option-this')).toBeVisible();
+    await expect(page.getByTestId('daily-option-that')).toBeVisible();
+    await expect(page.getByTestId('daily-send-pick')).toBeVisible();
+    await expect(page.getByTestId('daily-reveal')).toHaveCount(0);
+    await expect(page.getByTestId('daily-streak-up')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('no-own-pick-partner-has-picked.png') });
+
+    // Send: the server already holds the worker's answer and answers with the finished day
+    const send = interceptNetworkCall({ method: 'POST', url: DAILY_PICK_SEND });
+    await page.getByTestId('daily-option-this').click();
+    await page.getByTestId('daily-send-pick').click();
+    expect((await send).status).toBe(200);
+    await expectStreakUp(page, {
+      held: 2,
+      otherName: partnerName,
+      button: `See ${partnerName}'s pick`,
+    });
+    await dismissStreakUp(page);
+    await expect(page.getByTestId('daily-reveal')).toBeVisible();
+    await expect(page.getByTestId('daily-partner-status')).toHaveCount(0);
   });
 });

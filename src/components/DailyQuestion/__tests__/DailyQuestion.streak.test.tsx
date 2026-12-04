@@ -4,11 +4,13 @@
  * streak shown on a later date), and a failed streak read. Against the real
  * store, with only the API module mocked.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   coupleStreak,
   dailySnapshot,
+  DAY_AFTER_FIXTURE_DAY,
+  DAY_BEFORE_FIXTURE_DAY,
   revealSnapshot,
   streakOfDays,
   streakWeek,
@@ -40,6 +42,7 @@ import { useAppStore } from '../../../stores/useAppStore';
 import { formatDateISO } from '../../../utils/dateUtils';
 import { DailyQuestion } from '../DailyQuestion';
 import {
+  NEXT_DAY,
   ok,
   resetDailyQuestionView,
   restoreDailyQuestionView,
@@ -75,9 +78,69 @@ describe('DailyQuestion', () => {
 
       const header = await screen.findByTestId('daily-header');
       expect(header).toHaveTextContent("Today's question");
+      expect(screen.getByTestId('daily-title')).toHaveTextContent(/^Today's question$/);
       expect(screen.getByTestId('daily-date')).toHaveTextContent('Thursday, November 5');
       expect(screen.getByRole('heading', { level: 1 })).toBe(screen.getByTestId('daily-question'));
       expect(screen.queryByRole('heading', { name: "Today's question" })).toBeNull();
+    });
+
+    describe('the title says which day is on screen (DW-653)', () => {
+      const serverDown = () => new AccountDataError('transport', 'The server is down');
+      /** The day's read fails, so the day already in the store stays on screen. */
+      const leftOnScreen = (day: string) => {
+        useAppStore.setState({ dailyDay: ok(dailySnapshot({ day })) });
+        fetchDailyDay.mockRejectedValue(serverDown());
+      };
+
+      it("yesterday's day: \"Yesterday's question\" above its own date", async () => {
+        leftOnScreen(DAY_BEFORE_FIXTURE_DAY);
+
+        render(<DailyQuestion />);
+
+        expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
+        expect(screen.getByTestId('daily-date')).toHaveTextContent('Wednesday, November 4');
+        expect(screen.getByTestId('daily-title')).toHaveTextContent(/^Yesterday's question$/);
+        expect(screen.getByTestId('daily-header')).not.toHaveTextContent("Today's question");
+        expect(screen.queryByRole('heading', { name: "Yesterday's question" })).toBeNull();
+      });
+
+      it('an older day: its date alone, with no title', async () => {
+        leftOnScreen('2026-11-03');
+
+        render(<DailyQuestion />);
+
+        expect(await screen.findByTestId('daily-error')).toHaveTextContent('The server is down');
+        expect(screen.getByTestId('daily-date')).toHaveTextContent('Tuesday, November 3');
+        expect(screen.queryByTestId('daily-title')).toBeNull();
+        expect(screen.getByTestId('daily-header')).toHaveTextContent(/^Tuesday, November 3$/);
+      });
+
+      it("left open past midnight with the re-read failing: today's title becomes yesterday's, the date stays", async () => {
+        fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
+        render(<DailyQuestion />);
+        expect(await screen.findByTestId('daily-title')).toHaveTextContent(/^Today's question$/);
+        expect(screen.getByTestId('daily-date')).toHaveTextContent('Thursday, November 5');
+
+        // Midnight passes; the re-read the app makes then fails.
+        vi.setSystemTime(NEXT_DAY);
+        fetchDailyDay.mockRejectedValue(serverDown());
+        await act(async () => {
+          await useAppStore.getState().loadDailyDay();
+        });
+
+        expect(screen.getByTestId('daily-error')).toHaveTextContent('The server is down');
+        expect(screen.getByTestId('daily-title')).toHaveTextContent(/^Yesterday's question$/);
+        expect(screen.getByTestId('daily-date')).toHaveTextContent('Thursday, November 5');
+      });
+
+      it('a day dated after the device\'s date keeps "Today\'s question"', async () => {
+        fetchDailyDay.mockResolvedValue(ok(dailySnapshot({ day: DAY_AFTER_FIXTURE_DAY })));
+
+        render(<DailyQuestion />);
+
+        expect(await screen.findByTestId('daily-date')).toHaveTextContent('Friday, November 6');
+        expect(screen.getByTestId('daily-title')).toHaveTextContent(/^Today's question$/);
+      });
     });
 
     it('grey: a grey chip with the held total, the run line and the strip, no banner', async () => {
