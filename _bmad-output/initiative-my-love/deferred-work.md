@@ -5537,3 +5537,43 @@ source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-dock-bell-and
 severity: low
 reason: `initializeApp` clears the start-up screen after awaiting the saved copies of eight things (`src/stores/slices/settingsSlice.ts:157-166`: notes, partner, own profile, daily day, streak, past questions, photos, events). The bell's saved lines are not among them: they are read by `loadBellLines` step 1 (`src/stores/slices/notificationsSlice.ts:654-661`), which the local-copy refresher and `useBellListener` start on their own and nothing awaits. AGENTS.md's first-frame rule (Maintained by hand, last item) says every screen shows the data saved on the device on its first frame, and the bell's dot is in the header of every screen but Settings and Past questions. Measured once on 2026-12-04 on the local stack with a temporary probe in story 17.22's new browser test (a store subscription added by an init script, removed before the commit), on the reload with the bell's read aborted: the saved line reached the store at 474.6 ms and the start-up screen cleared at 476.7 ms, 2.1 ms later; the
 status: open
+
+### DW-684: In the iPhone app a switch of accounts with no log out unregisters the device from Apple, so SHELL-25's "without unregistering" cannot be shown there and stays open.
+origin: spec-deferred 35f651763089
+location: src/stores/slices/authSlice.ts:422
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: Seen on 2026-12-04 at `083c4982` on the iPhone 18 Pro Max simulator (iOS 27.2), the shell built from the working tree against the local stack. With Casey signed in, every sign-in of Casey's was ended on the local server (a password sign-in there, then `POST /auth/v1/logout?scope=global`). Pressing Photos, "Seeded photo 1", Delete photo and Delete then showed the login form (`sim dump`: an Email field, a Password field, "Sign in"), and Casey still had the same number of photos on the server, so the delete was never sent. `sim signin other` then signed Harper in from that login form. After it `push_devices` (read as `user_id` only) held Casey's row still and a second, new row for Harper; the table's token is unique and `register_push_device` moves a row whose token another account registers (`supabase/migrations/20261031000000_push_devices.sql`), so the device had a new token, which is what an unregister from Apple followed by a new registration gives. Cause, from the code:
+status: open
+
+### DW-685: `sim badge` prints `badge: none` and exits 0 whenever an app is in front, whatever the icon's badge is, so a check that reads it without pressing Home first passes on a badge that is still there.
+origin: spec-deferred 6ce06c9abed4
+location: scripts/sim-driver/RunnerUITests/Notify.swift:444
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: Seen 2026-12-04 on the iPhone 18 Pro Max simulator (iOS 27.2): with the shell in front and badge 3 on its icon, `sim badge` printed `badge: none`; after `sim background` it printed `badge: 3 new items`. The step reads the Home Screen icon's value (`scripts/sim-driver/RunnerUITests/Notify.swift:444-449`) and reports `none` when it finds no value, which is also what an icon that is not on screen gives. The command was like this before story 17.23; that story's `check-sign-out.zsh` presses Home before every badge read (`look_badge`) and the README now says so, but `sim badge` itself and its `sim help` text are unchanged, so another caller still gets a wrong `none` with no error. Found by the story's review. A fix is the driver's: press Home in `cmd_badge` (which then needs a Device Hub window, as `center` does), or fail when the icon is not on screen instead of printing `none`; either needs a simulator run to prove.
+status: open
+
+### DW-686: `check-pushed-streak.zsh --only` accepts a pattern such as `'c*'`, after which no case runs and the script prints that every case passed and exits 0.
+origin: spec-deferred 566eac72a462
+location: scripts/sim-driver/check-pushed-streak.zsh:82
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: `scripts/sim-driver/check-pushed-streak.zsh:82` checks the argument with `(( ${CASES[(I)$only]} ))`, and zsh's `(I)` subscript matches a pattern, while `wants` (line 374) compares the argument to each case name exactly. So `--only 'c*'` passes the check, every `wants` is false, and the last line says "every case passed (only c*)". Story 17.23's new script copied the line and its review found it; there it is fixed with `(Ie)` (an exact match). The same one-letter fix applies here; it was left alone because that script is not part of story 17.23. Not run: read from the code, and the same line behaved so in `check-sign-out.zsh` before its fix (`--only 's*'` was accepted).
+status: open
+
+### DW-687: `check-sign-out.zsh`'s step "unregistered from Apple" assumes a simulator gets a new push token after an unregister; if Apple ever hands back the same one, the step fails on a working app.
+origin: spec-deferred e8a236da50b7
+location: scripts/sim-driver/check-sign-out.zsh
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: UNVERIFIED as a failure: it has not happened. The step (`unreachable: unregistered from Apple`, `scripts/sim-driver/check-sign-out.zsh`) passes when the local server holds 2 push rows for Casey after a sign-out with the server unreachable and a new sign-in, which is true only when the device registers under a token different from the one its old row holds. On 2026-12-04, on the iPhone 18 Pro Max simulator (iOS 27.2, Xcode 27.2), the token was new in every run with the app unchanged (3 runs: 2 full, 1 of the case alone) and the same in every run with `PushNotifications.unregister()` taken out (3 runs). Apple does not promise a new token after `unregisterForRemoteNotifications`, so another iOS or Xcode release could keep it, and the step would then fail with the app correct. What would settle it: the step's result on the next Xcode or simulator runtime; if a kept token is seen with the unregister in place, the step needs another signal for the unregister. (declared severity: low (unverified))
+status: open
+
+### DW-688: The first `sim center` after a simulator boot once printed its JSON line and exited 1 with nothing on stderr; the cause is not known.
+origin: spec-deferred b272281438ee
+location: scripts/sim-driver/sim
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: UNVERIFIED cause. Seen once by story 17.23's builder on 2026-12-04, right after `xcrun simctl boot` of the iPhone 18 Pro Max (iOS 27.2): `sim center` printed its JSON line and exited 1 with no message; `ax state` had said `orientation: unknown` just after the boot and `portrait` from then on, and every later `sim center` in the story's runs exited 0, by the builder's report and the main session's four runs. A guess, not checked: `center`'s restore (`center_restore` in `scripts/sim-driver/sim`) compares the orientation with the one recorded at the start, and `unknown` at the start can never be restored, which turns exit 0 into 1; but that path prints a "could not restore" line, and none was seen. `check-sign-out.zsh` retries its Notification Center reads within their limit, so one such exit does not fail a step. What would settle it: boot a simulator, run `sim center` at once and read `ax state` before and after. (declared severity: low (unverified))
+status: open

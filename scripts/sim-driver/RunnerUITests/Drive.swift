@@ -17,6 +17,10 @@ import XCTest
 //                           back after the release
 //   dump                    print the web view's elements as one JSON line,
 //                           frames in the same page points `tap` takes
+//   press LABEL             tap the web view's button whose label is exactly
+//                           LABEL (the words after `press`, joined by single
+//                           spaces), waiting up to 15 s for one that can be
+//                           tapped; fails naming the label when none shows
 //   signin EMAIL PASSWORD [decline-push]
 //                           fill the login form and submit it; with
 //                           decline-push, answer the notification permission
@@ -107,6 +111,8 @@ final class Drive: XCTestCase {
             say(pageSignature(web) != before ? "released: the page went back" : "released: the page stayed")
         case ("dump", 1):
             say(try dump(webView()))
+        case ("press", 2...):
+            press(words.dropFirst().joined(separator: " "))
         case ("signin", 3):
             try signIn(email: words[1], password: words[2], declinePush: false)
         case ("signin", 4) where words[3] == "decline-push":
@@ -116,6 +122,24 @@ final class Drive: XCTestCase {
         default:
             XCTFail("unknown ACTION: \(words.joined(separator: " "))")
         }
+    }
+
+    // A button is found by its label alone, so a check can press one without
+    // a `dump` first to learn where it is. Exactly that label: "Delete" must
+    // not press "Delete photo". A button can be in the page before it can be
+    // tapped (covered by a dialog still closing, or below the fold), so the
+    // wait is for one XCUITest calls hittable.
+    func press(_ label: String) {
+        let buttons = app.webViews.buttons.matching(NSPredicate(format: "label == %@", label))
+        let end = Date().addingTimeInterval(15)
+        repeat {
+            if let button = buttons.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) {
+                button.tap()
+                return say("pressed \(label)")
+            }
+            usleep(250_000)
+        } while Date() < end
+        XCTFail("no button labelled \"\(label)\" to press: none showed that could be tapped in 15 s")
     }
 
     // SpringBoard's alert writes Don't with either apostrophe.
