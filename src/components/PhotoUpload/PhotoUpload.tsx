@@ -382,7 +382,9 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                         className="w-full resize-none rounded-[14px] bg-field px-4 text-base text-ink ring-1 ring-line-strong ring-inset placeholder:text-muted focus:ring-2 focus:ring-accent focus:outline-hidden py-3"
                         data-testid="photo-upload-caption-input"
                       />
-                      <div className="mt-2 flex items-center justify-between">
+                      {/* The countdown wraps to its own line where the two do
+                          not fit side by side, as on a phone */}
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                         <p className="text-sm text-muted">Supports emoji and multiple lines</p>
                         <p
                           className={`text-sm ${remainingCaptionChars < 50 ? 'font-semibold text-ink' : 'text-muted'}`}
