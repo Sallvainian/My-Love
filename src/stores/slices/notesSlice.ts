@@ -89,11 +89,13 @@
  *   send and a Retry choose it through `bannerSentence`; an error's own text
  *   (the browser's, the sign-in library's, the database's) goes to the
  *   console log only.
- * - A banner a send or a Retry raised goes when a later note is confirmed sent
- *   (a queued text note, a picture note or a Retry). A banner a thread load
- *   raised stays: a note that sends does not say the thread loaded. In one
- *   pass of the queue, a note the database refused keeps its banner while the
- *   notes after it send.
+ * - A banner a send or a Retry raised goes when a note whose Send or Retry was
+ *   tapped after it went up is confirmed sent (a queued text note, a picture
+ *   note or a Retry). A note already on its way when the banner went up leaves
+ *   it: the reason is for a later note, still in the box or showing Retry. A
+ *   banner a thread load raised stays: a note that sends does not say the
+ *   thread loaded. In one pass of the queue, a note the database refused keeps
+ *   its banner while the notes after it send.
  * - Note images are cached separately, per account and storage path, by
  *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
  *   memory by `services/heldImages.ts`. A note's saved picture is held before
@@ -904,13 +906,37 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
    * banner stays, even one that reads the same. Per slice instance.
    */
   let sendBanner: string | null = null;
+  /**
+   * Every Send and Retry tapped takes the next number, and `sendBannerTap` is
+   * the last number taken when the banner went up. Only a note tapped after
+   * that clears the banner: one already on its way (a text note on a slow
+   * connection) must not take down the reason a later note was refused with,
+   * while that note is still in the box or showing Retry. Per slice instance.
+   */
+  let sendTaps = 0;
+  let sendBannerTap = 0;
+  /**
+   * The tap that last put each queued note on its way (its Send, or its latest
+   * Retry), by tempId, for the drain that confirms it. A row left from an
+   * earlier session has none: it was not tapped after any banner here went up.
+   */
+  const queuedNoteTaps = new Map<string, number>();
+  /** The banner about to be set to `sentence` is a send's or a Retry's. */
+  const ownSendBanner = (sentence: string) => {
+    sendBanner = sentence;
+    sendBannerTap = sendTaps;
+  };
   /** Show `sentence` as the reason a send or a Retry failed. */
   const raiseSendBanner = (sentence: string) => {
-    sendBanner = sentence;
+    ownSendBanner(sentence);
     set({ notesError: sentence });
   };
-  /** A note is confirmed sent: the reason an earlier send or Retry failed goes. */
-  const clearSendBanner = () => {
+  /**
+   * A note is confirmed sent: the reason an earlier send or Retry failed goes,
+   * when this note's Send or Retry (`tap`) came after the banner went up.
+   */
+  const clearSendBanner = (tap: number) => {
+    if (tap <= sendBannerTap) return;
     if (sendBanner !== null && get().notesError === sendBanner) set({ notesError: null });
     sendBanner = null;
   };
@@ -1122,6 +1148,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           .maybeSingle();
         if (error || !data) continue;
         if (!ownsSession(userId, authSessionVersion)) return;
+        queuedNoteTaps.delete(tempId);
         confirmInThread(tempId, data as LoveNote);
         void saveNotesCopy(userId, authSessionVersion);
         logger.debug('[NotesSlice] Queued note was sent by another tab:', (data as LoveNote).id);
@@ -1183,11 +1210,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // The next drain resolves the same key to the stored row.
           console.error('[NotesSlice] Failed to remove a sent note from the queue:', removeError);
         }
+        const tap = queuedNoteTaps.get(next.id) ?? 0;
+        queuedNoteTaps.delete(next.id);
         if (owns()) {
           // Only a note the thread showed goes into the copy: a drain before
           // the thread is loaded must not write [] over the saved copy.
           const wasShown = get().notes.some((note) => note.tempId === next.id);
-          if (!raisedCheckBanner) clearSendBanner();
+          if (!raisedCheckBanner) clearSendBanner(tap);
           confirmInThread(next.id, data);
           if (wasShown) void saveNotesCopy(userId, authSessionVersion);
         }
@@ -1851,6 +1880,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       const { userId, authSessionVersion: requestedInSession } = get();
       const ownsRequest = () =>
         get().userId === userId && get().authSessionVersion === requestedInSession;
+      // This Send's place among the taps: see `sendBannerTap`.
+      const tap = ++sendTaps;
       // Set as the note enters the thread. A failure before that is a refusal:
       // the composer keeps the words and picture (see the catch).
       let inThread = false;
@@ -1908,6 +1939,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
           const createdAt = nextQueuedAt();
+          // Before the row exists: a drain already running may send it at once.
+          queuedNoteTaps.set(tempId, tap);
           try {
             await enqueueNote({
               id: tempId,
@@ -1919,6 +1952,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               ...(reply && { coupleDayId: reply.couple_day_id, replyDay: reply.replyDay }),
             });
           } catch (queueError) {
+            queuedNoteTaps.delete(tempId);
             console.error('[NotesSlice] Failed to queue note:', queueError);
             throw new NoteNotAcceptedError('Failed to save the note');
           }
@@ -2028,7 +2062,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // reason in the banner, as a note the database refused does.
           if (imageBlob.size > IMAGE_UPLOAD_LIMITS.NOTE_IMAGE_MAX_BYTES) {
             URL.revokeObjectURL(imagePreviewUrl);
-            sendBanner = NOTE_PICTURE_TOO_LARGE;
+            ownSendBanner(NOTE_PICTURE_TOO_LARGE);
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_PICTURE_TOO_LARGE,
@@ -2095,7 +2129,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // banner.
           if (isPostgrestError(error) && isServerRejection(error)) {
             URL.revokeObjectURL(imagePreviewUrl);
-            sendBanner = NOTE_REFUSED_MESSAGE;
+            ownSendBanner(NOTE_REFUSED_MESSAGE);
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_REFUSED_MESSAGE,
@@ -2129,7 +2163,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // session check guards only the store write; the broadcast below still
         // goes out, because the partner is owed a note the database now holds.
         if (ownsRequest()) {
-          clearSendBanner();
+          clearSendBanner(tap);
 
           confirmInThread(tempId, data);
           // Not awaited: the partner broadcast below must not wait on IndexedDB.
@@ -2192,6 +2226,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       const { userId: capturedUserId, authSessionVersion: requestedInSession } = get();
       const ownsRequest = () =>
         get().userId === capturedUserId && get().authSessionVersion === requestedInSession;
+      // This Retry's place among the taps: see `sendBannerTap`.
+      const tap = ++sendTaps;
 
       retriesInFlight.set(tempId, (retriesInFlight.get(tempId) ?? 0) + 1);
       try {
@@ -2220,6 +2256,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // recipient fixed when it was composed.
         if (failedNote.queued) {
           if (!capturedUserId) throw new NotesBannerError(SIGNED_OUT_SEND_MESSAGE);
+          queuedNoteTaps.set(tempId, tap);
           const found = await setQueuedNoteFailed(tempId, false);
           if (!found) {
             // Its row is gone (removed elsewhere): queue it again as composed.
@@ -2371,7 +2408,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // The note is committed whatever happened to the session meanwhile:
         // the session check guards only the store write, as in sendNote.
         if (ownsRequest()) {
-          clearSendBanner();
+          clearSendBanner(tap);
 
           confirmInThread(tempId, data, {
             sentMessageTimestamps: [...recentTimestamps, now],
@@ -2604,6 +2641,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
       // A queued note leaves the queue too, or a reload would bring it back.
       if (failedNote?.queued) {
+        queuedNoteTaps.delete(tempId);
         removeQueuedNote(tempId).catch((error: unknown) => {
           console.error('[NotesSlice] Failed to remove a note from the queue:', error);
         });
