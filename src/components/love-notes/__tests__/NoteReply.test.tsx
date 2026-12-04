@@ -11,7 +11,6 @@ import type { LoveNote, NoteReplyDay, NoteReplyDraft } from '../../../types/mode
 import { LoveNoteMessage } from '../LoveNoteMessage';
 import { NoteReplyBar } from '../NoteReplyBar';
 import { useAppStore } from '../../../stores/useAppStore';
-import { formatDateISO } from '../../../utils/dateUtils';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -100,6 +99,7 @@ describe('the question box on a note', () => {
       useAppStore.setState({ currentView: 'notes', partnerPath: '', partnerHistoryTarget: null });
     });
     afterEach(() => {
+      vi.useRealTimers();
       window.history.replaceState(null, '', '/');
       useAppStore.setState({ currentView: 'home', partnerPath: '', partnerHistoryTarget: null });
     });
@@ -122,7 +122,10 @@ describe('the question box on a note', () => {
 
     it("opens Daily on top of Love Notes when the day is the device's date", async () => {
       const user = userEvent.setup();
-      const today = { ...REPLY_DAY, day: formatDateISO(new Date()) };
+      // Only `Date` is faked, at noon of the day the note names, so the box reads the same date.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 10, 5, 12));
+      const today = { ...REPLY_DAY, day: '2026-11-05' };
       const before = window.history.length;
       render(
         <LoveNoteMessage

@@ -305,6 +305,9 @@ describe('Settings > Dates > an event\'s page', () => {
     });
 
     it('counts today as upcoming', async () => {
+      // Only `Date` is faked, so the event's day and the page's "today" are one fixed date.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 8, 25, 12, 0, 0));
       capacitor.isNativePlatform.mockReturnValue(true);
       setEvents([makeEvent({ date: daysFromToday(0) })]);
       renderAt('dates/event/event-1');
