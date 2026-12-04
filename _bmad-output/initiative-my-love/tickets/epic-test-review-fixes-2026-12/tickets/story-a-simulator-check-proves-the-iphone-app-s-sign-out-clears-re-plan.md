@@ -140,7 +140,7 @@ Context read: `scripts/sim-driver/README.md` whole. The trace file is 7,212 line
 
 **Simulator.** Before booting: `xcrun simctl list devices booted` listed none, `pgrep -fl xcodebuild` and `pgrep -fl DeviceHub` printed nothing, and no peer session was using one. The iPhone 18 Pro Max (`6CCD1F1C-190C-416E-BA20-6A599ED3D43B`, iOS 27.2) was booted with `xcrun simctl boot` and Device Hub opened; `sim state` selected the simulator in its window. Both are left as they were at the end of the last run: the simulator booted, Device Hub open. No clock was changed and nothing was erased, deleted or shut down.
 
-**The passing run** (E17-REQ-30; the last run made, on the script as committed): `zsh scripts/sim-driver/check-sign-out.zsh --device 6CCD1F1C-190C-416E-BA20-6A599ED3D43B`, exit 0, 11 `ok` lines, 5 min 27 s.
+**The passing run** (E17-REQ-30; the builder's last run, on the 576-line script before the review added the twelfth step, `unreachable: unregistered from Apple`): `zsh scripts/sim-driver/check-sign-out.zsh --device 6CCD1F1C-190C-416E-BA20-6A599ED3D43B`, exit 0, 11 `ok` lines, 5 min 27 s. The passing run on the script as committed (649 lines, 12 steps) is under "Final runs by the main session" below: exit 0, 12 `ok` lines. (Corrected 2026-12-04 from the epic 17 retrospective, S3: this line had said "the last run made, on the script as committed".)
 
 ```
      setup: the proxy forwards 127.0.0.1:57443 to http://127.0.0.1:54321
