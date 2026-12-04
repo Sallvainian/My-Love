@@ -85,8 +85,8 @@ interface LoginScreenProps {
   callbackOutcome?: AuthCallbackOutcome;
   /**
    * True from the moment a sign-in is accepted until the app opens (story
-   * 16.3): the button keeps "Signing in..." while App waits for the first
-   * screen's reads, so no screen shows between the login and Home.
+   * 16.3): the button that was pressed keeps "Signing in..." while App waits
+   * for the first screen's reads, so no screen shows between the login and Home.
    */
   signingIn?: boolean;
 }
@@ -131,6 +131,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   // resolves, which is after the SIGNED_IN notification that raises `signingIn`.
   const isLoading = submitting || signingIn;
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  // The wait shows on the button that was pressed (DW-659). Only the native
+  // shell's Google sign-in is accepted with this screen still up; on the
+  // website the page has left for Google by then.
+  const googleSigningIn = isGoogleLoading && signingIn;
   const [error, setError] = useState<string | null>(null);
   // A new sign-in attempt retires the notice: from that moment the attempt's
   // own feedback is what the person needs, and the callback that produced the
@@ -237,7 +241,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setIsGoogleLoading(false);
       }
       // Note: If successful, user will be redirected to Google (in the native
-      // shell, already signed in). The loading state persists until this screen goes
+      // shell, already signed in). The loading state persists until this screen
+      // goes, and is what keeps the sign-in wait on the Google button.
     } catch (err) {
       console.error('[LoginScreen] Google sign-in error:', err);
       setError('An unexpected error occurred with Google sign-in.');
@@ -366,7 +371,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               data-testid="submit-button"
               disabled={isLoading || isGoogleLoading || !email || !password}
             >
-              {isLoading ? (
+              {isLoading && !googleSigningIn ? (
                 <>
                   <LoaderCircle
                     className="h-4 w-4 animate-spin"
@@ -400,8 +405,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           >
             {isGoogleLoading ? (
               <>
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Redirecting to Google...
+                <LoaderCircle
+                  className="h-4 w-4 animate-spin"
+                  aria-hidden="true"
+                  data-testid="google-signin-button-spinner"
+                />
+                {googleSigningIn ? 'Signing in...' : 'Redirecting to Google...'}
               </>
             ) : (
               <>
