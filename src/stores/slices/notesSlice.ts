@@ -774,26 +774,38 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * Read the question box of every note that names a day and has none yet, one
-   * read per distinct day, then put the answers on those notes and save the
-   * copy. A failed read leaves its notes as they are for the next load; a
-   * session that ended meanwhile writes nothing. Never throws.
+   * The answers for the days `notes` name, for notes with no box yet: one read
+   * per distinct day. Answers that are not `undefined` only (a failed read
+   * leaves its notes plain). Empty, and no read made, when the notes name no
+   * day or the device is known offline. Never throws.
    */
-  const resolveReplyDays = async (userId: string, authSessionVersion: number) => {
-    if (!ownsSession(userId, authSessionVersion) || knownOffline()) return;
+  const readReplyDaysOf = async (notes: LoveNote[], userId: string, authSessionVersion: number) => {
+    const answers = new Map<string, NoteReplyDay | null>();
+    if (knownOffline()) return answers;
     const dayIds = [
       ...new Set(
-        get()
-          .notes.filter((note) => note.couple_day_id && note.replyDay === undefined)
+        notes
+          .filter((note) => note.couple_day_id && note.replyDay === undefined)
           .map((note) => note.couple_day_id as string)
       ),
     ];
-    if (dayIds.length === 0) return;
-    const answers = await Promise.all(
+    const read = await Promise.all(
       dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
     );
+    for (const [dayId, answer] of read) if (answer !== undefined) answers.set(dayId, answer);
+    return answers;
+  };
+
+  /**
+   * Read the question box of every note in the thread that names a day and has
+   * none yet (`readReplyDaysOf`), then put the answers on those notes and save
+   * the copy. A failed read leaves its notes as they are for the next load; a
+   * session that ended meanwhile writes nothing. Never throws.
+   */
+  const resolveReplyDays = async (userId: string, authSessionVersion: number) => {
     if (!ownsSession(userId, authSessionVersion)) return;
-    const resolved = new Map(answers.filter(([, answer]) => answer !== undefined));
+    const resolved = await readReplyDaysOf(get().notes, userId, authSessionVersion);
+    if (!ownsSession(userId, authSessionVersion)) return;
     if (resolved.size === 0) return;
     let changedConfirmed = false;
     set((state) => ({
@@ -805,33 +817,6 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       }),
     }));
     if (changedConfirmed) await saveNotesCopy(userId, authSessionVersion);
-  };
-
-  /**
-   * The answers for the days an older page's notes name, for notes with no box
-   * yet: one read per distinct day. Answers that are not `undefined` only (a
-   * failed read leaves its notes plain). Empty, and no read made, when the page
-   * names no day or the device is known offline. Never throws.
-   */
-  const readPageReplyDays = async (
-    page: LoveNote[],
-    userId: string,
-    authSessionVersion: number
-  ) => {
-    const answers = new Map<string, NoteReplyDay | null>();
-    if (knownOffline()) return answers;
-    const dayIds = [
-      ...new Set(
-        page
-          .filter((note) => note.couple_day_id && note.replyDay === undefined)
-          .map((note) => note.couple_day_id as string)
-      ),
-    ];
-    const read = await Promise.all(
-      dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
-    );
-    for (const [dayId, answer] of read) if (answer !== undefined) answers.set(dayId, answer);
-    return answers;
   };
 
   /**
@@ -1584,7 +1569,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // and its box fills on a later load. Never throws.
         // The page's saved pictures are held in parallel, for the same reason.
         const [replyDays] = await Promise.all([
-          readPageReplyDays(fetchedPage, userId, requestedInSession),
+          readReplyDaysOf(fetchedPage, userId, requestedInSession),
           holdPicturesOf(fetchedPage, userId, requestedInSession),
         ]);
 
