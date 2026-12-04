@@ -28,10 +28,6 @@ type Row = Required<Pick<LoveNote, 'id' | 'from_user_id' | 'to_user_id' | 'conte
 /** What the fake server answers, and how. */
 export const server = {
   rows: [] as Row[],
-  lookup: { status: 'linked', partnerId: PARTNER } as
-    | { status: 'linked'; partnerId: string }
-    | { status: 'unlinked' }
-    | { status: 'error'; reason: string },
   /** Hold the next page read until released (account-switch cases). */
   hold: null as Promise<void> | null,
   /** Page reads that have reached `hold` and are parked on it. */
