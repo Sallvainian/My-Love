@@ -105,6 +105,73 @@ async function saveThread(page: Page, fixture: Fixture) {
     .toBe(true);
 }
 
+/** What the frame hold saw as the note reached the thread (`installFrameHold`). */
+interface HeldFrames {
+  /** The thread holds the note, and the frames run again */
+  arrived: boolean;
+  /** The stand-in was in the page at that moment */
+  standInUp: boolean;
+}
+
+declare global {
+  interface Window {
+    /** Hold every animation frame from now until the thread holds a note reading `content` */
+    __holdFramesUntilNote?: (content: string) => void;
+    __heldFrames?: HeldFrames;
+  }
+}
+
+/**
+ * Lets a test hold the page's animation frames until a note reaches the
+ * thread. Call before the page's first navigation.
+ *
+ * The stand-in is up from Love Notes' first commit until react-virtuoso shows
+ * its list, and Virtuoso gets there only through four animation frames, one
+ * requested from the other (react-virtuoso 4.18.24 `dist/index.mjs`, `Je(4, ...)`
+ * at 1267 and `Je` at 1221). With every frame held from before the dock tap,
+ * the stand-in cannot give way, however slow the machine or the note's read.
+ * The moment the store holds the note the frames run again, all four still to
+ * come, so the note is in the thread while the stand-in is drawn by
+ * construction. A frame asked for meanwhile is kept, in order, and can be
+ * cancelled as usual.
+ */
+async function installFrameHold(page: Page) {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    // Held callbacks by the id handed out for them (negative, so never a real
+    // one), and the real id each got once the frames ran again
+    let held: Map<number, FrameRequestCallback> | null = null;
+    const released = new Map<number, number>();
+    let nextId = -1;
+    window.requestAnimationFrame = (callback) => {
+      if (!held) return request(callback);
+      held.set(nextId, callback);
+      return nextId--;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (id >= 0) cancel(id);
+      else if (held?.delete(id) !== true && released.has(id)) cancel(released.get(id)!);
+    };
+    window.__holdFramesUntilNote = (content) => {
+      const store = window.__APP_STORE__;
+      if (!store) throw new Error('the app store is not on the page');
+      const report = { arrived: false, standInUp: false };
+      window.__heldFrames = report;
+      const queued = new Map<number, FrameRequestCallback>();
+      held = queued;
+      const unsubscribe = store.subscribe((state) => {
+        if (!state.notes.some((note) => note.content === content)) return;
+        unsubscribe();
+        report.standInUp = document.querySelector('[data-thread-stand-in]') !== null;
+        report.arrived = true;
+        held = null;
+        for (const [id, callback] of queued) released.set(id, request(callback));
+      });
+    };
+  });
+}
+
 /** The six ways into Love Notes, as the [P0] tests above take them. */
 const WAYS = [
   'dock-first',
@@ -324,9 +391,9 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
   }) => {
     // GIVEN: the partner's note is on the server, and every read of the newest
     // page is answered without it, as the server answered before it was sent,
-    // until `arrives`. The answer with it is kept, so the read Love Notes makes
-    // as it opens is answered at once, while Virtuoso still places its list
-    // (the stand-in is up before that read is made).
+    // until `arrives`. The answer with it is kept, and answers the read Love
+    // Notes makes as it opens (the stand-in is up before that read is made).
+    await installFrameHold(page);
     const arrived = `${fixture.stamp} arrived as it opened`;
     const { error } = await supabaseAdmin.from('love_notes').insert({
       from_user_id: fixture.partnerId,
@@ -357,22 +424,27 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await navigateTo(page, 'home');
     await homeShown(page);
 
-    // WHEN: Love Notes opens from the dock and its refresh brings the note
+    // WHEN: Love Notes opens from the dock and its refresh brings the note. The
+    // animation frames are held from before the tap until the thread holds the
+    // note, so Virtuoso cannot show its list first (`installFrameHold`).
     arrives = true;
     await startFrames(page);
+    await page.evaluate((content) => window.__holdFramesUntilNote?.(content), arrived);
     await navigateTo(page, 'notes');
+    await expect
+      .poll(() => page.evaluate(() => window.__heldFrames), {
+        message: 'premise: the note arrived while the stand-in was drawn',
+      })
+      .toEqual({ arrived: true, standInUp: true });
     await openingSettled(page, arrived);
     const recorded = await stopFrames(page);
 
-    // The note arrived while the stand-in was up: its row started its entrance
-    // in Virtuoso's hidden list under it
+    // No frame was recorded between the tap and the note, so a frame with the
+    // stand-in in it is one drawn after the note arrived
     const copiesOf = (frame: Frame) => frame.notes.filter((note) => note.text.includes(arrived));
     expect(
-      recorded.some(
-        (frame) =>
-          frame.notes.some((note) => note.standIn) && copiesOf(frame).some((note) => !note.drawn)
-      ),
-      'premise: the note arrived while the stand-in was drawn'
+      recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
+      'premise: the stand-in was still drawn after the note arrived'
     ).toBe(true);
 
     // THEN: from the first frame the note shows in, it is in every frame, once,
