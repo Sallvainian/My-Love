@@ -54,10 +54,8 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
-import { openMyLoveDB } from '../../../src/services/dbSchema';
 import {
   USER_A,
-  PARTNER,
   server,
   fakeFrom,
   getPartnerId,
@@ -65,7 +63,7 @@ import {
   readLocalCopy,
   writeLocalCopy,
   registerLocalCopy,
-  savedCopies,
+  resetCopyFixture,
   createTestStore,
   row,
   savedIds,
@@ -106,31 +104,9 @@ async function readInFlight(shown: string[], options?: { keepOlder?: boolean }) 
 
 describe('notesSlice: a thread read answered before a note existed', () => {
   beforeEach(async () => {
-    const db = await openMyLoveDB();
-    await db.clear('note-queue');
-    db.close();
-    vi.resetAllMocks();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await resetCopyFixture();
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    savedCopies.clear();
-    server.rows = [];
-    server.hold = null;
-    server.heldReads = 0;
-    server.readError = null;
-    server.insertError = null;
-    server.removalError = null;
-    server.insertHold = null;
-    server.seq = 0;
-    readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
-      savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
-    );
-    writeLocalCopy.mockImplementation(async (userId: string, kind: string, value: unknown) => {
-      savedCopies.set(`${userId}|${kind}`, value);
-    });
-    lookupPartnerId.mockResolvedValue({ status: 'linked', partnerId: PARTNER });
-    getPartnerId.mockResolvedValue(PARTNER);
   });
 
   describe.each(READS)('%s', (_name, options) => {

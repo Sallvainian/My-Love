@@ -7,6 +7,7 @@
  */
 import { expect, vi, type Mock } from 'vitest';
 import { create, type StateCreator } from 'zustand';
+import { openMyLoveDB } from '../../../src/services/dbSchema';
 import type { LoveNote } from '../../../src/types/models';
 import {
   createNotesSlice,
@@ -130,6 +131,39 @@ export const savedCopies = new Map<string, unknown>();
 export const readLocalCopy: Mock = vi.fn();
 export const writeLocalCopy: Mock = vi.fn();
 export const registerLocalCopy: Mock = vi.fn();
+
+/**
+ * What every test of a copy spec starts from, for its `beforeEach`: an empty
+ * note queue, every mock reset and the console quiet, the fake server and the
+ * saved copies as new, and the mocks answering for a linked account whose
+ * copies are read from and written to `savedCopies`. A field added to
+ * `server` is reset here.
+ */
+export async function resetCopyFixture() {
+  const db = await openMyLoveDB();
+  await db.clear('note-queue');
+  db.close();
+  vi.resetAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  savedCopies.clear();
+  server.rows = [];
+  server.hold = null;
+  server.heldReads = 0;
+  server.readError = null;
+  server.insertError = null;
+  server.removalError = null;
+  server.insertHold = null;
+  server.seq = 0;
+  readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
+    savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
+  );
+  writeLocalCopy.mockImplementation(async (userId: string, kind: string, value: unknown) => {
+    savedCopies.set(`${userId}|${kind}`, value);
+  });
+  lookupPartnerId.mockResolvedValue({ status: 'linked', partnerId: PARTNER });
+  getPartnerId.mockResolvedValue(PARTNER);
+}
 
 type TestStore = NotesSlice & { userId: string | null; authSessionVersion: number };
 
