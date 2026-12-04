@@ -27,6 +27,7 @@ import {
   fakeFrom,
   LOOKUP_FAILED,
   LOOKUP_LINKED,
+  NOTE_IMAGE_MAX_BYTES,
   picture,
   sendEphemeralBroadcast,
   server,
@@ -37,7 +38,12 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
-import { SERVER_UNREACHABLE } from '../../support/love-note-sentences';
+import {
+  NO_PARTNER,
+  NOTE_REFUSED,
+  PICTURE_TOO_LARGE,
+  SERVER_UNREACHABLE,
+} from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -70,14 +76,6 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
     })),
   },
 }));
-
-/** The banner sentences, typed out so a test checks the words a person reads. */
-const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
-const REFUSED = "Something went wrong and this note couldn't be sent.";
-const NOT_CONFIGURED = 'Partner not configured';
-
-/** The upload function's limit, 5 MB, written out and never read from the app. */
-const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 const uploadAnswers = () =>
   uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/pic.jpg`, compressedSize: 3 });
@@ -142,8 +140,8 @@ const PICTURE_REFUSALS: Array<[string, (store: Store) => Promise<string>]> = [
         fallbackUsed: true,
       });
       const sending = store.getState().sendNote('look at this', chosen);
-      await expectRefusedWith(store, sending, TOO_LARGE);
-      return TOO_LARGE;
+      await expectRefusedWith(store, sending, PICTURE_TOO_LARGE);
+      return PICTURE_TOO_LARGE;
     },
   ],
   [
@@ -153,8 +151,8 @@ const PICTURE_REFUSALS: Array<[string, (store: Store) => Promise<string>]> = [
       // The next save to reach the server is the picture note's.
       server.outcomes.push({ reject: '23514' });
       const sending = store.getState().sendNote('look at this', picture());
-      await expectRefusedWith(store, sending, REFUSED);
-      return REFUSED;
+      await expectRefusedWith(store, sending, NOTE_REFUSED);
+      return NOTE_REFUSED;
     },
   ],
 ];
@@ -286,14 +284,14 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
       store.setState({ notes: [SHOWN] });
       server.lookup = { status: 'unlinked' };
       const refused = store.getState().sendNote('keep these words');
-      await expectRefusedWith(store, refused, NOT_CONFIGURED);
+      await expectRefusedWith(store, refused, NO_PARTNER);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
 
       // The older-page load is answered the same way: the banner is the load's now.
       await store.getState().fetchOlderNotes();
       expect(lookupPartnerId).toHaveBeenCalledTimes(2);
       expect(store.getState().notesIsLoading).toBe(false);
-      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
+      expect(store.getState().notesError).toBe(NO_PARTNER);
 
       server.lookup = LOOKUP_LINKED;
       await store.getState().sendNote('keep these words');
@@ -305,7 +303,7 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
         'already shown',
         'keep these words',
       ]);
-      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
+      expect(store.getState().notesError).toBe(NO_PARTNER);
     });
   });
 });

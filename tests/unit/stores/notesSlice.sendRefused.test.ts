@@ -34,6 +34,7 @@ import {
   fakeFrom,
   LOOKUP_FAILED,
   LOOKUP_LINKED,
+  LOOKUP_OFFLINE,
   picture,
   queuedIds,
   sendEphemeralBroadcast,
@@ -45,7 +46,11 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
-import { SEND_FAILED, SERVER_UNREACHABLE } from '../../support/love-note-sentences';
+import {
+  SEND_FAILED,
+  SERVER_UNREACHABLE,
+  TEXT_NOTE_NEEDS_CONNECTION,
+} from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -91,12 +96,8 @@ const LOOKUP_ERRORED = {
 } as const;
 /** The banner for a send or a Retry with nobody signed in. */
 const SIGNED_OUT = 'Your sign-in has ended. Sign in again to send notes.';
-/** The lookup found the device offline: the connection dropped after Send. */
-const LOOKUP_OFFLINE = { status: 'error', reason: 'offline', offline: true } as const;
 /** A failed read whose error carries no message. */
 const LOOKUP_NO_REASON = { status: 'error', reason: '' } as const;
-const TEXT_NOTE_NEEDS_CONNECTION = 'You are offline. Love notes need a connection to send.';
-
 /**
  * A store whose thread holds one confirmed note (`SHOWN`), so "thread
  * unchanged" has something to keep; `partnerLoaded: false` makes

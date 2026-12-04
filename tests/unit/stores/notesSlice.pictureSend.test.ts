@@ -30,6 +30,7 @@ import {
   createTestStore,
   deferred,
   fakeFrom,
+  NOTE_IMAGE_MAX_BYTES,
   SAVED_COPY_ROW,
   sendEphemeralBroadcast,
   server,
@@ -38,6 +39,7 @@ import {
   stubOnline,
   uploadCompressedBlob,
 } from './notesSliceQueueFixture';
+import { PICTURE_TOO_LARGE } from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -265,10 +267,6 @@ describe('notesSlice: sending a picture note', () => {
   });
 
   describe('a picture the shrink left over the size the upload function stores', () => {
-    /** The upload function's limit, 5 MB, written out and never read from the app. */
-    const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-    const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
-
     /** A chosen picture of `size` zero bytes. */
     const chosenOf = (size: number) =>
       new File([new Uint8Array(size)], 'p.jpg', { type: 'image/jpeg' });
@@ -312,8 +310,8 @@ describe('notesSlice: sending a picture note', () => {
 
       // Refused as a note the composer keeps, with the reason in the banner
       expect(refusal).toBeInstanceOf(NoteRefusedError);
-      expect((refusal as Error).message).toBe(TOO_LARGE);
-      expect(store.getState().notesError).toBe(TOO_LARGE);
+      expect((refusal as Error).message).toBe(PICTURE_TOO_LARGE);
+      expect(store.getState().notesError).toBe(PICTURE_TOO_LARGE);
       // The shrink ran on the chosen file, and its answer was not uploaded
       expect(imageCompressionService.compressImage).toHaveBeenCalledWith(chosen);
       expect(uploadCompressedBlob).not.toHaveBeenCalled();
