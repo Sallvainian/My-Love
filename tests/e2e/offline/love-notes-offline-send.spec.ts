@@ -230,7 +230,7 @@ test.describe('Love-note text sent offline', () => {
       await expect(noteBubble(page, content)).toContainText('Waiting to send');
     }
     await recurseUntil(
-      () => page.getByTestId('love-note-message').filter({ hasText: stamp }).allTextContents(),
+      () => noteBubble(page, stamp).allTextContents(),
       (shownOrder) => {
         expect(shownOrder.map((text) => contents.findIndex((c) => text.includes(c)))).toEqual([0, 1, 2]);
       }

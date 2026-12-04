@@ -48,6 +48,7 @@ import {
   composerInput,
   deleteNoteAndObject,
   fakeUpload,
+  noteBubble,
   notesAtPath,
   openNotes,
 } from '../../support/helpers/love-notes';
@@ -264,14 +265,7 @@ test.describe('Love Notes: a half-written note is kept', () => {
     await dismissWelcomeSplash(partnerPage);
     await partnerPage.goto('/notes');
     await expect(partnerPage.getByTestId('love-notes-view')).toBeVisible();
-    await expect(
-      partnerPage.getByTestId('love-note-message').filter({ hasText: text })
-    ).toHaveCount(1);
-    await expect(
-      partnerPage
-        .getByTestId('love-note-message')
-        .filter({ hasText: text })
-        .getByTestId('note-reply-box')
-    ).toBeVisible();
+    await expect(noteBubble(partnerPage, text)).toHaveCount(1);
+    await expect(boxOn(partnerPage, text)).toBeVisible();
   });
 });

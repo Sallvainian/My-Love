@@ -21,6 +21,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
+import { noteBubble } from '../../support/helpers/love-notes';
 import {
   DUO,
   expectBubbleAtField,
@@ -115,7 +116,7 @@ test.describe('Love Notes rows are as tall as their notes', () => {
     await seedThread(supabaseAdmin, cleanup, seeds);
 
     await openAt(page, DUO.unfolded, lastTwo[1]);
-    const reply = page.getByTestId('love-note-message').filter({ hasText: lastTwo[1] });
+    const reply = noteBubble(page, lastTwo[1]);
     await expect(reply.getByTestId('note-reply-box')).toBeVisible();
 
     // THEN: the reply sits a margin below the note before it, and its bubble

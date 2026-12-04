@@ -36,6 +36,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { closeContext, type Cleanup } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clockAnchor } from '../../support/helpers/events';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
 import {
@@ -464,6 +465,6 @@ async function sendNoteAndSeeItArrive(
   await from.getByLabel(/send message/i).click();
   expect((await saved).status).toBe(201);
 
-  await expect(to.getByTestId('love-note-message').filter({ hasText: text })).toBeVisible();
+  await expect(noteBubble(to, text)).toBeVisible();
   expect(toReads.started, 'the note arrived over Realtime, not a thread re-read').toBe(readsBefore);
 }

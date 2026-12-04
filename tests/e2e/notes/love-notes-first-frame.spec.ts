@@ -50,7 +50,7 @@ import {
   stopRecording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { boxOn, tapBox } from '../../support/helpers/love-notes';
+import { boxOn, noteBubble, tapBox } from '../../support/helpers/love-notes';
 import {
   firstFrameShot,
   homeShown,
@@ -334,7 +334,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await page.getByLabel('Love note message input').fill(unsent);
     await page.getByLabel('Send message').click();
     await expect.poll(() => sendsAborted, 'premise: the send was refused').toBeGreaterThan(0);
-    const bubble = page.getByTestId('love-note-message').filter({ hasText: unsent });
+    const bubble = noteBubble(page, unsent);
     await expect(bubble).toContainText('Waiting to send');
 
     await startFramesOnNextLoad(page);
