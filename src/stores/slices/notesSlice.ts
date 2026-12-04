@@ -24,8 +24,10 @@
  *   confirmed note that reached the thread after the read was sent (a send
  *   confirmed, the partner's broadcast) and that the answer does not hold
  *   stays: the answer was written before the note existed (`readsOut`). A
- *   failed read changes nothing; an empty answer is saved as `[]`. A failed
- *   read (in `fetchNotes` or `fetchOlderNotes`) leaves `notesError` null
+ *   queued note the drain confirmed meanwhile, before the thread showed it,
+ *   is added from its confirmed row for the same reason. A failed read
+ *   changes nothing; an empty answer is saved as `[]`. A failed read (in
+ *   `fetchNotes` or `fetchOlderNotes`) leaves `notesError` null
  *   whenever any notes are on screen — from the copy or from an earlier
  *   server answer — so no banner covers the thread; an empty thread, an
  *   unlinked account or a signed-out call still shows the error. A load that
@@ -1053,26 +1055,35 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * One set per `fetchNotes` read that is out: the ids of the confirmed notes
-   * that reached the thread since it was sent (a send or resend confirmed, the
-   * partner's broadcast). The server may have written the read's answer before
-   * such a note existed, so an answer without it says nothing about it: the
-   * note stays when the answer lands. A set is dropped when its read settles,
-   * so a note that arrived before a read was sent is never kept by it. Per
-   * slice instance.
+   * One map per `fetchNotes` read that is out, keyed by the ids of the
+   * confirmed notes that arrived since it was sent (a send or resend confirmed,
+   * the partner's broadcast). The server may have written the read's answer
+   * before such a note existed, so an answer without it says nothing about it:
+   * the note stays when the answer lands. A note confirmed while the thread
+   * did not show it (a queued note the drain sent before the thread showed the
+   * queue) is in no thread to stay in, so its entry holds the confirmed row
+   * for the answer to add; the entry of a note the thread shows holds null. A
+   * map is dropped when its read settles, so a note that arrived before a read
+   * was sent is never kept by it. Per slice instance.
    */
-  const readsOut = new Set<Set<string>>();
-  /** A confirmed note has reached the thread: tell every read that is out. */
-  const noteArrived = (noteId: string) => {
-    for (const arrivedSince of readsOut) arrivedSince.add(noteId);
+  const readsOut = new Set<Map<string, LoveNote | null>>();
+  /**
+   * A confirmed note has arrived: tell every read that is out. `unshown` is
+   * its row when the thread does not show it.
+   */
+  const noteArrived = (noteId: string, unshown: LoveNote | null = null) => {
+    for (const arrivedSince of readsOut) arrivedSince.set(noteId, unshown);
   };
 
   /**
    * Swap the note composed as `tempId` for its confirmed row
-   * (`confirmOptimisticNote`), with `also` in the same write.
+   * (`confirmOptimisticNote`), with `also` in the same write. A note the
+   * thread does not show changes nothing there: its row goes to the reads that
+   * are out (see `readsOut`).
    */
   const confirmInThread = (tempId: string, confirmed: LoveNote, also?: Partial<NotesSlice>) => {
-    noteArrived(confirmed.id);
+    const shown = get().notes.some((note) => note.tempId === tempId || note.id === confirmed.id);
+    noteArrived(confirmed.id, shown ? null : confirmed);
     set((state) => ({
       notes: confirmOptimisticNote(state.notes, tempId, confirmed),
       ...also,
@@ -1436,7 +1447,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         return startedOffline && !staleLoad ? current : null;
       };
       // Opened before the read goes out: see `readsOut`.
-      const arrivedSince = new Set<string>();
+      const arrivedSince = new Map<string, LoveNote | null>();
       readsOut.add(arrivedSince);
 
       try {
@@ -1580,6 +1591,19 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           (note) =>
             !olderKept.includes(note) && (unconfirmed.includes(note) || newerThanAnswer(note))
         );
+        // A note confirmed since this read was sent, while the thread did not
+        // show it: no thread held it to keep, so its confirmed row is added,
+        // unless the page holds it, a later read has brought it to the thread
+        // or it was removed since. It goes after the page and before the notes
+        // kept from the thread: the queue sends in the order written, so it
+        // was written before any note still sending.
+        const confirmedUnshown = [...arrivedSince.values()].filter(
+          (row): row is LoveNote =>
+            row !== null &&
+            !pageIds.has(row.id) &&
+            !pendingRemoval.includes(row.id) &&
+            !current.some((note) => note.id === row.id)
+        );
         revokePreviewUrlsFromNotes(
           current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
         );
@@ -1591,7 +1615,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        const notes = [...olderKept, ...notesInChatOrder, ...keptAfterPage];
+        const notes = [...olderKept, ...notesInChatOrder, ...confirmedUnshown, ...keptAfterPage];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
