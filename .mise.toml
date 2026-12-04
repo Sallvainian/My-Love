@@ -9,7 +9,7 @@ node = "26"
 # Realtime without the REST broadcast route src/api/ephemeralBroadcast.ts sends
 # on. An exact version, not "latest": scripts/sim-driver/sim compares
 # `supabase --version` to this string.
-supabase = "3.4.0"
+supabase = "3.5.0"
 
 [settings]
 # Read and update mise.lock alongside this file.
