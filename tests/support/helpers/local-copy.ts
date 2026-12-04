@@ -6,6 +6,7 @@
  * Import by this deep path: `tests/support/helpers` has no barrel.
  */
 import type { Page } from '@playwright/test';
+import type { CoupleStreak } from '../../../src/api/validation/dailyQuestionSchemas';
 
 declare global {
   interface Window {
@@ -242,6 +243,9 @@ export interface SavedDailyDay {
   state: string;
   partner_id?: string | null;
 }
+
+/** The `daily-streak` copy: the server's streak and the partner it was read with. */
+export type SavedStreak = CoupleStreak & { partner_id?: string | null };
 
 /** The signed-in account's saved `daily-days` entries, or `[]` when there is no copy. */
 export async function savedDailyDays(page: Page): Promise<SavedDailyDay[]> {

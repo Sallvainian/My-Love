@@ -13,7 +13,7 @@
  * are cleared and seeded with `seedPairDays` and cleared again at teardown.
  * Nothing here links, unlinks or resets an account.
  */
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
 import {
   clearPairDays,
@@ -25,7 +25,7 @@ import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers
 import { KIT_INK } from '../../support/helpers/kit-colours';
 import { navigateTo } from '../../support/helpers/navigation';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { expectOnScreenClearOfDock, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -64,25 +64,6 @@ async function readRow(page: Page, screen: Screen): Promise<{ today: Look; other
   const today = looks.filter((look) => look.isToday);
   expect(today).toHaveLength(1);
   return { today: today[0], others: looks.filter((look) => !look.isToday) };
-}
-
-/** The row sits inside the screen and clear of the dock. */
-async function expectRowOnScreen(page: Page, row: Locator): Promise<void> {
-  await row.scrollIntoViewIfNeeded();
-  const box = await row.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(PHONE_VIEWPORT.width);
-  expect(box!.y).toBeGreaterThanOrEqual(0);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE_VIEWPORT.height);
-  const dock = await page.getByTestId('nav-dock').boundingBox();
-  expect(dock).not.toBeNull();
-  const apart =
-    box!.y + box!.height <= dock!.y ||
-    dock!.y + dock!.height <= box!.y ||
-    box!.x + box!.width <= dock!.x ||
-    dock!.x + dock!.width <= box!.x;
-  expect(apart).toBe(true);
 }
 
 function expectBox(look: Look): void {
@@ -162,7 +143,9 @@ test.describe("Today's flame in the streak week row", () => {
             expect(other.stroke).toBe(other.fill);
           }
           for (const look of [today, ...others]) expectBox(look);
-          await expectRowOnScreen(page, row);
+          // The row sits inside the screen and clear of the dock
+          await row.scrollIntoViewIfNeeded();
+          await expectOnScreenClearOfDock(page, row);
 
           await row.screenshot({
             path: testInfo.outputPath(`${screen}-week-today-${name}-${scheme}.png`),

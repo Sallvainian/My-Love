@@ -49,7 +49,6 @@
  * keeps trace and video off for the offline step.
  */
 import type { Page, TestInfo } from '@playwright/test';
-import type { CoupleStreak } from '../../../src/api/validation/dailyQuestionSchemas';
 import { test, expect } from '../../support/merged-fixtures';
 import {
   calendarWeekFrom,
@@ -67,7 +66,7 @@ import {
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
 import {
-  firstCountedFrame,
+  frameFaults,
   installFirstFrames,
   letFramesPass,
   startFrames,
@@ -75,7 +74,7 @@ import {
   stopRecording,
   type Recording,
 } from '../../support/helpers/first-frames';
-import { savedLocalCopy, writeSavedCopy } from '../../support/helpers/local-copy';
+import { savedLocalCopy, writeSavedCopy, type SavedStreak } from '../../support/helpers/local-copy';
 import { dockShown, navigateTo } from '../../support/helpers/navigation';
 import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
@@ -86,9 +85,6 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 // Tracing corrupts when the context goes offline (see network-status.spec.ts);
 // `use` cannot sit in a describe group, so the whole file runs without it.
 test.use({ trace: 'off', video: 'off', viewport: PHONE_VIEWPORT });
-
-/** The `daily-streak` copy: the server's streak and the partner it was read with. */
-type SavedStreak = CoupleStreak & { partner_id?: string | null };
 
 type Screen = 'daily' | 'partner';
 
@@ -111,24 +107,6 @@ async function streakReadEnded(page: Page): Promise<void> {
       expect(loading).toBe(false);
     }
   );
-}
-
-/** Every counted frame of `recording` that breaks `fault`'s rule, as "frame N (ms): what". */
-function frameFaults(
-  recording: Recording,
-  reload: boolean,
-  fault: (frame: Recording['frames'][number]) => string | null
-): string[] {
-  const first = firstCountedFrame(recording, reload);
-  const faults: string[] = [];
-  recording.frames.forEach((frame, index) => {
-    if (index < first) return;
-    const found = fault(frame);
-    if (found) {
-      faults.push(`frame ${index} (${Math.round(frame.t - recording.frames[0].t)} ms): ${found}`);
-    }
-  });
-  return faults;
 }
 
 /**

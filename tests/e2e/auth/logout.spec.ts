@@ -32,11 +32,16 @@ import {
   UPCOMING_EVENTS_READ,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import {
+  answerLogOut,
+  fillSignInForm,
+  logOutFromSettings,
+  signedInEmail,
+  userSignedOutInStore,
+} from '../../support/helpers/signed-in-store';
 import { watchFailedRequests } from '../../support/helpers/failed-requests';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /**
@@ -72,8 +77,7 @@ async function ownedRowCounts(page: Page, owner: string, seed: { label: string; 
 /** Fill the login form with a pool account and wait for the app to open. */
 async function signInAgain(page: Page, email: string) {
   await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(page, email);
   await page.getByTestId('submit-button').click();
   await expect(page.getByTestId('app-container')).toBeVisible();
   await expect(page.getByTestId('login-screen')).toHaveCount(0);
@@ -206,11 +210,7 @@ test.describe('Signing in again after the session ends', () => {
     page,
     interceptNetworkCall,
   }, testInfo) => {
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
     await page.goto('/');
     await expect(page.getByTestId('nav-dock')).toBeVisible();
     const email = await signedInEmail(page);
@@ -218,9 +218,7 @@ test.describe('Signing in again after the session ends', () => {
     await navigateTo(page, 'settings');
     await expect(page.getByTestId('settings-view')).toBeVisible();
     await expect(page).toHaveURL(/\/settings$/);
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
-    await userSignedOutInStore(page);
+    await logOutFromSettings(page, signOutCall);
     await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
     await expect(page).toHaveURL(/\/$/);
 
@@ -234,11 +232,7 @@ test.describe('Signing in again after the session ends', () => {
     page,
     interceptNetworkCall,
   }) => {
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
     // No real push registration is deleted.
     const unregisterCall = interceptNetworkCall({
       url: '**/rest/v1/rpc/unregister_all_push_devices*',
@@ -367,14 +361,7 @@ test.describe('Logout Flow', () => {
 
   test('[P0] should sign out and show login screen', async ({ page, interceptNetworkCall }) => {
     // Intercept the sign-out API call
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: {
-        status: 204,
-        body: {},
-      },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
 
     // GIVEN: User is authenticated (via auth fixture)
     await page.goto('/');
@@ -383,9 +370,7 @@ test.describe('Logout Flow', () => {
     await navigateTo(page, 'settings');
     await expect(page.getByTestId('settings-view')).toBeVisible();
     await expect(page.getByTestId('settings-sign-out')).toHaveText('Log out');
-    await page.getByTestId('settings-sign-out').click();
-
-    await signOutCall;
+    await logOutFromSettings(page, signOutCall);
 
     // THEN: Login screen is displayed; only "Sign out" became "Log out"
     await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
@@ -393,14 +378,7 @@ test.describe('Logout Flow', () => {
   });
 
   test('[P0] should clear session data on logout', async ({ page, interceptNetworkCall }) => {
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: {
-        status: 204,
-        body: {},
-      },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
 
     // GIVEN: User is authenticated with active session
     await page.goto('/');
@@ -408,8 +386,7 @@ test.describe('Logout Flow', () => {
     // WHEN: User logs out from Settings
     await navigateTo(page, 'settings');
     await expect(page.getByTestId('settings-view')).toBeVisible();
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
+    await logOutFromSettings(page, signOutCall);
 
     // THEN: Session tokens are cleared, reloading shows login screen
     await page.reload();
@@ -420,14 +397,7 @@ test.describe('Logout Flow', () => {
     page,
     interceptNetworkCall,
   }) => {
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: {
-        status: 204,
-        body: {},
-      },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
 
     // GIVEN: User is authenticated, with account-scoped data in the store.
     // A freshly provisioned worker account loads nothing, so seeding is what
@@ -489,8 +459,7 @@ test.describe('Logout Flow', () => {
         () => window.__APP_STORE__?.getState().notes.some((note) => note.id === 'seed-note') ?? false
       )
     ).toBe(true);
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
+    await logOutFromSettings(page, signOutCall);
     await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
 
     // THEN: The store itself is emptied, not merely the session. The store
@@ -531,11 +500,7 @@ test.describe('Logout Flow', () => {
     page,
     interceptNetworkCall,
   }) => {
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
     const LABEL = 'DEVICE-ANNIVERSARY-LABEL';
     const CUSTOM = 'DEVICE-CUSTOM-MESSAGE-TEXT';
     const seed = { label: LABEL, custom: CUSTOM };
@@ -577,8 +542,7 @@ test.describe('Logout Flow', () => {
 
     // WHEN: the user signs out.
     await navigateTo(page, 'settings');
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
+    await logOutFromSettings(page, signOutCall);
     await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
 
     // THEN: none of it is readable from IndexedDB or localStorage any more.
@@ -599,11 +563,7 @@ test.describe('Logout Flow', () => {
     interceptNetworkCall,
   }) => {
     await dismissWelcomeSplash(page);
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
 
     // GIVEN: the start-up reads of the thread (answered empty, so the app saves
     // it once: see `serveEmptyThread`) and of the photo list have answered and
@@ -667,9 +627,7 @@ test.describe('Logout Flow', () => {
     });
 
     // WHEN: the user logs out.
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
-    await userSignedOutInStore(page);
+    await logOutFromSettings(page, signOutCall);
     await expect(page.getByTestId('login-screen')).toBeVisible({ timeout: 5000 });
 
     // THEN: none of the three can be read from the device any more.
