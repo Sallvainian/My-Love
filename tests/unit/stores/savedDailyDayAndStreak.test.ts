@@ -57,6 +57,11 @@ vi.mock('../../../src/services/imageCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/services/imageCache')>();
   return { ...actual, deleteAccountImages: vi.fn(actual.deleteAccountImages) };
 });
+// A call-through spy on the saved-streak read, so a test can hold one open.
+vi.mock('../../../src/services/dailyStreakCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/services/dailyStreakCopy')>();
+  return { ...actual, readSavedStreak: vi.fn(actual.readSavedStreak) };
+});
 vi.mock('../../../src/services/dateReminders', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/services/dateReminders')>();
   return { ...actual, cancelDateReminders: vi.fn(actual.cancelDateReminders) };
@@ -64,7 +69,7 @@ vi.mock('../../../src/services/dateReminders', async (importOriginal) => {
 
 import { cancelDateReminders } from '../../../src/services/dateReminders';
 import { DAILY_DAYS_COPY_KIND } from '../../../src/services/dailyDaysCopy';
-import { DAILY_STREAK_COPY_KIND } from '../../../src/services/dailyStreakCopy';
+import { DAILY_STREAK_COPY_KIND, readSavedStreak } from '../../../src/services/dailyStreakCopy';
 import { DAILY_WRITE_DECLINED_KIND } from '../../../src/services/dailyWriteDeclined';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteAccountImages } from '../../../src/services/imageCache';
@@ -507,6 +512,52 @@ describe('a streak pushed into the iOS shell', () => {
     await read;
     expect(state().coupleStreak).toEqual({ status: 'ok', streak: notDone });
   });
+
+  it.each([
+    ['nothing', null],
+    ['a grey streak', { status: 'ok' as const, streak: notDone }],
+  ])(
+    "leaves the server's answer shown when it lands while start-up's saved-streak read is open, over %s",
+    async (_name, shownAtStart) => {
+      useAppStore.setState({ coupleStreak: shownAtStart });
+      // The server's answer, read after the push was sent: one more day done than it says.
+      const newer = coupleStreak({ held: 6, run: 2 });
+      shell.take.mockResolvedValueOnce({ pushed: pushedFor(A) });
+      fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: newer });
+      // Start-up's read of the saved streak gets the pushed streak from storage and is then
+      // held open, as a slow storage read would be.
+      const actual = await vi.importActual<typeof import('../../../src/services/dailyStreakCopy')>(
+        '../../../src/services/dailyStreakCopy'
+      );
+      const gotSaved = deferred<void>();
+      const held = deferred<void>();
+      vi.mocked(readSavedStreak).mockImplementationOnce(async (...args) => {
+        const saved = await actual.readSavedStreak(...args);
+        gotSaved.settle();
+        await held.promise;
+        return saved;
+      });
+
+      const startUp = state().showSavedStreak();
+      await gotSaved.promise;
+      expect(shell.take).toHaveBeenCalledTimes(1);
+      expect(await savedCopy()).toEqual({ ...done, partner_id: PARTNER_B });
+      expect(state().coupleStreak).toEqual(shownAtStart);
+
+      // The refresher's read runs whole meanwhile: the server's answer is shown and saved.
+      await state().loadCoupleStreak();
+      expect(fetchCoupleStreak).toHaveBeenCalledTimes(1);
+      expect(state().coupleStreak).toEqual({ status: 'ok', streak: newer });
+
+      held.settle();
+      await startUp;
+
+      // Start-up's step finished with the pushed streak in hand and left the answer alone.
+      expect(await vi.mocked(readSavedStreak).mock.results[0].value).toEqual(done);
+      expect(state().coupleStreak).toEqual({ status: 'ok', streak: newer });
+      expect(await savedCopy()).toEqual({ ...newer, partner_id: PARTNER_B });
+    }
+  );
 
   it('calls nothing on the website', async () => {
     shell.native = false;
