@@ -29,8 +29,9 @@
  *    again and lands above it.
  * h. DW-617, on a short thread of its own whose reply is the note before the
  *    newest: Back from Daily returns the thread to its newest note, and a note
- *    sent then is followed to the field, with no New message button: the
- *    restored list took Virtuoso's report that it is at the bottom.
+ *    sent then is followed to the field, with no New message button on any
+ *    frame of the send: the restored list took Virtuoso's report that it is at
+ *    the bottom before the note came, not after.
  *
  * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
  * pooled accounts cannot sign out in Playwright.
@@ -53,12 +54,14 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import type { Cleanup } from '../../support/fixtures/cleanup';
 import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
+  frameFaultsFrom,
   installFirstFrames,
   letFramesPass,
   otherNotesMoving,
   playedEntrance,
   startFrames,
   stopFrames,
+  stopRecording,
 } from '../../support/helpers/first-frames';
 import {
   boxOn,
@@ -90,6 +93,9 @@ const EARLIER_REPLY = 55;
 const NEAR_TOP_REPLY = 31;
 const NEAR_TOP_EARLIER_REPLY = 33;
 const OLDER_REPLY = 27;
+
+/** The "New message" button a list scrolled up shows when a note arrives. */
+const NEW_MESSAGE_BUTTON = 'new-message-indicator';
 
 interface Fixture {
   stamp: string;
@@ -637,6 +643,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     const newest = seeds[REPLY_AT + 1].content;
     await seedThread(supabaseAdmin, cleanup, seeds);
     await dismissWelcomeSplash(page);
+    await installFirstFrames(page, { watch: [NEW_MESSAGE_BUTTON] });
     await openThread(page, newest);
     await expect(boxOn(page, reply)).toBeVisible();
     await expectAtField(page, newest);
@@ -665,6 +672,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
       if (error) throw error;
     });
     const saved = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_SEND });
+    await startFrames(page);
     await composerInput(page).fill(sent);
     await page.getByLabel('Send message', { exact: true }).click();
     expect((await saved).status).toBe(201);
@@ -687,6 +695,25 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     for (let frame = 0; frame < 12; frame++) await frames(page);
     const { notes, fieldTop } = await layout(page, [sent]);
     expectBubbleAtField(notes[0], fieldTop);
-    await expect(page.getByTestId('new-message-indicator')).toHaveCount(0);
+    // On no frame of the send, either: a list that took the report only after
+    // the note came would show the button for a moment and hide it again.
+    const sending = await stopRecording(page);
+    const drawnOn = (frame: (typeof sending.frames)[number]) =>
+      frame.notes.some((note) => note.drawn && note.text.includes(sent));
+    expect(
+      sending.frames.length > 0 && !drawnOn(sending.frames[0]),
+      'premise: the recording starts before the sent note is drawn'
+    ).toBe(true);
+    expect(
+      sending.frames.length > 0 && drawnOn(sending.frames[sending.frames.length - 1]),
+      'premise: the recording ends with the sent note drawn'
+    ).toBe(true);
+    expect(
+      frameFaultsFrom(sending, 0, (frame) =>
+        frame.present.includes(NEW_MESSAGE_BUTTON) ? 'the New message button is drawn' : null
+      ),
+      `no frame of the send shows the New message button (${sending.frames.length} recorded)`
+    ).toEqual([]);
+    await expect(page.getByTestId(NEW_MESSAGE_BUTTON)).toHaveCount(0);
   });
 });
