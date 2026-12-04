@@ -31,6 +31,12 @@ export interface SeededPhoto {
   id: string;
   path: string;
   caption: string;
+  /**
+   * A test that deletes this photo through the app sets this before the
+   * delete: teardown then still removes whatever is left, without expecting to
+   * find the row.
+   */
+  deletedInTest?: boolean;
 }
 
 /**
@@ -75,9 +81,11 @@ export async function seedPhotos(
       .select('id')
       .single();
     expect(error).toBeNull();
-    const id = data!.id;
-    cleanup.defer(`delete photo row ${i}`, () => deleteRowById(supabaseAdmin, 'photos', id));
-    seeded.push({ id, path, caption });
+    const photo: SeededPhoto = { id: data!.id, path, caption };
+    cleanup.defer(`delete photo row ${i}`, () =>
+      deleteRowById(supabaseAdmin, 'photos', photo.id, !photo.deletedInTest)
+    );
+    seeded.push(photo);
   }
   return seeded;
 }
