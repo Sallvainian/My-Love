@@ -204,7 +204,10 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          unfolded (a folded Duo, or a phone with no pose)
                          comes back only when the shell, the host, Settings
                          or Safari was in front. It ends on the Home Screen,
-                         except that such a start gets that app back.
+                         except that such a start gets that app back. Just
+                         after a boot ax state can say "orientation:
+                         unknown": center waits up to 10 s for a known one
+                         and, when none comes, exits 5 with nothing moved.
   badge [--host]         The app icon's badge ("3 new items"), or none. It is
                          read from the icon on the Home Screen, so press
                          Home first (sim background): with the app, the
@@ -1171,7 +1174,18 @@ cmd_center() {
   (( $#REST == 0 )) || die 2 "center takes only --host"
   require_window
   ensure_runner
-  CENTER_POSE=$(state_value pose) CENTER_ORIENT=$(state_value orientation)
+  # Just after a boot ax state says "orientation: unknown" for a moment
+  # (reported 2026-12-04 on the iPhone 18 Pro Max). The restore can never
+  # turn back to unknown: it makes four turns, reports a failed restore and
+  # turns a good read's exit 0 into 1. So a known orientation is waited for,
+  # up to 10 s, before anything is recorded or moved.
+  local waited=0
+  until CENTER_ORIENT=$(state_value orientation); [[ $CENTER_ORIENT != unknown ]]; do
+    (( ++waited <= 10 )) ||
+      die 5 "center: ax state still says orientation unknown after 10 s (a simulator that is still starting?); nothing was moved or read"
+    sleep 1
+  done
+  CENTER_POSE=$(state_value pose)
   # ax state says "pose: n/a" for a phone with no fold (the iPhone 17); it
   # has no pose to unfold or put back.
   [[ $CENTER_POSE == n/a ]] && CENTER_POSE=
