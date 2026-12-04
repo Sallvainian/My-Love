@@ -881,8 +881,10 @@ export function DailyQuestion() {
     void claimAndShow();
   }, [shownStreak, sessionKey, claimStreakCelebration, claimStreakMilestone]);
 
-  // The partner's pick shows without a reload (AD-11).
-  useDailyPickListener(dropNudgeOffer);
+  // The partner's pick ends the nudge offer. The re-reads that show their pick
+  // without a reload (AD-11) are made once, by `App`'s mount of this hook; a
+  // second full mount here read the same day twice (DW-600).
+  useDailyPickListener(dropNudgeOffer, { callbackOnly: true });
 
   return (
     <div
