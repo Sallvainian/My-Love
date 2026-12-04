@@ -295,4 +295,34 @@ describe("today's custom message made a draft while the app is open", () => {
     // The pick is remembered for the new date, so a reload shows the same message.
     expect(messageHistory.shownMessages.get(NEXT_DAY_KEY)).toBe(expected.id);
   });
+
+  it("keeps Home's card on an earlier day when the message shown for it is switched off", async () => {
+    // Today has another, active message and MINE was yesterday's; the card is
+    // moved back one day, so MINE is on screen away from today's position.
+    const YESTERDAY = '2026-09-21';
+    const loaded = useAppStore.getState().messages;
+    const todays = loaded.find((m) => !m.isCustom)!;
+    seed(
+      loaded,
+      new Map([
+        [TODAY, todays.id],
+        [YESTERDAY, MINE],
+      ])
+    );
+    useAppStore.getState().updateCurrentMessage();
+    expect(useAppStore.getState().currentMessage?.id).toBe(todays.id);
+    useAppStore.getState().navigateToPreviousMessage();
+    const before = useAppStore.getState();
+    expect(before.messageHistory.currentIndex).toBe(1);
+    expect(before.currentMessage?.id).toBe(MINE);
+
+    await useAppStore.getState().updateCustomMessage({ id: MINE, active: false });
+
+    const { messages, messageHistory } = useAppStore.getState();
+    // The switch-off landed: MINE is still loaded, now as a draft.
+    expect(messages.find((m) => m.id === MINE)).toMatchObject({ isCustom: true, active: false });
+    // The card is not thrown back to today, and today's message is the same one.
+    expect(messageHistory.currentIndex).toBe(1);
+    expect(messageHistory.shownMessages.get(TODAY)).toBe(todays.id);
+  });
 });
