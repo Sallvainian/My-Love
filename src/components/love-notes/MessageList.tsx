@@ -537,6 +537,15 @@ export function MessageList({
     onPlacing,
   };
   const standInContext: ThreadContext = { ...context, enteringKeys: NO_KEYS, drawOnly: true };
+  // The stand-in draws the notes the thread opened with. A note that arrives
+  // while it is up (the opening's refresh can answer that fast) is left to
+  // Virtuoso's list, where its row is already playing its entrance out of
+  // sight: drawn here too, the note showed fully and then, as the list took
+  // over mid-fade, dimmed. Left out, it first shows in the list, fading up
+  // from wherever its entrance has reached. A thread that is new as a whole is
+  // still drawn, so the stand-in is never empty.
+  const openedWith = notes.filter((note) => !thread.keys.has(rowKeyOf(note)));
+  const standInNotes = openedWith.length > 0 ? openedWith : notes;
 
   return (
     <KeepThreadPlaceContext.Provider value={keepThreadPlace}>
@@ -561,7 +570,7 @@ export function MessageList({
 
         {placing && (
           <ThreadStandIn
-            notes={notes}
+            notes={standInNotes}
             place={restoreState}
             header={<ThreadHeader context={standInContext} />}
             headerHeight={HEADER_HEIGHT}

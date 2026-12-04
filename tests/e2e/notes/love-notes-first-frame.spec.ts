@@ -35,11 +35,12 @@
  * which `interceptNetworkCall` cannot hold in place before a reload.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { APIResponse, Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { abortReads } from '../../support/helpers/abort-reads';
 import {
   expectNotesShownAtOnce,
+  type Frame,
   letFramesPass,
   otherNotesMoving,
   playedEntrance,
@@ -63,7 +64,7 @@ import {
 import { frames, threadScroller } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { isOlderNotesRead, LOVE_NOTES_READ } from '../../support/helpers/reads';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 base.use({ trace: 'off', video: 'off' });
@@ -314,6 +315,89 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
     await expect(noteText(page, fixture.newest)).toBeVisible();
     await expect(page.getByTestId('notes-error-banner')).toHaveCount(0);
+  });
+
+  test('[P1] DW-625 a note that arrives while the opening list is still being placed fades in once and never dims', async ({
+    page,
+    supabaseAdmin,
+    fixture,
+  }) => {
+    // GIVEN: the partner's note is on the server, and every read of the newest
+    // page is answered without it, as the server answered before it was sent,
+    // until `arrives`. The answer with it is kept, so the read Love Notes makes
+    // as it opens is answered at once, while Virtuoso still places its list
+    // (the stand-in is up before that read is made).
+    const arrived = `${fixture.stamp} arrived as it opened`;
+    const { error } = await supabaseAdmin.from('love_notes').insert({
+      from_user_id: fixture.partnerId,
+      to_user_id: fixture.userId,
+      content: arrived,
+      idempotency_key: randomUUID(),
+    });
+    expect(error).toBeNull();
+    let arrives = false;
+    let kept: { response: APIResponse; rows: { content: string }[] } | null = null;
+    // playwright-utils deviation: the route answers every newest-page read, the
+    // last one from an answer kept earlier; interceptNetworkCall answers one
+    // match with a fixed body.
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (isOlderNotesRead(route.request().url())) return route.continue();
+      if (arrives && kept) return route.fulfill({ response: kept.response, json: kept.rows });
+      const response = await route.fetch();
+      const rows = (await response.json()) as { content: string }[];
+      kept = { response, rows };
+      return route.fulfill({ response, json: rows.filter((row) => row.content !== arrived) });
+    });
+    await saveThread(page, fixture);
+    expect(
+      (kept as { rows: { content: string }[] } | null)?.rows.some((row) => row.content === arrived),
+      'premise: the server holds the note, and the thread was saved without it'
+    ).toBe(true);
+    await expect(noteText(page, arrived)).toHaveCount(0);
+    await navigateTo(page, 'home');
+    await homeShown(page);
+
+    // WHEN: Love Notes opens from the dock and its refresh brings the note
+    arrives = true;
+    await startFrames(page);
+    await navigateTo(page, 'notes');
+    await openingSettled(page, arrived);
+    const recorded = await stopFrames(page);
+
+    // The note arrived while the stand-in was up: its row started its entrance
+    // in Virtuoso's hidden list under it
+    const copiesOf = (frame: Frame) => frame.notes.filter((note) => note.text.includes(arrived));
+    expect(
+      recorded.some(
+        (frame) =>
+          frame.notes.some((note) => note.standIn) && copiesOf(frame).some((note) => !note.drawn)
+      ),
+      'premise: the note arrived while the stand-in was drawn'
+    ).toBe(true);
+
+    // THEN: from the first frame the note shows in, it is in every frame, once,
+    // and never less visible than in the frame before
+    const shown = recorded.map((frame) => copiesOf(frame).filter((note) => note.drawn));
+    const first = shown.findIndex((copies) => copies.length > 0);
+    expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
+    const faults: string[] = [];
+    let before = 0;
+    shown.slice(first).forEach((copies, offset) => {
+      const frame = recorded[first + offset];
+      const at = `frame ${first + offset} (${Math.round(frame.t - recorded[0].t)} ms)`;
+      if (copies.length !== 1) {
+        faults.push(`${at}: the note is drawn ${copies.length} times`);
+        return;
+      }
+      if (copies[0].opacity < before) {
+        faults.push(`${at}: the note dims from opacity ${before} to ${copies[0].opacity}`);
+      }
+      before = copies[0].opacity;
+    });
+    expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
+    expect(before, 'the note ends fully visible').toBe(1);
+    expect(playedEntrance(recorded, arrived), 'the arrived note fades in').toBe(true);
+    expect(otherNotesMoving(recorded, [arrived]), 'no other note fades in').toEqual([]);
   });
 
   for (const way of WAYS) {

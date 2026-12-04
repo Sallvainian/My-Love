@@ -11,8 +11,9 @@
  * jsdom has no style sheet the stand-in's shadow root can adopt, so the real
  * stand-in draws no rows here. Its module is wrapped: the real stand-in, plus
  * every row its `renderRow` gives, drawn beside it; and `LoveNoteMessage` is a
- * stand-in that records its `drawOnly` prop, so the test sees which rows are
- * drawn only (no download or cache write) and which are Virtuoso's own.
+ * stand-in that records its `drawOnly` and `animateEntrance` props, so the test
+ * sees which rows are drawn only (no download or cache write) and which are
+ * Virtuoso's own, and which rows play their entrance.
  */
 import { act, render } from '@testing-library/react';
 import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
@@ -25,6 +26,19 @@ vi.mock('motion/react', () => ({
     div: ({ children, ...props }: HTMLAttributes<HTMLDivElement> & { children?: ReactNode }) => (
       <div {...props}>{children}</div>
     ),
+    // The New message button, which a restored list shows for a note that arrives
+    button: ({
+      children,
+      initial: _initial,
+      animate: _animate,
+      exit: _exit,
+      ...props
+    }: HTMLAttributes<HTMLButtonElement> & {
+      children?: ReactNode;
+      initial?: unknown;
+      animate?: unknown;
+      exit?: unknown;
+    }) => <button {...props}>{children}</button>,
   },
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
@@ -46,8 +60,20 @@ vi.mock('../ThreadStandIn', async (importOriginal) => {
 });
 
 vi.mock('../LoveNoteMessage', () => ({
-  LoveNoteMessage: ({ message, drawOnly }: { message: LoveNote; drawOnly?: boolean }) => (
-    <div data-note={message.id} data-draw-only={String(drawOnly === true)} />
+  LoveNoteMessage: ({
+    message,
+    drawOnly,
+    animateEntrance,
+  }: {
+    message: LoveNote;
+    drawOnly?: boolean;
+    animateEntrance?: boolean;
+  }) => (
+    <div
+      data-note={message.id}
+      data-draw-only={String(drawOnly === true)}
+      data-entrance={String(animateEntrance === true)}
+    />
   ),
 }));
 
@@ -63,9 +89,27 @@ const notes: LoveNote[] = Array.from({ length: 50 }, (_, i) => ({
 
 const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false };
 
-function list(restored = false) {
-  return <MessageList {...props} notes={notes} hasMore restoreFrom={restored ? SNAPSHOT : null} />;
+function list(restored = false, thread: LoveNote[] = notes) {
+  return <MessageList {...props} notes={thread} hasMore restoreFrom={restored ? SNAPSHOT : null} />;
 }
+
+/** A note from the partner, newer than every note of the thread. */
+function arrivingNote(n: number): LoveNote {
+  return {
+    id: `arrived-${n}`,
+    from_user_id: 'partner',
+    to_user_id: 'me',
+    content: `arrived ${n}`,
+    created_at: new Date(Date.UTC(2026, 0, 2, 0, n)).toISOString(),
+  };
+}
+
+/** The ids of the rows under `root`, with whether each plays its entrance. */
+const entrancesOf = (root: Element) =>
+  Array.from(root.querySelectorAll('[data-note]'), (row) => [
+    row.getAttribute('data-note'),
+    row.getAttribute('data-entrance'),
+  ]);
 
 const standIn = (container: HTMLElement) => container.querySelector('[data-thread-stand-in]');
 
@@ -140,6 +184,47 @@ describe('MessageList stand-in while Virtuoso places its list', () => {
     rerender(list());
     await act(async () => {});
     expect(standIn(container)).toBeNull();
+  });
+
+  it.each([false, true])(
+    'leaves a note that arrives while the list is hidden out of the stand-in: it shows in the list, playing its entrance (restored: %s)',
+    async (restored) => {
+      virtuoso.listStyle = { visibility: 'hidden' };
+      const { container, getByTestId, rerender } = render(list(restored));
+      await act(async () => {});
+      expect(entrancesOf(getByTestId('stand-in-rows'))).toHaveLength(notes.length);
+
+      // The opening's refresh answers with a new note while Virtuoso still places the list
+      const arrived = arrivingNote(1);
+      rerender(list(restored, [...notes, arrived]));
+      await act(async () => {});
+
+      // The stand-in is still up, with the notes the thread opened with and no entrance
+      expect(standIn(container)).not.toBeNull();
+      expect(entrancesOf(getByTestId('stand-in-rows'))).toEqual(
+        notes.map((note) => [note.id, 'false'])
+      );
+      // Virtuoso's own row for the note plays its entrance, and no other row does
+      expect(entrancesOf(container.querySelector('[data-testid="virtuoso-stand-in"]')!)).toEqual([
+        ...notes.map((note) => [note.id, 'false']),
+        [arrived.id, 'true'],
+      ]);
+    }
+  );
+
+  it('still draws a thread that is new as a whole, so the stand-in is never empty', async () => {
+    virtuoso.listStyle = { visibility: 'hidden' };
+    const { getByTestId, rerender } = render(list());
+    await act(async () => {});
+
+    // The refresh replaces the thread: no note of it was there before
+    const replaced = Array.from({ length: 5 }, (_, n) => arrivingNote(n));
+    rerender(list(false, replaced));
+    await act(async () => {});
+
+    expect(entrancesOf(getByTestId('stand-in-rows'))).toEqual(
+      replaced.map((note) => [note.id, 'false'])
+    );
   });
 
   it('is not drawn over a list Virtuoso shows', async () => {
