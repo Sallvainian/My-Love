@@ -35,6 +35,7 @@ vi.mock('../../../src/services/localCopy', async (importOriginal) => {
   return {
     ...actual,
     deleteAccountCopies: vi.fn(actual.deleteAccountCopies),
+    readLocalCopy: vi.fn(actual.readLocalCopy),
     readLocalCopyStatus: vi.fn(actual.readLocalCopyStatus),
   };
 });
@@ -58,6 +59,7 @@ import { cancelDateReminders } from '../../../src/services/dateReminders';
 import { deleteAccountImages } from '../../../src/services/imageCache';
 import {
   deleteAccountCopies,
+  readLocalCopy,
   readLocalCopyStatus,
   refreshLocalCopy,
   writeLocalCopy,
@@ -288,14 +290,14 @@ describe('showSavedBellLines (awaited by start-up)', () => {
     expect(state().bellLinesLoaded).toBe(false);
   });
 
-  it('does nothing when signed out', async () => {
-    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+  it('reads nothing from the device when signed out', async () => {
     state().clearAuth();
     await accountDeletesSettled(vi.mocked(deleteAccountCopies));
-    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+    vi.mocked(readLocalCopy).mockClear();
 
     await expect(state().showSavedBellLines()).resolves.toBeUndefined();
 
+    expect(readLocalCopy).not.toHaveBeenCalled();
     expect(state().bellLines).toEqual([]);
     expect(state().bellLinesLoaded).toBe(false);
   });
