@@ -3,7 +3,7 @@
 
 [workflow]
 implementation_handoff = """
-Launch a subagent with no prior conversation context, on the Opus model at high reasoning effort (Agent tool: `model: "opus"`, `effort: "high"`), with this prompt:
+Launch a subagent with no prior conversation context, on the Fable model at high reasoning effort (Agent tool: `model: "fable"`, `effort: "high"`), with this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
