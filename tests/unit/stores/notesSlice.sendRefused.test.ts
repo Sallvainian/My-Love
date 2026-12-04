@@ -5,7 +5,9 @@
  * The reason goes in the banner (`notesError`) and `sendNote` rejects with
  * `NoteRefusedError`, which the composer answers by keeping the words and the
  * picture. A partner lookup that failed is never "Partner not configured":
- * only a conclusive `unlinked` answer says that. Runs through the real slice
+ * only a conclusive `unlinked` answer says that. A lookup that got no answer
+ * from the server shows the app's connection sentence, never the browser's own
+ * error text, on a send and on a Retry. Runs through the real slice
  * and the real `note-queue` on fake-indexeddb; Supabase, the upload and the
  * broadcast are the fakes of `notesSliceQueueFixture.ts`, and `server.lookup`
  * holds the shapes the real `lookupPartnerId` answers with.
@@ -69,8 +71,22 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
   },
 }));
 
-/** What a failed `users` read answers: the lookup's reason is the error's message. */
-const LOOKUP_FAILED = { status: 'error', reason: 'TypeError: Failed to fetch' } as const;
+/**
+ * What a `users` read that got no answer from the server gives: the browser's
+ * own error text as the reason, marked unreachable.
+ */
+const LOOKUP_FAILED = {
+  status: 'error',
+  reason: 'TypeError: Failed to fetch',
+  unreachable: true,
+} as const;
+/** The banner for it (`CONNECTION_FAILED_MESSAGE`). */
+const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
+/** A `users` read the server answered with an error: the reason is the error's message. */
+const LOOKUP_ERRORED = {
+  status: 'error',
+  reason: 'canceling statement due to statement timeout',
+} as const;
 /** The lookup found the device offline: the connection dropped after Send. */
 const LOOKUP_OFFLINE = { status: 'error', reason: 'offline', offline: true } as const;
 /** A failed read whose error carries no message. */
@@ -149,24 +165,46 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
   });
 
   describe('the partner lookup fails', () => {
-    it('a picture note is refused with the lookup reason, and nothing is sent', async () => {
+    it('a picture note is refused with the connection sentence when the lookup got no answer, and nothing is sent', async () => {
       const store = storeWithThread();
       server.lookup = LOOKUP_FAILED;
 
       const sending = store.getState().sendNote('look at this', picture());
 
-      await expectRefused(store, sending, 'TypeError: Failed to fetch', createObjectURL);
+      await expectRefused(store, sending, SERVER_UNREACHABLE, createObjectURL);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
       expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
     });
 
-    it('a text note with no partner loaded is refused with the lookup reason, and nothing is sent', async () => {
+    it('a text note with no partner loaded is refused with the connection sentence when the lookup got no answer, and nothing is sent', async () => {
       const store = storeWithThread({ partnerLoaded: false });
       server.lookup = LOOKUP_FAILED;
 
       const sending = store.getState().sendNote('keep these words');
 
-      await expectRefused(store, sending, 'TypeError: Failed to fetch', createObjectURL);
+      await expectRefused(store, sending, SERVER_UNREACHABLE, createObjectURL);
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
+    });
+
+    it('a picture note is refused with the reason of a lookup the server answered with an error', async () => {
+      const store = storeWithThread();
+      server.lookup = LOOKUP_ERRORED;
+
+      const sending = store.getState().sendNote('look at this', picture());
+
+      await expectRefused(store, sending, LOOKUP_ERRORED.reason, createObjectURL);
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
+    });
+
+    it('a text note with no partner loaded is refused with the reason of a lookup the server answered with an error', async () => {
+      const store = storeWithThread({ partnerLoaded: false });
+      server.lookup = LOOKUP_ERRORED;
+
+      const sending = store.getState().sendNote('keep these words');
+
+      await expectRefused(store, sending, LOOKUP_ERRORED.reason, createObjectURL);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
       expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
     });
@@ -309,7 +347,16 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
     }
 
     const FAILED_LOOKUPS = [
-      ['its reason', LOOKUP_FAILED, 'TypeError: Failed to fetch'],
+      [
+        'the connection sentence when it got no answer from the server',
+        LOOKUP_FAILED,
+        SERVER_UNREACHABLE,
+      ],
+      [
+        'its reason when the server answered with an error',
+        LOOKUP_ERRORED,
+        LOOKUP_ERRORED.reason,
+      ],
       [
         'the picture sentence when it found the device offline',
         LOOKUP_OFFLINE,

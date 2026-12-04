@@ -16,6 +16,7 @@ import type { Database } from '../types/database.types';
 import { logger } from '../utils/logger';
 import { requestTimeout } from '../services/accountDataError';
 import { AUTH_STORAGE_KEY, createSessionGuardedFetch } from './authStorage';
+import { isTransportFailure } from './errorHandlers';
 
 // Re-export Database type for convenience
 export type { Database } from '../types/database.types';
@@ -337,7 +338,7 @@ export const sessionMismatch = async (userId: string): Promise<string | null> =>
 export type PartnerLookup =
   | { status: 'linked'; partnerId: string }
   | { status: 'unlinked' }
-  | { status: 'error'; reason: string; offline?: true };
+  | { status: 'error'; reason: string; offline?: true; unreachable?: true };
 
 /**
  * The partner lookup, with the two null cases kept apart.
@@ -360,6 +361,11 @@ export type PartnerLookup =
  * the query: the request could only fail, and every caller
  * already keeps what it shows on `error`. Checked after the session read,
  * which can resolve after the connection drops.
+ *
+ * A query that got no answer from the server (no connection, a dropped socket,
+ * a timeout) answers `error` marked `unreachable: true`. Its `reason` is then
+ * the browser's own error text ("TypeError: Failed to fetch"), which is for
+ * the log: a caller that shows the failure shows `CONNECTION_FAILED_MESSAGE`.
  */
 const knownOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -398,6 +404,9 @@ export const lookupPartnerId = async (): Promise<PartnerLookup> => {
 
     if (error) {
       console.error('[Supabase] Failed to get partner ID:', error);
+      if (isTransportFailure(error)) {
+        return { status: 'error', reason: error.message, unreachable: true };
+      }
       return { status: 'error', reason: error.message };
     }
 

@@ -7,13 +7,15 @@
  * configured" for a partner read that merely failed. Now the reason goes in the
  * page banner, the composer keeps the note and shows no message of its own, and
  * only an account that really has no partner reads "Partner not configured".
+ * A send whose partner read got no answer from the server reads the app's
+ * connection sentence, not the browser's own error text.
  *
  * 1. A picture send while the partner read fails: this worker's own pooled,
  *    linked account. The read fails only from the tap on Send.
  * 2. A text send with no partner loaded while the partner read fails: the same
  *    account in a browser where every partner read has failed since the page
  *    opened, so the store never learned the partner. The thread load's own
- *    banner (the same failed read) is closed first.
+ *    banner (the same failed read, in the browser's own words) is closed first.
  * 3. An account with no partner: a throwaway account, never the pool. The
  *    thread load's own "Partner not configured" is closed first, so each send
  *    is what raises the banner again.
@@ -39,8 +41,13 @@ import { trackReads, type ReadTracker } from '../../support/helpers/request-trac
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
-/** What the partner lookup gives as its reason when its request errors in Chromium. */
+/**
+ * What the partner lookup gives as its reason when its request errors in
+ * Chromium. The thread load's banner still shows it as it is.
+ */
 const LOOKUP_FAILED = 'TypeError: Failed to fetch';
+/** What a send's banner reads when its partner lookup got no answer from the server. */
+const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 const NO_PARTNER = 'Partner not configured';
 const COMPOSER_MESSAGE = 'Failed to send. Try again.';
 
@@ -187,9 +194,9 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     partnerReads.failFromNow();
     await sendButton(page).click();
 
-    // THEN: the banner gives the read's reason, never "Partner not configured",
-    // and the words and picture are still in the box.
-    await expectKeptInBox(page, sends, { text, picture: true, reason: LOOKUP_FAILED });
+    // THEN: the banner says the server could not be reached, never "Partner not
+    // configured", and the words and picture are still in the box.
+    await expectKeptInBox(page, sends, { text, picture: true, reason: SERVER_UNREACHABLE });
     expect(
       partnerReads.failed(),
       "the send's partner read was the one that failed"
@@ -243,9 +250,9 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     // WHEN: the note is sent.
     await sendButton(page).click();
 
-    // THEN: the send's own partner read failed, its reason is in the banner,
-    // and the words are still in the box.
-    await expectKeptInBox(page, sends, { text, picture: false, reason: LOOKUP_FAILED });
+    // THEN: the send's own partner read failed, the banner says the server
+    // could not be reached, and the words are still in the box.
+    await expectKeptInBox(page, sends, { text, picture: false, reason: SERVER_UNREACHABLE });
     expect(partnerReads.failed(), "the send's partner read failed").toBeGreaterThan(
       failedBeforeSend
     );

@@ -88,8 +88,17 @@ vi.mock('../../../services/loveNoteImageService', () => ({
   deleteLoveNoteImage: vi.fn(async () => undefined),
 }));
 
-/** What a failed `users` read answers: the lookup's reason is the error's message. */
-const LOOKUP_FAILED: PartnerLookup = { status: 'error', reason: 'TypeError: Failed to fetch' };
+/**
+ * What a `users` read that got no answer from the server gives: the browser's
+ * own error text as the reason, marked unreachable.
+ */
+const LOOKUP_FAILED: PartnerLookup = {
+  status: 'error',
+  reason: 'TypeError: Failed to fetch',
+  unreachable: true,
+};
+/** The banner for it (`CONNECTION_FAILED_MESSAGE`). */
+const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 
 /** The lookup found the device offline: the connection dropped after Send. */
 const LOOKUP_OFFLINE: PartnerLookup = { status: 'error', reason: 'offline', offline: true };
@@ -166,7 +175,7 @@ describe('MessageInput: a send refused before the note reaches the thread', () =
     await user.click(sendButton());
     await sendSettled(errorSpy);
 
-    expect(useAppStore.getState().notesError).toBe('TypeError: Failed to fetch');
+    expect(useAppStore.getState().notesError).toBe(SERVER_UNREACHABLE);
     expect(lookupPartnerId).toHaveBeenCalledTimes(1);
     expect(textbox()).toHaveValue('look at this');
     expect(thumbnail()).toBeInTheDocument();
@@ -187,7 +196,7 @@ describe('MessageInput: a send refused before the note reaches the thread', () =
     await user.click(sendButton());
     await sendSettled(errorSpy);
 
-    expect(useAppStore.getState().notesError).toBe('TypeError: Failed to fetch');
+    expect(useAppStore.getState().notesError).toBe(SERVER_UNREACHABLE);
     expect(textbox()).toHaveValue('keep these words');
     expect(screen.queryByText(COMPOSER_MESSAGE)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();

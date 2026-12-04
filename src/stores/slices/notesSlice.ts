@@ -116,7 +116,7 @@
  */
 
 import type { StateSnapshot } from 'react-virtuoso';
-import { isPostgrestError } from '../../api/errorHandlers';
+import { CONNECTION_FAILED_MESSAGE, isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { moodSyncService } from '../../api/moodSyncService';
 import { lookupPartnerId, supabase } from '../../api/supabaseClient';
@@ -286,6 +286,19 @@ function lookupFailure(
   fallback: string
 ): string {
   return lookup.offline ? offlineText : lookup.reason || fallback;
+}
+
+/**
+ * The banner for a send or a Retry whose partner lookup failed. One that got
+ * no answer from the server says so in the app's sentence for that, never in
+ * the browser's own error text ("TypeError: Failed to fetch").
+ */
+function sendLookupFailure(
+  lookup: Extract<PartnerLookup, { status: 'error' }>,
+  offlineText: string
+): string {
+  if (lookup.unreachable) return CONNECTION_FAILED_MESSAGE;
+  return lookupFailure(lookup, offlineText, 'Failed to send note');
 }
 
 /**
@@ -1693,9 +1706,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             const lookup = await lookupPartnerId();
             if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
             if (lookup.status === 'error') {
-              throw new Error(
-                lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, 'Failed to send note')
-              );
+              throw new Error(sendLookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION));
             }
             toUserId = lookup.partnerId;
             if (!ownsRequest()) return;
@@ -1769,9 +1780,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const lookup = await lookupPartnerId();
         if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
         if (lookup.status === 'error') {
-          throw new Error(
-            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
-          );
+          throw new Error(sendLookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION));
         }
         const partnerId = lookup.partnerId;
 
@@ -2056,9 +2065,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const lookup = await lookupPartnerId();
         if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
         if (lookup.status === 'error') {
-          throw new Error(
-            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
-          );
+          throw new Error(sendLookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION));
         }
         const partnerId = lookup.partnerId;
 

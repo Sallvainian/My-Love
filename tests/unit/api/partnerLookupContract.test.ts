@@ -158,6 +158,50 @@ describe('partner lookup contract', () => {
         reason: 'upstream request timeout',
       });
     });
+
+    it('marks a read that got no answer from the server as unreachable', async () => {
+      // What supabase-js answers for a fetch that failed before any response:
+      // no code, and the browser's own error as "Name: message".
+      singleResults = [
+        {
+          data: null,
+          error: {
+            code: '',
+            message: 'TypeError: Failed to fetch',
+            details: 'TypeError: Failed to fetch\n    at fetch (native)',
+            hint: '',
+          },
+        },
+      ];
+      const { lookupPartnerId } = await import('@/api/supabaseClient');
+      await expect(lookupPartnerId()).resolves.toEqual({
+        status: 'error',
+        reason: 'TypeError: Failed to fetch',
+        unreachable: true,
+      });
+    });
+
+    it('does not mark an error the server answered with as unreachable', async () => {
+      // Postgres ended the query: the server was reached, and said so.
+      singleResults = [
+        {
+          data: null,
+          error: {
+            code: '57014',
+            message: 'canceling statement due to statement timeout',
+            details: null,
+            hint: null,
+          },
+        },
+      ];
+      const { lookupPartnerId } = await import('@/api/supabaseClient');
+      const answer = await lookupPartnerId();
+      expect(answer).toEqual({
+        status: 'error',
+        reason: 'canceling statement due to statement timeout',
+      });
+      expect(answer).not.toHaveProperty('unreachable');
+    });
   });
 
   // Every Daily read waits behind one pass per identity, and a pass calls this
@@ -190,7 +234,8 @@ describe('partner lookup contract', () => {
 
       timeout.abort();
 
-      await expect(pending).resolves.toMatchObject({ status: 'error' });
+      // A timeout is no answer from the server either.
+      await expect(pending).resolves.toMatchObject({ status: 'error', unreachable: true });
       expect(AbortSignal.timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT_MS);
     });
   });
