@@ -3,12 +3,14 @@
  * `notesSlice.queue*.test.ts` files. Each test file keeps its own `vi.mock`s,
  * the hoisted `copyWrites` and its hooks; this module only builds on the
  * modules those mocks replace, and the mock factories call into it lazily.
+ * Importing it also gives the file one `afterEach`, registered below
+ * `copyWritesEnded`: no test of the file ends with a copy save still out.
  *
  * The Supabase fake models the `(from_user_id, idempotency_key)` unique
  * constraint and ON CONFLICT DO NOTHING, so "how many rows exist" is an
  * observable outcome.
  */
-import { vi, type Mock } from 'vitest';
+import { afterEach, vi, type Mock } from 'vitest';
 import { create, type StateCreator } from 'zustand';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { readLocalCopy } from '../../../src/services/localCopy';
@@ -235,13 +237,24 @@ export function signOutLiveStores() {
  * (`void saveNotesCopy`), and a save that fails logs; a line logged after the
  * test file has ended fails the whole run. IndexedDB answers the requests on
  * one store in the order they were made, so this read, made after those writes,
- * is answered after the last of them. Call it in `afterEach`: after
- * `signOutLiveStores()`, since a signed-out store starts no further save, and
- * with real timers, which IndexedDB runs on.
+ * is answered after the last of them. It needs real timers, which IndexedDB
+ * runs on.
  */
 export async function copyWritesEnded() {
   await readLocalCopy(A, LOVE_NOTES_COPY_KIND);
 }
+
+/**
+ * Every test of a file that imports this module ends on `copyWritesEnded`,
+ * registered here so that no file can leave it out. The stores are signed out
+ * first, since a signed-out store starts no further save. A file-level hook
+ * runs after the file's own `afterEach` hooks, which have put real timers back
+ * by then.
+ */
+afterEach(async () => {
+  signOutLiveStores();
+  await copyWritesEnded();
+});
 
 /** The ids in the account's saved love-notes copy. */
 export const copyIds = async (userId = A) =>
