@@ -5,6 +5,8 @@
  * a `partner_linked` re-reads today's, so the invitation to link gives way to
  * the day; every SUBSCRIBED re-reads today's, because a broadcast is never
  * replayed. Every one but `daily_nudge` also re-reads the couple's streak.
+ * The `callbackOnly` form (Daily's mount, beside App's full one) holds a
+ * `daily_pick` handler alone and re-reads nothing (DW-600).
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -255,6 +257,84 @@ describe('useDailyPickListener', () => {
       )
     );
     consoleSpy.mockRestore();
+  });
+
+  describe('the callbackOnly form (DW-600)', () => {
+    it('holds one subscriber with a daily_pick handler alone', async () => {
+      renderHook(() => useDailyPickListener(vi.fn(), { callbackOnly: true }));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+
+      const handlers = subscribe.mock.calls[0][0];
+      expect(handlers.daily_pick).toBeTypeOf('function');
+      expect(handlers.daily_nudge).toBeUndefined();
+      expect(handlers.partner_linked).toBeUndefined();
+      expect(handlers.onStatus).toBeUndefined();
+    });
+
+    it('a daily_pick calls onPartnerPick with the day id and re-reads nothing', async () => {
+      const onPartnerPick = vi.fn();
+      renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+
+      act(() => subscribe.mock.calls[0][0].daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
+
+      expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledWith(DAY_ID);
+      expect(state.refreshDailyDay).not.toHaveBeenCalled();
+      expect(state.loadCoupleStreak).not.toHaveBeenCalled();
+      expect(state.loadDailyDay).not.toHaveBeenCalled();
+    });
+
+    it("beside App's full mount, one daily_pick and one daily_nudge each re-read the day once, and the callback is called once", async () => {
+      const onPartnerPick = vi.fn();
+      // App's mount, then Daily's: both subscribe to the same partner channel.
+      renderHook(() => useDailyPickListener());
+      renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2));
+      // The channel hands one broadcast to every subscriber that has a handler for it.
+      const everySubscriber = () => subscribe.mock.calls.map(([handlers]) => handlers);
+
+      act(() => {
+        for (const handlers of everySubscriber()) {
+          handlers.daily_pick?.({ event: 'daily_pick', day_id: DAY_ID });
+        }
+      });
+
+      expect(state.refreshDailyDay).toHaveBeenCalledTimes(1);
+      expect(state.refreshDailyDay).toHaveBeenCalledWith(DAY_ID);
+      expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledWith(DAY_ID);
+
+      act(() => {
+        for (const handlers of everySubscriber()) {
+          handlers.daily_nudge?.({ event: 'daily_nudge', day_id: DAY_ID });
+        }
+      });
+
+      expect(state.refreshDailyDay).toHaveBeenCalledTimes(2);
+      expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(state.loadDailyDay).not.toHaveBeenCalled();
+    });
+
+    it('does not call onPartnerPick for a daily_pick that arrives after unmount, and releases', async () => {
+      const onPartnerPick = vi.fn();
+      const { unmount } = renderHook(() =>
+        useDailyPickListener(onPartnerPick, { callbackOnly: true })
+      );
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+      const handlers = subscribe.mock.calls[0][0];
+      // Subscribed and held: nothing is released before the unmount.
+      await act(async () => {});
+      expect(release).not.toHaveBeenCalled();
+
+      unmount();
+      act(() => handlers.daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
+
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).not.toHaveBeenCalled();
+    });
   });
 
   it('retries a subscribe that rejects once, then stays subscribed and re-reads on SUBSCRIBED', async () => {

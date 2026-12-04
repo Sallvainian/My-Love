@@ -494,6 +494,50 @@ describe('nothing says the partner has not answered a day the streak says is don
     expectNothingSaysPartnerHasNotAnswered();
   });
 
+  it("a day with no own pick on this device: \"hasn't picked yet\" until the streak says the day is done, then \"has picked\" above the options and Send (DW-654)", async () => {
+    await celebratedOne();
+    // The own answer was made on another device: this one holds the day with nobody's pick.
+    fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
+    render(<DailyQuestion />);
+    await claimedOne();
+    // The streak does not mark the day done: the partner has not picked.
+    expect(screen.getByTestId('daily-partner-status')).toHaveTextContent(
+      /^Jessie hasn't picked yet$/
+    );
+    expect(screen.getByTestId('daily-send-pick')).toHaveTextContent(/^Send my pick$/);
+
+    await streakSaysDoneWhileDayReadFails();
+
+    await laterClaimWaits(2);
+    expect(screen.getByTestId('daily-streak-chip')).toHaveAttribute('data-state', 'orange');
+    expect(screen.getByTestId('daily-partner-status')).toHaveTextContent(/^Jessie has picked$/);
+    // The card still takes the pick: both options and Send, and no reveal.
+    expect(screen.getByTestId('daily-option-this')).toHaveTextContent(QUESTION.this);
+    expect(screen.getByTestId('daily-option-that')).toHaveTextContent(QUESTION.that);
+    expect(screen.getByTestId('daily-send-pick')).toHaveTextContent(/^Send my pick$/);
+    expect(screen.queryByTestId('daily-my-pick')).toBeNull();
+    expect(screen.queryByTestId('daily-reveal')).toBeNull();
+  });
+
+  it("a pick queued on that day beside a streak that says it is done: \"has picked\" under the queued pick (DW-654)", async () => {
+    await celebratedOne();
+    fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
+    render(<DailyQuestion />);
+    await claimedOne();
+    await streakSaysDoneWhileDayReadFails();
+    await laterClaimWaits(2);
+
+    // Offline, the pick is queued: the card shows it as the own pick, still waiting to be sent.
+    setOnline(false);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('daily-option-this'));
+    await user.click(screen.getByTestId('daily-send-pick'));
+
+    expect(await screen.findByTestId('daily-pick-queued')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-my-pick')).toHaveTextContent(QUESTION.this);
+    expect(screen.getByTestId('daily-partner-status')).toHaveTextContent(/^Jessie has picked$/);
+  });
+
   it("today is done and yesterday's day, a date the streak marks missed, is still on screen with only the own answer: the sentence, the waiting card and Nudge stay, and the +1 waits", async () => {
     await writeLocalCopy(USER, DAILY_CELEBRATED_KIND, {
       held: 1,
