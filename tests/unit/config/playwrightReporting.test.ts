@@ -129,6 +129,33 @@ describe('Playwright shard reporting', () => {
     expect(burnIn).not.toContain('E2E_BLOB_REPORT');
   });
 
+  it('burn-in: 3 passes on a PR and 10 on the nightly run, retries off, and a failed pass uploads its test names', () => {
+    const burnIn = workflowJob('burn-in');
+    const nightly = "github.event_name == 'schedule' || inputs.nightly_burn_in";
+
+    expect(readWorkflow()).toContain("- cron: '0 2 * * *'");
+    expect(burnIn).toContain(`timeout-minutes: \${{ (${nightly}) && 90 || 30 }}`);
+    expect(burnIn).toContain(`PASSES: \${{ (${nightly}) && 10 || 3 }}`);
+    expect(burnIn).toContain('for i in $(seq 1 "$PASSES"); do');
+    expect(burnIn).toContain(
+      'npx playwright test --project=chromium --retries=0 $SPECS || exit 1'
+    );
+    expect(burnIn).toMatch(
+      /name: burn-in-failed-tests-shard-\$\{\{ matrix\.shard \}\}\s+path: failures-ai\.md/
+    );
+  });
+
+  it('burn-in-report: only a failed nightly burn-in opens or updates the issue', () => {
+    const report = workflowJob('burn-in-report');
+
+    expect(report).toMatch(
+      /if: >-\s+always\(\) && needs\.burn-in\.result == 'failure' &&\s+\(github\.event_name == 'schedule' \|\| inputs\.nightly_burn_in\)/
+    );
+    expect(report).toContain('issues: write');
+    expect(report).toMatch(/pattern: burn-in-failed-tests-shard-\*\s+path: failed-tests\//);
+    expect(report).toContain('run: scripts/report-nightly-burn-in.sh failed-tests');
+  });
+
   it('test.yml no longer references the removed scripture specs', () => {
     const workflow = readWorkflow();
 
