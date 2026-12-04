@@ -186,3 +186,16 @@ export const READ_ONLY_RPCS = [
 export function isReadOnlyRpc(pathname: string): boolean {
   return READ_ONLY_RPCS.some((name) => pathname === `/rest/v1/rpc/${name}`);
 }
+
+/**
+ * Whether a request path is the bell's visit mark, the `mark_notifications_read`
+ * RPC (`notificationHistoryService.markNotificationsRead`). Opening Love Notes,
+ * Photos or Partner sends it in the background, and no tap on those screens
+ * does: it checks the connection, reads the device's saved visits, then sends,
+ * so it can leave after the device has gone offline (it fails there and the
+ * visit is kept for later). It writes, so it is not in `READ_ONLY_RPCS`; a
+ * watch for the writes a tap makes names it apart to skip it.
+ */
+export function isBellVisitMark(pathname: string): boolean {
+  return pathname === '/rest/v1/rpc/mark_notifications_read';
+}
