@@ -1,17 +1,15 @@
-# Model split under test (owner's choice, 2026-10-31): the main session plans,
-# verifies and triages review findings on the session model (Opus, set by
-# .bmad-loop/policy.toml), the review lenses run at that same capability
-# (step-04's rule), and only the full-route builder runs on Sonnet. A oneshot
-# route (about 100 lines or fewer) builds in the main session, so it stays Opus.
+# Opus only (owner, 2026-12-04): the main session plans, verifies and triages
+# review findings on the session model (Opus, set by .bmad-loop/policy.toml),
+# the review lenses run at that same capability (step-04's rule), and the
+# full-route builder runs on Opus too. A oneshot route (about 100 lines or
+# fewer) builds in the main session, so it is Opus as well. Before this the
+# builder ran on Sonnet (from 2026-10-31) and on Fable (from 2026-12-02).
 # The "Implement this plan yourself" paragraph is upstream's (4e721495, #2987);
 # this override replaces upstream's whole prompt, so re-copy upstream changes here.
-# TEMPORARY (owner, 2026-12-02): the builder runs on Fable, as does the session
-# (policy.toml), while the owner's Fable resets last. Revert this commit to go
-# back to Sonnet.
 
 [workflow]
 implementation_handoff = """
-Launch a subagent with no prior conversation context, on the Fable model at high reasoning effort (Agent tool: `model: "fable"`, `effort: "high"`), with this prompt:
+Launch a subagent with no prior conversation context, on the Opus model at high reasoning effort (Agent tool: `model: "opus"`, `effort: "high"`), with this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
