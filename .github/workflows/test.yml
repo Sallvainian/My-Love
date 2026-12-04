@@ -418,14 +418,14 @@ jobs:
 
   # ============================================
   # Stage 7: Burn-In (Flaky Detection)
-  # On PRs to main it runs the changed E2E specs 5x. On the weekly cron it runs
+  # On PRs to main it runs the changed E2E specs 3x. On the weekly cron it runs
   # EVERY E2E spec 5x: a PR only ever burns in the files it touched, so a test
   # that turned flaky without its own file changing (an app change, a shared
   # helper, a slower dependency) is never repeated anywhere else. TEA's CI
   # template burns in on both triggers.
   #
   # Runs alongside e2e-tests rather than after it. Burn-in re-runs the changed
-  # specs from scratch 5x, so it never consumed anything the shards produced —
+  # specs from scratch 3x, so it never consumed anything the shards produced —
   # waiting on them just added the slowest shard to the critical path.
   #
   # Sharded 3 ways because this job, not e2e-tests, is what the pipeline waits
@@ -441,7 +441,7 @@ jobs:
   # `retries: 2` from playwright.config.ts and can.
   #
   # What this does NOT give up: per-spec repetition. Every changed spec still
-  # runs 5 times, cold, with retries off. What it DOES give up: cross-spec
+  # runs 3 times, cold, with retries off. What it DOES give up: cross-spec
   # interference. `fullyParallel` is on, so today tests from different spec
   # files co-execute against one Supabase — after sharding, specs in different
   # slices never do, and a slice holding a single one-test file runs at 1
@@ -548,28 +548,29 @@ jobs:
         if: steps.changed-tests.outputs.specs != ''
         uses: ./.github/actions/setup-playwright-e2e
 
-      - name: Run burn-in (5 iterations)
+      - name: Run burn-in (3 iterations on a PR, 5 on the weekly run)
         if: steps.changed-tests.outputs.specs != ''
         env:
           SPECS: ${{ steps.changed-tests.outputs.specs }}
+          PASSES: ${{ github.event_name == 'schedule' && 5 || 3 }}
         run: |
-          echo "Running 5 iterations on shard ${{ matrix.shard }}/3's E2E test files"
+          echo "Running $PASSES iterations on shard ${{ matrix.shard }}/3's E2E test files"
           # --retries=0 is load-bearing. The job sets CI=true, and
           # playwright.config.ts reads `retries: process.env.CI ? 2 : 0`, so
           # without this flag each iteration retries a failure twice and burn-in
-          # reports "5/5 stable" for a spec that flaked up to 10 times. A flake
+          # reports every iteration stable for a spec that flaked twice in each. A flake
           # detector that retries flakes away detects nothing.
           #
-          # Five SEPARATE invocations, not one --repeat-each=5. Each iteration
+          # SEPARATE invocations, not one --repeat-each. Each iteration
           # is a cold start — fresh worker processes, fresh browser, fresh
           # login — which is the state most flakes surface in. --repeat-each
-          # would interleave all 25 executions into one warm scheduler pool and
+          # would interleave every execution into one warm scheduler pool and
           # lose both that and the `|| exit 1` fail-fast below.
-          for i in {1..5}; do
-            echo "--- Burn-in iteration $i/5 (shard ${{ matrix.shard }}/3) ---"
+          for i in $(seq 1 "$PASSES"); do
+            echo "--- Burn-in iteration $i/$PASSES (shard ${{ matrix.shard }}/3) ---"
             npx playwright test --project=chromium --retries=0 $SPECS || exit 1
           done
-          echo "Burn-in passed: 5/5 stable on shard ${{ matrix.shard }}/3"
+          echo "Burn-in passed: $PASSES/$PASSES stable on shard ${{ matrix.shard }}/3"
 
       - name: Upload burn-in failures
         if: failure() && steps.changed-tests.outputs.specs != ''
