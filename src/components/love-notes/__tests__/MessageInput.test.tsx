@@ -20,6 +20,7 @@ import {
 import { useAppStore } from '../../../stores/useAppStore';
 import type { NoteReplyDraft } from '../../../types/models';
 import { MessageInput } from '../MessageInput';
+import { jpegFile } from './loveNotesTestKit';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
 
@@ -71,9 +72,6 @@ const REPLY_DRAFT: NoteReplyDraft = {
   myChoice: 'this',
   partnerChoice: 'that',
 };
-
-/** The picture a user attaches in every image test. */
-const jpegFile = () => new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
 
 describe('MessageInput', () => {
   beforeEach(() => {

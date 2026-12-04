@@ -171,7 +171,7 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
 import 'fake-indexeddb/auto';
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteLoveNoteImage, uploadCompressedBlob } from '../../../src/services/loveNoteImageService';
-import { getPartnerId } from '../../../src/api/supabaseClient';
+import { lookupPartnerId, type PartnerLookup } from '../../../src/api/supabaseClient';
 import {
   createNotesSlice,
   NOTE_REFUSED_MESSAGE,
@@ -179,7 +179,7 @@ import {
   type NotesSlice,
 } from '../../../src/stores/slices/notesSlice';
 
-const mockedGetPartnerId = vi.mocked(getPartnerId);
+const mockedLookupPartnerId = vi.mocked(lookupPartnerId);
 const mockedUploadCompressedBlob = vi.mocked(uploadCompressedBlob);
 const mockedDeleteLoveNoteImage = vi.mocked(deleteLoveNoteImage);
 
@@ -583,16 +583,18 @@ describe('notesSlice send idempotency', () => {
 
       // Hold the partner lookup: until it answers, the retry has not touched
       // the note, which still reads as failed and not sending.
-      let answerLookup: (id: string) => void = () => {};
-      mockedGetPartnerId.mockImplementationOnce(
-        () => new Promise<string>((resolve) => {
+      let answerLookup: (lookup: PartnerLookup) => void = () => {};
+      mockedLookupPartnerId.mockImplementationOnce(
+        () => new Promise<PartnerLookup>((resolve) => {
           answerLookup = resolve;
         })
       );
-      const lookupsBefore = mockedGetPartnerId.mock.calls.length;
+      const lookupsBefore = mockedLookupPartnerId.mock.calls.length;
       const retry = store.getState().retryFailedMessage(tempId);
       // The retry is parked on that held lookup.
-      await vi.waitFor(() => expect(mockedGetPartnerId).toHaveBeenCalledTimes(lookupsBefore + 1));
+      await vi.waitFor(() =>
+        expect(mockedLookupPartnerId).toHaveBeenCalledTimes(lookupsBefore + 1)
+      );
       expect(store.getState().notes.find((n) => n.tempId === tempId)).toMatchObject({
         error: true,
         sending: false,
@@ -605,7 +607,7 @@ describe('notesSlice send idempotency', () => {
       );
       expect(store.getState().notes.some((n) => n.tempId === tempId)).toBe(true);
 
-      answerLookup(PARTNER_ID);
+      answerLookup({ status: 'linked', partnerId: PARTNER_ID });
       await retry;
 
       expect(backend.rows).toHaveLength(1);

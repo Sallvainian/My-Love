@@ -48,6 +48,7 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { resolveOwnPair } from '../../support/helpers/events';
 import {
   attachPicture,
+  composerInput,
   deleteNoteAndObject,
   fakeUpload,
   LOVE_NOTE_IMAGES_BUCKET,
@@ -74,8 +75,6 @@ function noteBubble(page: Page, content: string) {
 function notesBanner(page: Page, text: string) {
   return page.getByRole('alert').filter({ hasText: text });
 }
-
-const composerInput = (page: Page) => page.getByLabel('Love note message input');
 
 /** Open Notes once the thread has been read. */
 async function openNotes(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {

@@ -7,7 +7,7 @@
 import type { Page, Route } from '@playwright/test';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { resolveWorkerPairIds } from '../../support/factories/events';
-import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
+import { NOTIFICATION_LINES_READ, PARTNER_ID_READS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { test, expect } from '../../support/merged-fixtures';
 import { createAuthBootstrapSession } from '../../support/factories/auth-bootstrap-notification-order';
@@ -102,7 +102,7 @@ test.describe('Login Flow', () => {
     // couple-settings refresher's lookupPartnerId both select partner_id. No
     // row reads as unlinked.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner_id**', serve([]));
+    await page.route(PARTNER_ID_READS, serve([]));
 
     // Same reason, for the mirror refresh App runs after sign-in: the
     // anniversary and message mirrors, the mood history, the poke/kiss

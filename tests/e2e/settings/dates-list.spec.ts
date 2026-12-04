@@ -24,6 +24,7 @@ import {
   COUPLE_SETTINGS_READ,
   HISTORY_PAGE_READ,
   OWN_PROFILE_READ,
+  PARTNER_ID_READS,
   partnerRecordRead,
   UPCOMING_EVENTS_READ,
 } from '../../support/helpers/reads';
@@ -158,7 +159,7 @@ test.describe('Settings > Dates', () => {
       { dayOffset: 5, label: 'Dates unlinked partner', owner: 'partner' },
     ]);
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner_id*', (route) =>
+    await page.route(PARTNER_ID_READS, (route) =>
       route.fulfill({ json: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' } })
     );
     await openSettingsFromHome(page, interceptNetworkCall);

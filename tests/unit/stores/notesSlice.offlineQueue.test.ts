@@ -10,13 +10,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import type { LoveNote } from '../../../src/types/models';
-import { getPartnerId, lookupPartnerId } from '../../../src/api/supabaseClient';
+import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { readLocalCopy, writeLocalCopy } from '../../../src/services/localCopy';
 import { enqueueNote, listQueuedNotes, removeQueuedNote } from '../../../src/services/noteQueue';
 import {
   NOTE_REFUSED_MESSAGE,
   IMAGE_NOTE_NEEDS_CONNECTION,
   LOVE_NOTES_COPY_KIND,
+  NoteRefusedError,
   NoteRefusedOfflineError,
 } from '../../../src/stores/slices/notesSlice';
 import {
@@ -518,7 +519,8 @@ describe('notesSlice offline send queue', () => {
     await store.getState().drainQueuedNotes();
     server.lookup = { status: 'unlinked' };
 
-    await store.getState().sendNote('nobody');
+    // Thrown, so the composer keeps the typed text.
+    await expect(store.getState().sendNote('nobody')).rejects.toBeInstanceOf(NoteRefusedError);
 
     expect(store.getState().notesError).toBe('Partner not configured');
     expect(await queuedIds()).toEqual([]);
@@ -594,7 +596,7 @@ describe('notesSlice offline send queue', () => {
       const store = createTestStore();
       const tempId = await failedImageNote(store);
       uploadCompressedBlob.mockClear();
-      vi.mocked(getPartnerId).mockClear();
+      vi.mocked(lookupPartnerId).mockClear();
       server.requests = [];
       store.setState({ notesError: null });
       setOnline(false);
@@ -606,7 +608,7 @@ describe('notesSlice offline send queue', () => {
         'You are offline. Notes with a picture need a connection to send.'
       );
       expect(store.getState().notes[0]).toMatchObject({ tempId, error: true, sending: false });
-      expect(getPartnerId).not.toHaveBeenCalled();
+      expect(lookupPartnerId).not.toHaveBeenCalled();
       expect(uploadCompressedBlob).not.toHaveBeenCalled();
       expect(server.requests).toEqual([]);
 

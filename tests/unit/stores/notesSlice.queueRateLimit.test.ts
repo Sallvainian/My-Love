@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import type { LoveNote } from '../../../src/types/models';
-import { getPartnerId } from '../../../src/api/supabaseClient';
+import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { enqueueNote, listQueuedNotes } from '../../../src/services/noteQueue';
 import {
   IMAGE_NOTE_NEEDS_CONNECTION,
@@ -268,9 +268,9 @@ describe('notesSlice offline send queue', () => {
         notes: [failedNote('temp-pic', 'pic')],
         notesError: null,
       });
-      vi.mocked(getPartnerId).mockImplementationOnce(async () => {
+      vi.mocked(lookupPartnerId).mockImplementationOnce(async () => {
         store.setState({ authSessionVersion: 2 });
-        return null;
+        return { status: 'unlinked' };
       });
 
       await expect(store.getState().retryFailedMessage('temp-pic')).resolves.toBeUndefined();

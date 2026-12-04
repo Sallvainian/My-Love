@@ -5409,3 +5409,19 @@ source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-component-and
 severity: low
 reason: src/components/Settings/__tests__/Settings.eventPages.test.tsx. The file's beforeEach seeds `events: [makeEvent()]`, whose date is `daysFromToday(10)` read at that moment (settingsPageKit.tsx:46). Line 229 ("opens from its Dates row titled with the event...") later asserts the Date row against `formatListDate(daysFromToday(10), new Date())`, and line 747 ("is a date field holding the saved date...") asserts the field's value against `formatDateISO(daysFromToday(10))`; in the same test line 758 recomputes `daysFromToday(-30)` after reading it at line 750 for the save. When local midnight falls between the first read and the later one, the test expects a day later than the page shows and fails with the app right. This is the same defect as section F item 4's old line 312 (verified-findings-2026-12-02.md), which story 17.6 showed failing under a faked clock; these three lines were read, not run under one. The window is the time from beforeEach to the assertion, once a day. Not fixed in
 status: open
+
+### DW-668: A love-note send's failure banner stays on screen after a later send succeeds, because a successful send clears only the database-refusal banner.
+origin: spec-deferred 22f0c87a18ff
+location: src/stores/slices/notesSlice.ts:1924
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-love-note-stays-in-the-box-when-the-partner-lookup-fails-plan.md`
+severity: low
+reason: `notesSlice.ts` clears `notesError` after a successful send only when it equals `NOTE_REFUSED_MESSAGE` (the text drain at 1018-1020, the picture send at 1924-1926, the retry at 2174-2176). Any other send reason ("TypeError: Failed to fetch", an offline sentence, "Failed to send note") stays until Dismiss is tapped or the thread loads again. So a failed partner lookup shows its reason, the person taps Send again, the note is delivered, and the failure still shows above it. Not caused by story 17.7: before it, a text note whose lookup failed set the same banner and a retyped note that then sent left it up in the same way, as an offline refusal followed by a send still does. Story 17.7 makes the sequence more likely, since the kept note is now re-sent with one tap. No test covers a refused send followed by a successful one; the new browser spec taps Dismiss between its sends. A fix changes when the banner clears, which E17-REQ-33 to E17-REQ-43 do not name (INV-9), so it was not made here.
+status: open
+
+### DW-669: The composer's picture preview box stretches across the whole row, leaving an empty grey area beside a thumbnail that is at most 200px wide.
+origin: spec-deferred 357007642629
+location: src/components/love-notes/ImagePreview.tsx:80
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-love-note-stays-in-the-box-when-the-partner-lookup-fails-plan.md`
+severity: low
+reason: Seen in story 17.7's 390x844 screenshots `picture-lookup-failed.png` and `no-partner.png`: a 160px-wide picture sits at the left of a full-width grey box, and the remove button is at the row's far right, away from the picture. `ImagePreview.tsx:80` wraps the preview in `relative inline-block`, but the wrapper is a child of the composer's `flex flex-col` column (`MessageInput.tsx`), which stretches it to the row's width; the inner `bg-card2` box (84) fills it while the image is capped at `max-w-50` (89). A real photo is capped at the same 200px, so the grey area shows for every attached picture. Pre-existing: story 17.7 does not touch `ImagePreview.tsx`. UNVERIFIED against a design: no design board for the preview was checked, so whether the box was meant to hug the thumbnail is the reading of `inline-block`, not a confirmed spec.
+status: open

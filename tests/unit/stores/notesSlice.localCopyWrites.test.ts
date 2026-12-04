@@ -366,7 +366,10 @@ describe('notesSlice love-notes local copy', () => {
       lookupPartnerId.mockClear();
 
       // The lookup is awaited inside sendNote, so its refusal has landed.
-      await store.getState().sendNote('lookup fails');
+      // Thrown, so the composer keeps the typed text.
+      await expect(store.getState().sendNote('lookup fails')).rejects.toBeInstanceOf(
+        NoteRefusedError
+      );
 
       // A failed read is never "unlinked": refused with its reason.
       expect(lookupPartnerId).toHaveBeenCalled();

@@ -68,6 +68,12 @@
  * - A note with a picture keeps the direct send path and needs a connection;
  *   offline it is refused before anything is shown or uploaded. A confirmed
  *   send or resend of any note is broadcast to the partner.
+ * - A send that fails before its note is in the thread (nobody signed in, no
+ *   partner, a partner lookup that failed, a picture the check refuses) puts
+ *   the reason in `notesError` and rejects with `NoteRefusedError`, so the
+ *   composer keeps the words and picture. A picture send and a picture
+ *   retry read the partner with `lookupPartnerId`, as a text send does: only
+ *   a conclusive `unlinked` answer says "Partner not configured".
  * - The 10-per-minute limit applies to online sends and resends only. The
  *   offline refusals come before it, and a note queued offline is neither
  *   checked nor counted. `retryFailedMessage` never throws; its errors show
@@ -113,7 +119,7 @@ import type { StateSnapshot } from 'react-virtuoso';
 import { isPostgrestError } from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { moodSyncService } from '../../api/moodSyncService';
-import { getPartnerId, lookupPartnerId, supabase } from '../../api/supabaseClient';
+import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { NOTES_CONFIG } from '../../config/images';
@@ -1647,6 +1653,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       const { userId, authSessionVersion: requestedInSession } = get();
       const ownsRequest = () =>
         get().userId === userId && get().authSessionVersion === requestedInSession;
+      // Set as the note enters the thread. A failure before that is a refusal:
+      // the composer keeps the words and picture (see the catch).
+      let inThread = false;
 
       try {
         if (!userId) {
@@ -1716,6 +1725,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // The row stays queued for its owner, who sends it on signing back in.
           if (!ownsRequest()) return;
 
+          inThread = true;
           set((state) => ({
             notes: [
               ...state.notes,
@@ -1754,10 +1764,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const replyDay = draft ? replyDayFromDraft(draft) : null;
         const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
 
-        const partnerId = await getPartnerId();
-        if (!partnerId) {
-          throw new Error('Partner not configured');
+        // lookupPartnerId keeps "no partner" apart from "the read failed": only
+        // a conclusive answer says the partner is not configured.
+        const lookup = await lookupPartnerId();
+        if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
+        if (lookup.status === 'error') {
+          throw new Error(
+            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
+          );
         }
+        const partnerId = lookup.partnerId;
 
         // The session that composed this note has ended: sending now would post
         // a note the signed-in session never showed as sending. Re-checked after
@@ -1792,6 +1808,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Optimistic update - add note immediately. Sent: the bar is done,
         // unless the person already replaced it.
+        inThread = true;
         set((state) => ({
           notes: [...state.notes, optimisticNote],
           ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
@@ -1954,6 +1971,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         if (!ownsRequest()) return;
         set({ notesError: errorMessage });
+        // Nothing reached the thread (nobody signed in, no partner, a failed
+        // partner lookup, a refused picture): the banner has the reason, and
+        // the composer keeps the words and picture. A note already in the
+        // thread is never also kept in the box, which would send it twice.
+        if (!inThread) throw new NoteRefusedError(errorMessage);
       }
     },
 
@@ -2029,11 +2051,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
 
-        // Get partner ID
-        const partnerId = await getPartnerId();
-        if (!partnerId) {
-          throw new Error('Partner not configured');
+        // Get partner ID. As in sendNote, a lookup that failed is not "no
+        // partner". A throw here leaves the note failed, with Retry.
+        const lookup = await lookupPartnerId();
+        if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
+        if (lookup.status === 'error') {
+          throw new Error(
+            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
+          );
         }
+        const partnerId = lookup.partnerId;
 
         if (!ownsRequest()) return;
 

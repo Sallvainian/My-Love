@@ -9,6 +9,7 @@ import {
   createCheckErrorPathData,
 } from '../../support/factories/check-error-path-data';
 import { NOTE_REFUSED_BANNER } from '../../support/helpers/love-notes';
+import { PARTNER_ID_READS } from '../../support/helpers/reads';
 
 test.describe('DW-38 CHECK error presentation', () => {
   test(
@@ -211,7 +212,7 @@ function interceptPartnerReads(
 ) {
   const partnerRead = interceptNetworkCall({
     method: 'GET',
-    url: '**/rest/v1/users?select=partner_id*',
+    url: PARTNER_ID_READS,
     fulfillResponse: { status: 200, body: { partner_id: null, updated_at: createdAt } },
   });
   const requests = interceptNetworkCall({

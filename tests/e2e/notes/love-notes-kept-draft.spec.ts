@@ -45,6 +45,7 @@ import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers
 import {
   attachPicture,
   boxOn,
+  composerInput,
   deleteNoteAndObject,
   fakeUpload,
   notesAtPath,
@@ -110,8 +111,6 @@ const test = base.extend<{ thread: Thread }>({
     await use(thread);
   },
 });
-
-const composerInput = (page: Page) => page.getByLabel('Love note message input');
 
 /** Write a note and attach a picture. */
 async function writeDraft(page: Page, text: string): Promise<void> {

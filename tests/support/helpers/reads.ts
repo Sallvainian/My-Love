@@ -52,9 +52,13 @@ export function isOlderNotesRead(url: string): boolean {
   return url.includes('love_notes_visible') && url.includes(OLDER_NOTES_FILTER);
 }
 
+/** The path of the `love_notes` table, for a counter that matches a request's
+ * path rather than its whole URL (`trackReads`). */
+export const LOVE_NOTES_PATH = '/rest/v1/love_notes';
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
-export const LOVE_NOTE_SEND = '**/rest/v1/love_notes?*';
+export const LOVE_NOTE_SEND = `**${LOVE_NOTES_PATH}?*`;
 
 /** A custom message's save: the POST into `custom_messages`
  * (`customMessagesApi`). Observe it with `method: 'POST'`; the list is read
@@ -89,6 +93,15 @@ export const FAVORITES_READ = '**/rest/v1/message_favorites?select=message_key*'
  * save too. For a route that holds or aborts them all; a spec that waits on one
  * read uses its own glob below. */
 export const USERS_READS = '**/rest/v1/users?*';
+
+/** Every read of the signed-in user's `partner_id`. Three places send it: the
+ * partner lookup (`lookupPartnerId` in `supabaseClient`, which a love note's
+ * send, the thread load and Realtime delivery all go through),
+ * `partnerService.getPartner`'s first read, and `partnerService.sendPartnerRequest`'s
+ * check that the sender has no partner yet. All three send
+ * `users?select=partner_id`, so no glob tells them apart: a route on this one
+ * fails or answers them all. */
+export const PARTNER_ID_READS = '**/rest/v1/users?select=partner_id*';
 
 /** The signed-in user's own profile (`profileService`). */
 export const OWN_PROFILE_READ = '**/rest/v1/users?select=display_name%2Cbirthday*';

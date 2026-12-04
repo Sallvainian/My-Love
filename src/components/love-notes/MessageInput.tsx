@@ -173,11 +173,12 @@ export function MessageInput({ replyPartnerName = 'Partner' }: { replyPartnerNam
       console.error('Failed to send message:', error);
       if (!endNoteComposerSend(send, false)) return;
 
-      // A refusal (offline, or a picture note the database refused) already
-      // shows its reason in the page banner, so the composer shows nothing of
-      // its own (and drops an earlier failure's text): one message per failure.
-      // Every other failure, including a failed save to the offline queue,
-      // shows this one.
+      // A refusal (offline, no partner, a partner lookup that failed, a
+      // picture the store's own check refuses, nobody signed in, or a picture
+      // note the database refused) already shows its reason in the page
+      // banner, so the composer shows nothing of its own (and drops an earlier
+      // failure's text): one message per failure. Every other failure, the
+      // rate limit and a failed save to the offline queue, shows this one.
       setImageError(error instanceof NoteRefusedError ? null : 'Failed to send. Try again.');
 
       // Error vibration (double pulse pattern)

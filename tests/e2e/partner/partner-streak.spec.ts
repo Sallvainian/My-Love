@@ -34,6 +34,7 @@ import {
   DAILY_DAY_READ,
   DAILY_HISTORY_READ,
   DAILY_PICK_SEND,
+  PARTNER_ID_READS,
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -99,7 +100,7 @@ async function openStubbedPartner(
   const partnerLink = fulfillOn({
     page,
     method: 'GET',
-    url: '**/rest/v1/users?select=partner_id*',
+    url: PARTNER_ID_READS,
     fulfillResponse: {
       status: 200,
       body: { partner_id: PARTNER_ID, updated_at: '2026-01-01T00:00:00Z' },
@@ -343,7 +344,7 @@ test.describe('Partner page streak', () => {
     const partnerLink = fulfillOn({
       page,
       method: 'GET',
-      url: '**/rest/v1/users?select=partner_id*',
+      url: PARTNER_ID_READS,
       fulfillResponse: {
         status: 200,
         body: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' },

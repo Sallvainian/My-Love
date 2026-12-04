@@ -23,6 +23,7 @@ import { seedPairDates } from '../../support/helpers/pair-dates';
 import {
   COUPLE_SETTINGS_READ,
   OWN_PROFILE_READ,
+  PARTNER_ID_READS,
   partnerRecordRead,
 } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
@@ -148,7 +149,7 @@ test.describe('Settings > Dates > date pages', () => {
     // playwright-utils deviation: the route must be installed before the next navigation and
     // answer every match; interceptNetworkCall registers its route inside a test.step the
     // caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner_id*', (route) =>
+    await page.route(PARTNER_ID_READS, (route) =>
       route.fulfill({ json: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' } })
     );
 
