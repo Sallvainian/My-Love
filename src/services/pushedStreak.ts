@@ -49,8 +49,8 @@ const PLUGIN = 'PushedStreak';
 const PushedStreak = registerPlugin<PushedStreakPlugin>(PLUGIN);
 
 /**
- * Logged, once, for a pushed streak that fails `PushedStreakSchema`, followed by
- * the fields that failed (their names, never their values); the shell has
+ * Logged, once, for a pushed streak that fails `PushedStreakSchema`, followed
+ * by the fields that failed (their names, never their values); the shell has
  * already deleted it.
  */
 export const PUSHED_STREAK_WRONG_SHAPE =
@@ -134,11 +134,11 @@ async function takeAndSave(userId: string, isCurrent: () => boolean): Promise<bo
  * copy. Resolves `true` only when it wrote the copy and `isCurrent()` still
  * holds, so the caller knows the saved streak is newer than the one it shows;
  * `false` when nothing waited, it was for another account, in the wrong shape
- * (logged once, `PUSHED_STREAK_WRONG_SHAPE`), dated before the saved copy, or
+ * (logged once, `PUSHED_STREAK_WRONG_SHAPE`), dated before the saved copy,
  * dated the same as a copy saved with the same partner that counts more done
  * days, the session changed, the plugin or the storage failed (logged), or
- * there is no plugin. Callers that overlap for one account share one take, and the copy is
- * written under the first caller's `isCurrent`. Never throws.
+ * there is no plugin. Callers that overlap for one account share one take, and
+ * the copy is written under the first caller's `isCurrent`. Never throws.
  */
 export async function mergePushedStreak(
   userId: string,
