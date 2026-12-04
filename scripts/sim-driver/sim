@@ -1253,9 +1253,12 @@ cmd_badge() {
   target_args "$@"
   (( $#REST == 0 )) || die 2 "badge takes only --host"
   local front_out front
-  # A front step that failed has already said why on stderr (finish_step).
-  front_out=$(notify front) ||
-    die 1 "badge: could not tell which app is in front, so the icon was not read"
+  # A front step that failed has already said why on stderr (finish_step, or
+  # require_booted before the step starts), and a die inside $(...) ends only
+  # that subshell: badge ends with the step's own code and says nothing after
+  # it, so the step's line stays the last one for a caller that reads the
+  # cause from there (check-sign-out.zsh's why).
+  front_out=$(notify front) || exit $?
   front=$(print -r -- $front_out | sed -n 's/^front: //p')
   [[ -n $front ]] || die 1 "badge: the front step printed no front line, so the icon was not read"
   [[ $front == none ]] ||

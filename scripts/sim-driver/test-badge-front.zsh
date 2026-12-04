@@ -15,9 +15,12 @@ failed=0
 
 # CASE FRONT BADGE WANT_EXIT [ARG...]: FRONT is what the stubbed front step
 # answers (a bundle id, or none for the Home Screen), NOLINE for a step that
-# prints no front line, or FAILS for a step that fails as a real one does
-# (die 1). BADGE is what the stubbed badge step would print, and ARG... goes
-# to badge. Each step that runs is noted in calls with the app it was for.
+# prints no front line, FAILS for a step that fails as a real one does
+# (finish_step: the failed assertion, then die 1 naming the step and its log),
+# or NOTBOOTED for one that never starts because the simulator is not booted
+# (require_booted: die 4). BADGE is what the stubbed badge step would print,
+# and ARG... goes to badge. Each step that runs is noted in calls with the app
+# it was for.
 # The names in_front and value are not cmd_badge's own locals, which the
 # stub, called from inside it, would otherwise read instead.
 check() {
@@ -34,7 +37,12 @@ check() {
       print -r -- "$1 $TARGET" >>$dev/calls
       case $1 in
         front)
-          [[ $in_front == FAILS ]] && die 1 "notify step 'front' failed"
+          if [[ $in_front == FAILS ]]; then
+            print -u2 -r -- \
+              "Notify.swift:1: error: -[RunnerUITests.Notify testStep] : XCTAssertTrue failed"
+            die 1 "notify step 'front' failed (full log: $WORK/logs/notify.log)"
+          fi
+          [[ $in_front == NOTBOOTED ]] && die 4 "simulator $UDID is not booted"
           [[ $in_front == NOLINE ]] || print -r -- "front: $in_front" ;;
         badge) print -r -- "badge: $value" ;;
       esac
@@ -61,6 +69,16 @@ check() {
     grep -q 'sim background' $dev/err || why+="the refusal does not say to press Home (sim background)"
   fi
   (( want == 0 )) || [[ -s $dev/err ]] || why+="a refused read said nothing on stderr"
+  # A front step that failed keeps its own line last: check-sign-out.zsh's
+  # why() gives the cause of a failed step (the lines above the driver's
+  # "failed (full log: ...)" line) only when that line is the last one.
+  local want_last=
+  case $in_front in
+    FAILS) want_last="sim: notify step 'front' failed (full log: $dev/work/logs/notify.log)" ;;
+    NOTBOOTED) want_last='sim: simulator fake is not booted' ;;
+  esac
+  [[ -z $want_last || "$(tail -n 1 $dev/err)" == "$want_last" ]] ||
+    why+="the last stderr line is '$(tail -n 1 $dev/err)', wanted the front step's, '$want_last'"
   if (( $#why )); then
     print -r -- "FAIL $name: ${(j:; :)why}"
     sed 's/^/  stderr: /' $dev/err
@@ -81,7 +99,9 @@ check home-badge         none '3 new items' 0
 check home-no-badge      none none          0
 check home-host-badge    none '1 new item'  0 --host
 # Without an answer about the front, the icon is not read either.
-check front-step-fails   FAILS  '3 new items' 1
-check no-front-line      NOLINE '3 new items' 1
-check extra-argument     none   '3 new items' 2 extra
+# It ends with the front step's own exit code and nothing said after the step.
+check front-step-fails   FAILS     '3 new items' 1
+check front-not-booted   NOTBOOTED '3 new items' 4
+check no-front-line      NOLINE    '3 new items' 1
+check extra-argument     none      '3 new items' 2 extra
 exit $failed
