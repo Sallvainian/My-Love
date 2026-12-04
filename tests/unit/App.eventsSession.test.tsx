@@ -888,3 +888,69 @@ describe('Home re-reads anniversaries as it does events', () => {
     expect(loadAnniversariesFromServer.mock.calls.length).toBeGreaterThan(returned);
   });
 });
+
+describe("Home's Upcoming area around a failed read", () => {
+  /**
+   * The real `loadEvents`, each call's promise kept. App attaches its `.then`
+   * as it calls, so a test that awaits `loads[n]` afterwards resumes only once
+   * App has taken that load's result.
+   */
+  function trackHomeLoads() {
+    const loadEvents = useAppStore.getState().loadEvents;
+    const loads: Promise<EventLoadResult>[] = [];
+    useAppStore.setState({
+      loadEvents: () => {
+        const load = loadEvents();
+        loads.push(load);
+        return load;
+      },
+    });
+    return loads;
+  }
+
+  it('keeps a card on screen, with no error or empty line, when the next read fails', async () => {
+    const reportError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refused = new Error('Refresh refused');
+    vi.mocked(eventsService.getEvents)
+      .mockResolvedValueOnce([event('Beach trip')])
+      .mockRejectedValueOnce(refused);
+    const loads = trackHomeLoads();
+    await renderHome();
+    await act(async () => {
+      await loads[0];
+    });
+    const cardHeading = () =>
+      within(screen.getByTestId('event-countdown-beach-trip')).getByRole('heading', { level: 3 });
+    expect(cardHeading()).toHaveTextContent('Beach trip');
+
+    // Leaving Home and coming back runs the load again; this one fails.
+    await act(async () => useAppStore.getState().setView('settings'));
+    expect(screen.queryByTestId('home-view')).not.toBeInTheDocument();
+    await act(async () => useAppStore.getState().setView('home'));
+    expect(loads).toHaveLength(2);
+    await act(async () => {
+      await loads[1];
+    });
+
+    // The failed refresh has settled, in the store and in App.
+    expect(await loads[1]).toEqual({ status: 'failure', error: 'Refresh refused' });
+    expect(eventsService.getEvents).toHaveBeenCalledTimes(2);
+    expect(useAppStore.getState().eventsError).toBe('Refresh refused');
+    expect(reportError).toHaveBeenCalledWith('[EventsSlice] Error loading events:', refused);
+
+    expect(cardHeading()).toHaveTextContent('Beach trip');
+    expect(screen.queryByTestId('events-load-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('events-empty-placeholder')).not.toBeInTheDocument();
+  });
+
+  it('reads the whole error sentence when the first read fails with nothing to show', async () => {
+    const SENTENCE = 'Unable to load events — check your connection, then come back to Home.';
+    const { requests } = controlHomeLoads();
+    await renderHome();
+
+    await act(async () => requests[0].resolve(failure));
+
+    expect(screen.getByTestId('events-load-error-message').textContent).toBe(SENTENCE);
+    expect(screen.getByTestId('events-load-error').textContent).toBe(SENTENCE);
+  });
+});

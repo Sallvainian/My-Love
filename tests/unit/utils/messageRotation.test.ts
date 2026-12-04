@@ -7,6 +7,7 @@ import {
   isNewDay,
 } from '@/utils/messageRotation';
 import { formatDateISO } from '@/utils/dateUtils';
+import { loadDefaultMessages } from '@/data/defaultMessagesLoader';
 import type { Message, MessageHistory } from '@/types';
 
 /** Factory: create a minimal Message */
@@ -220,5 +221,14 @@ describe('isNewDay', () => {
   it('returns true when lastShownDate is yesterday', () => {
     expect(isNewDay(new Date(2026, 8, 21, 12).toISOString())).toBe(true);
     expect(isNewDay(new Date(2026, 8, 21, 23, 59, 59, 999).toISOString())).toBe(true);
+  });
+});
+
+describe('the built-in message list', () => {
+  it('holds exactly 365 messages, as first start puts them on the device', async () => {
+    // `loadDefaultMessages` is what `initializeApp` seeds a new device from.
+    const messages = await loadDefaultMessages();
+
+    expect(messages).toHaveLength(365);
   });
 });

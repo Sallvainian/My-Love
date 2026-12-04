@@ -360,6 +360,39 @@ describe('Together for, from the couple start date', () => {
     expect(valueOf(card).textContent).toBe('59 days');
     expect(clockOf(card)?.textContent).toBe('00h 00m 00s');
   });
+
+  it('moves the clock on one second, every second', () => {
+    // 10 days, 4h 30m 57s after the start (both EST). Two ticks in a row: a
+    // card that updated once and stopped passes the first and fails the second.
+    const card = renderTogether(new Date(2026, 0, 5, 8, 0, 0), new Date(2026, 0, 15, 12, 30, 57));
+
+    expect(valueOf(card).textContent).toBe('10 days');
+    expect(clockOf(card)?.textContent).toBe('04h 30m 57s');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(clockOf(card)?.textContent).toBe('04h 30m 58s');
+    expect(valueOf(card).textContent).toBe('10 days');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(clockOf(card)?.textContent).toBe('04h 30m 59s');
+    expect(valueOf(card).textContent).toBe('10 days');
+  });
+
+  it('reads exactly "Not set yet" as the value for a linked couple with no start date', () => {
+    useAppStore.setState({
+      coupleSettings: { ...LINKED, weddingDate: null },
+    });
+
+    render(<TimeTogether />);
+
+    const card = screen.getByTestId('time-together');
+    expect(valueOf(card).textContent).toBe('Not set yet');
+    expect(clockOf(card)).toBeNull();
+  });
 });
 
 describe('Birthday cards from the server-held birthdays', () => {

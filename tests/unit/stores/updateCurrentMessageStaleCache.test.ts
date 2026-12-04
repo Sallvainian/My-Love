@@ -17,6 +17,9 @@
  * Asserting `currentMessage` is non-null is not enough on its own: it would also
  * pass if the rotation happened to return the stale id. Each test therefore
  * pins the resolved message to the pool actually in the store.
+ *
+ * The second describe is about the pool itself: a draft (a custom message with
+ * `active: false`) is in the store's `messages` but is never the day's pick.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -101,5 +104,47 @@ describe('updateCurrentMessage with a stale cached id', () => {
     const { currentMessage, messageHistory } = useAppStore.getState();
     expect(currentMessage?.id).toBe(1);
     expect(messageHistory.shownMessages.get(TODAY)).toBe(1);
+  });
+});
+
+describe('updateCurrentMessage with a draft custom message', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never picks the draft, on any of 30 days in a row', () => {
+    // A draft is a custom message with `active: false`. It sits in the middle
+    // of the pool, so leaving it out also moves the messages after it.
+    const DRAFT_ID = 9002;
+    const draft = { ...message(DRAFT_ID, 'DRAFT', true), active: false } as Message;
+    const pool = [message(1, 'ONE'), message(2, 'TWO'), draft, message(3, 'THREE')];
+    const withoutDraft = pool.filter((m) => m.id !== DRAFT_ID);
+    const days = Array.from(
+      { length: 30 },
+      (_, i) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + i, 12)
+    );
+
+    // Premise: the pick over the whole pool lands on the draft on some of
+    // these days, so a pick that kept the draft in fails below.
+    const draftDays = days.filter((day) => getDailyMessage(pool, day).id === DRAFT_ID);
+    expect(draftDays.length).toBeGreaterThan(0);
+
+    for (const day of days) {
+      vi.setSystemTime(day);
+      // Nothing remembered: each day's message comes from the pick alone.
+      seed(pool, new Map());
+
+      useAppStore.getState().updateCurrentMessage();
+
+      const { currentMessage, messageHistory } = useAppStore.getState();
+      const expected = getDailyMessage(withoutDraft, day);
+      const on = `on ${day.toDateString()}`;
+      expect(currentMessage?.id, on).not.toBe(DRAFT_ID);
+      expect(currentMessage, on).toBe(expected);
+      // The day's pick is the one id remembered, and it is not the draft's.
+      const remembered = [...messageHistory.shownMessages.values()];
+      expect(remembered, on).toEqual([expected.id]);
+      expect(remembered, on).not.toContain(DRAFT_ID);
+    }
   });
 });
