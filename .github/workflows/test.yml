@@ -9,11 +9,21 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: '0 2 * * 0' # Weekly full suite on Sundays at 2 AM UTC, plus a burn-in of every E2E spec
+    - cron: '0 2 * * *' # Nightly full suite at 2 AM UTC, plus a burn-in of every E2E spec
   workflow_dispatch:
+    inputs:
+      nightly_burn_in:
+        description: Also burn in every E2E spec, as the nightly run does
+        type: boolean
+        default: false
 
+# The nightly run has a group of its own: it is on main's ref, so in main's
+# group every push to main would cancel it, and it would cancel a push's run.
+# A nightly-form dispatch has one per ref, apart from both: sharing the
+# nightly group, it and the 02:00 run would cancel each other, and a cancelled
+# night opens no issue.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name == 'schedule' && 'nightly' || inputs.nightly_burn_in && format('nightly-dispatch-{0}', github.ref) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -53,9 +63,9 @@ jobs:
           set -euo pipefail
 
           # Only pull_request events have a base to diff against. Pushes to main,
-          # the weekly cron and manual dispatches always run the full suite.
+          # the nightly cron and manual dispatches always run the full suite.
           # `all` is the fail-safe writer: every gate true. Used for pushes to
-          # main, the weekly cron, manual dispatch and an unreadable diff, so a
+          # main, the nightly cron, manual dispatch and an unreadable diff, so a
           # stage is never skipped on any path that lacks a base to reason from.
           all() {
             { echo "app=true"; echo "db=true"; echo "backend=true"; echo "e2e=true"; } >> "$GITHUB_OUTPUT"
@@ -418,11 +428,14 @@ jobs:
 
   # ============================================
   # Stage 7: Burn-In (Flaky Detection)
-  # On PRs to main it runs the changed E2E specs 3x. On the weekly cron it runs
-  # EVERY E2E spec 5x: a PR only ever burns in the files it touched, so a test
+  # On PRs to main it runs the changed E2E specs 3x. On the nightly cron it runs
+  # EVERY E2E spec 10x: a PR only ever burns in the files it touched, so a test
   # that turned flaky without its own file changing (an app change, a shared
   # helper, a slower dependency) is never repeated anywhere else. TEA's CI
-  # template burns in on both triggers.
+  # template burns in on both triggers. A PR's 3 passes keep its round short;
+  # the nightly 10 are where a test that fails one run in ten is caught, and
+  # burn-in-report below turns a failed night into an issue. A manual dispatch
+  # with `nightly_burn_in` runs the nightly form on any ref.
   #
   # Runs alongside e2e-tests rather than after it. Burn-in re-runs the changed
   # specs from scratch 3x, so it never consumed anything the shards produced —
@@ -459,10 +472,11 @@ jobs:
   burn-in:
     name: Burn-In (Shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
-    # The weekly run repeats the whole suite: about 511s of tests over 2 E2E
+    # The nightly run repeats the whole suite: about 511s of tests over 2 E2E
     # shards (2026-11), so roughly 3 minutes per pass per burn-in shard, more on
-    # the shard that draws the heavy files, times 5 passes plus setup.
-    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 30 }}
+    # the shard that draws the heavy files, times 10 passes plus setup. The
+    # weekly run it replaces took 25 minutes in all at 5 passes (run 46250372967).
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.nightly_burn_in) && 90 || 30 }}
     permissions:
       contents: read
     needs: [changes]
@@ -474,7 +488,7 @@ jobs:
     if: >-
       needs.changes.outputs.e2e == 'true' &&
       ((github.event_name == 'pull_request' && github.base_ref == 'main') ||
-       github.event_name == 'schedule')
+       github.event_name == 'schedule' || inputs.nightly_burn_in)
     strategy:
       # One shard finding a flake must not cancel the others: the point of this
       # job is the report, and a second shard's result is evidence too.
@@ -504,9 +518,9 @@ jobs:
           # indistinguishable from legitimately-empty slices.
           set -euo pipefail
 
-          # The weekly cron has no base branch to diff against and burns in
+          # The nightly run has no base branch to diff against and burns in
           # every tracked E2E spec; a PR burns in the specs it changed.
-          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+          if [[ "${{ github.event_name == 'schedule' || inputs.nightly_burn_in }}" == "true" ]]; then
             CHANGED=$(git ls-files -- tests/e2e | grep -E '^tests/e2e/.*\.(spec|test)\.(ts|tsx|js|jsx)$' || true)
           else
             git fetch origin ${{ github.base_ref }}
@@ -548,11 +562,11 @@ jobs:
         if: steps.changed-tests.outputs.specs != ''
         uses: ./.github/actions/setup-playwright-e2e
 
-      - name: Run burn-in (3 iterations on a PR, 5 on the weekly run)
+      - name: Run burn-in (3 iterations on a PR, 10 on the nightly run)
         if: steps.changed-tests.outputs.specs != ''
         env:
           SPECS: ${{ steps.changed-tests.outputs.specs }}
-          PASSES: ${{ github.event_name == 'schedule' && 5 || 3 }}
+          PASSES: ${{ (github.event_name == 'schedule' || inputs.nightly_burn_in) && 10 || 3 }}
         run: |
           echo "Running $PASSES iterations on shard ${{ matrix.shard }}/3's E2E test files"
           # --retries=0 is load-bearing. The job sets CI=true, and
@@ -585,6 +599,52 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+
+      # failures-ai.md is what tests/support/reporters/failure-summary-reporter.ts
+      # writes for a pass with a failed test: one `## N. <test>` heading each.
+      # It goes up alone so burn-in-report reads names without the traces.
+      - name: Upload the failed tests' names
+        if: failure() && steps.changed-tests.outputs.specs != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: burn-in-failed-tests-shard-${{ matrix.shard }}
+          path: failures-ai.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ============================================
+  # Stage 7b: Nightly burn-in report
+  # Nobody waits on the nightly run, so a failed one is put where the next
+  # session looks: one open issue labelled `nightly-burn-in`, commented on by
+  # each later failed night until it is closed.
+  # ============================================
+  burn-in-report:
+    name: Nightly Burn-In Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    needs: [burn-in]
+    if: >-
+      always() && needs.burn-in.result == 'failure' &&
+      (github.event_name == 'schedule' || inputs.nightly_burn_in)
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the failed tests' names
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: burn-in-failed-tests-shard-*
+          path: failed-tests/
+
+      - name: Open or update the nightly burn-in issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/report-nightly-burn-in.sh failed-tests
 
   # ============================================
   # Stage 8: Merge Reports
