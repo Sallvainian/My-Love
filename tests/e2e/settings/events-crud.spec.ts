@@ -278,7 +278,7 @@ test.describe('Managing events from Settings', () => {
     // straight onto the Dates list and never renders the Home view. The first
     // visit saved a copy that renders before the server answers, so the row is
     // read only after the reload's own read has settled.
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
     const row = rowFor(page, 'Settings Deeplink E2E');
     await expect(row).toBeVisible();
     await expect(row).toContainText(listDate(localDateFromIso(seededDate), anchor));

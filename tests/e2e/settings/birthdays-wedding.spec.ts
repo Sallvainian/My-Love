@@ -34,6 +34,7 @@ import {
   isoDateDaysFromNow,
   resolveOwnPair,
 } from '../../support/helpers/events';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   COUPLE_SETTINGS_READ,
   COUPLE_SETTINGS_SAVE,
@@ -246,7 +247,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     await log.step('This Home shows it after a reload');
     const reloadReads = [COUPLE_SETTINGS_READ, PARTNER_RECORD_READ].map((url) =>
-      interceptNetworkCall({ method: 'GET', url })
+      observeReadAfterNavigation(page, { method: 'GET', url })
     );
     await page.reload();
     for (const { status } of await Promise.all(reloadReads)) expect(status).toBe(200);
@@ -334,7 +335,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     await log.step('This Home shows it after a reload');
     const reloadReads = [COUPLE_SETTINGS_READ, PARTNER_RECORD_READ].map((url) =>
-      interceptNetworkCall({ method: 'GET', url })
+      observeReadAfterNavigation(page, { method: 'GET', url })
     );
     await page.reload();
     for (const { status } of await Promise.all(reloadReads)) expect(status).toBe(200);
@@ -358,7 +359,10 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     // The saved copy still holds the wedding date, so the card reads '39 days'
     // until this reload's own couple read has answered.
-    const clearedRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
+    const clearedRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: COUPLE_SETTINGS_READ,
+    });
     await page.reload();
     expect((await clearedRead).status).toBe(200);
     await expect(

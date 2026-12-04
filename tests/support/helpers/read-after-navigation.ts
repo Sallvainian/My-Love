@@ -49,27 +49,50 @@ export class ReadAfterNavigationTimeoutError extends Error {
 }
 
 /**
- * The path a read glob from `reads.ts` names: `**` then a path, with an optional
- * trailing `*` or `?*` for the query string (`?*` also requires one, as the glob
- * does). A glob that pins query parameters, or has a wildcard anywhere else, is
- * refused: this helper matches on the path alone.
+ * Whether a request URL is the read a glob from `reads.ts` names. The glob is
+ * `**`, a path, then an optional glob for the query string, which starts at the
+ * first `*` or `?`. The path must end the URL's path, so a sibling RPC or table
+ * whose name only starts the same way is not the read. The query glob matches
+ * the whole query string, its leading `?` included, as the intercept utility's
+ * picomatch does: `*` is any run of characters, `?` any one character, and the
+ * rest is literal. So `table*` takes any query string or none, `table?*` requires
+ * one, and `table?select=name*` or `table*id=eq.*` takes only the read that
+ * carries those parameters. A glob with no query part (an RPC's) takes any.
+ *
+ * A glob with a bracket, a brace, a group or an escape, or with a `/` after its
+ * first wildcard, is refused: picomatch gives those a meaning this does not copy.
  */
-function pathOfRead(glob: string): { path: string; needsQuery: boolean } {
-  const needsQuery = glob.endsWith('?*');
-  const path = glob.replace(/^\*\*/, '').replace(needsQuery ? /\?\*$/ : /\*$/, '');
-  if (!path.startsWith('/') || /[*?]/.test(path)) {
-    throw new Error(`${glob}: observeReadAfterNavigation matches a path glob like '**/rest/v1/table*'`);
+function matcherOfRead(glob: string): (candidate: URL) => boolean {
+  const named = glob.replace(/^\*\*/, '');
+  const queryStart = named.search(/[*?]/);
+  const path = queryStart === -1 ? named : named.slice(0, queryStart);
+  const queryGlob = queryStart === -1 ? '' : named.slice(queryStart);
+  if (
+    !glob.startsWith('**/') ||
+    path === '/' ||
+    queryGlob.includes('/') ||
+    /[[\]{}()\\]/.test(named)
+  ) {
+    throw new Error(
+      `${glob}: observeReadAfterNavigation matches a read glob like '**/rest/v1/table?select=name*'`
+    );
   }
-  return { path, needsQuery };
-}
-
-function matchesRead(candidate: URL, path: string, needsQuery: boolean): boolean {
-  return candidate.pathname.endsWith(path) && (!needsQuery || candidate.search !== '');
+  if (queryGlob === '') return (candidate) => candidate.pathname.endsWith(path);
+  const query = new RegExp(
+    `^${queryGlob
+      .split(/([*?])/)
+      .map((part) =>
+        part === '*' ? '[^/]*' : part === '?' ? '[^/]' : part.replace(/[.+^$|]/g, '\\$&')
+      )
+      .join('')}$`
+  );
+  return (candidate) => candidate.pathname.endsWith(path) && query.test(candidate.search);
 }
 
 /**
- * Observe the first `method` request to `url` (a path glob from `reads.ts`) sent
- * by the document the next navigation of `page` loads, and its response.
+ * Observe the first `method` request to `url` (a read glob from `reads.ts`, one
+ * that pins query parameters included) sent by the document the next navigation
+ * of `page` loads, and its response.
  */
 export async function observeReadAfterNavigation(
   page: Page,
@@ -79,7 +102,7 @@ export async function observeReadAfterNavigation(
     timeout = SECOND_CONTEXT_READ_TIMEOUT,
   }: { method: 'GET' | 'POST'; url: string; timeout?: number }
 ): Promise<{ status: number; responseJson: unknown }> {
-  const { path, needsQuery } = pathOfRead(url);
+  const isRead = matcherOfRead(url);
   let documentRequested = false;
   let navigated = false;
   const onRequest = (candidate: Request) => {
@@ -97,9 +120,7 @@ export async function observeReadAfterNavigation(
     const request = await page
       .waitForRequest(
         (candidate) =>
-          navigated &&
-          candidate.method() === method &&
-          matchesRead(new URL(candidate.url()), path, needsQuery),
+          navigated && candidate.method() === method && isRead(new URL(candidate.url())),
         { timeout }
       )
       .catch((error: unknown) => {

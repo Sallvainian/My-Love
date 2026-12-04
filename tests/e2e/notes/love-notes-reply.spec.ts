@@ -61,6 +61,7 @@ import {
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
@@ -276,12 +277,7 @@ async function openNotesJoined(page: Page): Promise<void> {
  * the reload.
  */
 async function reloadThread(page: Page): Promise<void> {
-  const read = observeOn({
-    page,
-    method: 'GET',
-    url: LOVE_NOTES_READ,
-    timeout: SECOND_CONTEXT_READ_TIMEOUT,
-  });
+  const read = observeReadAfterNavigation(page, { method: 'GET', url: LOVE_NOTES_READ });
   await page.reload();
   expect((await read).status).toBe(200);
   await expect

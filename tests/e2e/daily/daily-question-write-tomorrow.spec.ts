@@ -30,6 +30,7 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
@@ -45,14 +46,13 @@ test.use({ trace: 'off', video: 'off' });
 
 const SUBMIT_WRITTEN_QUESTION_PATH = '/rest/v1/rpc/submit_written_question';
 
-/** `page` opens `/daily` and the day's read settles with 200. */
+/**
+ * `page` opens `/daily` and the loaded page's own read of the day settles with
+ * 200: Daily re-reads the day when its channel joins, and a read the page being
+ * left sends is cut off by the navigation.
+ */
 async function openDaily(page: Page, method: 'goto' | 'reload'): Promise<void> {
-  const read = observeOn({
-    page,
-    method: 'POST',
-    url: DAILY_DAY_READ,
-    timeout: SECOND_CONTEXT_READ_TIMEOUT,
-  });
+  const read = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
   if (method === 'goto') await page.goto('/daily');
   else await page.reload();
   expect((await read).status).toBe(200);

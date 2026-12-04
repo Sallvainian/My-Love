@@ -107,11 +107,9 @@ test.describe('Daily question: pick and reveal', () => {
     await expect(page.getByTestId('daily-option-this')).toHaveCount(0);
 
     await log.step('The partner sees that a pick was made, and nothing of it');
-    const partnerReload = observeOn({
-      page: partnerPage,
+    const partnerReload = observeReadAfterNavigation(partnerPage, {
       method: 'POST',
       url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await partnerPage.reload();
     expect((await partnerReload).status).toBe(200);
@@ -135,11 +133,9 @@ test.describe('Daily question: pick and reveal', () => {
     await expect(partnerPage.getByTestId('daily-reveal-mark')).toHaveText('Different picks');
 
     await log.step('The partner reloads and still sees the reveal');
-    const partnerRevealRead = observeOn({
-      page: partnerPage,
+    const partnerRevealRead = observeReadAfterNavigation(partnerPage, {
       method: 'POST',
       url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await partnerPage.reload();
     expect((await partnerRevealRead).status).toBe(200);
