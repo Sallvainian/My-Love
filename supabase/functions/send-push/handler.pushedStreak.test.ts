@@ -178,10 +178,12 @@ Deno.test('a streak read that stalls is given up after STREAK_READ_TIMEOUT_MS: t
         apns,
         now: () => NOW,
       });
-      // The handler waits on the read, with the limit running: nothing has gone out yet.
       const timer = await limit;
       assertEquals(timer.ms, STREAK_READ_TIMEOUT_MS);
       assertEquals(streakReads.length, 1);
+      // The handler has gone as far as it can with the read open and the limit running: it
+      // waits on the read, and nothing has gone out yet.
+      await timers.turn();
       assertEquals(claimed, []);
       assertEquals(sent, []);
       // The limit runs out, on no real clock.

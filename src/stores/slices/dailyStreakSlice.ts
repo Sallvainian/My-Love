@@ -27,10 +27,10 @@
  * behind (`mergePushedStreak`, `services/pushedStreak.ts`): it is a
  * `get_couple_streak` answer newer than the copy, so it is written into the copy
  * and then shown over a streak already in memory too, until the server's read
- * answers. Only over the streak that was in memory when the step began, though
- * (or over nothing): one that arrived meanwhile is a server answer newer than
- * the push and stays. Start-up (`showSavedStreak`) and coming back to the front
- * (`loadCoupleStreak`) both pass that step. Overlapping calls collapse: one read
+ * answers. Not over a server answer that was shown while the step ran, though:
+ * that one is newer than the push and stays. Start-up (`showSavedStreak`) and
+ * coming back to the front (`loadCoupleStreak`) both pass that step.
+ * Overlapping calls collapse: one read
  * runs per signed-in identity and pair, and a call that arrives meanwhile asks for
  * one more read after it (never joins it, so the read starts after its cause) and
  * gets that trailing pass's promise; the call that started the running read keeps
@@ -120,8 +120,8 @@ export interface DailyStreakSlice {
   loadCoupleStreak: () => Promise<void>;
   /**
    * Show the saved streak without asking the server, over nothing only (or over
-   * what was shown when the call began, when a push just brought a newer one
-   * into the shell; a streak that arrived during the call stays):
+   * the streak shown, when a push just brought a newer one into the shell; a
+   * server answer shown during the call stays):
    * start-up calls it so a reload onto Partner opens on the streak. Never
    * throws, and nothing is written once the session or pair changed.
    */
@@ -163,6 +163,11 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   // started for the new pair never joins one started for the old pair.
   let pairEpoch = 0;
 
+  // The server answers shown so far: bumped where `readStreakOnce` sets one, so
+  // the saved-streak step can tell an answer that landed during its awaits from
+  // the saved copy another saved-streak step laid meanwhile.
+  let serverAnswers = 0;
+
   /**
    * `answer` as the store shows it now: an `ok` streak dated before the
    * device's date is moved to that date (`streakOnDay`). The very same object
@@ -189,16 +194,17 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
   /**
    * Step 1 of a streak read, while `isCurrent()`: the saved streak, laid over
    * nothing only, unless a push just brought a newer one (the shell only), which
-   * is saved first and then laid over the streak shown when the step began. A
-   * streak that reached the store during the step's awaits is left alone: it is
-   * a server answer that landed meanwhile (start-up runs this step beside the
-   * refresher's read), and the push is older than it.
+   * is saved first and then laid over the streak shown too. A server answer
+   * shown during the step's awaits (`serverAnswers` moved: start-up runs this
+   * step beside the refresher's read) is left alone, as the push is older than
+   * it. The saved copy another saved-streak step laid meanwhile is no server
+   * answer: the pushed streak is newer than it and goes over it.
    */
   const showSavedStreakStep = async (
     requestedBy: string,
     isCurrent: () => boolean
   ): Promise<void> => {
-    const shownAtStart = get().coupleStreak;
+    const answersAtStart = serverAnswers;
     const pushed = await mergePushedStreak(requestedBy, isCurrent);
     if (!isCurrent()) return;
     const savedFor = await shownPartnerId(get, requestedBy);
@@ -206,7 +212,7 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
     const saved = await readSavedStreak(requestedBy, savedFor, formatDateISO(new Date()));
     if (!isCurrent()) return;
     const shown = get().coupleStreak;
-    if (saved && (shown === null || (pushed && shown === shownAtStart))) {
+    if (saved && (shown === null || (pushed && serverAnswers === answersAtStart))) {
       set({ coupleStreak: { status: 'ok', streak: saved } });
     }
   };
@@ -231,6 +237,8 @@ export const createDailyStreakSlice: AppStateCreator<DailyStreakSlice> = (set, g
       // 2. The server's answer, shown and then saved.
       const answer = await fetchCoupleStreak();
       if (!isCurrent()) return;
+      // Counted as it is shown: a saved-streak step still open then leaves it up.
+      serverAnswers += 1;
       // Shown as it stands on the device's date now: an answer worked out for an
       // earlier date (the read was asked for before midnight, or the server's
       // clock is a little behind) must not bring yesterday's orange back. The
