@@ -94,7 +94,9 @@
  * - A banner a send or a Retry raised goes when a note whose Send or Retry was
  *   tapped after it went up is confirmed sent (a queued text note, a picture
  *   note or a Retry). A note already on its way when the banner went up leaves
- *   it: the reason is for a later note, still in the box or showing Retry. A
+ *   it: the reason is for a later note, still in the box or showing Retry. An
+ *   offline refusal is the exception: any note confirmed sent takes it down,
+ *   since a note that reached the server shows the device is online again. A
  *   banner a thread load raised stays: a note that sends does not say the
  *   thread loaded. In one pass of the queue, a note the database refused keeps
  *   its banner while the notes after it send.
@@ -920,7 +922,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   /**
    * The tap that last put each queued note on its way (its Send, or its latest
    * Retry), by tempId, for the drain that confirms it. A row left from an
-   * earlier session has none: it was not tapped after any banner here went up.
+   * earlier session has none: it was not tapped after any banner here went
+   * up, so it takes down an offline refusal only.
    */
   const queuedNoteTaps = new Map<string, number>();
   /** The banner about to be set to `sentence` is a send's or a Retry's. */
@@ -935,10 +938,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
   /**
    * A note is confirmed sent: the reason an earlier send or Retry failed goes,
-   * when this note's Send or Retry (`tap`) came after the banner went up.
+   * when this note's Send or Retry (`tap`) came after the banner went up. An
+   * offline refusal goes whichever note lands: a note that reached the server
+   * shows the device is online again.
    */
   const clearSendBanner = (tap: number) => {
-    if (tap <= sendBannerTap) return;
+    const offlineRefusal =
+      sendBanner === IMAGE_NOTE_NEEDS_CONNECTION || sendBanner === NOTES_SEND_NEEDS_CONNECTION;
+    if (!offlineRefusal && tap <= sendBannerTap) return;
     if (sendBanner !== null && get().notesError === sendBanner) set({ notesError: null });
     sendBanner = null;
   };
