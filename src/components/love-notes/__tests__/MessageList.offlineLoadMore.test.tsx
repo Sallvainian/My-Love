@@ -1,16 +1,19 @@
 /**
- * MessageList — older notes after an offline scroll (ticket 11).
+ * MessageList — older notes after an offline scroll (ticket 11, DW-620).
  *
  * Offline the store answers a load-more with no change at all, so a request
- * made offline must not count as asked: back online, the next scroll up
- * has to load the older page.
+ * made offline must not count as asked. Back online, the list asks for the
+ * older page itself when the reader is still near the top: at once, or when a
+ * load in flight settles. It asks once: a later scroll at the same top, or
+ * another load settling, asks for nothing more.
  *
  * The real component runs; Virtuoso is stood in for by the kit's, and a scroll
  * is a `rangeChanged` report.
  */
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNetworkStatus } from '../../../hooks/useNetworkStatus';
 import type { LoveNote } from '../../../types/models';
 import { reportAtBottom, reportRange, resetVirtuoso } from './virtuosoKit';
 
@@ -27,29 +30,49 @@ vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMo
 
 import { MessageList } from '../MessageList';
 
-const notes: LoveNote[] = ['1', '2', '3'].map((id) => ({
-  id,
+// Forty notes, so a view can start more than ten rows from the top
+const notes: LoveNote[] = Array.from({ length: 40 }, (_, index) => ({
+  id: String(index + 1),
   from_user_id: 'partner',
   to_user_id: 'me',
-  content: `note ${id}`,
-  created_at: `2026-09-20T10:00:0${id}.000Z`,
+  content: `note ${index + 1}`,
+  created_at: new Date(Date.UTC(2026, 8, 20, 10, 0, index)).toISOString(),
 }));
 
-function list(onLoadMore: () => void) {
+/** The network status as the list reads it, on screen for a test to wait on. */
+function OnlineProbe() {
+  const { isOnline } = useNetworkStatus();
+  return <span data-testid="network">{isOnline ? 'online' : 'offline'}</span>;
+}
+
+function list(onLoadMore: () => void, isLoading = false) {
   return (
-    <MessageList
-      notes={notes}
-      currentUserId="me"
-      partnerName="Partner"
-      userName="Me"
-      isLoading={false}
-      hasMore
-      onLoadMore={onLoadMore}
-    />
+    <>
+      <OnlineProbe />
+      <MessageList
+        notes={notes}
+        currentUserId="me"
+        partnerName="Partner"
+        userName="Me"
+        isLoading={isLoading}
+        hasMore
+        onLoadMore={onLoadMore}
+      />
+    </>
   );
 }
 
 let online = true;
+
+/** The connection returns, and the network status settles after its debounce. */
+async function comeBackOnline() {
+  online = true;
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+    await vi.runAllTimersAsync();
+  });
+  expect(screen.getByTestId('network')).toHaveTextContent('online');
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -63,7 +86,7 @@ afterEach(() => {
 });
 
 describe('MessageList load-more across a reconnect', () => {
-  it('asks for nothing offline, and loads the older page on the next scroll once online', async () => {
+  it('asks for nothing offline, and for the older page once in all across the reconnect and the next scroll', async () => {
     online = false;
     const onLoadMore = vi.fn();
     const { rerender } = render(list(onLoadMore));
@@ -74,17 +97,65 @@ describe('MessageList load-more across a reconnect', () => {
     reportRange(0);
     rerender(list(onLoadMore));
     reportRange(1);
+    expect(screen.getByTestId('network')).toHaveTextContent('offline');
     expect(onLoadMore).not.toHaveBeenCalled();
 
     // Back online: the network status settles after its debounce.
-    online = true;
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-      await vi.runAllTimersAsync();
-    });
+    await comeBackOnline();
     // The next scroll up.
     reportRange(0);
 
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('back online near the top, asks for the older page with no scroll', async () => {
+    online = false;
+    const onLoadMore = vi.fn();
+    render(list(onLoadMore));
+    reportAtBottom(true);
+    reportRange(4);
+    expect(screen.getByTestId('network')).toHaveTextContent('offline');
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    await comeBackOnline();
+
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('back online far from the top, asks for nothing until the reader scrolls up', async () => {
+    online = false;
+    const onLoadMore = vi.fn();
+    render(list(onLoadMore));
+    reportAtBottom(true);
+    reportRange(30);
+
+    // The status has settled online (checked in `comeBackOnline`) before the
+    // list is checked to have asked for nothing.
+    await comeBackOnline();
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    reportRange(4);
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('back online while a load is in flight, asks once when it settles and not when a later load does', async () => {
+    online = false;
+    const onLoadMore = vi.fn();
+    const { rerender } = render(list(onLoadMore));
+    reportAtBottom(true);
+    reportRange(4);
+
+    // The reconnect's refresh is still loading when the status settles online
+    rerender(list(onLoadMore, true));
+    await comeBackOnline();
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    rerender(list(onLoadMore));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    // Another load settling asks for nothing: the reader has not scrolled
+    rerender(list(onLoadMore, true));
+    rerender(list(onLoadMore));
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 

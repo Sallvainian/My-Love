@@ -384,8 +384,9 @@ export function MessageList({
   // Calculate whether to show "Beginning of conversation"
   const showBeginning = !hasMore && notes.length > 0;
 
-  // Offline, an older page cannot load and nothing is asked for; back online,
-  // the next report of the visible range asks again.
+  // Offline, an older page cannot load and nothing is asked for. Back online,
+  // one ask is made with no scroll (the effect below `askForOlderNotes`), and
+  // after it the next report of the visible range asks as before.
   const { isOnline } = useNetworkStatus();
   // The first note the last older page was asked from. Asked again from the
   // same note, not loading and with more to come, that request came back
@@ -439,6 +440,24 @@ export function MessageList({
     if (!sawLoad.current || !rangeSeen.current) return;
     askWhenLoaded.current = false;
     askForOlderNotes();
+  });
+
+  // Back online, the ask a scroll would make: the top the reader reached
+  // offline is reported again only by a scroll, so without this no older page
+  // loads until one. Made once, under the usual conditions, at once or when a
+  // load in flight (the reconnect's refresh) settles. Runs after every render.
+  // The flag stops no ask a scroll makes, and with no range reported yet the
+  // first report asks instead.
+  const wasOnline = useRef(isOnline);
+  const askBackOnline = useRef(false);
+  useEffect(() => {
+    if (isOnline !== wasOnline.current) {
+      wasOnline.current = isOnline;
+      askBackOnline.current = isOnline;
+    }
+    if (!askBackOnline.current || isLoading) return;
+    askBackOnline.current = false;
+    if (rangeSeen.current) askForOlderNotes();
   });
 
   const onAtBottomChange = (atBottom: boolean) => {
