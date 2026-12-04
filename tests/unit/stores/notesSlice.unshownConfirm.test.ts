@@ -221,6 +221,41 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     expect(savedIds()).toEqual(['1']);
   });
 
+  it('adds nothing for a note a read brought to the thread before its confirmation arrived and a later answer dropped', async () => {
+    server.rows = [row('1')];
+    const store = createTestStore();
+    await store.getState().fetchNotes();
+    const answer = deferred();
+    server.hold = answer.promise;
+    const reading = store.getState().fetchNotes();
+    await readsHeld(1);
+    server.hold = null;
+    const reply = deferred();
+    server.insertHold = reply.promise;
+    await store.getState().sendNote('sent meanwhile');
+    // The server has stored the note; its reply is held.
+    await vi.waitFor(() => expect(server.seq).toBe(1));
+    // A read sent after the insert lands first: the thread shows the stored
+    // row before the confirmation arrives.
+    await store.getState().fetchNotes();
+    expect(stateIds(store)).toEqual(['1', 'server-1']);
+    expect(store.getState().notes[1].tempId).toBeUndefined();
+    reply.resolve();
+    await store.getState().drainQueuedNotes();
+    expect(await listQueuedNotes(USER_A)).toEqual([]);
+    // A later read is answered without it: removed on this account's other device.
+    server.rows = [row('1')];
+    await store.getState().fetchNotes();
+    expect(stateIds(store)).toEqual(['1']);
+
+    answer.resolve();
+    await reading;
+
+    expect(store.getState().notesIsLoading).toBe(false);
+    expect(stateIds(store)).toEqual(['1']);
+    expect(savedIds()).toEqual(['1']);
+  });
+
   it('adds nothing for a note the thread showed when it was confirmed and a later answer dropped', async () => {
     server.rows = [row('1')];
     const store = createTestStore();
