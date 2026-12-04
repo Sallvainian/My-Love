@@ -565,6 +565,66 @@ describe('a streak pushed into the iOS shell', () => {
     }
   );
 
+  it("shows a streak pushed between start-up's take and the refresher's, over the older saved streak start-up laid meanwhile", async () => {
+    await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...notDone, partner_id: PARTNER_B });
+    // Start-up's take finds nothing: the push is stored after it, before the refresher's take.
+    shell.take.mockResolvedValueOnce({}).mockResolvedValueOnce({ pushed: pushedFor(A) });
+    const server = deferred<{ status: 'ok'; streak: typeof done }>();
+    fetchCoupleStreak.mockReturnValue(server.promise);
+    const actual = await vi.importActual<typeof import('../../../src/services/dailyStreakCopy')>(
+      '../../../src/services/dailyStreakCopy'
+    );
+    // Start-up's read of the saved streak gets the older copy and is then held open; the
+    // refresher's is held before it reads, until start-up's step has ended.
+    const startUpGotSaved = deferred<void>();
+    const startUpHeld = deferred<void>();
+    const refresherAtRead = deferred<void>();
+    const refresherHeld = deferred<void>();
+    vi.mocked(readSavedStreak)
+      .mockImplementationOnce(async (...args) => {
+        const saved = await actual.readSavedStreak(...args);
+        startUpGotSaved.settle();
+        await startUpHeld.promise;
+        return saved;
+      })
+      .mockImplementationOnce(async (...args) => {
+        refresherAtRead.settle();
+        await refresherHeld.promise;
+        return actual.readSavedStreak(...args);
+      });
+
+    const startUp = state().showSavedStreak();
+    await startUpGotSaved.promise;
+    expect(shell.take).toHaveBeenCalledTimes(1);
+    expect(await savedCopy()).toEqual({ ...notDone, partner_id: PARTNER_B });
+
+    // The refresher's step begins over nothing, takes the push and saves it.
+    const read = state().loadCoupleStreak();
+    await refresherAtRead.promise;
+    expect(shell.take).toHaveBeenCalledTimes(2);
+    expect(await savedCopy()).toEqual({ ...done, partner_id: PARTNER_B });
+    expect(state().coupleStreak).toBeNull();
+
+    // Start-up's step ends first and lays the copy it read before the push was saved.
+    startUpHeld.settle();
+    await startUp;
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: notDone });
+    expect(dockDailyFlame(state())).toBeNull();
+
+    // The refresher's step ends with the pushed streak in hand. No server answer was shown
+    // meanwhile, so it goes over the older saved one while the server's read is still open.
+    refresherHeld.settle();
+    await vi.waitFor(() => expect(fetchCoupleStreak).toHaveBeenCalledTimes(1));
+    expect(await vi.mocked(readSavedStreak).mock.results[1].value).toEqual(done);
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: done });
+    expect(dockDailyFlame(state())).toBe('orange');
+
+    server.settle({ status: 'ok', streak: done });
+    await read;
+    expect(state().coupleStreak).toEqual({ status: 'ok', streak: done });
+    expect(await savedCopy()).toEqual({ ...done, partner_id: PARTNER_B });
+  });
+
   it('calls nothing on the website', async () => {
     shell.native = false;
     shell.take.mockResolvedValue({ pushed: pushedFor(A) });
