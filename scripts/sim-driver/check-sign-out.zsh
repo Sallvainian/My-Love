@@ -294,8 +294,9 @@ look_center() {
 some_groups() { look_center && (( N > 0 )); }
 no_groups() { look_center && (( N == 0 )); }
 
-# The badge is the Home Screen icon's: with an app in front `sim badge` finds
-# no value on it and says none whatever the badge is, so Home is pressed first.
+# The badge is the Home Screen icon's, and an icon that is not on screen has
+# no value: with the shell in front `sim badge` reads nothing and exits 5, so
+# Home is pressed first.
 look_badge() {
   local out
   sim background >/dev/null || { SEEN="sim background failed: $(why)"; return 1; }
