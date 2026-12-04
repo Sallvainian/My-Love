@@ -134,6 +134,10 @@ describe('Playwright shard reporting', () => {
     const nightly = "github.event_name == 'schedule' || inputs.nightly_burn_in";
 
     expect(readWorkflow()).toContain("- cron: '0 2 * * *'");
+    // The scheduled night shares its group with nothing, a dispatch included.
+    expect(readWorkflow()).toContain(
+      "group: tests-${{ github.event_name == 'schedule' && 'nightly' || inputs.nightly_burn_in && format('nightly-dispatch-{0}', github.ref) || github.ref }}"
+    );
     expect(burnIn).toContain(`timeout-minutes: \${{ (${nightly}) && 90 || 30 }}`);
     expect(burnIn).toContain(`PASSES: \${{ (${nightly}) && 10 || 3 }}`);
     expect(burnIn).toContain('for i in $(seq 1 "$PASSES"); do');

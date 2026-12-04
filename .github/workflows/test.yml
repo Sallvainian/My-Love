@@ -19,8 +19,11 @@ on:
 
 # The nightly run has a group of its own: it is on main's ref, so in main's
 # group every push to main would cancel it, and it would cancel a push's run.
+# A nightly-form dispatch has one per ref, apart from both: sharing the
+# nightly group, it and the 02:00 run would cancel each other, and a cancelled
+# night opens no issue.
 concurrency:
-  group: tests-${{ (github.event_name == 'schedule' || inputs.nightly_burn_in) && 'nightly' || github.ref }}
+  group: tests-${{ github.event_name == 'schedule' && 'nightly' || inputs.nightly_burn_in && format('nightly-dispatch-{0}', github.ref) || github.ref }}
   cancel-in-progress: true
 
 permissions:
