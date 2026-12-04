@@ -12,11 +12,13 @@
  */
 import { crc32, deflateSync } from 'node:zlib';
 import type { Page, Route } from '@playwright/test';
+import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
+import { LOVE_NOTES_READ } from './reads';
 
 /** The upload Edge Function a note's picture goes to, as a `page.route` glob. */
 export const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
@@ -72,6 +74,20 @@ export function solidPngFile(width: number, height: number, rgb: [number, number
 export async function attachPicture(page: Page, file: typeof PNG_FILE = PNG_FILE): Promise<void> {
   await page.getByTestId('message-input-file').setInputFiles(file);
   await expect(page.getByAltText('Selected image preview')).toBeVisible();
+}
+
+/**
+ * Open Love Notes from a fresh load and wait for the thread's read to answer
+ * and the screen's heading to show.
+ */
+export async function openNotesThread(
+  page: Page,
+  interceptNetworkCall: InterceptNetworkCallFn
+): Promise<void> {
+  const threadRead = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
+  await page.goto('/notes');
+  expect((await threadRead).status).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: /love notes/i })).toBeVisible();
 }
 
 /**

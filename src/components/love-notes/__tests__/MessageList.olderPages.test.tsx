@@ -324,6 +324,18 @@ describe('MessageList older pages', () => {
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
   });
 
+  it('labels the button a scrolled-up reader gets "New message"', async () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = await openAtNewest(onLoadMore);
+    reportAtBottom(false);
+    scrollTo(20);
+
+    rerender(list(notesBetween(51, 101), onLoadMore));
+    await settle();
+
+    expect(screen.getByTestId('new-message-indicator')).toHaveTextContent(/^New message$/);
+  });
+
   it('takes the reader to the newest note, and hides the button, when it is tapped', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);

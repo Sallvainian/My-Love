@@ -2,6 +2,8 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { playHaptic } from '../../utils/haptics';
+import { logger } from '../../utils/logger';
 import { useRealtimeMessages } from '../useRealtimeMessages';
 import { OUTSIDER_ID, PARTNER_ID, USER_ID, validNote } from './realtimeMessagesKit';
 
@@ -85,6 +87,12 @@ vi.mock('../../stores/useAppStore', () => ({
   useAppStore: vi.fn((selector: (state: Record<string, unknown>) => unknown) => {
     return selector(mockStoreState);
   }),
+}));
+
+// The vibration helper is spied; the module's other exports stay real.
+vi.mock('../../utils/haptics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/haptics')>()),
+  playHaptic: vi.fn(),
 }));
 
 describe('useRealtimeMessages', () => {
@@ -197,6 +205,27 @@ describe('useRealtimeMessages', () => {
 
       expect(mockStoreState.addNote).not.toHaveBeenCalled();
       expect(onNewMessage).not.toHaveBeenCalled();
+    });
+
+    it('vibrates once when the partner\'s note arrives, and not for a note it drops', async () => {
+      const debug = vi.spyOn(logger, 'debug');
+      const emit = await mountAndCaptureBroadcast();
+
+      await emit({ payload: { message: validNote({ from_user_id: OUTSIDER_ID }) } });
+
+      // The hook has handled the outsider's note: only now does "no vibration"
+      // mean it chose not to vibrate.
+      expect(debug).toHaveBeenCalledWith(
+        '[useRealtimeMessages] Dropped an unauthorized or malformed broadcast'
+      );
+      expect(playHaptic).not.toHaveBeenCalled();
+
+      const note = validNote();
+      await emit({ payload: { message: note } });
+
+      expect(mockStoreState.addNote).toHaveBeenCalledWith(note);
+      expect(playHaptic).toHaveBeenCalledTimes(1);
+      expect(playHaptic).toHaveBeenCalledWith([30], 'arrival');
     });
 
     it('drops a malformed or non-object payload without throwing', async () => {

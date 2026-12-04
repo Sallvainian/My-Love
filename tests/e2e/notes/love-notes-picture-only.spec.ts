@@ -38,10 +38,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-session';
-import {
-  interceptNetworkCall as interceptOnPage,
-  type InterceptNetworkCallFn,
-} from '@seontechnologies/playwright-utils/intercept-network-call';
+import { interceptNetworkCall as interceptOnPage } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -54,6 +51,7 @@ import {
   LOVE_NOTE_IMAGES_BUCKET,
   NOTE_REFUSED_BANNER,
   notesAtPath,
+  openNotesThread,
 } from '../../support/helpers/love-notes';
 import { LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -74,14 +72,6 @@ function noteBubble(page: Page, content: string) {
 /** The page banner's alert, which holds `notesError`. */
 function notesBanner(page: Page, text: string) {
   return page.getByRole('alert').filter({ hasText: text });
-}
-
-/** Open Notes once the thread has been read. */
-async function openNotes(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const threadRead = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
-  await page.goto('/notes');
-  expect((await threadRead).status).toBe(200);
-  await expect(page.getByRole('heading', { level: 1, name: /love notes/i })).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -133,7 +123,7 @@ test.describe('A love note with only a picture', () => {
 
     // AND: the sender is on Notes with the upload answered.
     await fakeUpload(page, supabaseAdmin, path);
-    await openNotes(page, interceptNetworkCall);
+    await openNotesThread(page, interceptNetworkCall);
     await expect(pictureOnlyBubble(page)).toHaveCount(0);
     await attachPicture(page);
     await recurseUntil(
@@ -223,7 +213,7 @@ test.describe('A love note with only a picture', () => {
           ),
         });
       });
-      await openNotes(page, interceptNetworkCall);
+      await openNotesThread(page, interceptNetworkCall);
       await attachPicture(page);
       await composerInput(page).fill(text);
 
@@ -269,7 +259,7 @@ test.describe('A love note with only a picture', () => {
     await page.route(LOVE_NOTE_SEND, (route) =>
       route.request().method() === 'POST' ? route.abort() : route.continue()
     );
-    await openNotes(page, interceptNetworkCall);
+    await openNotesThread(page, interceptNetworkCall);
     await attachPicture(page);
     await composerInput(page).fill(text);
 
