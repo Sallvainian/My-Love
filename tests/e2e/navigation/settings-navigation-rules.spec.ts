@@ -122,9 +122,17 @@ test.describe('Settings navigation rules', () => {
     await page.getByTestId(`settings-dates-event-${id}`).click();
     await expect(page).toHaveURL(new RegExp(`/settings/dates/event/${id}$`));
     await expect(heading(page, label)).toBeVisible();
+    // Armed before the reload: the saved events draw the page at once, so it is
+    // checked only once the store holds the reloaded page's own events answer.
+    const eventsRead = interceptNetworkCall({ method: 'GET', url: UPCOMING_EVENTS_READ });
     await page.reload();
+    expect((await eventsRead).status).toBe(200);
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().eventsIsLoading))
+      .toBe(false);
 
     // THEN: it is still that event's page, titled with its label
+    await expect(page.getByTestId('settings-event-page')).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/settings/dates/event/${id}$`));
     await expect(heading(page, label)).toBeVisible();
   });

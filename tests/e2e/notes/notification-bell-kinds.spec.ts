@@ -35,9 +35,12 @@ import {
   resolveOwnPair,
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
+import { BELL_LINES_KIND, savedByLoadedDocument } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
+import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -386,7 +389,18 @@ test.describe('Notification bell: every kind of line', () => {
     );
 
     // AND: a second start of the page writes nothing (no device writes a line).
+    // The read is armed before the reload: the saved lines draw the bell at
+    // once, so it is checked only once the reloaded page's own answer is in the
+    // store and saved (the bell's slice has no loading flag to wait on). The bell
+    // re-reads on every channel join and every 30 seconds, so the read and the
+    // save are the loaded document's own, never the page's that was left.
+    const linesRead = observeReadAfterNavigation(page, {
+      method: 'POST',
+      url: NOTIFICATION_LINES_READ,
+    });
     await page.reload();
+    expect((await linesRead).status).toBe(200);
+    await expect.poll(() => savedByLoadedDocument(page, BELL_LINES_KIND)).toBe(true);
     await expect(bellDot(page)).toBeVisible({ timeout: 30_000 });
     await openBell(page);
     await expect(lines(page).filter({ hasText: `Tomorrow: ${label}` })).toHaveCount(1);

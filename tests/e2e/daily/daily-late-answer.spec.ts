@@ -48,7 +48,11 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import { displayNameOf } from '../../support/helpers/display-name';
 import { waitClearOfDailyTurns } from '../../support/helpers/events';
 import { runPsql } from '../../support/helpers/migration-replay';
-import { DAILY_PICK_SEND, SECOND_CONTEXT_READ_TIMEOUT } from '../../support/helpers/reads';
+import {
+  DAILY_PICK_SEND,
+  NOTIFICATION_LINES_READ,
+  SECOND_CONTEXT_READ_TIMEOUT,
+} from '../../support/helpers/reads';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -56,7 +60,6 @@ const OWN_ZONE = 'Pacific/Kiritimati';
 const OWN_OFFSET = 840;
 const PARTNER_ZONE = 'Pacific/Pago_Pago';
 const PARTNER_OFFSET = -660;
-const NOTIFICATION_LINES_READ = '**/rest/v1/rpc/get_notification_lines';
 /**
  * The UTC hours the two zones' days change at: midnight in Pacific/Kiritimati (10:00 UTC)
  * and in Pacific/Pago_Pago (11:00 UTC), fixed all year, as neither zone has daylight saving.

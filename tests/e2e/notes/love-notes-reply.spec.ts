@@ -273,6 +273,26 @@ async function openNotesJoined(page: Page): Promise<void> {
   await expect(page.getByTestId('love-notes-view')).toBeVisible();
 }
 
+/**
+ * Reload `page` on Love Notes and wait for its own thread read: the saved
+ * thread draws the notes and their boxes at once, so a check after a reload
+ * means the server's thread only once the store holds that answer. Armed before
+ * the reload.
+ */
+async function reloadThread(page: Page): Promise<void> {
+  const read = observeOn({
+    page,
+    method: 'GET',
+    url: LOVE_NOTES_READ,
+    timeout: SECOND_CONTEXT_READ_TIMEOUT,
+  });
+  await page.reload();
+  expect((await read).status).toBe(200);
+  await expect
+    .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
+    .toBe(false);
+}
+
 test.describe('Love Notes: a text reply from the reveal', () => {
   test.describe.configure({ timeout: 180_000 });
 
@@ -359,8 +379,8 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await expectBox(noteOn(own, first), ownSide);
 
     await log.step('After a reload both still see the boxes, from their own side');
-    await own.reload();
-    await partner.reload();
+    await reloadThread(own);
+    await reloadThread(partner);
     for (const [page, side] of [
       [own, ownSide],
       [partner, partnerSide],
@@ -552,8 +572,8 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
     await expect(noteOn(partner, next).getByTestId('note-reply-box')).toHaveCount(0);
 
     await log.step('After a reload both still see the picture and the box');
-    await own.reload();
-    await partner.reload();
+    await reloadThread(own);
+    await reloadThread(partner);
     for (const [page, side] of [
       [own, ownSide],
       [partner, partnerSide],
@@ -588,8 +608,8 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
       expect.objectContaining({ content: '', couple_day_id: dayId }),
     ]);
 
-    await own.reload();
-    await partner.reload();
+    await reloadThread(own);
+    await reloadThread(partner);
     await expectBox(pictureReplyOn(own), ownSide);
     await expect(pictureReplyOn(partner)).toHaveCount(1);
     await expectBox(pictureReplyOn(partner), partnerSide);

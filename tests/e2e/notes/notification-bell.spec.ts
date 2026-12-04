@@ -24,14 +24,19 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
-import { savedLocalCopy } from '../../support/helpers/local-copy';
+import {
+  BELL_LINES_KIND,
+  savedByLoadedDocument,
+  savedLocalCopy,
+} from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
+import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 
-/** `notificationsSlice`'s local-copy kinds. */
-const BELL_LINES_KIND = 'bell-lines';
+/** `notificationsSlice`'s local-copy kind for the reads not yet sent. */
 const BELL_PENDING_KIND = 'bell-pending-reads';
 
 const bellDot = (page: Page) => page.getByTestId('nav-notifications-dot');
@@ -179,8 +184,18 @@ test.describe('Notification bell', () => {
     await expect(page.getByTestId('notification-line-dot')).toBeVisible();
     await closeBell(page);
 
-    // AND: both are there after a reload.
+    // AND: both are there after a reload. The read is armed before it: the saved
+    // lines draw the bell at once, so it is checked only once the reloaded page's
+    // own answer is in the store and saved (the slice has no loading flag). The
+    // bell re-reads on every channel join and every 30 seconds, so the read and
+    // the save are the loaded document's own, never the page's that was left.
+    const linesRead = observeReadAfterNavigation(page, {
+      method: 'POST',
+      url: NOTIFICATION_LINES_READ,
+    });
     await page.reload();
+    expect((await linesRead).status).toBe(200);
+    await expect.poll(() => savedByLoadedDocument(page, BELL_LINES_KIND)).toBe(true);
     await expect(bellDot(page)).toBeVisible();
     await openBell(page);
     await expect(lines(page)).toHaveText(sentOne());
@@ -229,11 +244,20 @@ test.describe('Notification bell', () => {
 
     // AND: the second session shows it read once its page is refreshed, and need not before.
     await expect(bellDot(second)).toBeVisible();
+    // Armed before the reload, on the page that reloads: its loaded document's own read.
+    const secondRead = observeReadAfterNavigation(second, {
+      method: 'POST',
+      url: NOTIFICATION_LINES_READ,
+    });
     await second.reload();
-    await expect(bellDot(second)).toBeHidden();
+    expect((await secondRead).status).toBe(200);
     await openBell(second);
     await showOldTab(second);
     await expect(lines(second)).toHaveText(`${partnerName} sent you 2 love notes`);
+    // The dot is checked last: hidden is also true of a page with no bell drawn
+    // yet, and the line under Old shows the reloaded page has its own answer.
+    await closeBell(second);
+    await expect(bellDot(second)).toBeHidden();
   });
 
   test('[P0] 12.1-E2E-003 opening Love Notes from the dock reads every love-note line', async ({

@@ -149,6 +149,9 @@ export const DAILY_DAY_BY_ID_READ = '**/rest/v1/rpc/get_daily_day_by_id';
 /** A nudge's send (`dailyQuestionApi.sendDailyNudge`): the `send_daily_nudge` RPC. Observe it with `method: 'POST'`. */
 export const DAILY_NUDGE_SEND = '**/rest/v1/rpc/send_daily_nudge';
 
+/** The bell's lines (`notificationHistoryService.fetchNotificationLines`): the `get_notification_lines` RPC. Observe it with `method: 'POST'`. */
+export const NOTIFICATION_LINES_READ = '**/rest/v1/rpc/get_notification_lines';
+
 /**
  * Every RPC the app calls only to read. PostgREST takes an RPC as a POST, so a
  * watch for writes cannot tell these from a write by method and names them to

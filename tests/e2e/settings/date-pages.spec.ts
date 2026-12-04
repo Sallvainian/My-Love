@@ -4,7 +4,9 @@
  * A linked pool account opens the partner's birthday page from the Dates list:
  * the title carries the partner's name, the Date row is read-only, the Footnote
  * says whose it is to set, and on the web there is no Remind me. Your birthday's
- * Date row opens the birthday field. A reload on a page stays on it. With the
+ * Date row opens the birthday field. A reload on a page stays on it: the Wedding
+ * test waits for the couple-settings read of the first load and of the reload, and
+ * for the Date row to be enabled, before it checks the page each time. With the
  * partner read faked unlinked, the Together since page falls back to the Dates
  * list. The save and Clear paths are driven in `couple-start-date.spec.ts` and
  * `birthdays-wedding.spec.ts`.
@@ -16,8 +18,13 @@
  * viewport, as `dates-list.spec.ts` runs.
  */
 import { test, expect } from '../../support/merged-fixtures';
+import { savedByLoadedDocument } from '../../support/helpers/local-copy';
 import { seedPairDates } from '../../support/helpers/pair-dates';
-import { OWN_PROFILE_READ, partnerRecordRead } from '../../support/helpers/reads';
+import {
+  COUPLE_SETTINGS_READ,
+  OWN_PROFILE_READ,
+  partnerRecordRead,
+} from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -106,15 +113,29 @@ test.describe('Settings > Dates > date pages', () => {
     await expect(page.getByTestId('settings-birthday-field')).toHaveAttribute('type', 'date');
   });
 
-  test('[P1] should stay on the Wedding page after a reload', async ({ page }) => {
-    // GIVEN: the Wedding page opened by its address
+  test('[P1] should stay on the Wedding page after a reload', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    // GIVEN: the Wedding page opened by its address, its couple-settings read armed before the
+    // load and answered, and the Date row enabled (the page enables it once that answer is in
+    // the store, and would leave for the Dates list on an answer with no partner)
+    const firstRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
     await page.goto('/settings/dates/wedding');
+    expect((await firstRead).status).toBe(200);
+    await expect(page.getByTestId('settings-date-row')).toBeEnabled();
     await expect(page.getByRole('heading', { level: 1, name: 'Wedding' })).toBeVisible();
 
-    // WHEN: the page reloads
+    // WHEN: the page reloads, and its own read has answered and been saved (the saved copy
+    // enables the row at once, so a save by the reloaded document is the sign its store took
+    // the answer)
+    const reloadRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
     await page.reload();
+    expect((await reloadRead).status).toBe(200);
+    await expect.poll(() => savedByLoadedDocument(page, 'couple-settings')).toBe(true);
 
     // THEN: it is still the Wedding page
+    await expect(page.getByTestId('settings-date-row')).toBeEnabled();
     await expect(page.getByRole('heading', { level: 1, name: 'Wedding' })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/dates\/wedding$/);
   });
