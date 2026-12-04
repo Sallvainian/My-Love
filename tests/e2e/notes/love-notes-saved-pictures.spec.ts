@@ -51,7 +51,7 @@ import {
 } from '../../support/helpers/first-frames';
 import { imageCached } from '../../support/helpers/indexed-db';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { boxOn, tapBox, uploadPicture } from '../../support/helpers/love-notes';
+import { boxOn, noteBubble, tapBox, uploadPicture } from '../../support/helpers/love-notes';
 import {
   homeShown,
   noteText,
@@ -153,10 +153,7 @@ async function toNewest(page: Page, fixture: Fixture) {
 
 /** A screenshot as the picture of the note carrying `content` first shows, for the review. */
 async function pictureShot(page: Page, testInfo: TestInfo, way: string, content: string) {
-  const picture = page
-    .getByTestId('love-note-message')
-    .filter({ hasText: content })
-    .getByRole('img');
+  const picture = noteBubble(page, content).getByRole('img');
   await expect(picture).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath(`first-picture-${way}.png`) });
 }
@@ -384,7 +381,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
       });
       try {
         await page.reload();
-        const row = page.getByTestId('love-note-message').filter({ hasText: late.content });
+        const row = noteBubble(page, late.content);
 
         // The download is held: the loading box shows, with no picture
         await expect(row.getByTestId('love-note-image-loading')).toBeVisible();
@@ -417,7 +414,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
       });
       try {
         await page.reload();
-        const row = page.getByTestId('love-note-message').filter({ hasText: late.content });
+        const row = noteBubble(page, late.content);
 
         await expect(row.getByTestId('love-note-image-error')).toBeVisible();
         expect(aborted, 'premise: Storage was asked and refused').toBeGreaterThan(1);

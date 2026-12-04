@@ -36,7 +36,12 @@ import {
   loadImages,
   stubImage,
 } from '../../../../tests/unit/services/heldImagesFixture';
-import { holdImage, releaseAllImages, releaseImages } from '../../../services/heldImages';
+import {
+  heldImageUrl,
+  holdImage,
+  releaseAllImages,
+  releaseImages,
+} from '../../../services/heldImages';
 import { PhotoGridItem } from '../PhotoGridItem';
 
 const PATH = 'me/0.jpg';
@@ -198,6 +203,7 @@ describe('PhotoGridItem without a held image', () => {
     const { rerender } = render(tileElement());
     const tile = screen.getByTestId('photo-grid-item');
     holdLoadedImage('USER-A', PATH, new Blob(['x']));
+    expect(heldImageUrl('USER-A', PATH)).not.toBeNull();
     rerender(tileElement());
 
     expect(within(tile).getByTestId('photo-grid-item-image')).not.toHaveAttribute('src');
@@ -220,6 +226,7 @@ describe('PhotoGridItem without a held image', () => {
 
     // And the held image finishing its load does not switch the tile to it
     loadImages();
+    expect(heldImageUrl('USER-A', PATH)).not.toBeNull();
     rerender(tileElement());
 
     expect(image).not.toHaveAttribute('src');

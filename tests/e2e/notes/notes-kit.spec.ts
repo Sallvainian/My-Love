@@ -17,6 +17,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   attachPicture,
   deleteSentNote,
+  noteBubble,
   solidPngFile,
   UPLOAD_FUNCTION,
 } from '../../support/helpers/love-notes';
@@ -209,7 +210,7 @@ test.describe('Love Notes on the style kit', () => {
       const sendCall = interceptNetworkCall({ method: 'POST', url: '**/rest/v1/love_notes**' });
       await page.getByLabel(/send message/i).click();
 
-      const message = page.getByTestId('love-note-message').filter({ hasText: uniqueMessage });
+      const message = noteBubble(page, uniqueMessage);
       await expect(message).toBeVisible();
       const { status } = await sendCall;
       committed = status >= 200 && status < 300;
