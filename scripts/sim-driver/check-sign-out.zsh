@@ -469,6 +469,10 @@ row_stayed() {
 # whoever registers it, so a sign-in on a device that kept its token leaves 1
 # row, and 2 rows mean the device registered under a new token: the sign-out
 # had unregistered it from Apple. Only user_id is read, never a token.
+# Apple does not promise a new token after an unregister. The token was new in
+# 3 of 3 runs on the iPhone 18 Pro Max simulator (iOS 27.2, 2026-12-04) and
+# kept in 3 of 3 with the unregister taken out, but another runtime could hand
+# the old one back to an app that did unregister, so the failure names both.
 new_registration() {
   casey_rows 1 ||
     { SEEN="$SEEN after the sign-out, not the 1 row a new registration is told from"; return 1; }
@@ -476,7 +480,7 @@ new_registration() {
   if wait_for 40 casey_rows 2; then
     SEEN="$SEEN after Casey signed in again: the device registered under a new token, so the sign-out had unregistered it from Apple"
   else
-    SEEN="$SEEN after Casey signed in again, not 2: the device did not register under a new token, so the sign-out had not unregistered it from Apple"
+    SEEN="$SEEN after Casey signed in again, not 2: the device did not register under a new token, so either the sign-out had not unregistered it from Apple, or it had and this simulator runtime gave the device its old token back (Apple does not promise a new one after an unregister; it was new in 3 of 3 runs on iOS 27.2, 2026-12-04)"
     return 1
   fi
 }
