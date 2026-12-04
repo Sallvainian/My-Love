@@ -1,12 +1,14 @@
 /**
- * `tests/support/helpers/local-copy.ts`, the guard a spec's own safety check
- * leans on: `slowLocalCopyRead` counts only the reads it held back. The fake
- * `Page` runs the helper's page-side function in this process, against
+ * `tests/support/helpers/local-copy.ts`, the two guards a spec's own safety
+ * check leans on: `slowLocalCopyRead` counts only the reads it held back, and
+ * `savedByLoadedDocument` refuses a page whose clock is faked. The fake `Page`
+ * runs the helper's page-side function in this process, against
  * `fake-indexeddb` (loaded by tests/setup.ts).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BELL_LINES_KIND,
+  savedByLoadedDocument,
   slowedCopyReads,
   slowLocalCopyRead,
 } from '../../support/helpers/local-copy';
@@ -109,5 +111,24 @@ describe('slowLocalCopyRead and slowedCopyReads', () => {
     expect(timeouts).not.toHaveBeenCalledWith(expect.any(Function), DELAY_MS);
     expect(await slowedCopyReads(page, BELL_LINES_KIND)).toBe(0);
     expect(await slowedCopyReads(page, 'events')).toBe(0);
+  });
+});
+
+describe('savedByLoadedDocument', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('answers false, without refusing, on a real clock with no navigation timing', async () => {
+    await expect(savedByLoadedDocument(page, BELL_LINES_KIND)).resolves.toBe(false);
+  });
+
+  it('refuses a page whose clock is faked, where it could only answer false for ever', async () => {
+    // Only the clock is faked, as `page.clock` fakes it: `Date.now` is a script's own.
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    await expect(savedByLoadedDocument(page, BELL_LINES_KIND)).rejects.toThrow(
+      `savedByLoadedDocument: the page's clock is faked (page.clock)`
+    );
   });
 });
