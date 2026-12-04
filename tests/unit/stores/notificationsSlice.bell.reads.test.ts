@@ -244,6 +244,21 @@ describe('markBellKindRead, online', () => {
   });
 });
 
+/**
+ * An offline visit at `at`, kept; resolves once it is saved. Only the clock is
+ * faked: IndexedDB and the store need the real timers.
+ */
+async function keepVisitAt(at: string, kind: NotificationKind = 'love_note') {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(at));
+    setOnline(false);
+    await state().markBellKindRead(kind);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('an offline visit', () => {
   it('keeps the moment it happened, sends nothing, shows the kind read and leaves the copy as it was', async () => {
     useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
@@ -306,15 +321,7 @@ describe('an offline visit', () => {
     });
     useAppStore.setState({ bellLines: [newer, older], bellLinesLoaded: true });
     await writeLocalCopy(A, BELL_LINES_COPY_KIND, [newer, older]);
-    // Only the clock is faked: IndexedDB and the store need the real timers.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date(visitedAt));
-      setOnline(false);
-      await state().markBellKindRead('daily_nudge');
-    } finally {
-      vi.useRealTimers();
-    }
+    await keepVisitAt(visitedAt, 'daily_nudge');
 
     expect(await savedPending()).toEqual({ daily_nudge: kept(visitedAt) });
     const shown = [
@@ -431,18 +438,6 @@ describe('an offline visit', () => {
 });
 
 describe('a kept visit and the partner it was made with', () => {
-  /** An offline visit at `at`, kept; resolves once it is saved. */
-  async function keepVisitAt(at: string, kind: NotificationKind = 'love_note') {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date(at));
-      setOnline(false);
-      await state().markBellKindRead(kind);
-    } finally {
-      vi.useRealTimers();
-    }
-  }
-
   it('is sent with the partner it was made with after a re-link, and forgotten when the server reads nothing', async () => {
     linkTo(OLD_PARTNER);
     await keepVisitAt('2026-11-29T10:00:00.000Z');
