@@ -54,7 +54,7 @@ import {
   stopRecording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { boxOn, tapBox } from '../../support/helpers/love-notes';
+import { boxOn, composerInput, tapBox } from '../../support/helpers/love-notes';
 import {
   firstFrameShot,
   homeShown,
@@ -68,7 +68,7 @@ import {
 import { frames, threadScroller } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { isOlderNotesRead, LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { isOlderNotesRead, LOVE_NOTES_PATH, LOVE_NOTES_READ } from '../../support/helpers/reads';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 base.use({ trace: 'off', video: 'off' });
@@ -174,6 +174,17 @@ async function installFrameHold(page: Page) {
       });
     };
   });
+}
+
+/** Type `text` in the composer, send it, and wait until the server has stored the note. */
+async function sendNote(page: Page, text: string) {
+  const posted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === LOVE_NOTES_PATH && response.request().method() === 'POST'
+  );
+  await composerInput(page).fill(text);
+  await page.getByLabel('Send message').click();
+  expect((await posted).ok()).toBe(true);
 }
 
 /**
@@ -561,13 +572,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
 
     // WHEN: the reader sends the thread's first note
     await startFrames(page);
-    const posted = page.waitForResponse(
-      (response) =>
-        response.url().includes('/rest/v1/love_notes') && response.request().method() === 'POST'
-    );
-    await page.getByLabel('Love note message input').fill(sent);
-    await page.getByLabel('Send message').click();
-    expect((await posted).ok()).toBe(true);
+    await sendNote(page, sent);
     await expect(noteText(page, sent)).toBeVisible();
     await letFramesPass(page, 30);
     const recorded = await stopFrames(page);
@@ -634,13 +639,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
       // WHEN: the reader sends a note
       const sent = `${fixture.stamp} sent`;
       await startFrames(page);
-      const posted = page.waitForResponse(
-        (response) =>
-          response.url().includes('/rest/v1/love_notes') && response.request().method() === 'POST'
-      );
-      await page.getByLabel('Love note message input').fill(sent);
-      await page.getByLabel('Send message').click();
-      expect((await posted).ok()).toBe(true);
+      await sendNote(page, sent);
       await expect(noteText(page, sent)).toBeVisible();
       await letFramesPass(page, 30);
       const send = await stopFrames(page);
