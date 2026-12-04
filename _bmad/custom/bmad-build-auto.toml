@@ -1,9 +1,3 @@
-# Opus only (owner, 2026-12-04): the main session plans, verifies and triages
-# review findings on the session model (Opus, set by .bmad-loop/policy.toml),
-# the review lenses run at that same capability (step-04's rule), and the
-# full-route builder runs on Opus too. A oneshot route (about 100 lines or
-# fewer) builds in the main session, so it is Opus as well. Before this the
-# builder ran on Sonnet (from 2026-10-31) and on Fable (from 2026-12-02).
 # The "Implement this plan yourself" paragraph is upstream's (4e721495, #2987);
 # this override replaces upstream's whole prompt, so re-copy upstream changes here.
 
