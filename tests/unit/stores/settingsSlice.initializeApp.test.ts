@@ -58,6 +58,9 @@ type TestState = SettingsSlice & {
   showSavedEvents: () => Promise<void>;
   /** Stands in for the dates slice's action (the anniversaries in Home's Upcoming list). */
   showSavedAnniversaries: () => Promise<void>;
+  /** Stands in for the notifications slice's action; `bellUnread` is what it puts in the store. */
+  showSavedBellLines: () => Promise<void>;
+  bellUnread: number;
 };
 
 /** A promise this test resolves by hand, so the account switch can land mid-flight */
@@ -112,6 +115,7 @@ const buildTestStore = async () => {
   const showSavedPhotos = vi.fn(async () => {});
   const showSavedEvents = vi.fn(async () => {});
   const showSavedAnniversaries = vi.fn(async () => {});
+  const showSavedBellLines = vi.fn(async () => {});
 
   const store = create<TestState>()((set, get, api) => ({
     __isHydrated: true,
@@ -134,6 +138,8 @@ const buildTestStore = async () => {
     showSavedPhotos,
     showSavedEvents,
     showSavedAnniversaries,
+    showSavedBellLines,
+    bellUnread: 0,
     setLoading: (loading) => {
       set({ isLoading: loading });
     },
@@ -205,6 +211,7 @@ const buildTestStore = async () => {
     showSavedPhotos,
     showSavedEvents,
     showSavedAnniversaries,
+    showSavedBellLines,
   };
 };
 
@@ -358,6 +365,7 @@ describe('createSettingsSlice initializeApp', () => {
     'photos',
     'events',
     'anniversaries',
+    'bell lines',
   ] as const)(
     'holds the start-up screen while the saved %s read alone is still held',
     async (held) => {
@@ -374,6 +382,7 @@ describe('createSettingsSlice initializeApp', () => {
         photos: built.showSavedPhotos,
         events: built.showSavedEvents,
         anniversaries: built.showSavedAnniversaries,
+        'bell lines': built.showSavedBellLines,
       };
       const heldRead = deferred<void>();
       // The other reads have already answered; only the held one is pending
@@ -425,6 +434,35 @@ describe('createSettingsSlice initializeApp', () => {
     await inFlight;
 
     expect(anniversariesWhenLoaded).toEqual(saved);
+    expect(store.getState().isLoading).toBe(false);
+  });
+
+  it("holds the start-up screen until the bell's saved lines are in the store", async () => {
+    mockStorageService.init.mockResolvedValue(undefined);
+    mockStorageService.getAllMessages.mockResolvedValue([message(42, 'Daily')]);
+    const { store, showSavedBellLines } = await buildTestStore();
+    const savedRead = deferred<void>();
+    showSavedBellLines.mockImplementation(async () => {
+      await savedRead.promise;
+      store.setState({ bellUnread: 1 });
+    });
+    // The bell's unread lines at the moment the start-up screen clears: the dot's source
+    let unreadWhenLoaded: number | null = null;
+    store.subscribe((state, previous) => {
+      if (previous.isLoading && !state.isLoading) unreadWhenLoaded = state.bellUnread;
+    });
+
+    const inFlight = store.getState().initializeApp();
+    await vi.waitFor(() => expect(showSavedBellLines).toHaveBeenCalledTimes(1));
+    // The message-data read beside it has answered; the screen still waits
+    await vi.waitFor(() => expect(mockReadMessageData).toHaveBeenCalledWith(SIGNED_IN_USER));
+    expect(store.getState().isLoading).toBe(true);
+    expect(store.getState().bellUnread).toBe(0);
+
+    savedRead.settle();
+    await inFlight;
+
+    expect(unreadWhenLoaded).toBe(1);
     expect(store.getState().isLoading).toBe(false);
   });
 

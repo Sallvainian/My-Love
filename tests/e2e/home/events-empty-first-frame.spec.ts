@@ -42,7 +42,7 @@ import {
   stopRecording,
   type Recording,
 } from '../../support/helpers/first-frames';
-import { savedLocalCopy } from '../../support/helpers/local-copy';
+import { savedLocalCopy, slowLocalCopyRead } from '../../support/helpers/local-copy';
 import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
@@ -93,24 +93,8 @@ async function saveEmptyCopy(page: Page) {
  * milliseconds otherwise). Start-up waits for the same read, so it only lengthens
  * the start-up screen.
  */
-async function slowEventsCopyRead(page: Page, delayMs: number) {
-  await page.addInitScript((ms) => {
-    const get = IDBObjectStore.prototype.get;
-    IDBObjectStore.prototype.get = function (query: IDBValidKey | IDBKeyRange) {
-      const request = get.call(this, query);
-      if (this.name === 'local-copies' && Array.isArray(query) && query[1] === 'events') {
-        const listen = request.addEventListener.bind(request);
-        request.addEventListener = ((type: string, listener: EventListener, options?: unknown) =>
-          listen(
-            type,
-            type === 'success' ? (event: Event) => setTimeout(() => listener(event), ms) : listener,
-            options as AddEventListenerOptions
-          )) as typeof request.addEventListener;
-      }
-      return request;
-    };
-  }, delayMs);
-}
+const slowEventsCopyRead = (page: Page, delayMs: number) =>
+  slowLocalCopyRead(page, 'events', delayMs);
 
 /**
  * Every frame from the action on that draws Home shows the empty line (or, with

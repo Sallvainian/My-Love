@@ -18,7 +18,10 @@
  * The bell's history (epic 12, story 12.1): `bellLines` holds the account's
  * lines as the server grouped them (`get_notification_lines`), loaded from the
  * `bell-lines` local copy first and then the server, on start, on `online`, and
- * on the partner's `notifications_changed` poke. A visit to the place a kind
+ * on the partner's `notifications_changed` poke. `showSavedBellLines` does the
+ * first step alone; the app's start-up (`initializeApp`) awaits it, so the saved
+ * lines, and with them the bell's dot, are there before the start-up screen
+ * ends. A visit to the place a kind
  * points to reads that kind (`markBellKindRead`): online it asks the server and
  * re-reads; offline, or when the call fails, it keeps the moment of the visit
  * in the `bell-pending-reads` copy (`{ [kind]?: { at: ISO, partner_id }, items?:
@@ -109,6 +112,13 @@ export interface NotificationsSlice {
    * lines. Never throws. A failed read keeps what is shown.
    */
   loadBellLines: () => Promise<void>;
+  /**
+   * Lay the saved bell lines on the store, any visit still kept applied, with
+   * no server read and nothing sent. Only while nothing is loaded: a server
+   * answer is newer. Only for the session that asked. Never throws. Start-up
+   * awaits it (`initializeApp`), so the bell's dot is on the first frame.
+   */
+  showSavedBellLines: () => Promise<void>;
   /**
    * The person visited the place `kind` points to: read every line of that
    * kind. Online it marks on the server and re-reads. Offline, or when the call
@@ -443,6 +453,21 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
   };
 
   /**
+   * Lay the saved copy on the store, every visit still kept applied, unless
+   * lines are already loaded (a server answer is newer). Answers `false` when
+   * the account or the session changed during the device reads, and nothing
+   * was written.
+   */
+  const applySavedBellLines = async (userId: string, isCurrent: () => boolean) => {
+    if (get().bellLinesLoaded) return true;
+    const saved = await readSavedBellLines(userId);
+    const shown = saved && (await withKeptVisits(userId, saved));
+    if (!isCurrent()) return false;
+    if (shown && !get().bellLinesLoaded) set({ bellLines: shown, bellLinesLoaded: true });
+    return true;
+  };
+
+  /**
    * Read the server's lines into state and copy: state shows any visit still
    * kept, the copy holds the answer as it came. A failed read keeps what is shown.
    */
@@ -653,12 +678,9 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
 
       // 1. The saved copy, at once, online or offline: only while nothing is
       // loaded, since a server answer is newer. A visit kept offline shows.
-      if (!get().bellLinesLoaded) {
-        const saved = await readSavedBellLines(requestedBy);
-        const shown = saved && (await withKeptVisits(requestedBy, saved));
-        if (!isCurrent()) return;
-        if (shown && !get().bellLinesLoaded) set({ bellLines: shown, bellLinesLoaded: true });
-      }
+      // With lines loaded there is no wait here, so a read asked for before a
+      // mark in the same turn is still ahead of it on the bell's chain.
+      if (!get().bellLinesLoaded && !(await applySavedBellLines(requestedBy, isCurrent))) return;
 
       // 2. Offline there is nothing to ask; the copy (or nothing) stays shown.
       if (!isOnline()) return;
@@ -671,6 +693,18 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
         if (!isCurrent()) return;
         await readBellLines(requestedBy, isCurrent);
       });
+    },
+
+    showSavedBellLines: async () => {
+      const { userId: requestedBy, authSessionVersion: requestedInSession } = get();
+      if (!requestedBy) return;
+      const isCurrent = () =>
+        get().userId === requestedBy && get().authSessionVersion === requestedInSession;
+      try {
+        await applySavedBellLines(requestedBy, isCurrent);
+      } catch (error) {
+        console.error('[Notifications] Could not read the saved bell lines:', error);
+      }
     },
 
     markBellKindRead: async (kind) => {
