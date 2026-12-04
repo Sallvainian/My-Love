@@ -36,7 +36,6 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
-import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { enqueueNote, listQueuedNotes } from '../../../src/services/noteQueue';
 import {
   USER_A,
@@ -48,6 +47,7 @@ import {
   readLocalCopy,
   writeLocalCopy,
   registerLocalCopy,
+  resetCopyFixture,
   savedCopies,
   createTestStore,
   row,
@@ -56,13 +56,8 @@ import {
   stateIds,
   deferred,
   readsHeld,
+  READS,
 } from './notesSliceCopyFixture';
-
-/** The two reads that redraw the thread: Love Notes opening, and the refresher. */
-const READS = [
-  ['the read Love Notes sends as it opens', undefined],
-  ['the refresh on signed-in start and reconnect', { keepOlder: true }],
-] as const;
 
 const QUEUED = 'left from an earlier session';
 
@@ -122,29 +117,7 @@ async function confirmedWhileUnshown(options?: { keepOlder?: boolean }) {
 
 describe('notesSlice: a queued note confirmed before the thread shows it', () => {
   beforeEach(async () => {
-    const db = await openMyLoveDB();
-    await db.clear('note-queue');
-    db.close();
-    vi.resetAllMocks();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    savedCopies.clear();
-    server.rows = [];
-    server.hold = null;
-    server.heldReads = 0;
-    server.readError = null;
-    server.insertError = null;
-    server.removalError = null;
-    server.insertHold = null;
-    server.seq = 0;
-    readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
-      savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
-    );
-    writeLocalCopy.mockImplementation(async (userId: string, kind: string, value: unknown) => {
-      savedCopies.set(`${userId}|${kind}`, value);
-    });
-    lookupPartnerId.mockResolvedValue({ status: 'linked', partnerId: PARTNER });
-    getPartnerId.mockResolvedValue(PARTNER);
+    await resetCopyFixture();
   });
 
   it.each(READS)(

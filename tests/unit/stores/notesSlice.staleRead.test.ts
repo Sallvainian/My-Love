@@ -70,13 +70,8 @@ import {
   stateIds,
   deferred,
   readsHeld,
+  READS,
 } from './notesSliceCopyFixture';
-
-/** The two reads that redraw the thread: Love Notes opening, and the refresher. */
-const READS = [
-  ['the read Love Notes sends as it opens', undefined],
-  ['the refresh on signed-in start and reconnect', { keepOlder: true }],
-] as const;
 
 /**
  * A read of `store`'s thread, parked on the server. The function it answers

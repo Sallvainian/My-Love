@@ -16,21 +16,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
-import type { LoveNote } from '../../../src/types/models';
 import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
 import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
 import {
   A,
   clearStores,
-  copyWritesEnded,
   createTestStore,
   deferred,
   fakeFrom,
-  PARTNER,
+  LOOKUP_FAILED,
+  LOOKUP_LINKED,
+  picture,
   sendEphemeralBroadcast,
   server,
   setOnline,
+  SHOWN,
   signOutLiveStores,
   stubOnline,
   uploadCompressedBlob,
@@ -70,15 +71,6 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
   },
 }));
 
-/** A `users` read that got no answer from the server; its banner is `SERVER_UNREACHABLE`. */
-const LOOKUP_FAILED = {
-  status: 'error',
-  reason: 'TypeError: Failed to fetch',
-  unreachable: true,
-} as const;
-/** The partner read answers again. */
-const LOOKUP_LINKED = { status: 'linked', partnerId: PARTNER } as const;
-
 /** The banner sentences, typed out so a test checks the words a person reads. */
 const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
 const REFUSED = "Something went wrong and this note couldn't be sent.";
@@ -87,7 +79,6 @@ const NOT_CONFIGURED = 'Partner not configured';
 /** The upload function's limit, 5 MB, written out and never read from the app. */
 const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
-const picture = () => new File(['x'], 'p.jpg', { type: 'image/jpeg' });
 const uploadAnswers = () =>
   uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/pic.jpg`, compressedSize: 3 });
 
@@ -182,10 +173,8 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     signOutLiveStores();
-    // A send or a drain may have left the thread's copy save running.
-    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 
@@ -291,18 +280,9 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
   });
 
   describe('a failed older-page load takes the banner over', () => {
-    /** A confirmed note in the thread: the note an older page is asked for above. */
-    const SHOWN: LoveNote = {
-      id: 'shown-1',
-      from_user_id: PARTNER,
-      to_user_id: A,
-      content: 'already shown',
-      image_url: null,
-      created_at: '2026-09-20T10:00:00.000000+00:00',
-    };
-
     it("leaves an older-page load's banner up, even one that reads the same as the send's did", async () => {
       const store = createTestStore({ partnerLoaded: false });
+      // A note in the thread: the note an older page is asked for above.
       store.setState({ notes: [SHOWN] });
       server.lookup = { status: 'unlinked' };
       const refused = store.getState().sendNote('keep these words');

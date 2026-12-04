@@ -20,6 +20,7 @@ import {
   LOVE_NOTES_COPY_KIND,
   type NotesSlice,
 } from '../../../src/stores/slices/notesSlice';
+import type { LoveNote } from '../../../src/types/models';
 
 export const A = 'USER-A-ID';
 export const PARTNER = 'PARTNER-ID';
@@ -296,6 +297,32 @@ export const SAVED_COPY_ROW = {
   content: 'saved',
   created_at: '2026-09-20T10:00:00.000000+00:00',
   image_url: null,
+};
+
+/**
+ * What a `users` read that got no answer from the server gives `server.lookup`:
+ * the browser's own error text as the reason, marked unreachable. Its banner
+ * is `SERVER_UNREACHABLE`.
+ */
+export const LOOKUP_FAILED = {
+  status: 'error',
+  reason: 'TypeError: Failed to fetch',
+  unreachable: true,
+} as const;
+/** The partner read answers again. */
+export const LOOKUP_LINKED = { status: 'linked', partnerId: PARTNER } as const;
+
+/** A picture chosen for a note. */
+export const picture = () => new File(['x'], 'p.jpg', { type: 'image/jpeg' });
+
+/** A confirmed note already in the thread, from the partner. */
+export const SHOWN: LoveNote = {
+  id: 'shown-1',
+  from_user_id: PARTNER,
+  to_user_id: A,
+  content: 'already shown',
+  image_url: null,
+  created_at: '2026-09-20T10:00:00.000000+00:00',
 };
 
 export const queuedIds = async (userId = A) => (await listQueuedNotes(userId)).map((row) => row.id);

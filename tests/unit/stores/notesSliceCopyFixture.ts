@@ -195,6 +195,12 @@ export function deferred<T = void>() {
   return { promise, resolve };
 }
 
+/** The two reads that redraw the thread: Love Notes opening, and the refresher. */
+export const READS = [
+  ['the read Love Notes sends as it opens', undefined],
+  ['the refresh on signed-in start and reconnect', { keepOlder: true }],
+] as const;
+
 /** Waits until `n` page reads in this test are parked on `server.hold`. */
 export const readsHeld = (n: number) => vi.waitFor(() => expect(server.heldReads).toBe(n));
 
