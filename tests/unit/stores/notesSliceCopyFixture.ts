@@ -35,7 +35,13 @@ export const server = {
   hold: null as Promise<void> | null,
   /** Page reads that have reached `hold` and are parked on it. */
   heldReads: 0,
-  readError: null as { message: string } | null,
+  /** What the page read answers with instead of rows: a PostgREST error, or a fetch that failed. */
+  readError: null as {
+    message: string;
+    code?: string;
+    details?: string | null;
+    hint?: string | null;
+  } | null,
   insertError: null as { message: string; code?: string; details?: string; hint?: string } | null,
   removalError: null as { message: string } | null,
   /** Commit the next insert, then hold its reply until released. */

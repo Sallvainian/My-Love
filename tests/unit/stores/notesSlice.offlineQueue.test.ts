@@ -259,7 +259,7 @@ describe('notesSlice offline send queue', () => {
       await copyWritesSettled();
 
       const reloaded = createTestStore();
-      server.lookup = { status: 'error', reason: 'TypeError: Failed to fetch' };
+      server.lookup = { status: 'error', reason: 'TypeError: Failed to fetch', unreachable: true };
       await reloaded.getState().fetchNotes();
       expect(reloaded.getState().notes[0]).toMatchObject({ id: 'server-1', written_at: composedAt });
     });
@@ -294,7 +294,7 @@ describe('notesSlice offline send queue', () => {
 
     // A reload: a new store, offline, the server unreachable.
     const store = createTestStore();
-    server.lookup = { status: 'error', reason: 'TypeError: Failed to fetch' };
+    server.lookup = { status: 'error', reason: 'TypeError: Failed to fetch', unreachable: true };
     await store.getState().fetchNotes();
 
     expect(contents(store)).toEqual(['saved', 'one', 'two', 'three']);
@@ -763,7 +763,8 @@ describe('notesSlice offline send queue', () => {
       const store = createTestStore();
       server.lookup = { status: 'error', reason: 'upstream request timeout' };
       await store.getState().fetchNotes();
-      expect(store.getState().notesError).toBe('upstream request timeout');
+      // The load's own sentence, never the lookup's reason.
+      expect(store.getState().notesError).toBe("Couldn't load your notes. Try again.");
 
       await writeLocalCopy(A, LOVE_NOTES_COPY_KIND, [sentRow('n6', 'saved')]);
       setOnline(false);

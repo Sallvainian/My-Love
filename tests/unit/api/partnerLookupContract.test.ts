@@ -71,7 +71,11 @@ async function answerRead(kind: 'single' | 'maybeSingle') {
   return result;
 }
 
-vi.mock('@supabase/supabase-js', () => ({
+vi.mock('@supabase/supabase-js', async (importOriginal) => ({
+  // The real check: the lookup asks it whether a failed session read is the
+  // SDK's "could not reach the auth server".
+  isAuthRetryableFetchError: (await importOriginal<typeof import('@supabase/supabase-js')>())
+    .isAuthRetryableFetchError,
   createClient: () => ({
     auth: {
       getSession: async () => sessionResult,
@@ -110,6 +114,18 @@ const transportError = {
 };
 
 const linked = { data: { partner_id: PARTNER_ID }, error: null };
+
+/**
+ * What `getSession()` answers when the stored access token has expired and the
+ * request that renews it gets no answer: no session, and the SDK's own
+ * `AuthRetryableFetchError` (status 0) carrying the browser's error text. The
+ * session stays stored. Built from the installed auth-js class.
+ */
+async function sessionRenewalUnreachable() {
+  const { AuthRetryableFetchError } =
+    await vi.importActual<typeof import('@supabase/supabase-js')>('@supabase/supabase-js');
+  return { data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) };
+}
 
 describe('partner lookup contract', () => {
   beforeEach(() => {
@@ -179,6 +195,55 @@ describe('partner lookup contract', () => {
         reason: 'TypeError: Failed to fetch',
         unreachable: true,
       });
+    });
+
+    it('marks a session read that could not renew an expired sign-in as unreachable, and not one the auth server refused', async () => {
+      sessionResult = await sessionRenewalUnreachable();
+      singleResults = [linked];
+      const { lookupPartnerId } = await import('@/api/supabaseClient');
+
+      await expect(lookupPartnerId()).resolves.toEqual({
+        status: 'error',
+        reason: 'Failed to fetch',
+        unreachable: true,
+      });
+      // The users table was never asked: the session read came first.
+      expect(singleCalls).toBe(0);
+
+      // The auth server answered, and refused the renewal: it was reached.
+      const { AuthApiError } =
+        await vi.importActual<typeof import('@supabase/supabase-js')>('@supabase/supabase-js');
+      sessionResult = {
+        data: { session: null },
+        error: new AuthApiError(
+          'Invalid Refresh Token: Already Used',
+          400,
+          'refresh_token_already_used'
+        ),
+      };
+      const refused = await lookupPartnerId();
+      expect(refused).toEqual({
+        status: 'error',
+        reason: 'Invalid Refresh Token: Already Used',
+      });
+      expect(refused).not.toHaveProperty('unreachable');
+    });
+
+    it('marks a session read that fails the same way after the users read as unreachable', async () => {
+      singleResults = [linked];
+      const expired = await sessionRenewalUnreachable();
+      // The access token runs out while the users read is in flight.
+      onRead = () => {
+        sessionResult = expired;
+      };
+      const { lookupPartnerId } = await import('@/api/supabaseClient');
+
+      await expect(lookupPartnerId()).resolves.toEqual({
+        status: 'error',
+        reason: 'Failed to fetch',
+        unreachable: true,
+      });
+      expect(singleCalls).toBe(1);
     });
 
     it('does not mark an error the server answered with as unreachable', async () => {

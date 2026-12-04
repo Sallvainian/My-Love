@@ -55,7 +55,7 @@ export const server = {
   lookup: { status: 'linked', partnerId: PARTNER } as
     | { status: 'linked'; partnerId: string }
     | { status: 'unlinked' }
-    | { status: 'error'; reason: string; offline?: true },
+    | { status: 'error'; reason: string; offline?: true; unreachable?: true },
   readError: null as { message: string } | null,
   /** Every table a request went to, in order. */
   requests: [] as string[],

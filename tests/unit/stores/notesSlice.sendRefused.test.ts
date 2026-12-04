@@ -7,7 +7,9 @@
  * picture. A partner lookup that failed is never "Partner not configured":
  * only a conclusive `unlinked` answer says that. A lookup that got no answer
  * from the server shows the app's connection sentence, never the browser's own
- * error text, on a send and on a Retry. Runs through the real slice
+ * error text, on a send and on a Retry. No reason shown is an error's own
+ * text: a lookup the server answered with an error reads the send's own
+ * sentence, and a send with nobody signed in the sign-in one. Runs through the real slice
  * and the real `note-queue` on fake-indexeddb; Supabase, the upload and the
  * broadcast are the fakes of `notesSliceQueueFixture.ts`, and `server.lookup`
  * holds the shapes the real `lookupPartnerId` answers with.
@@ -82,11 +84,18 @@ const LOOKUP_FAILED = {
 } as const;
 /** The banner for it (`CONNECTION_FAILED_MESSAGE`). */
 const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
-/** A `users` read the server answered with an error: the reason is the error's message. */
+/**
+ * A `users` read the server answered with an error: the reason is the error's
+ * message, which is for the log and never shown.
+ */
 const LOOKUP_ERRORED = {
   status: 'error',
   reason: 'canceling statement due to statement timeout',
 } as const;
+/** The banner for a send or a Retry that failed for a reason with no sentence of its own. */
+const SEND_FAILED = "Couldn't send your note. Try again.";
+/** The banner for a send or a Retry with nobody signed in. */
+const SIGNED_OUT = 'Your sign-in has ended. Sign in again to send notes.';
 /** The lookup found the device offline: the connection dropped after Send. */
 const LOOKUP_OFFLINE = { status: 'error', reason: 'offline', offline: true } as const;
 /** A failed read whose error carries no message. */
@@ -187,24 +196,24 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
       expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
     });
 
-    it('a picture note is refused with the reason of a lookup the server answered with an error', async () => {
+    it('a picture note is refused with the send sentence, never the reason of a lookup the server answered with an error', async () => {
       const store = storeWithThread();
       server.lookup = LOOKUP_ERRORED;
 
       const sending = store.getState().sendNote('look at this', picture());
 
-      await expectRefused(store, sending, LOOKUP_ERRORED.reason, createObjectURL);
+      await expectRefused(store, sending, SEND_FAILED, createObjectURL);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
       expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
     });
 
-    it('a text note with no partner loaded is refused with the reason of a lookup the server answered with an error', async () => {
+    it('a text note with no partner loaded is refused with the send sentence, never the reason of a lookup the server answered with an error', async () => {
       const store = storeWithThread({ partnerLoaded: false });
       server.lookup = LOOKUP_ERRORED;
 
       const sending = store.getState().sendNote('keep these words');
 
-      await expectRefused(store, sending, LOOKUP_ERRORED.reason, createObjectURL);
+      await expectRefused(store, sending, SEND_FAILED, createObjectURL);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
       expect(store.getState().notesError).not.toBe(PARTNER_NOT_CONFIGURED);
     });
@@ -230,22 +239,22 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
       await expectRefused(store, sending, TEXT_NOTE_NEEDS_CONNECTION, createObjectURL);
     });
 
-    it('a lookup with no reason shows "Failed to send note" for a picture note', async () => {
+    it('a lookup with no reason shows the send sentence for a picture note', async () => {
       const store = storeWithThread();
       server.lookup = LOOKUP_NO_REASON;
 
       const sending = store.getState().sendNote('look at this', picture());
 
-      await expectRefused(store, sending, 'Failed to send note', createObjectURL);
+      await expectRefused(store, sending, SEND_FAILED, createObjectURL);
     });
 
-    it('a lookup with no reason shows "Failed to send note" for a text note', async () => {
+    it('a lookup with no reason shows the send sentence for a text note', async () => {
       const store = storeWithThread({ partnerLoaded: false });
       server.lookup = LOOKUP_NO_REASON;
 
       const sending = store.getState().sendNote('keep these words');
 
-      await expectRefused(store, sending, 'Failed to send note', createObjectURL);
+      await expectRefused(store, sending, SEND_FAILED, createObjectURL);
     });
 
     it('a lookup that fails after the session ended writes no banner', async () => {
@@ -303,13 +312,13 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
       expect(imageCompressionService.validateImageFile).toHaveBeenCalledTimes(1);
     });
 
-    it('a send with nobody signed in is refused with "User not authenticated"', async () => {
+    it('a send with nobody signed in is refused with the sign-in sentence', async () => {
       const store = storeWithThread();
       store.setState({ userId: null });
 
       const sending = store.getState().sendNote('keep these words');
 
-      await expectRefused(store, sending, 'User not authenticated', createObjectURL);
+      await expectRefused(store, sending, SIGNED_OUT, createObjectURL);
       expect(lookupPartnerId).not.toHaveBeenCalled();
     });
   });
@@ -353,16 +362,16 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
         SERVER_UNREACHABLE,
       ],
       [
-        'its reason when the server answered with an error',
+        'the send sentence, never its reason, when the server answered with an error',
         LOOKUP_ERRORED,
-        LOOKUP_ERRORED.reason,
+        SEND_FAILED,
       ],
       [
         'the picture sentence when it found the device offline',
         LOOKUP_OFFLINE,
         IMAGE_NOTE_NEEDS_CONNECTION,
       ],
-      ['"Failed to send note" when it gives no reason', LOOKUP_NO_REASON, 'Failed to send note'],
+      ['the send sentence when it gives no reason', LOOKUP_NO_REASON, SEND_FAILED],
     ] as const;
 
     it.each(FAILED_LOOKUPS)(
@@ -396,6 +405,20 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
       expect(store.getState().notesError).toBe('Partner not configured');
       expect(store.getState().notes[0]).toMatchObject({ tempId, error: true, sending: false });
+      expect(uploadCompressedBlob).not.toHaveBeenCalled();
+      expect(server.upserts).toBe(0);
+    });
+
+    it('with nobody signed in it shows the sign-in sentence and sends nothing', async () => {
+      const store = createTestStore();
+      const tempId = await failedPictureNote(store);
+      store.setState({ userId: null });
+
+      await expect(store.getState().retryFailedMessage(tempId)).resolves.toBeUndefined();
+
+      // The lookup answered, so the Retry got as far as reading the account.
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesError).toBe(SIGNED_OUT);
       expect(uploadCompressedBlob).not.toHaveBeenCalled();
       expect(server.upserts).toBe(0);
     });

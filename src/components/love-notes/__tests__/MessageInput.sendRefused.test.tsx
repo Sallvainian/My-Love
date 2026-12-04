@@ -300,7 +300,9 @@ describe('MessageInput: a send refused before the note reaches the thread', () =
       expect(useAppStore.getState().notesError).toBeNull();
       expect(errorSpy).toHaveBeenCalledWith(
         'Failed to send message:',
-        expect.objectContaining({ message: 'Rate limit exceeded: Maximum 10 messages per minute' })
+        expect.objectContaining({
+          message: "You're sending notes too quickly. Wait a minute and try again.",
+        })
       );
       expect(errorSpy).not.toHaveBeenCalledWith(
         'Failed to send message:',

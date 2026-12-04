@@ -17,11 +17,14 @@
  *    opened, so the store never learned the partner. The thread load's own
  *    banner (the same failed read, in the same sentence) is pictured, then
  *    closed, so the send is what raises the banner again.
- * 3. An account with no partner: a throwaway account, never the pool. The
+ * 3. A picture send whose partner read the server answers with an error: the
+ *    banner reads the send's own sentence, never the database's message.
+ * 4. An account with no partner: a throwaway account, never the pool. The
  *    thread load's own "Partner not configured" is closed first, so each send
  *    is what raises the banner again.
  *
- * The partner read fails as a request that errors (`route.abort()`), in this
+ * The partner read fails as a request that errors (`route.abort()`), or in
+ * test 3 is answered with PostgREST's statement-timeout error, in this
  * browser only; the pooled couple stays linked in the database. Nothing is
  * sent, so there is no row to delete: each test checks that no `love_notes`
  * insert and no picture upload went out. Each saves a 390x844 screenshot of
@@ -47,6 +50,15 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
  * on a thread load and on a send.
  */
 const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
+/** What a send's banner reads when it failed for a reason with no sentence of its own. */
+const SEND_FAILED = "Couldn't send your note. Try again.";
+/** What PostgREST answers, with status 500, when Postgres ends a query that ran too long. */
+const STATEMENT_TIMEOUT = {
+  code: '57014',
+  details: null,
+  hint: null,
+  message: 'canceling statement due to statement timeout',
+};
 const NO_PARTNER = 'Partner not configured';
 const COMPOSER_MESSAGE = 'Failed to send. Try again.';
 
@@ -80,12 +92,13 @@ function watchSends(page: Page): Sends {
 
 /**
  * Route every partner read of this page: let through until `failFromNow`, then
- * failed as a request that errors. `failed` counts the reads failed so far, and
+ * failed as a request that errors, or with `'answered'` answered by the server
+ * with a statement timeout. `failed` counts the reads failed so far, and
  * `begun` the lookups among them: the client retries a read that errors three
  * times, after 1, 2 and 4 seconds, and marks each retry (postgrest-js
  * `X-Retry-Count`), so a failed read without the mark is a lookup's first try.
  */
-async function routePartnerReads(page: Page) {
+async function routePartnerReads(page: Page, how: 'errors' | 'answered' = 'errors') {
   let failing = false;
   let failed = 0;
   let begun = 0;
@@ -94,6 +107,7 @@ async function routePartnerReads(page: Page) {
     if (!failing) return route.continue();
     failed += 1;
     if (!route.request().headers()['x-retry-count']) begun += 1;
+    if (how === 'answered') return route.fulfill({ status: 500, json: STATEMENT_TIMEOUT });
     return route.abort();
   });
   return {
@@ -260,6 +274,43 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     );
     await page.screenshot({ path: testInfo.outputPath('text-lookup-failed.png') });
   });
+});
+
+test.describe('Love Notes: a send whose partner read the server answers with an error', () => {
+  test(
+    '[P1] a picture note stays in the box, and the banner never shows the database message',
+    // The stubbed 500 is the subject; without this the network monitor fails
+    // the test on the very response it was told to inject.
+    { annotation: [{ type: 'skipNetworkMonitoring' }] },
+    async ({ page, interceptNetworkCall }, testInfo) => {
+      const text = `E2E-REFUSED-ANSWERED-${Date.now()}`;
+      const sends = watchSends(page);
+      const partnerReads = await routePartnerReads(page, 'answered');
+
+      // GIVEN: Love Notes with its thread loaded, and a note with a picture written.
+      const threadRead = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
+      await page.goto('/notes');
+      expect((await threadRead).status).toBe(200);
+      await expect(page.getByRole('heading', { level: 1, name: /love notes/i })).toBeVisible();
+      await expect(banner(page)).toHaveCount(0);
+      await composerInput(page).fill(text);
+      await attachPicture(page, PICTURE);
+
+      // WHEN: the server answers the partner read with an error from the tap on Send.
+      partnerReads.failFromNow();
+      await sendButton(page).click();
+
+      // THEN: the banner reads the send's own sentence, and the words and picture
+      // are still in the box.
+      await expectKeptInBox(page, sends, { text, picture: true, reason: SEND_FAILED });
+      expect(
+        partnerReads.failed(),
+        "the send's partner read was the one the server answered with an error"
+      ).toBeGreaterThan(0);
+      await expect(page.getByRole('main')).not.toContainText(STATEMENT_TIMEOUT.message);
+      await page.screenshot({ path: testInfo.outputPath('picture-lookup-answered-error.png') });
+    }
+  );
 });
 
 test.describe('Love Notes: a send from an account with no partner', () => {
