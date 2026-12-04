@@ -323,6 +323,8 @@ describe('eventsService', () => {
       await eventsService.getEventsPage(undefined, 500);
       expect(backend.queries).toHaveLength(2);
       for (const query of backend.queries) {
+        // The cap itself, 19 pages a window: a lower one would still pass the bound below.
+        expect(query.range).toEqual({ from: 0, to: 19 * PAGE_SIZE });
         // supabase/config.toml max_rows is 1000: a capped answer would pass for a finished window.
         expect(query.range!.to + 1).toBeLessThanOrEqual(1000);
       }
