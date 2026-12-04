@@ -3,7 +3,7 @@
  * (NoteReplyBar) and the question box on a note (NoteReplyBox, through
  * LoveNoteMessage). Both name the picks from the reader's side.
  */
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,14 +38,76 @@ const NOTE: LoveNote = {
 };
 
 describe('NoteReplyBar', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('shows the question and both picks, the own one as "You" and the partner by name', () => {
+    // Only `Date` is faked, at noon of the draft's day, so the bar reads it as today.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 5, 12));
     render(<NoteReplyBar draft={DRAFT} partnerName="Jessie" onStop={vi.fn()} />);
 
     const bar = screen.getByTestId('note-reply-bar');
     expect(bar).toHaveTextContent("Replying to today's question");
+    expect(screen.getByTestId('note-reply-bar-heading')).toHaveTextContent(
+      /^Replying to today's question$/
+    );
     expect(screen.getByTestId('note-reply-bar-question')).toHaveTextContent('Coffee or Tea?');
     expect(screen.getByTestId('note-reply-bar-mine')).toHaveTextContent('You: Coffee');
     expect(screen.getByTestId('note-reply-bar-partner')).toHaveTextContent('Jessie: Tea');
+  });
+
+  it("names the question's date when its day is no longer the device's date (DW-576)", () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 6, 0, 5));
+    render(<NoteReplyBar draft={DRAFT} partnerName="Jessie" onStop={vi.fn()} />);
+
+    expect(screen.getByTestId('note-reply-bar-heading')).toHaveTextContent(
+      /^Replying to the question from Nov 5$/
+    );
+    expect(screen.getByTestId('note-reply-bar')).not.toHaveTextContent('today');
+    // The rest of the bar is the same on any day.
+    expect(screen.getByTestId('note-reply-bar-question')).toHaveTextContent('Coffee or Tea?');
+    expect(screen.getByTestId('note-reply-bar-mine')).toHaveTextContent('You: Coffee');
+    expect(screen.getByTestId('note-reply-bar-partner')).toHaveTextContent('Jessie: Tea');
+  });
+
+  it("changes its heading at the device's midnight while it stays on screen (DW-576)", () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(2026, 10, 5, 23, 59, 30));
+    render(<NoteReplyBar draft={DRAFT} partnerName="Jessie" onStop={vi.fn()} />);
+    const heading = screen.getByTestId('note-reply-bar-heading');
+    expect(heading).toHaveTextContent(/^Replying to today's question$/);
+
+    // One second short of midnight it is still today's.
+    act(() => {
+      vi.advanceTimersByTime(29_000);
+    });
+    expect(heading).toHaveTextContent(/^Replying to today's question$/);
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(heading).toHaveTextContent(/^Replying to the question from Nov 5$/);
+  });
+
+  it('reads the date again when the page comes back to the front past midnight (DW-576)', () => {
+    // Only `Date` is faked, so no midnight timer fires: the return to the front alone
+    // moves the heading, as on a phone whose timers slept with the page.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 5, 23, 59));
+    render(<NoteReplyBar draft={DRAFT} partnerName="Jessie" onStop={vi.fn()} />);
+    const heading = screen.getByTestId('note-reply-bar-heading');
+    expect(heading).toHaveTextContent(/^Replying to today's question$/);
+
+    vi.setSystemTime(new Date(2026, 10, 6, 7));
+    expect(document.visibilityState).toBe('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(heading).toHaveTextContent(/^Replying to the question from Nov 5$/);
   });
 
   it('the X stops replying and is a 44px target', async () => {
