@@ -1780,6 +1780,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Set as the note enters the thread. A failure before that is a refusal:
       // the composer keeps the words and picture (see the catch).
       let inThread = false;
+      // The reply bar's day goes with this note, text or picture: to the queue
+      // row or the insert, and to the note shown. Read once, here, before the
+      // first await, so what is sent is what was showing when Send was tapped,
+      // whatever the bar does while the partner is looked up.
+      const draft = get().noteReplyDraft;
+      const reply = draft
+        ? { couple_day_id: draft.dayId, replyDay: replyDayFromDraft(draft) }
+        : null;
+      // Sent: the bar is done, unless the person already closed or replaced it.
+      const barDone = (shown: NoteReplyDraft | null) =>
+        draft && shown === draft ? { noteReplyDraft: null } : null;
 
       try {
         if (!userId) {
@@ -1823,10 +1834,6 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
           const createdAt = nextQueuedAt();
-          // The reply bar's day goes with this text note, to the queue row and
-          // the note shown. A picture note takes it below, on its own path.
-          const draft = get().noteReplyDraft;
-          const replyDay = draft ? replyDayFromDraft(draft) : null;
           try {
             await enqueueNote({
               id: tempId,
@@ -1835,7 +1842,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               content,
               createdAt,
               failed: false,
-              ...(draft && replyDay ? { coupleDayId: draft.dayId, replyDay } : null),
+              ...(reply && { coupleDayId: reply.couple_day_id, replyDay: reply.replyDay }),
             });
           } catch (queueError) {
             console.error('[NotesSlice] Failed to queue note:', queueError);
@@ -1859,11 +1866,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
                 // Online it looks as it always has; offline it is waiting.
                 sending: !knownOffline(),
                 queued: true,
-                ...(draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null),
+                ...reply,
               },
             ],
-            // Sent: the bar is done, unless the person already replaced it.
-            ...(draft && state.noteReplyDraft === draft && { noteReplyDraft: null }),
+            ...barDone(state.noteReplyDraft),
             ...(rateLimit && {
               sentMessageTimestamps: [...rateLimit.recentTimestamps, rateLimit.now],
             }),
@@ -1877,12 +1883,6 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // An offline picture was refused above, so the limit was already
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
-
-        // The reply bar's day goes with this picture note too. Read once, before
-        // the first await, so what is sent is what was showing when Send was tapped.
-        const draft = get().noteReplyDraft;
-        const replyDay = draft ? replyDayFromDraft(draft) : null;
-        const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
 
         // The lookup keeps "no partner" apart from "the read failed": only a
         // conclusive answer says the partner is not configured.
@@ -1922,12 +1922,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ...reply,
         };
 
-        // Optimistic update - add note immediately. Sent: the bar is done,
-        // unless the person already replaced it.
+        // Optimistic update - add note immediately
         inThread = true;
         set((state) => ({
           notes: [...state.notes, optimisticNote],
-          ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
+          ...barDone(state.noteReplyDraft),
           sentMessageTimestamps: [...recentTimestamps, now],
         }));
 
