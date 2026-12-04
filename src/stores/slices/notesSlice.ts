@@ -97,7 +97,8 @@
  *   the note enters the thread (`applySavedNotes`, a server page, an older
  *   page), so its row draws the picture at its final size in its first frame.
  *   A confirmed `removeNote` deletes that note's cached image and releases the
- *   held one; sign-out releases them all (`discardAccountState`).
+ *   held one, and no page holds it again (`holdPicturesOf`); sign-out releases
+ *   them all (`discardAccountState`).
  * - A reply to a daily question: the reveal on Daily starts a draft
  *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above
  *   the composer until a note is sent (text or picture), X stops it, or the
@@ -853,18 +854,33 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
    * their first frame. Null when every picture is held already or there is
    * none, so a caller skips the await. Bounded by the hold's own timeout;
    * never rejects.
+   *
+   * The picture of a note being removed, or removed in this session
+   * (`notesPendingRemoval` lists both), is left out, and refused again right
+   * before each hold: a page read sent before the removal committed still
+   * carries the note, and its cache read may have begun before `removeNote`
+   * released the picture and deleted it. Held then, it would stay in memory,
+   * unshown, until sign-out.
    */
   const holdPicturesOf = (
     notes: LoveNote[],
     userId: string,
     authSessionVersion: number
   ): Promise<void> | null => {
+    const wanted = (path: string) => {
+      const removed = get().notesPendingRemoval;
+      return notes.some((note) => note.image_url === path && !removed.includes(note.id));
+    };
     const unheld = unheldImagePaths(
       userId,
       notes.map((note) => note.image_url)
-    );
+    ).filter(wanted);
     if (unheld.length === 0) return null;
-    return holdSavedImages(userId, unheld, () => ownsSession(userId, authSessionVersion));
+    return holdSavedImages(
+      userId,
+      unheld,
+      (path) => ownsSession(userId, authSessionVersion) && wanted(path)
+    );
   };
 
   /**
