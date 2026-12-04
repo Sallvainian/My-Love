@@ -21,6 +21,9 @@
  * - `fetchNotes` applies the saved copy first — before the partner lookup, and
  *   only into an empty list, until this session has a server answer or a
  *   confirmed change — then replaces state and copy with the server's list. A
+ *   confirmed note that reached the thread after the read was sent (a send
+ *   confirmed, the partner's broadcast) and that the answer does not hold
+ *   stays: the answer was written before the note existed (`readsOut`). A
  *   failed read changes nothing; an empty answer is saved as `[]`. A failed
  *   read (in `fetchNotes` or `fetchOlderNotes`) leaves `notesError` null
  *   whenever any notes are on screen — from the copy or from an earlier
@@ -1024,6 +1027,33 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * One set per `fetchNotes` read that is out: the ids of the confirmed notes
+   * that reached the thread since it was sent (a send or resend confirmed, the
+   * partner's broadcast). The server may have written the read's answer before
+   * such a note existed, so an answer without it says nothing about it: the
+   * note stays when the answer lands. A set is dropped when its read settles,
+   * so a note that arrived before a read was sent is never kept by it. Per
+   * slice instance.
+   */
+  const readsOut = new Set<Set<string>>();
+  /** A confirmed note has reached the thread: tell every read that is out. */
+  const noteArrived = (noteId: string) => {
+    for (const arrivedSince of readsOut) arrivedSince.add(noteId);
+  };
+
+  /**
+   * Swap the note composed as `tempId` for its confirmed row
+   * (`confirmOptimisticNote`), with `also` in the same write.
+   */
+  const confirmInThread = (tempId: string, confirmed: LoveNote, also?: Partial<NotesSlice>) => {
+    noteArrived(confirmed.id);
+    set((state) => ({
+      notes: confirmOptimisticNote(state.notes, tempId, confirmed),
+      ...also,
+    }));
+  };
+
+  /**
    * No drain is sending from this tab (offline, a pass just ended, or another
    * context holds the queue): every queued note on screen is waiting, not
    * sending.
@@ -1092,7 +1122,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           .maybeSingle();
         if (error || !data) continue;
         if (!ownsSession(userId, authSessionVersion)) return;
-        set((state) => ({ notes: confirmOptimisticNote(state.notes, tempId, data as LoveNote) }));
+        confirmInThread(tempId, data as LoveNote);
         void saveNotesCopy(userId, authSessionVersion);
         logger.debug('[NotesSlice] Queued note was sent by another tab:', (data as LoveNote).id);
       } catch (error) {
@@ -1158,7 +1188,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // the thread is loaded must not write [] over the saved copy.
           const wasShown = get().notes.some((note) => note.tempId === next.id);
           if (!raisedCheckBanner) clearSendBanner();
-          set((state) => ({ notes: confirmOptimisticNote(state.notes, next.id, data) }));
+          confirmInThread(next.id, data);
           if (wasShown) void saveNotesCopy(userId, authSessionVersion);
         }
         logger.debug('[NotesSlice] Queued note sent:', data.id);
@@ -1376,6 +1406,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const staleLoad = current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError;
         return startedOffline && !staleLoad ? current : null;
       };
+      // Opened before the read goes out: see `readsOut`.
+      const arrivedSince = new Set<string>();
+      readsOut.add(arrivedSince);
 
       try {
         set({ notesIsLoading: true, notesError: keptError() });
@@ -1493,9 +1526,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // toISOString ('...Z') and a server row '+00:00', which do not collate.
         // A short page is the whole thread; a full page that overlaps nothing
         // means more than a page arrived, so the thread is replaced.
+        const pageIds = new Set(rows.map((note) => note.id));
         let olderKept: LoveNote[] = [];
         if (options?.keepOlder && rows.length === limit) {
-          const pageIds = new Set(rows.map((note) => note.id));
           const firstOverlap = current.findIndex((note) => pageIds.has(note.id));
           if (firstOverlap > 0) {
             olderKept = current
@@ -1503,8 +1536,23 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               .filter((note) => isConfirmedNote(note) && !pendingRemoval.includes(note.id));
           }
         }
+
+        // A confirmed note that reached the thread after this read was sent
+        // and that the page does not hold: the server wrote its answer before
+        // the note existed, so the note stays (see `readsOut`). It has no
+        // tempId, so nothing above keeps it. Kept with the unconfirmed notes,
+        // after the page, in the order the thread shows them.
+        const newerThanAnswer = (note: LoveNote) =>
+          !note.tempId &&
+          arrivedSince.has(note.id) &&
+          !pageIds.has(note.id) &&
+          !pendingRemoval.includes(note.id);
+        const keptAfterPage = current.filter(
+          (note) =>
+            !olderKept.includes(note) && (unconfirmed.includes(note) || newerThanAnswer(note))
+        );
         revokePreviewUrlsFromNotes(
-          current.filter((note) => !unconfirmed.includes(note) && !olderKept.includes(note))
+          current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
         );
 
         // With older rows kept, the page says nothing about what lies below
@@ -1514,7 +1562,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        const notes = [...olderKept, ...notesInChatOrder, ...unconfirmed];
+        const notes = [...olderKept, ...notesInChatOrder, ...keptAfterPage];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
@@ -1544,6 +1592,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           notesIsLoading: false,
           notesError: keepThreadClear ? keptError() : errorMessage,
         });
+      } finally {
+        readsOut.delete(arrivedSince);
       }
     },
 
@@ -1732,6 +1782,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           notes: [...state.notes, note],
         };
       });
+      if (added) noteArrived(note.id);
 
       // Rewrite the copy from the whole confirmed thread (an optimistic note is
       // filtered out there). Session guard as in every other copy write.
@@ -2080,9 +2131,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (ownsRequest()) {
           clearSendBanner();
 
-          set((state) => ({
-            notes: confirmOptimisticNote(state.notes, tempId, data),
-          }));
+          confirmInThread(tempId, data);
           // Not awaited: the partner broadcast below must not wait on IndexedDB.
           void saveNotesCopy(userId, requestedInSession);
         }
@@ -2324,10 +2373,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (ownsRequest()) {
           clearSendBanner();
 
-          set((state) => ({
-            notes: confirmOptimisticNote(state.notes, tempId, data),
+          confirmInThread(tempId, data, {
             sentMessageTimestamps: [...recentTimestamps, now],
-          }));
+          });
           await saveNotesCopy(userId, requestedInSession);
         }
 
