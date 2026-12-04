@@ -316,7 +316,16 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
             favoriteIds: messages.filter((message) => message.isFavorite).map((message) => message.id),
           },
         }));
-        if (stillCurrent() && !get().currentMessage) get().updateCurrentMessage();
+        if (!stillCurrent()) return;
+        // Pick when nothing is shown, and again when the message remembered for
+        // today is now a draft (switched off in the edit form, or on another
+        // device and brought in by a refresh): `updateCurrentMessage` replaces a
+        // remembered id that has left the rotation pool.
+        const todaysId = get().messageHistory.shownMessages.get(formatDateISO(new Date()));
+        const todayIsDraft = messages.some(
+          (message) => message.id === todaysId && message.isCustom && message.active === false
+        );
+        if (!get().currentMessage || todayIsDraft) get().updateCurrentMessage();
       } catch (error) {
         console.error('Error loading messages:', error);
       }
@@ -455,13 +464,18 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
       // Check if today's message is already cached
       let messageId = messageHistory.shownMessages.get(dateString);
 
-      // A cached id that is no longer in `messages` must be treated as a miss, not
-      // as authoritative. `shownMessages` is persisted and `messages` is not, so a
-      // no-session boot runs `clearAuth()` against an empty pool and its prune
-      // strips nothing — leaving the previous account's custom id for today in the
-      // map. Without this membership check the lookup below returns undefined and
-      // Home is stuck on "Failed to load message" for the rest of the calendar day.
-      if (!messageId || !messages.some((m) => m.id === messageId)) {
+      // A cached id that is no longer in the rotation pool must be treated as a
+      // miss, not as authoritative. Two ways it gets there:
+      // - It is not in `messages` at all. `shownMessages` is persisted and
+      //   `messages` is not, so a no-session boot runs `clearAuth()` against an
+      //   empty pool and its prune strips nothing — leaving the previous account's
+      //   custom id for today in the map. Without this membership check the lookup
+      //   below returns undefined and Home is stuck on "Failed to load message"
+      //   for the rest of the calendar day.
+      // - It is a draft. A custom message switched off after it was picked stays
+      //   in `messages` and stays remembered, and a draft is never the day's
+      //   message.
+      if (!messageId || !rotationPool.some((m) => m.id === messageId)) {
         // Calculate today's message using rotation algorithm with filtered pool
         const todayMessage = getDailyMessage(rotationPool, today);
         messageId = todayMessage.id;
