@@ -25,10 +25,9 @@
  * insert gave the partner, and a throwaway third account, deleted at teardown.
  */
 import { randomUUID } from 'node:crypto';
-import type { TypedSupabaseClient } from '../support/factories';
 import { createPhotoInsert } from '../support/factories/photos';
 import { PNG_BYTES } from '../support/helpers/love-notes';
-import { PHOTOS_BUCKET } from '../support/helpers/photos';
+import { deletePhotoBellLine, PHOTOS_BUCKET } from '../support/helpers/photos';
 import {
   deferObjectRemoval,
   downloadAs,
@@ -54,23 +53,6 @@ function jpegBody(totalSize: number): Buffer {
   const body = Buffer.alloc(totalSize);
   Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(body);
   return body;
-}
-
-/**
- * Teardown for the bell line a `photos` insert gives the partner
- * (`add_photo_notification`), found by the photo's id. Deferred apart from the
- * row's own delete, so a failure here is reported and the row still goes.
- */
-async function deletePhotoBellLine(
-  supabaseAdmin: TypedSupabaseClient,
-  photoId: string
-): Promise<void> {
-  const { error } = await supabaseAdmin
-    .from('notifications')
-    .delete()
-    .eq('kind', 'photo')
-    .eq('source_id', photoId);
-  if (error) throw error;
 }
 
 test.describe('Photos bucket rules', () => {

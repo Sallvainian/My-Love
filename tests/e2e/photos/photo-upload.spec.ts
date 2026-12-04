@@ -7,30 +7,15 @@
  * Test IDs: 4.4-E2E-001, 4.4-E2E-002, DW-206-E2E-001, 17.9-E2E-001
  */
 import { writeFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
-import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { solidPngFile } from '../../support/helpers/love-notes';
 import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
-import { PHOTOS_LIST_READ } from '../../support/helpers/reads';
+import { openGallery } from '../../support/helpers/photos';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 /** A point in the viewport's top-left corner, outside the centred upload modal. */
 const OUTSIDE_TAP = { x: 4, y: 4 };
-
-/**
- * Open the gallery and return once its list has loaded. The loading skeleton
- * also carries `photo-gallery`, so only the grid or the empty state counts.
- */
-async function openGallery(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const listRead = interceptNetworkCall({ method: 'GET', url: PHOTOS_LIST_READ });
-  await page.goto('/photos');
-  expect((await listRead).status).toBe(200);
-  await expect(
-    page.getByTestId('photo-gallery-grid').or(page.getByTestId('photo-gallery-empty-state'))
-  ).toBeVisible();
-}
 
 test.describe('Photo Upload', () => {
   test('[P0] 4.4-E2E-001 should open upload modal when upload button clicked', async ({

@@ -52,8 +52,17 @@ function pngChunk(type: string, data: Buffer): Buffer {
  * A one-colour PNG of the given size, as a file for `setInputFiles`. For a
  * screenshot that must show the composer's thumbnail: the preview draws a
  * picture at its own size, so the 2x2 `PNG_FILE` is a dot there.
+ *
+ * `deflateLevel` 0 stores the pixels uncompressed, about three bytes each, for
+ * a test that needs a PNG larger in bytes than a JPEG of the same picture; left
+ * out, one colour deflates to a few kilobytes.
  */
-export function solidPngFile(width: number, height: number, rgb: [number, number, number]) {
+export function solidPngFile(
+  width: number,
+  height: number,
+  rgb: [number, number, number],
+  deflateLevel?: number
+) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -64,7 +73,13 @@ export function solidPngFile(width: number, height: number, rgb: [number, number
   const buffer = Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    pngChunk(
+      'IDAT',
+      deflateSync(
+        Buffer.concat(Array.from({ length: height }, () => row)),
+        deflateLevel === undefined ? undefined : { level: deflateLevel }
+      )
+    ),
     pngChunk('IEND', Buffer.alloc(0)),
   ]);
   return { name: 'picture.png', mimeType: 'image/png', buffer };
