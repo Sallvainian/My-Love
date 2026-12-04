@@ -44,9 +44,13 @@ import {
   OWN_PROFILE_READ,
   PARTNER_RECORD_READ,
 } from '../../support/helpers/reads';
-import { signedInEmail, userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import {
+  answerLogOut,
+  fillSignInForm,
+  logOutFromSettings,
+  signedInEmail,
+} from '../../support/helpers/signed-in-store';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const WATCH = ['login-screen', 'home-view', 'app-data-loading-screen'];
@@ -105,8 +109,7 @@ async function holdFirstScreenReads(page: Page) {
  */
 async function signInWithHeldReads(page: Page, email: string) {
   await expect(page.getByTestId('login-screen')).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(page, email);
   const reads = await holdFirstScreenReads(page);
   const tokenResponse = page.waitForResponse('**/auth/v1/token**');
   await startFrames(page);
@@ -268,11 +271,7 @@ test.describe('The first screen after a sign-in', () => {
     interceptNetworkCall,
   }, testInfo) => {
     await seedTodayAnswered(supabaseAdmin, cleanup, testInfo);
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
     await dismissWelcomeSplash(page);
     await installFirstFrames(page, { watch: WATCH });
     await page.goto('/');
@@ -280,9 +279,7 @@ test.describe('The first screen after a sign-in', () => {
     const email = await signedInEmail(page);
 
     await navigateTo(page, 'settings');
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
-    await userSignedOutInStore(page);
+    await logOutFromSettings(page, signOutCall);
 
     const { reads, tokenAt } = await signInWithHeldReads(page, email);
     reads.release();

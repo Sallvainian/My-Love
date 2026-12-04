@@ -415,6 +415,36 @@ export function firstCountedFrame(recording: Recording, reload: boolean): number
   return first;
 }
 
+/**
+ * Every frame of `recording` from index `from` on that breaks `fault`'s rule, as
+ * "frame N (ms): what". For a rule that starts at a frame the spec found itself;
+ * {@link frameFaults} starts at the first counted frame.
+ */
+export function frameFaultsFrom(
+  recording: Recording,
+  from: number,
+  fault: (frame: Frame) => string | null
+): string[] {
+  const faults: string[] = [];
+  recording.frames.forEach((frame, index) => {
+    if (index < from) return;
+    const found = fault(frame);
+    if (found) {
+      faults.push(`frame ${index} (${Math.round(frame.t - recording.frames[0].t)} ms): ${found}`);
+    }
+  });
+  return faults;
+}
+
+/** Every counted frame of `recording` that breaks `fault`'s rule, as "frame N (ms): what". */
+export function frameFaults(
+  recording: Recording,
+  reload: boolean,
+  fault: (frame: Frame) => string | null
+): string[] {
+  return frameFaultsFrom(recording, firstCountedFrame(recording, reload), fault);
+}
+
 /** Let `count` animation frames pass, so anything late lands in the recording. */
 export async function letFramesPass(page: Page, count: number): Promise<void> {
   await page.evaluate(

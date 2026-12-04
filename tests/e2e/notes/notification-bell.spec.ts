@@ -48,6 +48,7 @@ import {
 import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
+import { answerLogOut, logOutFromSettings } from '../../support/helpers/signed-in-store';
 
 /** `notificationsSlice`'s local-copy kind for the reads not yet sent. */
 const BELL_PENDING_KIND = 'bell-pending-reads';
@@ -414,11 +415,7 @@ test.describe('Notification bell', () => {
     interceptNetworkCall,
   }) => {
     // The server's sign-out is answered here, so the worker's shared session stays valid.
-    const signOut = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOut = answerLogOut(interceptNetworkCall);
     await seedPartnerNote(supabaseAdmin, 'sign-out');
     await page.goto('/');
     await expect(bellDot(page)).toBeVisible();
@@ -427,8 +424,7 @@ test.describe('Notification bell', () => {
     expect(owner).toBe(userId);
 
     await navigateTo(page, 'settings');
-    await page.getByTestId('settings-sign-out').click();
-    await signOut;
+    await logOutFromSettings(page, signOut);
     await expect(page.getByTestId('login-screen')).toBeVisible();
 
     await expect

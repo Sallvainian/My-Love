@@ -8,7 +8,7 @@
  * screen), and the write sheet waits behind it. A spec whose step follows a
  * day being finished on a page it keeps using dismisses it first.
  */
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect } from '../merged-fixtures';
 
 /**
@@ -76,6 +76,35 @@ export async function expectStreakUp(
 export const PHONE_VIEWPORT = { width: 390, height: 844 };
 
 /**
+ * `target` sits inside a screen of `screen`'s size and clear of the dock: its
+ * box lies within the screen and does not overlap the dock's (`nav-dock`).
+ * Returns both boxes, for a caller with a stricter rule of its own (above the
+ * dock, {@link expectBarButton}). Call it once `target` is where it is checked:
+ * nothing is scrolled.
+ */
+export async function expectOnScreenClearOfDock(
+  page: Page,
+  target: Locator,
+  screen: { width: number; height: number } = PHONE_VIEWPORT
+) {
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(screen.width);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(screen.height);
+  const dock = await page.getByTestId('nav-dock').boundingBox();
+  expect(dock, 'premise: the dock is on the page').not.toBeNull();
+  const apart =
+    box!.y + box!.height <= dock!.y ||
+    dock!.y + dock!.height <= box!.y ||
+    box!.x + box!.width <= dock!.x ||
+    dock!.x + dock!.width <= box!.x;
+  expect(apart).toBe(true);
+  return { box: box!, dock: dock! };
+}
+
+/**
  * The button on a full-screen streak screen (`screen`, the +1 or the
  * milestone) is a 48 px bar like Daily's, not the tall oval the shared pill's
  * `flex-1` drew in a column (story 16.2): 48 px tall, as wide as the column it
@@ -100,16 +129,10 @@ export async function expectBarButton(
       column = column.parentElement;
     }
     const box = element.getBoundingClientRect();
-    const dock = document.querySelector('[data-testid="nav-dock"]')?.getBoundingClientRect();
     return {
-      top: box.top,
-      left: box.left,
-      right: box.right,
-      bottom: box.bottom,
       height: box.height,
       width: box.width,
       columnWidth: column?.getBoundingClientRect().width ?? -1,
-      dockTop: dock ? dock.top : null,
       viewWidth: window.innerWidth,
       viewHeight: window.innerHeight,
     };
@@ -121,14 +144,9 @@ export async function expectBarButton(
     Math.abs(size.width - size.columnWidth),
     `${buttonTestId} width ${size.width}, column ${size.columnWidth}`
   ).toBeLessThan(0.5);
-  expect(size.left).toBeGreaterThanOrEqual(0);
-  expect(size.top).toBeGreaterThanOrEqual(0);
-  expect(size.right).toBeLessThanOrEqual(size.viewWidth);
-  expect(size.bottom).toBeLessThanOrEqual(size.viewHeight);
-  expect(size.dockTop, 'premise: the dock is on the page').not.toBeNull();
-  expect(size.bottom, `${buttonTestId} bottom above the dock`).toBeLessThanOrEqual(
-    size.dockTop ?? 0
-  );
+  // The page is at phone size (the premise above), so inside it is inside the viewport
+  const { box, dock } = await expectOnScreenClearOfDock(page, button);
+  expect(box.y + box.height, `${buttonTestId} bottom above the dock`).toBeLessThanOrEqual(dock.y);
   await expect(page.getByTestId(`${screen}-message`)).toHaveCSS('opacity', '1');
   await page.screenshot({ path: testInfo.outputPath(shotName) });
 }
