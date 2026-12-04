@@ -86,6 +86,11 @@
  *   send and a Retry choose it through `bannerSentence`; an error's own text
  *   (the browser's, the sign-in library's, the database's) goes to the
  *   console log only.
+ * - A banner a send or a Retry raised goes when a later note is confirmed sent
+ *   (a queued text note, a picture note or a Retry). A banner a thread load
+ *   raised stays: a note that sends does not say the thread loaded. In one
+ *   pass of the queue, a note the database refused keeps its banner while the
+ *   notes after it send.
  * - Note images are cached separately, per account and storage path, by
  *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
  *   memory by `services/heldImages.ts`. A note's saved picture is held before
@@ -269,7 +274,7 @@ const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
 /**
  * The banner for a send or a Retry that failed for a reason with no sentence
  * of its own. Not `NOTE_REFUSED_MESSAGE`: that one says the database refused
- * the note for good, and the next send that lands clears it.
+ * the note for good.
  */
 const NOTE_SEND_FAILED_MESSAGE = "Couldn't send your note. Try again.";
 
@@ -873,6 +878,24 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   let lastLoadError: string | null = null;
 
   /**
+   * The sentence a send or a Retry last put in the banner; null once a failed
+   * load has put its own there or Dismiss has closed it. A note confirmed sent
+   * clears the banner only while it still reads this sentence, so a load's
+   * banner stays, even one that reads the same. Per slice instance.
+   */
+  let sendBanner: string | null = null;
+  /** Show `sentence` as the reason a send or a Retry failed. */
+  const raiseSendBanner = (sentence: string) => {
+    sendBanner = sentence;
+    set({ notesError: sentence });
+  };
+  /** A note is confirmed sent: the reason an earlier send or Retry failed goes. */
+  const clearSendBanner = () => {
+    if (sendBanner !== null && get().notesError === sendBanner) set({ notesError: null });
+    sendBanner = null;
+  };
+
+  /**
    * Retries in flight, by tempId. A retry keeps its note marked failed until
    * its first await returns (the queue row's reset, or the partner lookup), so
    * the note's own flags cannot tell `removeFailedMessage` that a resend is
@@ -1117,9 +1140,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Only a note the thread showed goes into the copy: a drain before
           // the thread is loaded must not write [] over the saved copy.
           const wasShown = get().notes.some((note) => note.tempId === next.id);
-          if (!raisedCheckBanner && get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
+          if (!raisedCheckBanner) clearSendBanner();
           set((state) => ({ notes: confirmOptimisticNote(state.notes, next.id, data) }));
           if (wasShown) void saveNotesCopy(userId, authSessionVersion);
         }
@@ -1150,7 +1171,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
         if (!owns()) return 'stale';
         if (isPostgrestError(error) && error.code === '23514') {
-          set({ notesError: NOTE_REFUSED_MESSAGE });
+          raiseSendBanner(NOTE_REFUSED_MESSAGE);
           raisedCheckBanner = true;
         }
         patchNote(next.id, { sending: false, error: true });
@@ -1497,7 +1518,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // thread, an unlinked account or a signed-out call still shows the error.
         // Offline, a banner already showing stays (see keptError).
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
-        if (!keepThreadClear) lastLoadError = errorMessage;
+        if (!keepThreadClear) {
+          lastLoadError = errorMessage;
+          // The banner is the load's now, whatever a send had put there.
+          sendBanner = null;
+        }
         set({
           notesIsLoading: false,
           notesError: keepThreadClear ? keptError() : errorMessage,
@@ -1652,7 +1677,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Same rule as fetchNotes: a failed read raises no banner over notes
         // already on screen.
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
-        if (!keepThreadClear) lastLoadError = errorMessage;
+        if (!keepThreadClear) {
+          lastLoadError = errorMessage;
+          sendBanner = null;
+        }
         set({
           notesIsLoading: false,
           notesError: keepThreadClear ? null : errorMessage,
@@ -1710,6 +1738,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
      * Set error state
      */
     setNotesError: (error) => {
+      sendBanner = null;
       set({ notesError: error });
     },
 
@@ -1717,6 +1746,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
      * Clear error state
      */
     clearNotesError: () => {
+      sendBanner = null;
       set({ notesError: null });
     },
 
@@ -1763,12 +1793,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (offline && imageFile) {
           // A picture needs a connection: refused before anything is shown or
           // uploaded.
-          set({ notesError: IMAGE_NOTE_NEEDS_CONNECTION });
+          raiseSendBanner(IMAGE_NOTE_NEEDS_CONNECTION);
           throw new NoteRefusedOfflineError(IMAGE_NOTE_NEEDS_CONNECTION);
         }
         if (offline && !get().partner?.id) {
           // Offline the partner lookup can only fail: refused before it goes out.
-          set({ notesError: NOTES_SEND_NEEDS_CONNECTION });
+          raiseSendBanner(NOTES_SEND_NEEDS_CONNECTION);
           throw new NoteRefusedOfflineError(NOTES_SEND_NEEDS_CONNECTION);
         }
 
@@ -1925,6 +1955,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // reason in the banner, as a note the database refused does.
           if (imageBlob.size > IMAGE_UPLOAD_LIMITS.NOTE_IMAGE_MAX_BYTES) {
             URL.revokeObjectURL(imagePreviewUrl);
+            sendBanner = NOTE_PICTURE_TOO_LARGE;
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_PICTURE_TOO_LARGE,
@@ -1991,6 +2022,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // banner.
           if (isPostgrestError(error) && isServerRejection(error)) {
             URL.revokeObjectURL(imagePreviewUrl);
+            sendBanner = NOTE_REFUSED_MESSAGE;
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_REFUSED_MESSAGE,
@@ -2024,9 +2056,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // session check guards only the store write; the broadcast below still
         // goes out, because the partner is owed a note the database now holds.
         if (ownsRequest()) {
-          if (get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
+          clearSendBanner();
 
           set((state) => ({
             notes: confirmOptimisticNote(state.notes, tempId, data),
@@ -2073,7 +2103,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
 
         if (!ownsRequest()) return;
-        set({ notesError: errorMessage });
+        raiseSendBanner(errorMessage);
         // Nothing reached the thread (nobody signed in, no partner, a failed
         // partner lookup, a refused picture): the banner has the reason, and
         // the composer keeps the words and picture. A note already in the
@@ -2107,7 +2137,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // change, so it stays failed and the reason shown is the connection.
         const offline = knownOffline();
         if (offline && !failedNote.queued) {
-          set({ notesError: IMAGE_NOTE_NEEDS_CONNECTION });
+          raiseSendBanner(IMAGE_NOTE_NEEDS_CONNECTION);
           return;
         }
 
@@ -2229,7 +2259,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           await discardUnreferencedImage(storagePath, userId, tempId);
           if (!ownsRequest()) return;
           if (isPostgrestError(error) && error.code === '23514') {
-            set({ notesError: NOTE_REFUSED_MESSAGE });
+            raiseSendBanner(NOTE_REFUSED_MESSAGE);
           }
 
           // Mark as failed again
@@ -2270,9 +2300,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // The note is committed whatever happened to the session meanwhile:
         // the session check guards only the store write, as in sendNote.
         if (ownsRequest()) {
-          if (get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
+          clearSendBanner();
 
           set((state) => ({
             notes: confirmOptimisticNote(state.notes, tempId, data),
@@ -2300,7 +2328,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Shown, not thrown: the Retry button has no catch. The rate-limit
         // error lands here too. A session that has ended gets no banner.
         if (!ownsRequest()) return;
-        set({ notesError: errorMessage });
+        raiseSendBanner(errorMessage);
       } finally {
         const remaining = (retriesInFlight.get(tempId) ?? 1) - 1;
         if (remaining > 0) retriesInFlight.set(tempId, remaining);
