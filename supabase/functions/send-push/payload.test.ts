@@ -60,6 +60,7 @@ Deno.test('the payload carries the default sound but no badge or image', () => {
   const payload = buildLoveNotePayload({ content: 'Hi', image_url: 'x.jpg' }, 'Casey');
   assertEquals(Object.keys(payload), ['aps']);
   assertEquals(Object.keys(payload.aps).sort(), ['alert', 'sound', 'thread-id']);
+  assertEquals(payload.aps.sound, 'default');
   assertFalse('badge' in payload.aps);
 });
 
