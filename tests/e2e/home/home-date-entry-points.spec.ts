@@ -12,7 +12,6 @@
  * Bottom-dock form on a phone viewport (390x844), as `event-pages.spec.ts` runs.
  */
 import type { Page } from '@playwright/test';
-import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import {
   isoDateDaysFromNow,
@@ -20,22 +19,13 @@ import {
   resolveOwnPair,
   seedEvent,
 } from '../../support/helpers/events';
+import { openHome } from '../../support/helpers/home-screen';
 import { fillNewEventForm } from '../../support/helpers/new-date-forms';
-import { COUPLE_SETTINGS_READ, EVENTS_WRITE, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
+import { EVENTS_WRITE } from '../../support/helpers/reads';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
-
-/** Home with the reads behind its cards answered. Armed before the page loads. */
-async function openHome(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const reads = [UPCOMING_EVENTS_READ, COUPLE_SETTINGS_READ].map((url) =>
-    interceptNetworkCall({ method: 'GET', url })
-  );
-  await page.goto('/');
-  for (const { status } of await Promise.all(reads)) expect(status).toBe(200);
-  await expect(page.getByTestId('time-together')).toBeVisible();
-}
 
 /** A Home card's tap target, named by the card's label. */
 const cardButton = (page: Page, label: string) => page.getByRole('button', { name: label });

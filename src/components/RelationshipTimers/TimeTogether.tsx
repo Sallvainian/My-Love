@@ -34,18 +34,32 @@ interface TimeDifference {
 }
 
 /**
- * Calculate time difference between two dates
+ * The anniversary `years` after `start`: the same local date and time with the
+ * year moved on. A 29 February start falls on 28 February in a year without one.
+ */
+function anniversaryOf(start: Date, years: number): Date {
+  const at = new Date(start);
+  at.setFullYear(start.getFullYear() + years);
+  if (at.getMonth() !== start.getMonth()) at.setDate(0);
+  return at;
+}
+
+/**
+ * Calculate time difference between two dates: one year for each anniversary
+ * of the earlier one that has passed, in the device's time zone, then whole
+ * 24-hour days, hours, minutes and seconds since the latest anniversary.
  */
 function calculateTimeDifference(from: Date, to: Date): TimeDifference {
-  const diff = to.getTime() - from.getTime();
-  const absDiff = Math.abs(diff);
+  const [start, end] = from.getTime() <= to.getTime() ? [from, to] : [to, from];
 
-  const seconds = Math.floor(absDiff / 1000) % 60;
-  const minutes = Math.floor(absDiff / (1000 * 60)) % 60;
-  const hours = Math.floor(absDiff / (1000 * 60 * 60)) % 24;
-  const totalDays = Math.floor(absDiff / (1000 * 60 * 60 * 24));
-  const years = Math.floor(totalDays / 365);
-  const days = totalDays % 365;
+  let years = end.getFullYear() - start.getFullYear();
+  if (anniversaryOf(start, years).getTime() > end.getTime()) years -= 1;
+
+  const sinceAnniversary = end.getTime() - anniversaryOf(start, years).getTime();
+  const seconds = Math.floor(sinceAnniversary / 1000) % 60;
+  const minutes = Math.floor(sinceAnniversary / (1000 * 60)) % 60;
+  const hours = Math.floor(sinceAnniversary / (1000 * 60 * 60)) % 24;
+  const days = Math.floor(sinceAnniversary / (1000 * 60 * 60 * 24));
 
   return {
     years,
@@ -53,7 +67,7 @@ function calculateTimeDifference(from: Date, to: Date): TimeDifference {
     hours,
     minutes,
     seconds,
-    totalMilliseconds: absDiff,
+    totalMilliseconds: end.getTime() - start.getTime(),
   };
 }
 

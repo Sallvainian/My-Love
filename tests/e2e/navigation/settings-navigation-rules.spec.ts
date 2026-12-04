@@ -19,12 +19,12 @@
  * Seeds its own events through the admin client and deletes only those ids.
  */
 import type { Page } from '@playwright/test';
-import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { isoDateDaysFromNow, resolveOwnPair, seedEvent } from '../../support/helpers/events';
+import { openHome } from '../../support/helpers/home-screen';
 import { navigateTo } from '../../support/helpers/navigation';
 import { openNewDateForm } from '../../support/helpers/new-date-forms';
-import { COUPLE_SETTINGS_READ, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
+import { UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import {
   openDatesList,
   openSettingsFromHome,
@@ -43,16 +43,6 @@ const back = (page: Page) => page.getByRole('button', { name: 'Back' });
 const homeIsLit = async (page: Page) => {
   await expect(page.getByTestId('nav-home')).toHaveAttribute('aria-current', 'page');
 };
-
-/** Home with the reads behind its cards answered. Armed before the page loads. */
-async function openHome(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const reads = [UPCOMING_EVENTS_READ, COUPLE_SETTINGS_READ].map((url) =>
-    interceptNetworkCall({ method: 'GET', url })
-  );
-  await page.goto('/');
-  for (const { status } of await Promise.all(reads)) expect(status).toBe(200);
-  await expect(page.getByTestId('time-together')).toBeVisible();
-}
 
 /** Back on Home: at `/`, Home lit. */
 async function expectHome(page: Page) {

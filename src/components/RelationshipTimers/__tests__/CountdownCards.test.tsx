@@ -56,7 +56,10 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  useAppStore.setState({ coupleSettings: null });
+  // In `act`: a card still mounted re-renders on the store change.
+  act(() => {
+    useAppStore.setState({ coupleSettings: null });
+  });
 });
 
 describe('Countdown cards on the day itself', () => {
@@ -264,7 +267,9 @@ describe('Anniversary clock in the last minute', () => {
 
 describe('Together for, from the couple start date', () => {
   afterEach(() => {
-    useAppStore.setState({ coupleSettings: null });
+    act(() => {
+      useAppStore.setState({ coupleSettings: null });
+    });
   });
 
   it('shows the Settings placeholder for a linked couple with no start date yet', () => {
@@ -294,6 +299,66 @@ describe('Together for, from the couple start date', () => {
     render(<TimeTogether />);
 
     expect(screen.queryByTestId('time-together')).toBeNull();
+  });
+
+  /** The Together card of a linked couple whose start is `start`, with the clock at `now`. */
+  function renderTogether(start: Date, now: Date) {
+    vi.setSystemTime(now);
+    useAppStore.setState({
+      coupleSettings: { ...LINKED, relationshipStart: start.toISOString(), weddingDate: null },
+    });
+
+    render(<TimeTogether />);
+
+    return screen.getByTestId('time-together');
+  }
+
+  it('turns the fourth year at the fourth anniversary, to the second', () => {
+    // 1 June 2020 to 1 June 2024 holds one 29 February: 1,461 days, which a
+    // 365-day year reads as "4 years 1 day".
+    const card = renderTogether(new Date(2020, 5, 1, 10, 0, 0), new Date(2024, 5, 1, 10, 0, 0));
+
+    expect(valueOf(card).textContent).toBe('4 years 0 days');
+    expect(clockOf(card)?.textContent).toBe('00h 00m 00s');
+  });
+
+  it('still reads the third year one second before the fourth anniversary', () => {
+    // 1 June 2023 10:00 to 1 June 2024 09:59:59: 366 days less one second.
+    const card = renderTogether(new Date(2020, 5, 1, 10, 0, 0), new Date(2024, 5, 1, 9, 59, 59));
+
+    expect(valueOf(card).textContent).toBe('3 years 365 days');
+    expect(clockOf(card)?.textContent).toBe('23h 59m 59s');
+  });
+
+  it('turns the first year at the first anniversary across a 29 February', () => {
+    // 10 March 2019 to 10 March 2020 is 366 days (both 09:00 EDT).
+    const card = renderTogether(new Date(2019, 2, 10, 9, 0, 0), new Date(2020, 2, 10, 9, 0, 0));
+
+    expect(valueOf(card).textContent).toBe('1 year 0 days');
+    expect(clockOf(card)?.textContent).toBe('00h 00m 00s');
+  });
+
+  it('counts a 29 February start as a year on 28 February of a year without one', () => {
+    // 29 February 2020 12:00 to 28 February 2021 11:59:59: 365 days less one second.
+    const card = renderTogether(new Date(2020, 1, 29, 12, 0, 0), new Date(2021, 1, 28, 11, 59, 59));
+
+    expect(valueOf(card).textContent).toBe('364 days');
+    expect(clockOf(card)?.textContent).toBe('23h 59m 59s');
+
+    // One tick on, at 12:00:00 on 28 February, the year turns.
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(valueOf(card).textContent).toBe('1 year 0 days');
+    expect(clockOf(card)?.textContent).toBe('00h 00m 00s');
+  });
+
+  it('counts days from the start with no years part before the first anniversary', () => {
+    // 1 January to 1 March 2026 (both 08:00 EST): 31 + 28 days.
+    const card = renderTogether(new Date(2026, 0, 1, 8, 0, 0), new Date(2026, 2, 1, 8, 0, 0));
+
+    expect(valueOf(card).textContent).toBe('59 days');
+    expect(clockOf(card)?.textContent).toBe('00h 00m 00s');
   });
 });
 
@@ -384,7 +449,9 @@ describe("Home's birthday and wedding cards", () => {
   const SAM = { displayName: 'Sam', birthday: '1999-08-14' };
 
   afterEach(() => {
-    useAppStore.setState({ ownProfile: null, partner: null, coupleSettings: null });
+    act(() => {
+      useAppStore.setState({ ownProfile: null, partner: null, coupleSettings: null });
+    });
   });
 
   /** A linked couple: your chosen name, the partner, and a wedding date. */
