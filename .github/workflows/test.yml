@@ -476,7 +476,7 @@ jobs:
     # shards (2026-11), so roughly 3 minutes per pass per burn-in shard, more on
     # the shard that draws the heavy files, times 10 passes plus setup. The
     # weekly run it replaces took 25 minutes in all at 5 passes (run 46250372967).
-    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.nightly_burn_in) && 90 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.nightly_burn_in) && 150 || 30 }}
     permissions:
       contents: read
     needs: [changes]
