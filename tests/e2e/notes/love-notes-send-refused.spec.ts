@@ -44,14 +44,12 @@ import { recurseUntil } from '../../support/helpers/recurse';
 import { trackReads, type ReadTracker } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import {
+  COMPOSER_MESSAGE,
+  SEND_FAILED,
+  SERVER_UNREACHABLE,
+} from '../../support/love-note-sentences';
 
-/**
- * What the banner reads when a partner lookup got no answer from the server,
- * on a thread load and on a send.
- */
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
-/** What a send's banner reads when it failed for a reason with no sentence of its own. */
-const SEND_FAILED = "Couldn't send your note. Try again.";
 /** What PostgREST answers, with status 500, when Postgres ends a query that ran too long. */
 const STATEMENT_TIMEOUT = {
   code: '57014',
@@ -60,7 +58,6 @@ const STATEMENT_TIMEOUT = {
   message: 'canceling statement due to statement timeout',
 };
 const NO_PARTNER = 'Partner not configured';
-const COMPOSER_MESSAGE = 'Failed to send. Try again.';
 
 /** Big enough for the composer's thumbnail to show in the screenshot. */
 const PICTURE = solidPngFile(160, 120, [219, 39, 119]);

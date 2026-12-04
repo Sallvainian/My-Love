@@ -40,6 +40,7 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
+import { SEND_FAILED, SERVER_UNREACHABLE } from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -75,25 +76,24 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
 
 /**
  * What a `users` read that got no answer from the server gives: the browser's
- * own error text as the reason, marked unreachable.
+ * own error text as the reason, marked unreachable. Its banner is
+ * `SERVER_UNREACHABLE`.
  */
 const LOOKUP_FAILED = {
   status: 'error',
   reason: 'TypeError: Failed to fetch',
   unreachable: true,
 } as const;
-/** The banner for it (`CONNECTION_FAILED_MESSAGE`). */
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 /**
  * A `users` read the server answered with an error: the reason is the error's
- * message, which is for the log and never shown.
+ * message, which is for the log and never shown. Its banner is `SEND_FAILED`,
+ * the one for a send or a Retry that failed for a reason with no sentence of its
+ * own.
  */
 const LOOKUP_ERRORED = {
   status: 'error',
   reason: 'canceling statement due to statement timeout',
 } as const;
-/** The banner for a send or a Retry that failed for a reason with no sentence of its own. */
-const SEND_FAILED = "Couldn't send your note. Try again.";
 /** The banner for a send or a Retry with nobody signed in. */
 const SIGNED_OUT = 'Your sign-in has ended. Sign in again to send notes.';
 /** The lookup found the device offline: the connection dropped after Send. */

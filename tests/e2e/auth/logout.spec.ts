@@ -22,6 +22,7 @@ import {
   savedLocalCopy,
   writeSavedCopy,
 } from '../../support/helpers/local-copy';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
@@ -128,11 +129,6 @@ function savedNoteFromPartner(userId: string, partnerId: string, content: string
     created_at: new Date().toISOString(),
     image_url: null,
   };
-}
-
-/** The saved thread's note that reads `content`, in Love Notes. */
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
 }
 
 /**

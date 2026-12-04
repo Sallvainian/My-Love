@@ -50,6 +50,7 @@ import {
   fakeUpload,
   LOVE_NOTE_IMAGES_BUCKET,
   NOTE_REFUSED_BANNER,
+  noteBubble,
   notesAtPath,
   openNotesThread,
 } from '../../support/helpers/love-notes';
@@ -57,16 +58,13 @@ import { LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { NOTES_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
 import { CHECK_VIOLATION_HTTP_STATUS, checkViolation } from '../../support/check-constraint-envelopes';
+import { COMPOSER_MESSAGE } from '../../support/love-note-sentences';
 
 /** A note bubble holding a picture whose note has no text: its alt text names no caption. */
 function pictureOnlyBubble(page: Page) {
   return page
     .getByTestId('love-note-message')
     .filter({ has: page.getByRole('img', { name: /^Photo shared by / }) });
-}
-
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
 }
 
 /** The page banner's alert, which holds `notesError`. */
@@ -222,7 +220,7 @@ test.describe('A love note with only a picture', () => {
       // The banner shows the reason; the composer shows no message of its own.
       await expect(notesBanner(page, NOTE_REFUSED_BANNER)).toBeVisible();
       expect(refusedInserts).toBe(1);
-      await expect(page.getByRole('alert').filter({ hasText: 'Failed to send. Try again.' })).toHaveCount(0);
+      await expect(page.getByRole('alert').filter({ hasText: COMPOSER_MESSAGE })).toHaveCount(0);
       // The composer keeps the text and the picture; no bubble is left to Retry.
       await expect(composerInput(page)).toBeEnabled();
       await expect(composerInput(page)).toHaveValue(text);

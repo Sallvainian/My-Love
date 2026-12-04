@@ -234,12 +234,14 @@ export async function deleteSentNote(
  */
 export const NOTE_REFUSED_BANNER = "Something went wrong and this note couldn't be sent.";
 
+/** The note in the thread on `page` whose text carries `content`. */
+export function noteBubble(page: Page, content: string) {
+  return page.getByTestId('love-note-message').filter({ hasText: content });
+}
+
 /** The box on the note whose text carries `content`. */
 export function boxOn(page: Page, content: string) {
-  return page
-    .getByTestId('love-note-message')
-    .filter({ hasText: content })
-    .getByTestId('note-reply-box');
+  return noteBubble(page, content).getByTestId('note-reply-box');
 }
 
 /**

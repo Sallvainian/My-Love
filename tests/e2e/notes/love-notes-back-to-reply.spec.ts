@@ -54,7 +54,7 @@ import {
   startFrames,
   stopFrames,
 } from '../../support/helpers/first-frames';
-import { boxOn, tapBox } from '../../support/helpers/love-notes';
+import { boxOn, noteBubble, tapBox } from '../../support/helpers/love-notes';
 import {
   DUO,
   expectBubbleAtField,
@@ -151,12 +151,9 @@ async function openThread(page: Page, newest: string) {
   }).toPass();
 }
 
-const messageOf = (page: Page, content: string) =>
-  page.getByTestId('love-note-message').filter({ hasText: content });
-
 /** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
 async function topOf(page: Page, content: string): Promise<number> {
-  return (await messageOf(page, content).boundingBox())!.y;
+  return (await noteBubble(page, content).boundingBox())!.y;
 }
 
 /** The box on `content` is wholly inside the thread's scroller. */
@@ -190,7 +187,7 @@ function newestShown(page: Page, newest: string): Promise<boolean> {
  * the top edge can rise out of view after an earlier reading.
  */
 async function boxSettledInView(page: Page, content: string): Promise<boolean> {
-  const row = messageOf(page, content);
+  const row = noteBubble(page, content);
   if (await row.count()) await expect(row).toHaveCSS('transform', 'none');
   return boxWhollyInView(page, content);
 }
@@ -483,7 +480,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     await startFrames(page);
     await goBackToNotes(page, fixture.today);
     expect(refreshHeld, 'premise: the Back refresh is held').toBe(true);
-    await expect(messageOf(page, fixture.today)).toHaveCSS('visibility', 'visible');
+    await expect(noteBubble(page, fixture.today)).toHaveCSS('visibility', 'visible');
     await letFramesPass(page, 30);
     release();
 
@@ -509,7 +506,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     // The button takes the reader to the arrived note, which plays its entrance
     await startFrames(page);
     await page.getByTestId('new-message-indicator').click();
-    await expect(messageOf(page, arrived)).toBeVisible();
+    await expect(noteBubble(page, arrived)).toBeVisible();
     await letFramesPass(page, 30);
     const arrival = await stopFrames(page);
     expect(playedEntrance(arrival, arrived), 'the note that arrived while away fades in').toBe(

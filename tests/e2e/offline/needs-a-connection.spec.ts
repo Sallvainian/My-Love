@@ -50,6 +50,7 @@ import { createPhotoInsert } from '../../support/factories/photos';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import {
   CUSTOM_MESSAGE_SAVE,
@@ -65,6 +66,7 @@ import {
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
 import type { TypedSupabaseClient } from '../../support/factories';
+import { COMPOSER_MESSAGE } from '../../support/love-note-sentences';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
@@ -411,10 +413,6 @@ test.describe('Partner requests offline', () => {
 
 const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
 
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
-}
-
 /** The page banner's alert, which holds `notesError`. */
 function notesBanner(page: Page, text: string) {
   return page.getByRole('alert').filter({ hasText: text });
@@ -485,9 +483,7 @@ test.describe('Love notes offline', () => {
       watch.stop();
       expect(watch.requests).toEqual([]);
       expect(watch.partnerLookups).toEqual([]);
-      await expect(
-        page.getByRole('alert').filter({ hasText: 'Failed to send. Try again.' })
-      ).toHaveCount(0);
+      await expect(page.getByRole('alert').filter({ hasText: COMPOSER_MESSAGE })).toHaveCount(0);
       await expect(input).toHaveValue(text);
       await expect(page.getByAltText('Selected image preview')).toBeVisible();
       await expect(noteBubble(page, text)).toHaveCount(0);
