@@ -189,12 +189,15 @@ export function isReadOnlyRpc(pathname: string): boolean {
 
 /**
  * Whether a request path is the bell's visit mark, the `mark_notifications_read`
- * RPC (`notificationHistoryService.markNotificationsRead`). Opening Love Notes,
- * Photos or Partner sends it in the background, and no tap on those screens
- * does: it checks the connection, reads the device's saved visits, then sends,
- * so it can leave after the device has gone offline (it fails there and the
- * visit is kept for later). It writes, so it is not in `READ_ONLY_RPCS`; a
- * watch for the writes a tap makes names it apart to skip it.
+ * RPC (`notificationHistoryService.markNotificationsRead`). Entering Love Notes,
+ * Photos or Partner sends it in the background: `markBellKindRead` checks the
+ * connection, reads the device's saved visits, then sends, so a mark that began
+ * online can leave after the device has gone offline (it fails there and the
+ * visit is kept for later). A call that begins offline only keeps the visit and
+ * sends nothing, so offline no tap sends it. It writes, so it is not in
+ * `READ_ONLY_RPCS`; a watch for the writes an offline tap makes names it apart
+ * to skip it. Online, other things send it too, a tap on a bell line among
+ * them: never skip it in a watch that runs online.
  */
 export function isBellVisitMark(pathname: string): boolean {
   return pathname === '/rest/v1/rpc/mark_notifications_read';
