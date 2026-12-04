@@ -40,6 +40,24 @@ export const IMAGE_VALIDATION = {
 } as const;
 
 /**
+ * The largest picture each destination's server stores, checked on the blob
+ * about to be uploaded. A shrunk picture is far below both, so only an original
+ * sent because the shrink failed (`compressImage`'s fallback) can pass one.
+ * Each server refuses only a body over its limit; one of exactly the limit is
+ * stored.
+ */
+export const IMAGE_UPLOAD_LIMITS = {
+  /** Photos: the `photos` bucket's `file_size_limit` (10MB) */
+  PHOTO_MAX_BYTES: 10 * 1024 * 1024,
+  /**
+   * Love Notes: `CONFIG.MAX_FILE_SIZE_BYTES` in
+   * supabase/functions/upload-love-note-image/handler.ts (5MB). The function
+   * runs on Deno and cannot import this file, so it keeps its own figure.
+   */
+  NOTE_IMAGE_MAX_BYTES: 5 * 1024 * 1024,
+} as const;
+
+/**
  * Supabase Storage configuration for love note images
  * Epic 6: Storage integration (Story 6.2)
  */

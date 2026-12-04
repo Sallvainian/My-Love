@@ -71,9 +71,12 @@
  * - A send that fails before its note is in the thread (nobody signed in, no
  *   partner, a partner lookup that failed, a picture the check refuses) puts
  *   the reason in `notesError` and rejects with `NoteRefusedError`, so the
- *   composer keeps the words and picture. A picture send and a picture
- *   retry read the partner with `lookupPartnerId`, as a text send does: only
- *   a conclusive `unlinked` answer says "Partner not configured".
+ *   composer keeps the words and picture. A picture still over the upload
+ *   function's size limit after the shrink (a failed shrink keeps the
+ *   original) is refused the same way, and its note leaves the thread. A
+ *   picture send and a picture retry read the partner with `lookupPartnerId`,
+ *   as a text send does: only a conclusive `unlinked` answer says "Partner
+ *   not configured".
  * - The 10-per-minute limit applies to online sends and resends only. The
  *   offline refusals come before it, and a note queued offline is neither
  *   checked nor counted. `retryFailedMessage` never throws; its errors show
@@ -131,7 +134,7 @@ import { moodSyncService } from '../../api/moodSyncService';
 import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
-import { NOTES_CONFIG } from '../../config/images';
+import { IMAGE_UPLOAD_LIMITS, NOTES_CONFIG } from '../../config/images';
 import { AccountDataError, offlineMessage } from '../../services/accountDataError';
 import { holdSavedImages, releaseImages, unheldImagePaths } from '../../services/heldImages';
 import { deleteCachedImages } from '../../services/imageCache';
@@ -249,6 +252,12 @@ const NOTES_SEND_NEEDS_CONNECTION = offlineMessage('Love notes', 'send');
  * `handleSupabaseError` wording, which names database internals.
  */
 export const NOTE_REFUSED_MESSAGE = "Something went wrong and this note couldn't be sent.";
+
+/**
+ * The banner for a note whose picture is over the size the upload function
+ * stores. Only an original kept because the shrink failed can be that large.
+ */
+const NOTE_PICTURE_TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
 
 /** The refusal for removing a note while the device is offline. */
 const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
@@ -1893,6 +1902,21 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Stop before uploading: signedOutState() dropped the optimistic note.
           if (!ownsRequest()) return;
 
+          // Over the upload function's limit, which only an original kept
+          // because the shrink failed can be. The function would refuse it, and
+          // a Retry re-sends the same blob, so it would be refused every time:
+          // the note leaves the thread and goes back to the composer with the
+          // reason in the banner, as a note the database refused does.
+          if (imageBlob.size > IMAGE_UPLOAD_LIMITS.NOTE_IMAGE_MAX_BYTES) {
+            URL.revokeObjectURL(imagePreviewUrl);
+            set((state) => ({
+              notes: state.notes.filter((note) => note.tempId !== tempId),
+              notesError: NOTE_PICTURE_TOO_LARGE,
+              ...(draft && !state.noteReplyDraft && { noteReplyDraft: draft }),
+            }));
+            throw new NoteRefusedError(NOTE_PICTURE_TOO_LARGE);
+          }
+
           // Cache the compressed blob for retry flows
           set((state) => ({
             notes: state.notes.map((note) =>
@@ -1906,6 +1930,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           logger.debug('[NotesSlice] Image uploaded:', storagePath);
         } catch (imageError) {
+          // The picture was refused above and the note is back in the composer
+          if (imageError instanceof NoteRefusedError) throw imageError;
           console.error('[NotesSlice] Image upload failed:', imageError);
           if (!ownsRequest()) return;
           // Mark message as failed with image error

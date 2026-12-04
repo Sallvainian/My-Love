@@ -1,6 +1,9 @@
 /**
  * notesSlice — a picture note is marked as uploading while it uploads, and a
  * Retry sends the shrunk picture kept on the note (trace NOTES-12, NOTES-13).
+ * A picture the shrink left over the size the upload function stores (a failed
+ * shrink answers the chosen file) is refused before any upload, with the
+ * reason in the banner and no note left in the thread to retry (DW-692).
  *
  * Every other store test file's shrink mock hands back the file it was given,
  * so none can tell the picture kept on the note from the one the person chose.
@@ -11,6 +14,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
+import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
+import type { NoteReplyDraft } from '../../../src/types/models';
 import {
   A,
   clearStores,
@@ -180,5 +185,88 @@ describe('notesSlice: sending a picture note', () => {
         expect(imageCompressionService.compressImage).toHaveBeenCalledWith(chosen);
       }
     );
+  });
+
+  describe('a picture the shrink left over the size the upload function stores', () => {
+    /** The upload function's limit, 5 MB, written out and never read from the app. */
+    const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+    const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
+
+    /** A chosen picture of `size` zero bytes. */
+    const chosenOf = (size: number) =>
+      new File([new Uint8Array(size)], 'p.jpg', { type: 'image/jpeg' });
+
+    /** What the real shrink answers when it fails: the chosen file, flagged. */
+    function shrinkFailsFor(chosen: File) {
+      vi.mocked(imageCompressionService.compressImage).mockResolvedValue({
+        blob: chosen,
+        width: 0,
+        height: 0,
+        originalSize: chosen.size,
+        compressedSize: chosen.size,
+        fallbackUsed: true,
+      });
+    }
+
+    /** A reply bar showing when Send is tapped. */
+    const DRAFT: NoteReplyDraft = {
+      dayId: '00000000-0000-4000-8000-0000000000d1',
+      day: '2026-11-05',
+      question: { this: 'Beach day', that: 'Mountain day' },
+      myChoice: 'this',
+      partnerChoice: 'that',
+    };
+
+    it('refuses one byte over with the reason, uploads nothing and leaves no note to retry', async () => {
+      const store = createTestStore();
+      const chosen = chosenOf(NOTE_IMAGE_MAX_BYTES + 1);
+      expect(chosen.size).toBe(5_242_881);
+      shrinkFailsFor(chosen);
+      store.getState().startNoteReply(DRAFT);
+
+      // The rejection is the signal that the send settled.
+      const refusal: unknown = await store
+        .getState()
+        .sendNote('big', chosen)
+        .then(
+          () => null,
+          (error: unknown) => error
+        );
+
+      // Refused as a note the composer keeps, with the reason in the banner
+      expect(refusal).toBeInstanceOf(NoteRefusedError);
+      expect((refusal as Error).message).toBe(TOO_LARGE);
+      expect(store.getState().notesError).toBe(TOO_LARGE);
+      // The shrink ran on the chosen file, and its answer was not uploaded
+      expect(imageCompressionService.compressImage).toHaveBeenCalledWith(chosen);
+      expect(uploadCompressedBlob).not.toHaveBeenCalled();
+      expect(server.upserts).toBe(0);
+      expect(server.rows).toEqual([]);
+      // No note stays in the thread with a Retry, its preview is released and
+      // the reply bar is back with the note
+      expect(store.getState().notes).toEqual([]);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+      expect(store.getState().noteReplyDraft).toEqual(DRAFT);
+    });
+
+    it('sends one of exactly that size', async () => {
+      const store = createTestStore();
+      const chosen = chosenOf(NOTE_IMAGE_MAX_BYTES);
+      expect(chosen.size).toBe(5_242_880);
+      shrinkFailsFor(chosen);
+
+      await store.getState().sendNote('at the limit', chosen);
+
+      expect(uploadCompressedBlob).toHaveBeenCalledTimes(1);
+      expect(uploadCompressedBlob.mock.calls[0][0]).toBe(chosen);
+      expect(server.rows).toEqual([expect.objectContaining({ image_url: FIRST_PATH })]);
+      expect(store.getState().notes).toEqual([
+        expect.objectContaining({ id: 'server-1', error: false, sending: false }),
+      ]);
+      expect(store.getState().notesError).toBeNull();
+      // The send saves the thread's copy without waiting for it: the test ends
+      // only once that write has landed.
+      await vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']));
+    });
   });
 });

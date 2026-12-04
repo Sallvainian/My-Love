@@ -2,6 +2,7 @@ import { AnimatePresence, m as motion } from 'motion/react';
 import { TriangleAlert, Camera, Check, Loader, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { isOnline } from '../../api/errorHandlers';
+import { IMAGE_UPLOAD_LIMITS } from '../../config/images';
 import { useFocusTrap } from '../../hooks';
 import { offlineMessage } from '../../services/accountDataError';
 import { imageCompressionService } from '../../services/imageCompressionService';
@@ -19,6 +20,9 @@ interface PhotoUploadProps {
 }
 
 type UploadStep = 'select' | 'preview' | 'uploading' | 'success' | 'error';
+
+/** The error for a picture over the size the Photos bucket stores. */
+const PHOTO_TOO_LARGE = 'This photo is too large to upload. Choose a smaller one.';
 
 export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadProps) {
   const { uploadPhoto, storageWarning } = useAppStore();
@@ -117,6 +121,14 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
       };
 
       URL.revokeObjectURL(imageUrl);
+
+      // Only an original kept because the shrink failed can be this large. The
+      // bucket would refuse it, so the reason is given before anything is sent.
+      if (result.blob.size > IMAGE_UPLOAD_LIMITS.PHOTO_MAX_BYTES) {
+        setError(PHOTO_TOO_LARGE);
+        setStep('error');
+        return;
+      }
 
       const uploadResult = await uploadPhoto(input);
 
