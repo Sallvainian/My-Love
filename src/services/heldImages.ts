@@ -24,8 +24,8 @@
  * - `holdSavedImages(userId, paths, isCurrent)` — read the image cache for the
  *   unheld `paths` and hold what it has, waiting for the loads under one
  *   timeout. `isCurrent(path)` says whether the caller's session is still the
- *   signed-in one and `path` is still wanted (a love-note caller's
- *   zero-argument function fits). Never throws.
+ *   signed-in one and `path` is still wanted: the photo still in the list
+ *   (`photosSlice.ts`), the note not removed (`notesSlice.ts`). Never throws.
  * - `releaseImages(userId, paths)` — revoke and forget those pictures.
  * - `releaseAllImages()` — revoke and forget every picture, whatever the
  *   account: sign-out and account switch (`discardAccountState`).
