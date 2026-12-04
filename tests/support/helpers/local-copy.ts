@@ -96,13 +96,24 @@ export async function savedLocalCopy<T>(
  * loaded document does pass: its scripts run only once it is parsed. For a read
  * whose slice has no loading flag to wait on; call it after the `reload` or
  * `goto` has returned. `false` while there is no row or no signed-in account.
+ *
+ * Not for a page whose clock is faked (`page.clock`): the faked `performance`
+ * holds no navigation timing, so the answer would be `false` for ever and a
+ * poll on it would only time out. It throws there instead.
  */
 export async function savedByLoadedDocument(page: Page, kind: string): Promise<boolean> {
   const parsedAt = await page.evaluate(() => {
+    // A faked clock swaps `Date` for a script's own, which is not native code.
+    if (!/\[native code\]/.test(Function.prototype.toString.call(Date.now))) return 'faked';
     const [navigation] = performance.getEntriesByType('navigation');
     const parsed = (navigation as PerformanceNavigationTiming | undefined)?.domInteractive ?? 0;
     return parsed > 0 ? Date.now() - (performance.now() - parsed) : null;
   });
+  if (parsedAt === 'faked') {
+    throw new Error(
+      `savedByLoadedDocument: the page's clock is faked (page.clock), so when its document was parsed cannot be read; wait for the saved "${kind}" another way`
+    );
+  }
   if (parsedAt === null) return false;
   const savedAt = (await savedCopyRow<unknown>(page, kind))?.savedAt;
   return savedAt !== undefined && savedAt > parsedAt;
