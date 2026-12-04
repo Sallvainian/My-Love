@@ -26,7 +26,6 @@ import { dailySnapshot, revealSnapshot } from './dailyQuestionFixture';
 import {
   A,
   clearStores,
-  copyWritesEnded,
   createTestStore,
   deferred,
   fakeFrom,
@@ -107,11 +106,9 @@ describe('notesSlice reply to a daily question', () => {
     sendEphemeralBroadcast.mockResolvedValue(undefined);
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     signOutLiveStores();
     vi.useRealTimers();
-    // A send or a drain may have left the thread's copy save running.
-    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 

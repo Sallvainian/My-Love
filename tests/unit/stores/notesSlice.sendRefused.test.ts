@@ -31,7 +31,6 @@ import {
   A,
   clearStores,
   contents,
-  copyWritesEnded,
   createTestStore,
   fakeFrom,
   PARTNER,
@@ -185,10 +184,8 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     signOutLiveStores();
-    // A send or a drain may have left the thread's copy save running.
-    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 

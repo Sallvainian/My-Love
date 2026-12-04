@@ -14,7 +14,7 @@
  * blob by identity. Runs through the real slice on fake-indexeddb; Supabase,
  * the upload and the broadcast are the fakes of `notesSliceQueueFixture.ts`.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
@@ -103,10 +103,8 @@ describe('notesSlice: sending a picture note', () => {
       .mockResolvedValueOnce({ storagePath: SECOND_PATH, compressedSize: 6 });
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     signOutLiveStores();
-    // A send or a drain may have left the thread's copy save running.
-    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 
@@ -170,6 +168,43 @@ describe('notesSlice: sending a picture note', () => {
       expect.objectContaining({ name: 'ConstraintError' })
     );
     expect(await copyIds()).toEqual([SAVED_COPY_ROW.id]);
+  });
+
+  it('a test whose body ends while a sent picture’s copy save is out ends only once the save has', async () => {
+    // The copy's database is open, as it is once a thread has been saved.
+    await writeLocalCopy(A, LOVE_NOTES_COPY_KIND, [SAVED_COPY_ROW]);
+    // The writes to the saved copies from here on: asked for, and ended.
+    const saves = { started: 0, ended: 0 };
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      if (this.name === 'local-copies') {
+        saves.started += 1;
+        const ended = () => {
+          saves.ended += 1;
+        };
+        this.transaction.addEventListener('complete', ended);
+        this.transaction.addEventListener('abort', ended);
+      }
+      return put.apply(this, args);
+    });
+    const store = createTestStore();
+
+    await store.getState().sendNote('pic', picture());
+
+    // The send is over and the note confirmed, and its save has not answered.
+    expect(store.getState().notes).toEqual([
+      expect.objectContaining({ id: 'server-1', sending: false }),
+    ]);
+    expect(saves).toEqual({ started: 1, ended: 0 });
+    // The body ends here with the save out, and nothing in this file waits for
+    // it. This runs after every `afterEach`, the fixture's among them: by then
+    // the save has ended.
+    onTestFinished(() => {
+      expect(saves).toEqual({ started: 1, ended: 1 });
+    });
   });
 
   describe('Retry of a failed picture note', () => {
