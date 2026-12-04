@@ -6,7 +6,8 @@
  * banner (`notesError`) only when its own Send or Retry was tapped after the
  * banner went up. A note already on its way, a text note on a slow connection,
  * leaves the reason a later note was refused with: that note is still in the
- * box, or still shows Retry.
+ * box, or still shows Retry. A failed older-page load takes the banner over as
+ * a failed thread load does, so a note that sends afterwards leaves it up.
  *
  * Runs through the real slice and the real `note-queue` on fake-indexeddb;
  * Supabase, the upload and the broadcast are the fakes of
@@ -15,6 +16,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
+import type { LoveNote } from '../../../src/types/models';
+import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
 import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
 import {
@@ -24,6 +27,7 @@ import {
   createTestStore,
   deferred,
   fakeFrom,
+  PARTNER,
   sendEphemeralBroadcast,
   server,
   setOnline,
@@ -72,10 +76,13 @@ const LOOKUP_FAILED = {
   reason: 'TypeError: Failed to fetch',
   unreachable: true,
 } as const;
+/** The partner read answers again. */
+const LOOKUP_LINKED = { status: 'linked', partnerId: PARTNER } as const;
 
 /** The banner sentences, typed out so a test checks the words a person reads. */
 const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
 const REFUSED = "Something went wrong and this note couldn't be sent.";
+const NOT_CONFIGURED = 'Partner not configured';
 
 /** The upload function's limit, 5 MB, written out and never read from the app. */
 const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -280,6 +287,45 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
       await store.getState().drainQueuedNotes();
       expectConfirmed(store, 'sent after');
       expect(store.getState().notesError).toBeNull();
+    });
+  });
+
+  describe('a failed older-page load takes the banner over', () => {
+    /** A confirmed note in the thread: the note an older page is asked for above. */
+    const SHOWN: LoveNote = {
+      id: 'shown-1',
+      from_user_id: PARTNER,
+      to_user_id: A,
+      content: 'already shown',
+      image_url: null,
+      created_at: '2026-09-20T10:00:00.000000+00:00',
+    };
+
+    it("leaves an older-page load's banner up, even one that reads the same as the send's did", async () => {
+      const store = createTestStore({ partnerLoaded: false });
+      store.setState({ notes: [SHOWN] });
+      server.lookup = { status: 'unlinked' };
+      const refused = store.getState().sendNote('keep these words');
+      await expectRefusedWith(store, refused, NOT_CONFIGURED);
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+
+      // The older-page load is answered the same way: the banner is the load's now.
+      await store.getState().fetchOlderNotes();
+      expect(lookupPartnerId).toHaveBeenCalledTimes(2);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
+
+      server.lookup = LOOKUP_LINKED;
+      await store.getState().sendNote('keep these words');
+      await store.getState().drainQueuedNotes();
+
+      // The note is sent, and the older page has still not loaded.
+      expectConfirmed(store, 'keep these words');
+      expect(store.getState().notes.map((note) => note.content)).toEqual([
+        'already shown',
+        'keep these words',
+      ]);
+      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
     });
   });
 });
