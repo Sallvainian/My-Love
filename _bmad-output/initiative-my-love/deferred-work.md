@@ -3891,13 +3891,12 @@ severity: low
 archived: 2026-11-28
 
 ### DW-484: An online pick whose request fails in transit shows a send error instead of being queued, even when the server committed it.
+
+status: done 2026-11-28
 origin: story 6.10 refactor sweep, from the residual risks of stories 6.7 and 6.12, 2026-11-06
-location: src/stores/slices/dailyDaySlice.ts:728-736 (`submitDailyPick`, the online branch, rethrows every online failure); src/components/DailyQuestion/DailyQuestion.tsx:343-361 (`DayCard` send)
 source_spec: `tickets/epic-daily-question/tickets/story-a-pick-made-offline-is-sent-when-the-connection-returns-plan.md`
 severity: low
-reason: Send my pick queues only when `isOnline()` is false before the request. When the connection drops during the request, or the server commits the pick but answers after the 30 s `requestTimeout`, the action throws and Daily shows a send error; the pick is not queued. In the committed case the screen keeps offering the pick until the next read (a reload, the next open, or a partner's `daily_pick`), and a second Send returns the stored pick. Queuing on a transport failure would close both, since the RPC is idempotent. 2026-11-26 triage: the code moved to `dailyDaySlice.ts` (bf6a8a2d). Besides the reads named above, the app returning to the front and the 20:00:05 re-read (`useDailyDayRereads`, 54d788c9) also re-read, and the error shown is the technical transport text ("[DailyQuestionApi.submitDailyPick] Network error: …", `accountDataError.ts:106-123`). Waits for story 11.1 (criterion 3, the nudge prompt for an answer sent from the queue): landing first would lose the after-pick nudge offer for a timed-out pick, because a drained pick raises none today. Then a bundle (pick-unknown-send-queued) queues a pick whose request fails with `AccountDataError` code `transport`, with its original `pickedAt` and zone, and starts the drain; `invalid-response` stays an error. 2026-11-28 triage: story 11.1 has landed, so the wait is over: a pick confirmed by the drain raises the nudge prompt (`dailyQueuedPickSent`, dailyDaySlice.ts:521; DailyQuestion.tsx:623-628), and the 20:00:05 re-read named above was removed (6bb34b7c).
-status: done 2026-11-28
-resolution: an online pick whose request fails with a `transport` AccountDataError is queued with its own `picked_at` and zone and the drain starts (`invalid-response` still throws); proved by `dailyQuestionSlice.submit.test.ts` > "a request that fails in transit" (queues the pick with the instant and zone it was made in, shows it waiting and sends it from the queue; still throws an answer that did not parse; keeps the pick for its account but starts no drain when another account signed in meanwhile). Six older tests that used a transport failure as their failing case now use invalid-response or refused and keep their other assertions.
+archived: 2026-12-04
 
 ### DW-485: A queued pick waits for the next `online` event or start when another tab held the queue lock and closed before its pass finished.
 
@@ -3924,14 +3923,12 @@ severity: low
 archived: 2026-11-26
 
 ### DW-488: The live check reads both pages after a reload, so a production break in the partner-has-picked update without a reload (R2) still ships unseen.
+
+status: done 2026-11-28
 origin: spec-deferred b8c1506b047a
-location: tests/live/daily-question-live.spec.ts:452-457 (B's reload before its pick), :473-478 (A's reload after B's pick)
 source_spec: `tickets/epic-daily-question/tickets/story-after-every-deploy-a-test-checks-daily-on-the-real-website-plan.md`
 severity: medium
-reason: Before this change nothing checked Daily on the live site; this change adds the hidden-pick and reveal checks but each page reads its state after `pageB.reload()` / `pageA.reload()` (tests/live/daily-question-live.spec.ts), so a hosted Realtime or broadcast-authorization break is not caught. tests/e2e/daily/daily-question-live-pick.spec.ts checks the no-reload update locally only. A no-reload step needs the channel-joined wait that spec uses (the `SUBSCRIBED` log), which is more than a trivial addition. 2026-11-26 triage: the `SUBSCRIBED` log the local spec waits on is `logger.debug`, which prints only in DEV (`src/utils/logger.ts:6-8`), so it never prints on the live site; the live check needs a join signal a production build gives, such as the Realtime join reply on `mood-updates:<uid>` with the listener attached before navigation. `tests/**` does not trigger `deploy.yml` (`deploy.yml:14-15`), so the proof on production is the next deploy that is not test-only. Waits for story 11.1, whose criterion 20 rewrites the live check's nudge step (:384-414) to nudge from the prompt and then from the waiting card's button; then it is its own bundle. 2026-11-28 triage: story 11.1 has landed (6bb34b7c), so the wait on it is over; the reloads moved to :452-457 and :473-478.
-status: done 2026-11-28
-decision: 2026-11-28 fix-now — add a no-reload step to the live check: page A waits for its Realtime join, B picks, A shows the reveal without a reload; reload checks kept
-resolution: tests/live/daily-question-live.spec.ts now has a no-reload step: before A's last reload it watches A's Realtime socket for the server's ok to the join of `mood-updates:<A's id>` (a production build gives this; the `SUBSCRIBED` log is DEV-only), waits for the join's `get_daily_day` read to settle, and after B's pick asserts A shows the reveal (mine, partner, "Different picks") from one `get_daily_day_by_id` answered 200 with no `get_daily_day` read started; the reload checks that followed are kept unchanged. Proven on the next non-test-only deploy (`tests/**` does not trigger deploy.yml).
+archived: 2026-12-04
 
 ### DW-489: Through the mise shims, a local Playwright run aimed at any stack but the default one reaches the default (shared) stack anyway, so a local run of the live spec on an isolated stack signs the bots up
 
@@ -3998,25 +3995,20 @@ severity: low
 archived: 2026-11-28
 
 ### DW-497: The hosted database has never been compared with the migrations as a whole, so objects no migration created can still be there.
+
+status: done 2026-11-28
 origin: owner request during loop run 20261105-224246-5db5 (story 6.11's live check), 2026-11-07
-location: the hosted Supabase project; supabase/migrations/
 source_spec: none
 severity: low
-reason: AGENTS.md records that the hosted database carries objects no migration created (tables and a function removed at e5f1ab6d, two photos policies at 8f9d35d4), and each was found only when a migration touched that table. Nothing compares the whole hosted schema with what the migrations build, so a leftover policy, grant or function elsewhere is found only by chance. A one-off, read-only comparison (`supabase db diff --linked`, or the hosted catalog read table by table) would list every difference; each leftover is then dropped by a migration with `drop … if exists` after the owner approves it. The post-deploy live check (story 6.11) covers Daily's gate only, not drift elsewhere. 2026-11-26 triage: `supabase db diff --linked` is not a read-only comparison: the pinned CLI 2.122.0's help says it may need `database_write`, and it builds a shadow database in local Docker (what it writes is UNVERIFIED). Read the hosted catalog with `supabase db query --linked` instead, under an access token scoped to `database_read` only, table by table, and run the same queries on the local stack.
-status: done 2026-11-28
-decision: 2026-11-26 one-sitting — one sitting outside the loop, never while a loop run uses the shared local stack: read the hosted catalog read-only (tables, policies, grants and functions in `public` and `storage`), compare it with the local stack, the owner approves one list, and one migration drops each hosted-only object with `drop … if exists` (or adds what the live app needs); local tests pass, `deploy.yml` applies it, and this entry closes.
-resolution: read-only comparison of the hosted catalog with a local stack (supabase db query --read-only, 2026-11-28: tables, columns, constraints, indexes, policies, grants, functions, triggers, buckets, publications, schemas, cron jobs) found five differences; 20261128000000_drop_hosted_leftovers.sql drops each, guarded: the empty user-data bucket (refuses if it holds a file), love_notes in the supabase_realtime publication, the indexes moods_created_at_idx and idx_photos_storage_path (a copy of photos_storage_path_key), and the hand-made backup schema of 2026-07-26; proved by supabase/tests/database/51_hosted_leftovers.sql (HL-DB-001 failed before the migration) and a rolled-back local rehearsal of every drop and of the non-empty-bucket refusal. Left alone: the hypopg and index_advisor extensions and the Realtime service's own publication flags, which Supabase manages.
-decision: 2026-11-28 drop-all — owner approved dropping the four leftovers and, after the session that made it was searched for and its purpose found served, the backup schema
+archived: 2026-12-04
 
 ### DW-498: The write sheet keeps the day it named when the date the question is asked moves while the sheet is open.
+
+status: done 2026-11-28
 origin: review of the DW-494 fix (fix/daily-pick-refusals-and-write-day), 2026-11-06
-location: supabase/migrations/20261127000000_daily_nudge_per_question.sql:389-468 (the current `daily_day_snapshot`, its `write.target_day` walk copied unchanged); src/components/DailyQuestion/WriteQuestionSheet.tsx:79; src/components/DailyQuestion/DailyQuestion.tsx:858
 source_spec: `tickets/epic-daily-question/epic-daily-question-retrospective.md`
 severity: low
-reason: `write.target_day` is computed when the snapshot is read. When the partner whose clock is ahead opens the next date, or another written question takes that date, while the writer's sheet is open, the date the question is asked moves on but the sheet keeps the day it named until the snapshot is read again; the question is then asked a day later than the sheet said. The snapshot the send returns carries the new date, but the sheet closes on that send. 2026-11-26 triage: the reminder schedule moves the date too: on each 08:00 and 20:00 tick `enqueue_daily_reminders` calls `assign_couple_day` for the partner's local date (`20261126000000_daily_reminders_schedule.sql:104`, no branch by slot). Story 11.2 removes the 08:00 one; the 20:00 one stays, though it needs partners about 20 hours apart. This is the epic 8 retrospective's dropped Adversarial 6.
-status: done 2026-11-28
-decision: 2026-11-26 line-after-send — after Send, when the answer's `write.target_day` differs from the date the sheet named, Daily shows one line naming the real day ("{partner} gets it on Sunday."); no migration and no extra request. Built after story 11.1, beside the nudge prompt that follows the sheet (criterion 2).
-resolution: after a write sheet's send in this mount, when the shown day's `write.target_day` is not the date the sheet named as Send was tapped, Daily shows one line (inside the nudge prompt while it is open, otherwise at the top of the page; see the review follow-up), "{partner} gets it on Saturday." (`data-testid="daily-write-day"`, `role="status"`), whether or not the nudge prompt follows; no migration, no extra request. The sheet reports the named date through a new `onSent` prop; the weekday helpers moved to `src/components/DailyQuestion/writeDay.ts`. Proven by `DailyQuestion.afterPick.test.tsx` > "the date the question is asked moved while the sheet was open (DW-498)" (8 cases: Friday to Saturday, Saturday to Sunday, the unmoved cases with no line, the line with no prompt when the partner had answered, the line gone on the next day, no line for a move without a send in this mount); 4 of them failed before the fix. It is rendered through a small `WriteDayLine` component because computing it in the `DailyQuestion` body made the React Compiler lint (`react-hooks/preserve-manual-memoization`) reject two existing `useCallback`s.
+archived: 2026-12-04
 
 ### DW-499: The live Daily check once stalled on the writer's reload: the page sent no day read and missed the partner's pick broadcast.
 
@@ -4251,13 +4243,12 @@ severity: low
 archived: 2026-11-26
 
 ### DW-528: The live daily-reminders cron job (every 5 minutes on real time) can act on api-spec accounts during a host-zone 08:00-08:30 or 20:00-20:30 window, so a tick that lands mid-spec makes push-daily-sender.spec.ts's hand-inserted reminder hit the (user_id, local_date, slot) key or adds daily records to push-partner-activity-trigger.spec.ts's by-token count of six.
+
+status: done 2026-11-28
 origin: spec-deferred 2a1496a6b7b2
-location: tests/api/push-daily-sender.spec.ts:99-107 (`addReminder`; the colliding call is :119, Bob today); tests/api/push-partner-activity-trigger.spec.ts:375-381 (the by-token count of six); supabase/migrations/20261126000000_daily_reminders_schedule.sql:206-210 (the daily-reminders job); supabase/tests/database/35_push_devices.sql:292, 307, 320, 349, 392, 407, 420, 441, 586, 602, 614, 627, 639 (unscoped queue reads)
 source_spec: `tickets/epic-daily-pushes-and-nudge/tickets/story-the-8-am-and-8-pm-pushes-are-scheduled-on-each-person-s-cloc-plan.md`
 severity: low
-reason: push-daily-sender.spec.ts setUpPair links a throwaway pair both ways, registers devices and seedPairDays writes a host-zone user_time_zones row, so enqueue_daily_reminders(now()) treats it as due; addReminder then asserts a null insert error (tests/api/push-daily-sender.spec.ts addReminder). push-partner-activity-trigger.spec.ts reads push_requests by token and expects toHaveLength(6) while the pool pair (linked, a stored zone from get_daily_day) holds devices. 35_push_devices.sql's unscoped net.http_request_queue counts are exposed the same way to a committed cron insert. Needs a tick inside a window during the few seconds a spec holds that state (about 0.1-0.2% of runs). Real low flake, deferred because developers are unlikely to meet it (review 2026-11-26: blind-hunter, edge-case-hunter, verification-gap). Fix: pause the job around the api leg or clear a cron-made row for (user, today, slot) before the spec inserts. 2026-11-26 triage: the title was cut by the harvest's 200-character clamp and is completed from the plan. The partner-activity and pgTAP sites are local-stack only: in CI no api spec writes a pool account's zone, and the Database Tests stack has no eligible account; CI also retries twice (`playwright.config.ts:102`). Pausing the job conflicts with DAILY-REM-011, which pins it active (`48_daily_reminders.sql:151-161`), and with the shared stack, where a killed run would leave it paused; scoping 35's reads by id prefix would weaken PUSH-DB-065 to 067. Waits for stories 11.1 and 11.2, which remove the nudge slots (11.1) and the morning and `evening_partner` kinds that `addReminder` inserts (11.2); 11.1 keeps the 08:00-08:30 window for held nudges (11.1 criterion 12). Then a bundle (api-specs-clear-of-reminder-ticks) waits clear of each */5 tick inside the host's 08:00-08:30 and 20:00-20:30 windows and excludes `daily_reminders` rows from 35's unscoped reads, keeping every "nothing queued" check as strong as before. 2026-11-28 triage: since story 11.2 (3b2261d0) the 08:00-08:30 tick inserts no reminder and only releases held nudges, so the morning half and the `morning`/`evening_partner` inserts are gone. What remains is the 20:00-20:30 tick inserting Bob's `evening_self` for today before the spec's own insert at :119 (the :191 call is two days ago and :222 is Alice, who has picked); `waitClearOfDailyTurns` waits only 10 s past the 20:00 turn (tests/support/helpers/events.ts:215), not the half hour after it. 35's unscoped reads see a committed cron insert for any eligible account, at any host time.
-status: done 2026-11-28
-resolution: new `waitClearOfReminderTicks` (tests/support/helpers/events.ts) waits past the daily-reminders job's host-clock ticks at 20:00 to 20:25 that a test's timeout could reach. It runs first in push-daily-sender.spec.ts's reminder test and in push-partner-activity-trigger.spec.ts's added-dates test, at the test start and away from the mood lines. 35_push_devices.sql now locks daily_nudges and daily_reminders (share row exclusive) after `begin`, so a tick that lands mid-file waits until the rollback; every unscoped queue read is unchanged. Proved by events.test.ts `msUntilClearOfReminderTicks` and `waitClearOfReminderTicks` (6 tests, red before the change) and PUSH-DB-122 (red without the lock line). A side check: with the lock held, a second session's write to daily_nudges hit its 1 s lock_timeout, so the job's first write blocks.
+archived: 2026-12-04
 
 ### DW-529: For partners on clocks four or more hours apart, the 8 PM evening_partner push can tell the earlier partner to nudge about a date the later partner can no longer pick, because the later partner's date
 
@@ -4268,13 +4259,12 @@ severity: low
 archived: 2026-11-26
 
 ### DW-530: push-daily-reminders.spec.ts's guard stops the spec when any other linked account with a push device stores a zone due at its Kathmandu instants, such as a pair a killed run left behind.
+
+status: done 2026-11-28
 origin: spec-deferred 64204ccf98b3
-location: tests/support/helpers/daily-clock.ts:48-61 (`otherAccountsDueAt`); tests/api/push-daily-reminders.spec.ts:79-91 (the `dailyrem-` pair), :93-100 (the instants and the guard call); tests/api/push-daily-nudge-held.spec.ts:60-61, :131 (the `dailyheld-` pair and the same guard)
 source_spec: `tickets/epic-daily-pushes-and-nudge/tickets/story-the-8-am-and-8-pm-pushes-are-scheduled-on-each-person-s-cloc-plan.md`
 severity: low
-reason: Pool accounts store the host zone (tests/support/factories/daily-question.ts seedPairDays; get_daily_day on sign-in). otherAccountsDueAt counts them as due and the spec stops before the rpc, loudly. No owner, partner or CI host is in a half-hour zone today. Real low defect, deferred because developers are unlikely to meet it and the fix (choosing the instants from the stored zones) adds logic (review 2026-11-26: intent-alignment). 2026-11-26 triage: the title was cut by the harvest's 200-character clamp (it ended at "Kathmandu 08:25 and") and is rewritten to the confirmed mechanism. The guard counts any account other than the pair that is linked both ways, holds a push device (:62) and stores a zone due at the instant: a throwaway pair or pool device left by a killed run, or a local-stack account with a device in the host's half-hour zone. Pool accounts hold no device while this spec runs, since only the two trigger specs register them and their cleanup deletes them. Absorbs DW-544 (a `dailyrem-` pair left behind by a killed run is counted by the same guard; excluding the prefix alone fails `expect(morning.data).toBe(2)`, because the rpc would also insert the leftover's rows, so the fix is the zone-chosen instant or an age-gated delete of the spec's own stale `dailyrem-` accounts before seeding). Waits for story 11.2, which rewrites this spec's assertions and its morning instant; then one bundle (reminders-spec-instant-from-zones) picks the pair's zone and instant from the zones the other eligible accounts store, keeping the guard as the final check with a message naming the accounts it counted. 2026-11-28 triage: 9f5eca46 moved `otherAccountsDueAt` into tests/support/helpers/daily-clock.ts; story 11.2 (3b2261d0) dropped the morning guard call, since an 08:25 tick now inserts nothing; story 11.1 (6bb34b7c) added the same guard at 08:25 Kathmandu to push-daily-nudge-held.spec.ts:131, whose `dailyheld-` Kathmandu pair a killed run also leaves behind, and each spec's leftover is due at the other's instant.
-status: done 2026-11-28
-resolution: new `deleteStaleKathmanduPairs` (tests/support/helpers/daily-clock.ts) deletes `dailyrem-`/`dailyheld-` throwaway accounts older than 10 minutes (`STALE_PAIR_AGE_MINUTES`, measured on the server's `auth.users.created_at`). It runs before push-daily-reminders.spec.ts and push-daily-nudge-held.spec.ts (in `setUpHeldPair`) make their pair. `otherAccountsDueAt` now returns the emails of the accounts it finds, and both guards assert `toEqual([])`, so a failure names them. New test tests/api/push-daily-stale-pairs.spec.ts creates a backdated, linked Kathmandu pair with devices, shows the guard counts it at 20:25, then shows it is deleted while a fresh pair is kept. With the delete disabled, that test fails at the `deleted` assertion after the guard has counted the leftover.
+archived: 2026-12-04
 
 ### DW-531: tests/api/push-daily-picks.spec.ts fixes today, yesterday and two days ago from the host clock when it seeds the pair, so a run that crosses host-local midnight between the seed and a pick fails
 
@@ -4333,14 +4323,12 @@ severity: low
 archived: 2026-11-28
 
 ### DW-538: Daily does not re-read at the sender's local midnight, so a page left open and visible across midnight keeps the old day.
+
+status: done 2026-11-28
 origin: spec-deferred 300c948db47a
-location: src/hooks/useDailyDayRereads.ts:17-38
 source_spec: `tickets/epic-daily-pushes-and-nudge/tickets/story-the-waiting-screen-s-nudge-button-nudges-the-partner-plan.md`
 severity: low
-reason: useDailyDayRereads arms only 20:00:05 and visibilitychange; Daily had no midnight re-read before this change either (pre-existing). A pick made then is refused day-changed and re-reads, but the nudge button shows the old day's state until a return or reload (review 2026-11-26: blind-hunter). 2026-11-26 triage: what remains once story 11.1 removes the slots and hides an unsent prompt Nudge and waiting-card button at the question's closing instant (criterion 14): the header, question, chip and week stay on the old day, and an open write sheet stays until its send is refused with DQ006. It waits for story 11.1 only because story 11.1 deletes the 20:00 timer in the same hook. Story 11.1 covers the button, so this fix is only the rest of the stale screen (header, question, chip and week, and the open write sheet): a one-entry bundle (daily-midnight-reread) re-reads the day and the streak just after the device's local midnight, re-armed daily and cleared on unmount or a session change, with one more read a few seconds later if the day is still not the device date; once story 11.1 lands the title drops "and its nudge slot".
-status: done 2026-11-28
-resolution: `useDailyDayRereads` now re-reads the day and the streak at each local 00:00:05, re-armed nightly, cleared on unmount and on a session change; 5 s after that read answers, when the shown day is still not the device's date, it reads both once more, and no more that night; a read that answers after unmount arms nothing. Proven by `src/hooks/__tests__/useDailyDayRereads.test.ts` (12 tests, 8 failed on the old hook). The old "no evening timer" test now checks 19:59 to 00:00:04.999 with no read and exactly one timer, instead of 48 hours with no timer at all, since the midnight timer is the fix (said in the commit). Side effect as triaged: a write sheet left open at midnight closes when the new day loads.
-progress: 2026-11-26 epic 8 retrospective (F1e): the partner's midnight is not re-read either, so a page left open across it keeps an enabled Nudge button that DQ009 refuses on every tap. Story 11.1 covers that case: the day's answer gives the instant the question stops taking nudges, the end of that day on the partner's clock, and an unsent button is hidden then with no re-read (criterion 14). The stale day across the sender's own midnight remains.
+archived: 2026-12-04
 
 ### DW-539: A nudge request that times out after the server committed it shows "Your nudge could not be sent." although the push went out.
 
@@ -4407,13 +4395,12 @@ severity: low
 archived: 2026-11-28
 
 ### DW-547: A failed nudge (refused or transport) is logged twice.
+
+status: done 2026-11-28
 origin: epic 8 retrospective, 2026-11-26
-location: src/api/dailyQuestionApi.ts:339 (`logSupabaseError` on a refusal); src/services/accountDataError.ts:108 (`toAccountDataError` logs a transport failure); src/stores/slices/dailyDaySlice.ts:875, :880 (`sendDailyNudge` logs both again)
 source_spec: `tickets/epic-daily-pushes-and-nudge/epic-daily-pushes-and-nudge-retrospective.md`
 severity: low
-reason: Retrospective F6 (duplication map). `sendDailyNudge` logs a refusal before throwing `AccountDataError('refused')`, and `nudgeFailureMessage` logs the same failure again on its way to the line it shows. 2026-11-26 triage: a transport failure is logged twice too, by `toAccountDataError` (`accountDataError.ts:108`) and then by `nudgeFailureMessage`. Only `NudgeSheet.test.tsx:115,133,235` assert the second log, and the API's own log is never asserted. Waits for story 11.1, which rewrites the transport handling of both sends, the prompt's and the waiting card's button's (criterion 16); a timed-out send that turns out recorded must not log a failure. Then a small bundle with DW-537 (nudge-failure-path) logs each failed nudge once, where the error is mapped. 2026-11-28 triage: since story 11.1 (6bb34b7c) `sendDailyNudge` answers `failed` or `unchecked` instead of throwing, so `nudgeFailureMessage.ts:17` logs only an unexpected throw; the second log of a refusal or a transport failure is now the slice's (`dailyDaySlice.ts:875`, `:880`), and an `invalid-response` is logged only there.
-status: done 2026-11-28
-resolution: each failed nudge is logged once, in `dailyQuestionApi.sendDailyNudge` (an unreadable answer gains its log there); the slice's two console.error lines are removed. Proved by `dailyQuestionApi.test.ts` "logs %s once" (refusal, coded error, network failure, unreadable answer: one `[Supabase] DailyQuestionApi.sendDailyNudge:` call each) and `dailyQuestionSlice.nudge.test.ts` refusal and lost-answer cases asserting the store logs nothing.
+archived: 2026-12-04
 
 ### DW-548: Drop the `push_preferences` columns for New question and Partner picked once installed builds have taken story 11.2's update.
 origin: epic 8 retrospective, 2026-11-26
@@ -4432,28 +4419,25 @@ severity: low
 archived: 2026-11-28
 
 ### DW-550: cross-device.spec.ts's custom-messages read after goto('/admin') can latch onto Home's refresher read, as DW-524's anniversaries read did.
-origin: review of the deferred-work agent run (bundle observe-after-navigation-helper, DW-524), 2026-11-26
-location: tests/e2e/account-data/cross-device.spec.ts:189-196 (`observeOn` on `CUSTOM_MESSAGES_READ` before `fresh.goto('/admin')`, after `signInFresh`)
-severity: low
-reason: `signInFresh` awaits only the favorites read, while sign-in also starts the message-data refresher, whose custom_messages read the navigation to /admin can cut off. `CUSTOM_MESSAGES_READ` ('**/rest/v1/custom_messages?*') pins a query-start '?', which `observeReadAfterNavigation`'s path-only glob refuses, so using the shared helper there needs that glob, or a path form of it, relaxed first. Not reproduced. 2026-11-28 triage: narrowed. The observer uses page.waitForRequest (playwright-utils observe-network-call.js:8), which sees only requests sent after it starts, and the refresher sends the custom_messages read together with the favorites read signInFresh waits for (messagesSlice.ts:346-349), so only a second refresher run in the gap (seeding and sign-in in one render, App.tsx:478-498) can be caught.
+
 status: done 2026-11-28
-resolution: observeReadAfterNavigation's pathOfRead now accepts a glob ending in `?*` (and then requires a query string), and cross-device.spec.ts's custom-message test observes the /admin read with it; proven by "accepts a read glob ending in ?*, requiring a query string as the glob does" in tests/unit/helpers/read-after-navigation.test.ts (fails without the helper change). The race itself was not reproduced, as the entry says.
+origin: review of the deferred-work agent run (bundle observe-after-navigation-helper, DW-524), 2026-11-26
+severity: low
+archived: 2026-12-04
 
 ### DW-551: Two offline E2E specs declare their own orderedPair, in a different shape from the one the daily-question factory now exports.
-origin: review of the deferred-work agent run (bundle daily-push-specs-shared-pair-setup, DW-546), 2026-11-26
-location: tests/e2e/offline/birthdays-wedding-offline.spec.ts:37; tests/e2e/offline/couple-settings-offline.spec.ts:29
-severity: low
-reason: Each returns an object for the couple_settings pair columns, while tests/support/factories/daily-question.ts exports a tuple, so one shared helper needs a choice of shape (AGENTS.md, Shared test helpers). Outside DW-546's four push specs.
+
 status: done 2026-11-28
-resolution: birthdays-wedding-offline.spec.ts and couple-settings-offline.spec.ts drop their own orderedPair and build user_a/user_b from the tuple tests/support/factories/daily-question.ts exports; the shared helper is unchanged. Refactor only, so no red test: every test in both specs passes.
+origin: review of the deferred-work agent run (bundle daily-push-specs-shared-pair-setup, DW-546), 2026-11-26
+severity: low
+archived: 2026-12-04
 
 ### DW-552: A failed partner reload over a confirmed unlinked answer can still swap the Connect screen for the load error when the saved partner copy cannot be read.
-origin: review of the deferred-work agent run (bundle partner-connect-survives-reload, DW-501), 2026-11-26
-location: src/stores/slices/partnerSlice.ts:209, :225 (`partnerLoadError: !copy && get().partner === null`, which ignores `partnerKnown`)
-severity: low
-reason: After DW-501 a reload keeps PartnerConnect up while `partnerKnown`, but these two failure paths set `partnerLoadError` from the copy read and `partner` alone, so a failed copy read plus a failed server read over an in-memory unlinked answer shows PartnerLoadError and drops the typed email. A confirmed answer always writes a copy, so it needs the copy read itself to fail. 2026-11-28 triage: the premise is narrower than stated. The copy is also missing when the earlier writeLocalCopy of a confirmed answer failed (caught and only logged in loadPartner), not only when the copy read fails; both reach partnerSlice.ts:209 and :225 the same way.
+
 status: done 2026-11-28
-resolution: both failure paths in `loadPartner` (offline, failed server read) now raise `partnerLoadError` only when no copy was read, no partner is shown and `partnerKnown` is false (`nothingKnown()` in src/stores/slices/partnerSlice.ts); proved by tests/unit/stores/partnerSlice.localCopy.test.ts "a failed reload over a confirmed unlinked answer with no saved copy" (failed server read, offline) and src/components/PartnerView/__tests__/PartnerView.connectReload.test.tsx "keeps the typed email when the reload fails and the saved copy is gone (DW-552)", all three red before the fix and green after. The DW-501 retry test reached its load error through this bug (asserted partnerKnown true with partnerLoadError true); it now reaches the load error through a failed first read and keeps its retry assertions, explained in the commit.
+origin: review of the deferred-work agent run (bundle partner-connect-survives-reload, DW-501), 2026-11-26
+severity: low
+archived: 2026-12-04
 
 ### DW-553: lookupPartnerId's session reads and supabase-js's token wait before each request are still unbounded, so a stalled token refresh can hold the single-flight Daily read slot.
 
@@ -4470,12 +4454,11 @@ severity: low
 archived: 2026-11-28
 
 ### DW-555: `waitClearOfDailyTurns` still waits out 20:00, a turn that went with the nudge slots, and does not wait out 08:00, the turn a held nudge now has.
-origin: build of story 11.1 (two nudges per question, held until the partner's 8 AM), 2026-11-27
-location: tests/support/helpers/events.ts:221-285 (`msUntilClearOfDailyTurns`, hours `[0, 20]`; the six Daily specs that call `waitClearOfDailyTurns`); tests/unit/helpers/events.test.ts
-severity: low
-reason: The 20:00 turn existed because the nudge slot changed there (DW-534); story 11.1 removed the slots and the 20:00:05 re-read, so a run that starts near 20:00 now sleeps for nothing. A nudge the real clock sends is held before 08:00 on the partner's clock, which no spec waits out, so `push-daily-nudge.spec.ts` reads the row's `held` and asserts the branch the host clock is in instead of choosing one. Dropping 20:00 changes `events.test.ts`'s expectations and every spec's wait, so it is a change of its own.
+
 status: done 2026-11-28
-resolution: `msUntilClearOfDailyTurns` turns are now 00:00 and 08:00 (the hold boundary for a held nudge) instead of 00:00 and 20:00. A window walks every turn in order, so a second turn that the moved window reaches is waited out too. Comments are corrected in events.ts, push-daily-picks.spec.ts, push-daily-nudge.spec.ts and push-daily-sender.spec.ts. events.test.ts: the 20:00 cases now check 08:00, a new case checks that 20:00 no longer waits, and new cases cover the cascade and the 08:00 UTC turn. Every older check is kept, moved to the 08:00 turn.
+origin: build of story 11.1 (two nudges per question, held until the partner's 8 AM), 2026-11-27
+severity: low
+archived: 2026-12-04
 
 ### DW-556: A device clock behind the server's keeps the nudge controls enabled after the server's closing instant, so each tap gets DQ009 and "Your nudge could not be sent." until the device clock catches up.
 
@@ -4486,14 +4469,12 @@ severity: low
 archived: 2026-11-28
 
 ### DW-557: A definite PostgREST error on a nudge send (an expired-token 401, a PGRST code) is treated as a lost answer, so a failed re-read shows "couldn't check" instead of "could not be sent".
+
+status: done 2026-11-28
 origin: spec-deferred 95aaaf1f39a2
-location: src/api/dailyQuestionApi.ts (isNudgeOutcomeUnknown, sendDailyNudge catch)
 source_spec: `tickets/epic-simpler-daily-pushes-and-nudge/tickets/story-two-nudges-per-question-held-until-the-partner-s-8-am-plan.md`
 severity: low
-reason: isNudgeOutcomeUnknown counts every 'transport' AccountDataError as unknown, and toAccountDataError maps non-refusal PostgREST errors to 'transport'. Only the failure wording differs, and Nudge is re-enabled either way. Real, low, rare; the fix adds a classification branch (review 2026-11-27: edge-case-hunter).
-status: done 2026-11-28
-resolution: a PostgREST error with a non-empty code (PGRST301, PGRST202, XX000, 57014...) maps to `refused` ("Your nudge could not be sent."); only the empty code of a network failure or timeout stays unknown; an unreadable 2xx answer counts as on record (`isNudgeAlreadySent`) and ends as sent like DQ010. Proved by `dailyQuestionApi.test.ts` "maps any other error the server answered with a code (%s) to a refusal", "leaves a network failure as the client reports it (the empty code) a transport error", "throws an invalid-response error, a sent nudge", and `dailyQuestionSlice.nudge.test.ts` "a nudge on record from the %s" cases for an unreadable answer.
-progress: 2026-11-27 epic 11 retrospective (R5): an unreadable reply from send_daily_nudge (invalid-response, dailyQuestionApi.ts:308-313) is the same misclassification family: the re-read settles it when it succeeds, but when the re-read also fails the sender sees "couldn't check" for a nudge the server recorded.
+archived: 2026-12-04
 
 ### DW-558: A DQ010 "already sent" ending whose re-read fails marks the source sent only in memory, so an offline reload from the saved copy offers that control again until the next tap.
 
@@ -4520,13 +4501,12 @@ severity: low
 archived: 2026-11-28
 
 ### DW-561: After a nudge ends as "already sent" or its answer is lost, the re-read can run under a different account, and the unit test that guarded this was narrowed without a stated reason.
+
+status: done 2026-11-28
 origin: epic 11 retrospective, 2026-11-27
-location: src/stores/slices/dailyDaySlice.ts:870 (DQ010 branch), :881 (lost-answer branch); tests/unit/stores/dailyQuestionSlice.nudge.test.ts:352-363
 source_spec: `tickets/epic-simpler-daily-pushes-and-nudge/epic-simpler-daily-pushes-and-nudge-retrospective.md`
 severity: low
-reason: In sendDailyNudge both branches call readDayById(dayId) without first re-checking that the same session is still signed in; readDayById records whoever is signed in when it starts, so after an account switch it reads the old account's day as the new one. The server refuses that day for a different account, so nothing is written: the cost is a failed request, a logged error and possibly the wrong message. 857be1bf switched the "session changed, so no re-read" test from a network failure to a DQ009 refusal, the one branch that does check, and the commit does not say why it narrows (AGENTS.md, Known pitfalls). Retrospective finding R1.
-status: done 2026-11-28
-resolution: the already-sent and lost-answer branches of `sendDailyNudge` check the session before their re-read (answering `sent` and `unchecked`); the lost-answer session-change test narrowed by 857be1bf is restored next to the DQ009 one, with DQ010 and invalid-response cases: `dailyQuestionSlice.nudge.test.ts` "starts no re-read after %s when the session changed meanwhile".
+archived: 2026-12-04
 
 ### DW-562: A nudge that ends as sent after the fact ("already sent", or found sent by the re-read after a lost answer) never tells the partner's open Daily or the sender's other device.
 
@@ -4545,117 +4525,98 @@ severity: low
 archived: 2026-11-28
 
 ### DW-564: The migration-replay helper's check for a migration's own transaction can be fooled by dollar-quote tags with digits or a stray $$ in a comment.
+
+status: done 2026-11-28
 origin: epic 11 retrospective, 2026-11-27
-location: tests/support/helpers/migration-replay.ts:122
 source_spec: `tickets/epic-simpler-daily-pushes-and-nudge/epic-simpler-daily-pushes-and-nudge-retrospective.md`
 severity: low
-reason: The pattern /(\$[A-Za-z_]*\$)[\s\S]*?\1/ misses tags such as $fn1$, so a valid migration is wrongly rejected; a stray $$ in a comment can blank a real commit;, which the replay would then commit into the shared stack. Test tooling only. Retrospective finding R4.
-status: done 2026-11-28
-resolution: assertNoOwnTransactionControl (tests/support/helpers/migration-replay.ts) now uses a scanner, blankQuotedAndComments. It blanks `--` and nested `/* */` comments, string literals (including E-string escapes), quoted identifiers and dollar-quoted bodies whose tags may hold digits. It throws on quoted text that never closes. The check is exported and covered by the new tests/unit/helpers/migration-replay.test.ts (12 tests). 5 of them failed on the old regex: the $fn1$ tag, $$ in a line comment, $$ in a block comment or string, a commit after a comment on the same line, and a commit inside a comment or string. All 82 committed migrations get the same verdict and the same offending lines as before (69 refused, 13 accepted, diffed old against new). The 3 migrations the integration specs replay are accepted. The function's comment said 25 migrations manage their own transaction; that count was stale and now reads "Most".
+archived: 2026-12-04
 
 ### DW-565: Epic 11's tests duplicate the daily seed helpers and build the Sunday-to-Saturday week four times.
+
+status: done 2026-11-28
 origin: epic 11 retrospective, 2026-11-27
-location: tests/support/helpers/daily-clock.ts:36-91 (storeZone, seedPairDay) against tests/support/factories/daily-question.ts:91-160 (seedPairDays); tests/api/push-daily-reminders.spec.ts:84-90, :150-156; tests/unit/stores/dailyQuestionFixture.ts:114-121, :127-138; src/components/shared/__tests__/StreakRow.test.tsx:14-30; tests/e2e/partner/partner-streak.spec.ts:126-141
 source_spec: `tickets/epic-simpler-daily-pushes-and-nudge/epic-simpler-daily-pushes-and-nudge-retrospective.md`
 severity: low
-reason: seedPairDay and storeZone repeat seedPairDays' assign_couple_day, daily_picks and user_time_zones SQL with a fixed zone instead of the host's, and push-daily-reminders.spec.ts still writes the same inserts inline; the calendar week is built separately in four test files. AGENTS.md's shared-helpers rule (DW-313) asks for one import. Retrospective finding G3.
-status: done 2026-11-28
-resolution: `seedPairDays` and `seedPairDay` share one SQL core in tests/support/factories/daily-question.ts (`pairDaySql` takes the zone, the time of each pick and an optional choice; `storeZoneSql`). `storeZone` uses it, and `seedPairDay` gains `choice`. push-daily-reminders.spec.ts now uses `storeZone` and `seedPairDay` instead of its two inline inserts. New tests/support/factories/calendar-week.ts (`sevenDatesFrom`, `sevenDatesEnding`, `calendarWeekFrom`) replaces the four week builders, in dailyQuestionFixture.ts (`calendarWeek` and inside `coupleStreak`), StreakRow.test.tsx (`weekEnding`, `DAYS`) and partner-streak.spec.ts. No test's checks changed. The new tests/unit/helpers/calendar-week.test.ts (5 tests) pins the builder.
+archived: 2026-12-04
 
 ### DW-566: Returning to Daily after midnight re-reads the day but not the streak
 
-origin: dw-resolve 2026-11-28, raised while fixing DW-538
-location: src/hooks/useDailyDayRereads.ts:89 (the visibilitychange handler calls only loadDailyDay)
-severity: low
-reason: A page hidden past midnight comes back on the new day with the header streak chip, week strip and cold banner still from the old date until a remount; nothing else re-reads the streak on visibilitychange (grep finds only this hook in src/ outside services). The midnight timer added for DW-538 re-reads both; the visibility handler does not. UNVERIFIED in a browser.
 status: done 2026-11-28
-resolution: the visibilitychange handler in useDailyDayRereads.ts re-reads the streak with the day, as the midnight timer does; proved by useDailyDayRereads.test.ts 'a page shown again after midnight re-reads the streak for the new day (DW-566)' (red on main).
-decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+origin: dw-resolve 2026-11-28, raised while fixing DW-538
+severity: low
+archived: 2026-12-04
 
 ### DW-567: partnerSlice's spinner keeps a partnerLoadError clause the store can no longer reach
 
-origin: dw-resolve 2026-11-28, raised while fixing DW-552
-location: src/stores/slices/partnerSlice.ts:169; src/components/Settings/__tests__/Settings.partner.test.tsx:166, Settings.dates.test.tsx:454-455, Settings.datePages.test.tsx:315, :827
-severity: low
-reason: After DW-552 the store never holds partnerKnown true with partnerLoadError true, so the spinner condition's `|| get().partnerLoadError` clause is dead and the component tests that mock that pair model a state the store cannot reach. Harmless as it stands.
 status: done 2026-11-28
-resolution: the unreachable `|| get().partnerLoadError` spinner clause is removed, and with it the same dead checks in Settings PartnerPage.tsx, DatePages.tsx and DatesPage.tsx; the component tests now mock the reachable pair with their assertions kept; partnerSlice.localCopy.test.ts 'never holds a load error over a known answer, on any load path' guards the rule (fails when nothingKnown drops !partnerKnown).
-decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+origin: dw-resolve 2026-11-28, raised while fixing DW-552
+severity: low
+archived: 2026-12-04
 
 ### DW-568: push-daily-sender.spec.ts still writes a pick with its own inline SQL
 
-origin: dw-resolve 2026-11-28, raised while fixing DW-565
-location: tests/api/push-daily-sender.spec.ts:274
-severity: low
-reason: The second test writes Bob's second pick as an inline daily_picks insert (zone read from user_time_zones), a fifth copy of the pick SQL that pairDaySql (tests/support/factories/daily-question.ts) now builds. It was outside DW-565's listed sites.
 status: done 2026-11-28
-resolution: push-daily-sender.spec.ts writes Bob's second pick through pairDaySql in the stored host zone instead of an inline daily_picks insert; both tests in the spec pass.
-decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+origin: dw-resolve 2026-11-28, raised while fixing DW-565
+severity: low
+archived: 2026-12-04
 
 ### DW-569: dailyQuestionFixture's streakWeek still builds its seven dates by hand
 
-origin: dw-resolve 2026-11-28, raised while fixing DW-565
-location: tests/unit/stores/dailyQuestionFixture.ts:102
-severity: low
-reason: streakWeek builds `2030-03-0${index + 1}` by hand instead of sevenDatesFrom('2030-03-01') from tests/support/factories/calendar-week.ts. It was outside DW-565's four listed builders.
 status: done 2026-11-28
-resolution: dailyQuestionFixture.ts streakWeek takes its dates from sevenDatesFrom('2030-03-01'); the 30 unit files that import the fixture stay green.
-decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+origin: dw-resolve 2026-11-28, raised while fixing DW-565
+severity: low
+archived: 2026-12-04
 
 ### DW-570: The live Daily check cannot tell a real announce failure from its own reload noise
 
-origin: dw-resolve 2026-11-28, raised while fixing DW-488
-location: tests/live/daily-question-live.spec.ts:423-427, :454, :468-474
-severity: low
-reason: Each reload in the live check aborts requests still in flight, so the dev server logs "[DailyQuestion] Could not announce the nudge/pick: TypeError: Failed to fetch" and "Failed to load today's question" on every run, on main too; the spec does not watch the console, so a real announce failure on the live site would look the same in its log.
 status: done 2026-11-28
-resolution: daily-question-live.spec.ts watches both pages for the announce and load-failure lines and fails on any not logged during its own navigation, and waits for each nudge's announce before the reload that follows it; proved in local mode by probes that made the nudge announce (prompt and button) throw: each run failed at the new check, and the normal run passes.
-decision: 2026-11-28 fix-now — owner approved fixing the entries filed during the fix run in the follow-up PR
+origin: dw-resolve 2026-11-28, raised while fixing DW-488
+severity: low
+archived: 2026-12-04
 
 ### DW-571: Four specs still keep their own copies of the love-notes join log, the upload route and the picture fixture
 
 origin: bmad-build review 2026-11-28, bug-a-picture-only-love-note-never-sends
 source_spec: `backlog/bug-a-picture-only-love-note-never-sends-plan.md`
-location: tests/e2e/notes/love-notes-realtime.spec.ts:49, tests/e2e/partner/partner-connect.spec.ts:53, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:76, tests/e2e/offline/needs-a-connection.spec.ts:67-71,401,438-441
+location: tests/e2e/notes/love-notes-realtime.spec.ts:49, tests/e2e/partner/partner-connect.spec.ts:54, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:74, tests/e2e/offline/needs-a-connection.spec.ts:75-79,412,449-452, tests/e2e/notes/notification-bell-kinds.spec.ts:51-54; line numbers at main `236fb147`
 severity: low
-reason: The picture-only bug's review moved NOTES_SUBSCRIBED_LOG into tests/support/helpers/request-tracker.ts and UPLOAD_FUNCTION, the PNG fixture and attachPicture into tests/support/helpers/love-notes.ts for its new spec, but the older specs keep their own copies (the DW-313 pattern); each copy can drift from the shared one.
+reason: The picture-only bug's review moved NOTES_SUBSCRIBED_LOG into tests/support/helpers/request-tracker.ts and UPLOAD_FUNCTION, the PNG fixture and attachPicture into tests/support/helpers/love-notes.ts for its new spec, but the older specs keep their own copies (the DW-313 pattern); each copy can drift from the shared one. 2026-12-04 triage: all four specs still hold their copies at main `236fb147`; the lines moved, so the location is updated. A fifth spec, tests/e2e/notes/notification-bell-kinds.spec.ts:51-54, holds the same PNG bytes as tests/support/helpers/love-notes.ts:30.
 status: open
 
 ### DW-572: A note's question box is budgeted at its two-line height, so a one-line box leaves a little empty space below the note in Love Notes.
+
+status: done 2026-11-30
 origin: spec-deferred d54102ffc3ed
-location: src/components/love-notes/MessageList.tsx:243
 source_spec: `tickets/epic-reply-in-love-notes/tickets/story-a-text-reply-sent-from-the-reveal-shows-with-its-question-in-plan.md`
 severity: low
-reason: `calculateRowHeight` in MessageList.tsx adds `REPLY_BOX_HEIGHT` (128px, the `line-clamp-2` maximum) for every note with `replyDay`, because react-window needs a height before the row renders. A short question renders one line, about 20px shorter, so its row has that much extra space. Chosen in the first review pass of story 9.1 over overflow at narrow widths; a measured row height would remove it.
-status: done 2026-11-30
-progress: 2026-11-28 epic 9 retrospective (R7 d): no test asserts the 128px a box adds to a row (MessageList.tsx:243, :278), so a measured row height, or a change to the budget, has nothing to hold it.
-resolution: fix(notes): size each love note by its measured height. MessageList measures every note's row (a ResizeObserver on a box inside the row, keyed by the note) and uses that height, so a reply's box adds only its real height; the 128px budget now seeds only a row never drawn. tests/e2e/notes/love-notes-row-heights.spec.ts checks a reply's row against its neighbour and the composer.
+archived: 2026-12-04
 
 ### DW-573: Past questions opened from a reply's box while offline can jump to that day's row later, when the connection returns, even after the reader scrolled.
-origin: spec-deferred e8dfddf8e4db
-location: src/components/PartnerView/PastQuestionsPage.tsx
-source_spec: `tickets/epic-reply-in-love-notes/tickets/story-tapping-a-reply-s-question-opens-that-day-s-reveal-plan.md`
-severity: low
-reason: The target effect in PastQuestionsPage waits, rather than giving up, while an offline refusal is set and the list has not ended (review patch for Requirement 4). When the copy has no older row, nothing sets dailyHistoryEnd, so the target stays pending; when the device comes back online on the page, PartnerView re-reads, the error clears, the effect pages on and scrolls to the row however far the reader has scrolled since. UNVERIFIED in a browser; found by reading the effect. Clearing the target on the reader's own scroll, or giving up when the offline wait ends without the row, would remove it.
+
 status: done 2026-11-28
 resolution: resolved by story 9.3
 resolution-undo: 200d35de95e19dcc9f84e0b12a1434576ff27ecf3d713319383fd50675d04d04 2026-11-28 7374617475733a206f70656e
+origin: spec-deferred e8dfddf8e4db
+source_spec: `tickets/epic-reply-in-love-notes/tickets/story-tapping-a-reply-s-question-opens-that-day-s-reveal-plan.md`
+severity: low
+archived: 2026-12-04
 
 ### DW-574: A text reply reads the reply bar after the partner lookup, a picture reply before any wait, so the two can send different questions
 origin: epic 9 retrospective, 2026-11-28
-location: src/stores/slices/notesSlice.ts:1437-1455 (text path: draft read at :1454, after `await lookupPartnerId()` at :1439), :1506-1510 (picture path); tests/unit/stores/notesSlice.reply.test.ts:367
+location: src/stores/slices/notesSlice.ts:1756-1772 (text path: draft read at :1771, after `await lookupPartnerId()` at :1758), :1826-1832 (picture path); tests/unit/stores/notesSlice.reply.test.ts:395; line numbers at main `236fb147`
 source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
 severity: low
 reason: When the partner is not yet loaded, the text path waits on lookupPartnerId() before it reads noteReplyDraft, so tapping X or starting another reply during that wait changes which question the text note carries; the picture path reads the draft before its first await. Plan 9.2's Boundaries say the picture path reads it "as the text path does", which is not so. The draft read, attach and clear are also written out twice, once per path (story 9.2 copied them on purpose). The only race test is the picture one. Narrow: the partner is almost always loaded. Reading the draft once at the top of sendNote, shared by both paths, with a text-path race test, removes both. Retrospective findings R1 and G2.
 status: open
 
 ### DW-575: The reply bar survives a change of partner, so the next note names the old couple's day and is refused on every Retry
+
+status: done 2026-12-04
 origin: epic 9 retrospective, 2026-11-28
-location: src/stores/slices/dailyDaySlice.ts:443-449 (pair-change branch); src/stores/slices/authSlice.ts:190; src/stores/slices/notesSlice.ts:1634, :1759-1764, :1849
 source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
 severity: low
-reason: noteReplyDraft is cleared only by sign-out, a send and X. The pair-change watcher resets history, today's day and the streak, but not the draft nor partnerHistoryTarget. The next note carries the old couple's day, the insert policy refuses it (couple_day_in_pair), and Retry resends the same day each time; a refused picture reply even puts the bar back. Needs a relink while a reply bar is open, so rare. Clearing the draft and the scroll target in the pair-change branch fixes it. Retrospective finding R2.
-status: open
+archived: 2026-12-04
 
 ### DW-576: The reply bar always says "Replying to today's question", even when its day is no longer today
 origin: epic 9 retrospective, 2026-11-28
@@ -4664,101 +4625,96 @@ source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospe
 severity: low
 reason: The draft stays until sent, X or sign-out (owner decision 2026-11-28, epic Notes), so a bar left open past midnight names the previous day as "today". Labelling the bar with formatReplyDay(draft.day) when the day is not the device's date fixes it. Retrospective finding R3.
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 1: As recommended.)
 
 ### DW-577: The thread can jump while the reader scrolls back through older notes, when an older page's question boxes fill in. PLAUSIBLE, UNVERIFIED in a browser.
+
+status: done 2026-12-04
 origin: epic 9 retrospective, 2026-11-28
-location: src/stores/slices/notesSlice.ts:1289-1297 (fetchOlderNotes); src/components/love-notes/MessageList.tsx:488-492, :505-515
 source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
 severity: low
-reason: fetchOlderNotes puts an older page in, then fills its boxes afterwards (resolveReplyDays). Each box grows a row above the reader by 128px, and MessageList makes up for a filled-in box only when the reader is at the end. Found by reading; not seen in a browser. A browser run scrolling a seeded older page of replies would settle it (the retrospective's open question). Retrospective finding R4.
-status: open
+archived: 2026-12-04
 
 ### DW-578: Three parts of the reply work have no test: an older page's boxes, the text-path draft race and the day delete
 origin: epic 9 retrospective, 2026-11-28
-location: src/stores/slices/notesSlice.ts:1297; tests/unit/stores/notesSlice.reply.test.ts; supabase/migrations/20261128140000_love_notes_reply_day.sql:28-30; supabase/tests/database/53_love_notes_partner_only.sql
+location: tests/unit/stores/notesSlice.reply.test.ts:395; supabase/migrations/20261128140000_love_notes_reply_day.sql:28-30; supabase/tests/database/53_love_notes_partner_only.sql; line numbers at main `236fb147`
 source_spec: `tickets/epic-reply-in-love-notes/epic-reply-in-love-notes-retrospective.md`
 severity: low
-reason: (a) No unit test loads an older page holding a reply, so the resolveReplyDays call at notesSlice.ts:1297 could be deleted with every test green (notesSlice.reply.test.ts never calls fetchOlderNotes). (b) The text-path draft race in DW-574 has no test; the only race test is the picture one. (c) No pgTAP test deletes a day a note names, so `on delete set null` could become a cascade unnoticed (53_love_notes_partner_only.sql has no delete). One test story covers all three. Retrospective finding R7 (a)-(c); (d) is on DW-572.
+reason: (a) No unit test loads an older page holding a reply, so the resolveReplyDays call at notesSlice.ts:1297 could be deleted with every test green (notesSlice.reply.test.ts never calls fetchOlderNotes). (b) The text-path draft race in DW-574 has no test; the only race test is the picture one. (c) No pgTAP test deletes a day a note names, so `on delete set null` could become a cascade unnoticed (53_love_notes_partner_only.sql has no delete). One test story covers all three. Retrospective finding R7 (a)-(c); (d) is on DW-572. 2026-12-04 triage: part (a) is covered since 76b67a4c (2026-11-30) by tests/unit/stores/notesSlice.olderPageReplies.test.ts, which drives fetchOlderNotes with pages holding replies; the old location notesSlice.ts:1297 no longer holds that call. Parts (b) and (c) are still open at main `236fb147`.
 status: open
 
 ### DW-579: A device clock set ahead marks love notes sent in the gap as read when an offline visit to Love Notes is sent later.
+
+status: done 2026-12-04
 origin: spec-deferred fa0e1d466ea6
-location: src/stores/slices/notificationsSlice.ts (markBellKindRead, sendPendingReads); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff)
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
-reason: An offline visit is kept with the device clock (`bell-pending-reads`) and sent as `p_seen_at` once online, so a note sent after the visit stays unread (epic 12, owner decision on offline opening). `mark_notifications_read` clamps `p_seen_at` to the server's now(), which stops a clock set into the future from reading notes that do not exist yet, but a clock running N minutes ahead still reads every note the partner sent in the N minutes after the visit's real moment. Those lines go to Old, read, without the person having opened them. Needs a wrong device clock and a note inside the gap. A fix would stamp the visit with an estimate of the server clock (the offset seen on the last server answer). The Love Notes marker and the badge keep the server clock and are unaffected.
-status: open
+archived: 2026-12-04
 
 ### DW-580: AGENTS.md still calls the header bell native-only and lists neither the bell-lines nor the bell-pending-reads local-copy kind.
+
+status: done 2026-11-29
 origin: spec-deferred 0723c4c8089e
-location: AGENTS.md (Maintained by hand: the data-model paragraph and the native iOS shell paragraph)
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: medium
-reason: Story 12.1 put the bell on every surface, but the "Maintained by hand" paragraph on the iOS shell still says "the header's native-only `Navigation/NotificationsBell.tsx`", and the data-model paragraph lists every local-copy kind without `bell-lines` (server answers of `get_notification_lines`) or `bell-pending-reads` (an offline visit's moment, kept until `mark_notifications_read` succeeds), and still says `daily-write-declined` and `daily-celebrated` are "the two kinds the server never fills" (`bell-pending-reads` is a third). An agent writing data-layer or bell code reads these as fact. The fix edits agent-context files, so it is deferred (follow-up review, blind hunter).
-status: done 2026-11-29
-resolution: AGENTS.md names the bell on every surface and lists `bell-lines` and `bell-pending-reads`, with `bell-pending-reads` as the third kind the server never fills: `c91992ed` on `loop/integration`, `711b121f` on PR #542.
-decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
+archived: 2026-12-04
 
 ### DW-581: public.notifications has no index on love_note_id or partner_id, so a love-note or account delete scans the table for its cascade.
-origin: spec-deferred ae9bddf7f4c0
-location: supabase/migrations/20261129000000_notification_history.sql:49-62
-source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
-severity: low
-reason: Both foreign keys cascade (`love_note_id` to love_notes, `partner_id` to auth.users), and the only indexes lead with `user_id` (`notifications_one_per_note (user_id, kind, love_note_id)`, `notifications_user_read_idx (user_id, read_at)`). Each love-note delete and each account delete therefore scans `notifications`. With two accounts the cost is nil today; Supabase's unindexed-foreign-key advisor will list both. Fix: a forward migration adding `(love_note_id)` and `(partner_id)` indexes.
+
 status: done 2026-11-29
 resolution: resolved by story 12.2
 resolution-undo: ff3f1d924521fe08d5407cd2145cc5d940526527471f86bf266a02ab04a10fcc 2026-11-29 7374617475733a206f70656e
+origin: spec-deferred ae9bddf7f4c0
+source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
+severity: low
+archived: 2026-12-04
 
 ### DW-582: Bell items from an earlier partner are never read, trimmed or deleted, so every re-pairing leaves rows nothing shows or removes.
+
+status: done 2026-12-04
 origin: spec-deferred 5923aab35146
-location: supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, the trim delete)
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
-reason: `mark_notifications_read` marks and trims only `partner_id = get_my_partner_id()`, and `get_notification_lines` shows only the current partner's items (NOTIF-030 pins both). Items an earlier partner caused stay until that note or that account is deleted (the cascades). Growth is bounded by the notes an old partner sent and needs a re-pairing, so it is rare. A fix would trim or delete another pairing's items, which changes the planned decision that a same-partner re-link shows that partner's earlier lines again.
-status: open
+archived: 2026-12-04
 
 ### DW-583: A device clock set behind leaves love notes the person saw during an offline visit unread once the visit is sent.
+
+status: done 2026-12-04
 origin: spec-deferred 19e06664c203
-location: src/stores/slices/notificationsSlice.ts (markBellKindRead visitedAt); supabase/migrations/20261129000000_notification_history.sql (mark_notifications_read, v_cutoff); at PR #542 `7cc933fe`: src/stores/slices/notificationsSlice.ts:681 (`visitedAt` from the wall clock), :554-556 (a kept visit sent as `p_seen_at`); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:13-16, :44-49
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
-reason: The mirror of DW-579. An offline visit, or an online one whose call failed, is kept with the device clock (`visitedAt` in `markBellKindRead`) and sent as `p_seen_at`; the server marks items with `created_at <= p_seen_at`. With the device N minutes behind, every note created in the N minutes before the visit's real moment stays unread on every device, though the person had Love Notes open. The online path sends no `p_seen_at` and is unaffected. Shares DW-579's fix: stamp the visit with an estimate of the server clock (follow-up review, edge-case hunter).
-status: open
+archived: 2026-12-04
 
 ### DW-584: Until the partner lookup answers, the bell shows every saved line, so an earlier partner's lines can show at an offline start.
+
+status: done 2026-12-04
 origin: spec-deferred 37c33025d80a
-location: src/stores/slices/notificationsSlice.ts (bellLinesForPartner); src/components/Navigation/NotificationsBell.tsx
 source_spec: `tickets/epic-notification-bell/tickets/story-the-website-gets-the-bell-and-love-notes-show-in-its-new-and-plan.md`
 severity: low
-reason: `bellLinesForPartner` returns the account's saved lines unfiltered while `partnerKnown` is false. The `bell-lines` copy is keyed by account and replaced by each server answer (which holds only the current partner's lines, or none when unlinked), so it holds an earlier partner's lines only when the unlink or re-link happened on another device and this device has not read since. Starting this device offline then shows those lines until the partner is known. Story R11 reads strictly as "only lines for the current partner". Rare: needs a pairing change on another device and an offline start here.
-status: open
+archived: 2026-12-04
 
 ### DW-585: A day on which no device opens the app gets no date-reminder line.
+
+status: done 2026-11-29
 origin: spec-deferred b37d91575a86
-location: src/services/bellDateReminders.ts (dueDateReminders); supabase/migrations/20261129010000_notification_kinds.sql (add_date_reminder_notifications)
 source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
 severity: low
-reason: Date reminders are planned on the devices, so the history gets a row only when some device is open at or after 9:00 and sends it (`sendDueDateReminders`: the launch refresh, a return to visible, `online`, and the 9:00 timer). The window is the device's local day (midnight up to now), so a reminder whose day passes with no device open is never written, and the next day's start does not look back. This is the design's choice (design notes: "a day on which no device opens the app gets no line"), recorded as a residual risk. A fix would send the last N days' due reminders and let the server's two-day window and unique index drop the repeats.
-status: done 2026-11-29
-resolution: resolved on PR #542 (`f7edaf0e`): the server writes each date reminder's line at 9:00 in the person's time zone through the `date-reminder-lines` job (migration `20261129030000_server_date_reminder_lines.sql`), whether or not a device opens the app; the device writer `bellDateReminders.ts` and `add_date_reminder_notifications` are removed.
-decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
+archived: 2026-12-04
 
 ### DW-586: Devices in different time zones write one date reminder twice, because the dedupe key includes the due instant.
+
+status: done 2026-11-29
 origin: spec-deferred bb951a7370e6
-location: supabase/migrations/20261129010000_notification_kinds.sql (notifications_one_date_reminder, add_date_reminder_notifications)
 source_spec: `tickets/epic-notification-bell/tickets/story-every-other-notification-shows-in-the-bell-plan.md`
 severity: low
-reason: `add_date_reminder_notifications` stores one row per (user, text, due time) through a partial unique index. Two devices of the same person whose local 9:00 is a different instant (a phone and a laptop in different zones, or one with a wrong zone) send the same text with different due times, so the history shows the reminder twice. Same-zone devices (the normal case) send identical instants and collapse to one row. A fix would key on the text and the local calendar day the device planned for, sent with the reminder.
-status: done 2026-11-29
-resolution: resolved on PR #542 (`f7edaf0e`, `39595f80`): devices no longer write reminders; the server does, and `date_reminder_lines_written` (migration `20261129060000_date_reminder_lines_once.sql`) records one per person and day, so a time-zone change never writes a reminder twice.
-decision: 2026-11-29 closed at epic 12's closure (retrospective action 5, owner approved)
+archived: 2026-12-04
 
 ### DW-587: Tapping a late-answer bell line while already on Past questions pushes a second /partner/history history entry.
 origin: spec-deferred 12d6657d49b1
 location: src/components/Navigation/NotificationsBell.tsx (handleLineTap, late-answer branch); src/stores/slices/navigationSlice.ts (openPartnerPage)
 source_spec: `tickets/epic-notification-bell/tickets/story-the-bell-says-when-the-partner-answered-an-earlier-day-s-que-plan.md`
 severity: low
-reason: `handleLineTap`'s late-answer branch always calls `openPartnerPage('history', ...)`, which always `pushState`s (`navigationSlice.ts` openPartnerPage). The app header, and so the bell, shows over `/partner/history` only while the partner is loading or failed to load (`App.tsx:917`, `hasPartnerOwnBar`), so a tap there adds a duplicate entry and Back lands on the same page once. Rare: needs a tap during the loading block or a load error. A fix needs a new store action that sets `partnerHistoryTarget` without pushing when `partnerPath` is already `history` (quick review, story 12.4).
+reason: `handleLineTap`'s late-answer branch always calls `openPartnerPage('history', ...)`, which always `pushState`s (`navigationSlice.ts` openPartnerPage). The app header, and so the bell, shows over `/partner/history` only while the partner is loading or failed to load (`App.tsx:917`, `hasPartnerOwnBar`), so a tap there adds a duplicate entry and Back lands on the same page once. Rare: needs a tap during the loading block or a load error. A fix needs a new store action that sets `partnerHistoryTarget` without pushing when `partnerPath` is already `history` (quick review, story 12.4). 2026-12-04 triage: still true at main `236fb147`. `hasPartnerOwnBar` is now at src/App.tsx:993-994 (the reason's App.tsx:917 moved), handleLineTap at src/components/Navigation/NotificationsBell.tsx:296-308 and openPartnerPage at src/stores/slices/navigationSlice.ts:360-373.
 status: open
 
 ### DW-588: The late-answer line stores its question's date with `::text`, whose format follows the session's DateStyle.
@@ -4770,71 +4726,68 @@ reason: `add_late_answer_notification` writes `detail` as `v_day.day::text`. Its
 status: open
 
 ### DW-589: A partner-request line stays after the request is declined or cancelled, and a repeated request adds another line.
+
+status: done 2026-12-04
 origin: epic 12 retrospective, 2026-11-29
-location: supabase/migrations/20261129010000_notification_kinds.sql:149-178 (add_partner_request_notification, partner_requests_notification_after_insert)
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
 severity: low
-reason: The trigger adds one item per pending `partner_requests` insert, keyed by the request's id, and only an insert fires it. Declining or cancelling the request leaves the line unread in New until a visit to Partner reads it, and a request sent again is a new row, so it adds a second line. Needs a declined, cancelled or repeated request, so rare. A fix would read or delete the line when its request leaves pending, and skip a new line while one from the same sender is unread. Retrospective finding E8.
-status: open
+archived: 2026-12-04
 
 ### DW-590: Three parts of the bell's read logic have no unit test: a mark while a read is loading, the server marking 0 while a line shows unread, and a line newer than a kept visit.
 origin: epic 12 retrospective, 2026-11-29
-location: src/stores/slices/notificationsSlice.ts:404 (serializeBell), :715-716 (`marked > 0 || showsUnread`), :296-303 (a kept visit reads only lines up to its moment), line numbers at PR #542 `7cc933fe`; tests/unit/stores/notificationsSlice.bell.test.ts
+location: src/stores/slices/notificationsSlice.ts:715-716 (`marked > 0 || showsUnread`), :295-306 (showVisit: a kept visit reads only lines up to its moment), :404 (serializeBell, already tested), line numbers at main `236fb147`; tests/unit/stores/notificationsSlice.bell.reads.test.ts (the mark tests since the split at `023ec635`); tests/unit/stores/notificationsSlice.bell.test.ts:336
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
 severity: low
-reason: No test runs a mark while a read is still in flight, so `serializeBell` could be deleted with every test green. No test covers a mark that the server answers with 0 while the screen still shows the kind unread (the `|| showsUnread` re-read), or a line newer than a kept visit staying unread when the visit is sent. One test story covers all three. Retrospective finding V1.
+reason: No test runs a mark while a read is still in flight, so `serializeBell` could be deleted with every test green. No test covers a mark that the server answers with 0 while the screen still shows the kind unread (the `|| showsUnread` re-read), or a line newer than a kept visit staying unread when the visit is sent. One test story covers all three. Retrospective finding V1. 2026-12-04 triage: the first of the three parts was already tested when this was filed. With serializeBell's chain removed in a scratch copy, tests/unit/stores/notificationsSlice.bell.test.ts:336 ("fails a stuck read, keeps what is shown, and lets the mark queued behind it run", at `7cc933fe` line 1030) fails at :342. The other two still have no unit test: with `|| showsUnread` removed, and with the `latestAt <= visitedMs` test removed from showVisit, all 192 tests of the nine bell unit-test files pass.
 status: open
 
 ### DW-591: No end-to-end test covers the nudge line, the dock staying free of dots, or "Update now" leaving New once applied.
 origin: epic 12 retrospective, 2026-11-29
-location: tests/e2e/notes/notification-bell-kinds.spec.ts; supabase/tests/database/55_notification_kinds.sql (NOTIF-KIND-001 pins the trigger set); src/components/Navigation/AppNavigation.tsx:117,213 (badge code still present, `App.tsx` passes none)
+location: tests/e2e/notes/notification-bell-kinds.spec.ts; supabase/tests/database/55_notification_kinds.sql (NOTIF-KIND-001 pins the trigger set); src/components/Navigation/AppNavigation.tsx:125,222,254-262 (badge code still present, `App.tsx` passes none)
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
 severity: low
 reason: The nudge line is shown by pgTAP and unit tests only. Nothing checks in a browser that the dock carries no dot or count (an epic 12 Boundary), and nothing checks that "Update now" leaves the list once the update is applied (R1). That the 8 PM reminder adds no line is shown only by NOTIF-KIND-001 pinning the exact trigger set. Retrospective finding V2.
 status: open
 
 ### DW-592: The bell's notification kinds and where each one leads are written in four places, so a new kind must be added to each by hand.
+
+status: done 2026-12-04
 origin: epic 12 retrospective, 2026-11-29
-location: src/services/notificationHistoryService.ts:31 (NOTIFICATION_KINDS), :47 (isDateKind); src/components/Navigation/NotificationsBell.tsx:87 (LINE_TARGET); src/hooks/useBellVisitReads.ts:30-41 (VISIT_KINDS, PARTNER_HISTORY_KINDS); the database's kind check, re-created in each notification migration; line numbers at PR #542 `7cc933fe`
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`
 severity: low
-reason: Refactor candidate. The list of kinds exists in the client and in the database check; the kind-to-place rule lives in `LINE_TARGET`, `VISIT_KINDS`/`PARTNER_HISTORY_KINDS`, `useLoveNotesReadMarker` and `isDateKind`, which mirrors the server's date-kind test. Read-marking is also written twice on each side (`markBellKindRead`/`markBellLineRead`; `mark_notifications_read`/`mark_notification_item_read`). One kind table driving the tap target, the visit reads and the date test would make the next kind one entry rather than new branches in `NotificationsBell.tsx` (462 lines after story 12.4). Retrospective findings G2 and G3.
-status: open
+archived: 2026-12-04
 
 ### DW-593: The server's "added or last changed" check for a date reminder uses the whole row's updated_at, so an unrelated edit counts as a change to the date.
+
+status: done 2026-12-04
 origin: PR #542 known limits, 2026-11-29
-location: supabase/migrations/20261129060000_date_reminder_lines_once.sql:156 (couple_settings.updated_at), :159 and :168 (users.updated_at); supabase/migrations/20261129030000_server_date_reminder_lines.sql:263-275
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
 severity: low
-reason: The job skips a reminder whose 9:00 came before its date was added or last changed, and takes "changed" from the row's `updated_at`. The wedding date and the relationship start share one `couple_settings` row, so changing the wedding date counts as changing the relationship start; any profile edit on `users` counts as a birthday change. Since the job runs every 5 minutes, this drops a line only when the job runs more than 5 minutes late and the edit lands in that gap (PR #542). A fix would keep a changed-at per date, or compare the date's own value.
-status: open
+archived: 2026-12-04
 
 ### DW-594: A kept bell visit still sends its device-clock moment, so a device clock running behind can leave a line the person saw unread.
+
+status: done 2026-11-29
 origin: PR #542 known limits, 2026-11-29
-location: src/stores/slices/notificationsSlice.ts:681 (`visitedAt` from the wall clock), :554-556 (a kept visit sent as `p_seen_at`); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:13-16, :44-49; line numbers at PR #542 `7cc933fe`
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
 severity: low
-reason: Since `20261129070000` an online mark sends the visit's age, measured on a steady clock, and the server marks up to its own now() minus that age. A visit kept offline, or an online mark that failed and was kept, still sends its wall-clock `p_seen_at`, because an age cannot be measured across a reload. With the device behind the server, lines created just before the visit's real moment stay unread on every device. This narrows DW-583 to the kept path; DW-583 and DW-579 still describe the online path as it was before PR #542. A fix would stamp the visit with an estimate of the server clock (the offset seen on the last server answer).
-status: done 2026-11-29
-resolution: duplicate of DW-583, which covers the same kept visit (offline, or an online mark that failed) sent with its device-clock `p_seen_at`; its locations moved to DW-583's location line. DW-583's "the online path is unaffected" still holds now that an online mark sends the visit's age.
-decision: 2026-11-29 (owner) closed as a duplicate of DW-583
+archived: 2026-12-04
 
 ### DW-595: A bell visit kept before any partner is known is sent with no partner, so a re-link made elsewhere before it is sent can mark the new partner's lines.
+
+status: done 2026-12-04
 origin: PR #542 known limits, 2026-11-29
-location: src/stores/slices/notificationsSlice.ts:278-281 (keptVisitFate: no partner tag sends without one), :688-694 (the tag is left unset when neither the store nor the saved copy knows the partner); supabase/migrations/20261129070000_mark_notifications_read_visit_age_and_partner.sql:63 (the partner check runs only when `p_partner_id` is given); line numbers at PR #542 `7cc933fe`
 source_spec: `tickets/epic-notification-bell/epic-notification-bell-retrospective.md`; PR #542, Final Claude review triage
 severity: low
-reason: A visit is tagged with the partner it was made with, from the store or, on a cold start, the saved partner copy. When neither knows the partner, the visit is kept untagged and sent with no `p_partner_id`, so the server skips its pairing check. If the person re-linked on another device before it is sent, it marks the new partner's lines of that kind up to the visit's moment. Rare: needs an offline cold start with no saved partner, a visit, and a re-link elsewhere. Keeping the visit was chosen over dropping it (PR #542).
-status: open
+archived: 2026-12-04
 
 ### DW-596: A NotificationsBell unit test reads the real clock and has failed since midnight on 2026-11-30.
+
+status: done 2026-11-30
 origin: found while verifying PR #544, 2026-11-30
-location: src/components/Navigation/__tests__/NotificationsBell.kinds.test.tsx:189-204 ("a tap on a daily_both_answered line reads its kind and opens daily"); src/components/Navigation/__tests__/NotificationsBellKit.tsx:43 (bellLine's fixed `latestAt`)
 source_spec: none
 severity: medium
-reason: The test builds its line with `kindLine`, whose `latestAt` is fixed at 2026-11-29 and whose `detail` is null, and it does not fake the clock. A both-answered line with no date is worded from the day it arrived, so from 2026-11-30 on it is an earlier day's line, which opens Past questions instead of Daily, and the test fails on every run, on main as well (`npm run test:unit`: 1 failed, 5916 passed). The describe below it fakes the clock with `vi.setSystemTime`; doing the same here, or giving the line today's `detail`, would fix it.
-status: done 2026-11-30
-resolution: the test pins the clock to the line's arrival day with `vi.setSystemTime`, as the describe below it does.
+archived: 2026-12-04
 
 ### DW-597: A web page's take-over ask is sent once per waiting worker, so after a refusal it is never repeated and the page stays under the older worker until a refresh.
 origin: spec-deferred e6e0b683fcac
@@ -4845,12 +4798,12 @@ reason: `src/services/webUpdates.ts` asks from `onNeedRefresh`, which vite-plugi
 status: open
 
 ### DW-598: AGENTS.md's pointer to the push-presentation test sits inside the managed bmad:context block, so the next context refresh deletes it.
+
+status: done 2026-12-04
 origin: spec-deferred 00813605592a
-location: AGENTS.md:40
 source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
 severity: low
-reason: Story 13.2 added the line under "Running and verifying" (AGENTS.md line 40), which lies between <!-- bmad:context --> (line 1) and <!-- /bmad:context --> (line 92); the block's header says edits inside it are replaced on refresh, and hand-kept rules belong under "Maintained by hand" (line 94). Moving it edits an agent-context file, which build-auto triage routes to defer.
-status: open
+archived: 2026-12-04
 
 ### DW-599: supabase/functions/send-push/handler.test.ts is 1,628 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
 origin: spec-deferred 773ff9d3967f
@@ -4862,59 +4815,58 @@ status: open
 
 ### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
 origin: spec-deferred 321d844f48c5
-location: src/App.tsx (useDailyPickListener mount); src/components/DailyQuestion/DailyQuestion.tsx (useDailyPickListener(dropNudgeOffer))
+location: src/App.tsx:641 (useDailyPickListener mount); src/components/DailyQuestion/DailyQuestion.tsx:885 (useDailyPickListener(dropNudgeOffer)); src/hooks/useDailyPickListener.ts:65-74
 source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
 severity: low
 reason: Story 13.3 mounts useDailyPickListener() in App beside Daily's own mount (DailyQuestion.tsx useDailyPickListener(dropNudgeOffer)). Both handle daily_pick and daily_nudge with refreshDailyDay(day_id), which calls readDayById directly (dailyDaySlice.ts refreshDailyDay) and is not collapsed by createTrailingRead, so each signal reads the day twice and a failed re-read logs "[DailyQuestion] Failed to re-read a day:" twice. The result stays correct (mergeDailyDay never moves a day back). A fix lets Daily's mount subscribe for the onPartnerPick callback alone, leaving the re-reads to App's mount.
 status: open
 
 ### DW-601: realtime-recovery-after-renewal.spec.ts DW-378-E2E-001 fails locally: a love-notes read starts on the receiver after the note is sent.
+
+status: done 2026-11-30
 origin: spec-deferred 8906596a126e
-location: tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383
 source_spec: `tickets/epic-backlog-fixes/tickets/story-the-dock-s-daily-flame-shows-the-streak-s-state-and-a-blue-f-plan.md`
 severity: medium
-reason: On 2026-11-30 the test failed 4 of 4 runs at tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:383 ("no love-notes read may deliver the note instead": expected 0 extra reads, received 1). It also failed 3 of 3 with story 13.3's only behaviour change (the App mount of useDailyPickListener) commented out, and the rest of 13.3's diff changes icons and a colour rule only, so 13.3 does not cause it. Cause UNVERIFIED: which code starts the extra love-notes read is not yet traced. To settle it, run the test at main on a clean local stack and log the stack of the love-notes request that starts after the send. (declared severity: medium (unverified))
-status: done 2026-11-30
-resolution: the cause is a gap in `useRealtimeMessages`: a sign-in renewal landing while the love-notes channel retries never re-read the thread, which story 13.3's earlier startup reads exposed. Fixed on PR #549 by `bf70e55d`. Bisect, 5 runs each: `2cf9b5ed` (before 13.3) 5 pass, `ccce1e42` (with 13.3) 0 pass, `bf70e55d` 5 pass (epic 13 retrospective, P3).
+archived: 2026-12-04
 
 ### DW-602: A love-note send that fails while Love Notes is closed loses its "Failed to send" text: the kept note shows again on return with no reason given.
+
+status: done 2026-12-04
 origin: spec-deferred b4f20b629c43
-location: src/components/love-notes/MessageInput.tsx:59
 source_spec: `tickets/epic-backlog-fixes/tickets/story-back-from-a-reply-s-question-keeps-the-half-written-love-note-plan.md`
 severity: low
-reason: `imageError` stays component state in MessageInput.tsx while the draft and in-flight flag moved to notesSlice. A generic failure that settles after the composer unmounted calls setImageError on the unmounted instance, so the remounted composer shows the kept text and picture with Send enabled and no message. Refusals still show in the page banner. Rare: it needs a picture send to fail during the seconds the person is on Daily or Past questions. Before story 13.4 the whole draft was dropped, so this is strictly better than before; the fix (move the error into the store, reset it on sign-out) adds a field and is more than a direct correction.
-status: open
+archived: 2026-12-04
 
-### DW-603: tests/unit/stores/signOutClearsAccountState.test.ts is 1,169 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
+### DW-603: tests/unit/stores/signOutClearsAccountState.test.ts is 1,173 lines, past AGENTS.md's 1,000-line limit for a test file, and needs splitting by subject.
 origin: epic 13 retrospective (G1), 2026-11-30
 location: tests/unit/stores/signOutClearsAccountState.test.ts
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: The file was 1,162 lines on main before story 13.4, which added 7 lines for the composer's three new fields. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Story 13.4's plan named it only under Residual risks, with no ledger entry.
+reason: The file was 1,162 lines on main before story 13.4, which added 7 lines for the composer's three new fields. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Story 13.4's plan named it only under Residual risks, with no ledger entry. 2026-12-04 triage: count corrected to 1,173 lines at main `236fb147` (`wc -l`), from 1,169. Epic 10's Notes (Decision 2026-11-06) and Done when already give the split, and the file's removal from `excludeGlobs` in `.tea/enforce-config.json`, to the story that removes its mood and interaction cases.
 status: open
 
 ### DW-604: The Love Notes composer locator is copied into three specs instead of a shared helper.
 origin: epic 13 retrospective (G2), 2026-11-30
-location: tests/e2e/notes/love-notes-kept-draft.spec.ts:113, tests/e2e/notes/love-notes-picture-only.spec.ts:78, tests/e2e/offline/web-update-no-reload.spec.ts:200 (with its own openLoveNotes and typeNote helpers); line numbers at PR #549 `6d685d93`
+location: tests/e2e/offline/web-update-no-reload.spec.ts:203 (with its own openLoveNotes at :205 and typeNote at :211); line numbers at main `236fb147`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: Each spec defines `page.getByLabel('Love note message input')` itself. AGENTS.md: a helper a sibling spec defines locally moves to `tests/support/helpers/` and both specs import it. Story 13.4's review moved only `boxOn` and `openNotes`.
+reason: Each spec defines `page.getByLabel('Love note message input')` itself. AGENTS.md: a helper a sibling spec defines locally moves to `tests/support/helpers/` and both specs import it. Story 13.4's review moved only `boxOn` and `openNotes`. 2026-12-04 triage: partly fixed. tests/support/helpers/love-notes.ts:39 exports `composerInput` (story 17.7, `350c28c4`), and love-notes-kept-draft.spec.ts:48 and love-notes-picture-only.spec.ts:48 import it. Only web-update-no-reload.spec.ts:203 still defines its own `composer`.
 status: open
 
 ### DW-605: The dock's Daily flame trusts a saved streak answer without checking its day, so after midnight with a failed re-read, or on an offline start, it stays orange on a day nobody has answered.
+
+status: done 2026-12-04
 origin: epic 13 retrospective (C1), 2026-11-30
-location: src/stores/dockDailyFlame.ts:15-22 (reads `today_state` with no date); line numbers at PR #549 `6d685d93`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: `dockDailyFlame` colours the flame from `coupleStreak.streak.today_state` alone, and a failed read keeps the last answer, so yesterday's orange or blue carries into a new day until a re-read succeeds. Daily's chip already had this staleness; story 13.3 shows it on every view. Not exercised by any test.
-status: open
+archived: 2026-12-04
 
 ### DW-606: A love-note send that never settles keeps the composer locked, now across visits to Love Notes.
 origin: epic 13 retrospective (C2), 2026-11-30
-location: src/stores/slices/notesSlice.ts:142 (`noteComposerSending`), :159-165 (`beginNoteComposerSend`/`endNoteComposerSend`); line numbers at PR #549 `6d685d93`
+location: src/stores/slices/notesSlice.ts:651-679 (`insertNoteOnce`), :1250-1267 (`beginNoteComposerSend`/`endNoteComposerSend`); src/services/loveNoteImageService.ts:201-208 (`uploadCompressedBlob`); line numbers at main `236fb147`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: medium
-reason: Story 13.4 moved the in-flight flag into the store so it outlives the composer. The send path has no request timeout (none in notesSlice.ts and none in the client's fetch), so a send that hangs keeps Send disabled until the app restarts, including after leaving Love Notes and coming back. How often a send hangs is UNVERIFIED. (declared severity: medium (unverified))
+reason: Story 13.4 moved the in-flight flag into the store so it outlives the composer. The send path has no request timeout (none in notesSlice.ts and none in the client's fetch), so a send that hangs keeps Send disabled until the app restarts, including after leaving Love Notes and coming back. How often a send hangs is UNVERIFIED. (declared severity: medium (unverified)) 2026-12-04 triage: narrower than stated. The partner lookup is bounded at 30 s (`requestTimeout()`, supabaseClient.ts:420) and the broadcast at 15 s (ephemeralBroadcast.ts:77). Unbounded are the picture upload fetch, both requests of `insertNoteOnce` and the reference check in `discardUnreferencedImage`. A text send does not hold the composer (it returns after queueing), but a hung `insertNoteOnce` in the drain blocks every later queued note until a restart.
 status: open
 
 ### DW-607: Reported, not checked: a love-notes channel the server drops rejoins with no catch-up read, so notes sent during the gap may not show until the next read.
@@ -4922,84 +4874,84 @@ origin: epic 13 retrospective (C7), 2026-11-30
 location: src/hooks/__tests__/useRealtimeMessages.retry.test.ts:607-609 (the `renewed=false` row asserts no catch-up); src/hooks/useRealtimeMessages.ts; line numbers at PR #549 `6d685d93`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: Reported by the PR #549 review and not re-checked against the code. `bf70e55d` re-reads the thread when a sign-in renewal lands during the retries; the test row "does not catch up on a retried join with no signal during the retries" asserts that a plain server drop gets no re-read. Whether notes can be missed that way is UNVERIFIED.
+reason: Reported by the PR #549 review and not re-checked against the code. `bf70e55d` re-reads the thread when a sign-in renewal lands during the retries; the test row "does not catch up on a retried join with no signal during the retries" asserts that a plain server drop gets no re-read. Whether notes can be missed that way is UNVERIFIED. 2026-12-04 triage: checked against the code at main `236fb147` and true. `catchUpOnJoin` is set only in `rearm` (src/hooks/useRealtimeMessages.ts:693-696, :703), which runs on `online` and on a sign-in renewal, and `SUBSCRIBED` re-reads the thread only when it is set (:380-383), so a re-join after a drop with neither signal reads nothing; a broadcast is never re-sent. The test rows are now at retry.test.ts:606-659.
 status: open
 
 ### DW-608: Reported, not checked: the shell counts Love Notes as on screen while a splash or a full-screen photo covers it, and the flag may survive a live-update bundle swap.
+
+status: done 2026-12-04
 origin: epic 13 retrospective (C7), 2026-11-30
-location: src/App.tsx:560 (`setLoveNotesOnScreen(currentView === 'notes')`); ios/App/App/PushPresentation.swift:32-57; line numbers at PR #549 `6d685d93`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: Reported by the PR #549 review and not re-checked. The flag follows `currentView` only, so a love note arriving while a splash or full-screen photo covers Love Notes would play its sound with no banner; and the native flag is not reset when the web bundle is swapped, so a stale `true` could hide a love note's banner on another screen. Both UNVERIFIED.
-status: open
+archived: 2026-12-04
 
 ### DW-609: Reported, not checked: a half-written love note survives an unlink and a re-link, so it could be sent to a new partner.
+
+status: done 2026-12-04
 origin: epic 13 retrospective (C7), 2026-11-30
-location: src/stores/slices/notesSlice.ts:138-142 (`noteComposerText`, `noteComposerImage`); src/stores/slices/authSlice.ts:193-195 (reset only on sign-out); line numbers at PR #549 `6d685d93`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: Reported by the PR #549 review and not re-checked. Story 13.4 keeps the draft in the store and empties it on sign-out only; nothing found empties it on an unlink. Whether a person can unlink, re-link and still see the old draft is UNVERIFIED.
-status: open
+archived: 2026-12-04
 
 ### DW-610: Reported, not checked: with two windows of the website open, a database schema bump in a newer build can break the older window's IndexedDB.
 origin: epic 13 retrospective (C7), 2026-11-30
 location: src/services/dbSchema.ts:569-681 (`onUpgradeBlocked`, the `blocking` handler); src/services/webUpdates.ts; line numbers at PR #549 `6d685d93`
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED.
+reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED. 2026-12-04 triage: the code half is read at `236fb147`, still not run in a browser. `blocking()` closes the older window's handle (`dbSchema.ts:681-683`); each holder drops its cached handle on `versionchange` and reopens through `openMyLoveDB()` at that window's own `DB_VERSION` (`:676`), which IndexedDB refuses once the stored version is higher, so every later open there rejects until a refresh. The older window gets no reload dialog: `onUpgradeBlocked` runs only in the window doing the upgrade. What each screen shows stays UNVERIFIED.
 status: open
 
 ### DW-611: Scrolling up for an older Love Notes page no longer retries failed question-box reads elsewhere in the thread.
+
+status: done 2026-12-04
 origin: spec-deferred 1b0fcaa9425d
-location: src/stores/slices/notesSlice.ts (fetchOlderNotes)
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-the-love-notes-thread-runs-on-virtuoso-with-no-hand-written-plan.md`
 severity: low
-reason: 14.1 removed `void resolveReplyDays(userId, requestedInSession)` from `fetchOlderNotes` (src/stores/slices/notesSlice.ts, after `saveNotesCopy`). That call re-read every note in the whole thread whose box was still unresolved, so a reply note on the newest page whose box read failed at open used to fill in when the reader scrolled up; now it stays plain until the next `fetchNotes` (or `addNote`). Restoring the call would make a retried box grow above a stopped reader right after the page lands, which is the DW-577 movement this story removes, so it was not restored. Rare: needs a failed box read at open and no reload since. A fix would retry only notes outside the page, or retry on the next full load only. No test covers either behaviour.
-status: open
+archived: 2026-12-04
 
 ### DW-612: Virtuoso's skipAnimationFrameInResizeObserver makes the Love Notes thread raise many "ResizeObserver loop completed with undelivered notifications" errors.
+
+status: done 2026-12-04
 origin: spec-deferred 789cf17a1c9f
-location: src/components/love-notes/MessageList.tsx:422
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-the-love-notes-thread-runs-on-virtuoso-with-no-hand-written-plan.md`
 severity: low
-reason: The 61-test Playwright run of 14.1's Verification list logged 240 `[vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.` lines from the dev server. `MessageList.tsx` sets `skipAnimationFrameInResizeObserver` (needed for the picture-at-bottom test), which delivers resize callbacks synchronously, the documented cause of this browser error. No test failed and the app has no window error handler, so no user-visible effect was seen. UNVERIFIED: whether the react-window thread at b4d97d57 raised the same errors (not run on the baseline), and whether any error monitor or the Vite overlay in dev surfaces them. Settle it by running love-notes-row-heights.spec.ts on the baseline and counting the line. (declared severity: low (unverified))
-status: open
+archived: 2026-12-04
 
 ### DW-613: Back from a reply's question box pressed before the lazy Daily or Partner chunk has loaded can leave Love Notes at the newest note.
+
+status: done 2026-12-04
 origin: spec-deferred 75a536e8e490
-location: src/App.tsx (Suspense around the lazy views), src/components/love-notes/LoveNotes.tsx
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/tickets/story-back-from-a-reply-s-question-returns-the-thread-to-the-tappe-plan.md`
 severity: low
-reason: Seen in the dev server's first run of love-notes-back-to-reply.spec.ts: with the Daily chunk not yet loaded, a box tap followed at once by Back did not remount Love Notes (its state, `restoreFrom` among it, was kept under the suspended boundary in App.tsx and its effects ran again), so the place kept by the tap was dropped by LoveNotes' effect and the list showed the newest note, not the tapped reply. The spec now waits for the opened page to show before pressing Back, so no test covers it. Needs a cold lazy chunk and a Back within its load time; production chunks are cached after the first visit. UNVERIFIED on a production build or a device.
-status: open
+archived: 2026-12-04
 
 ### DW-614: The Back refresh fills question boxes whose first read failed above the restored reply, so the reply drifts down.
+
+status: done 2026-12-04
 origin: epic 14 retrospective (R2), 2026-11-30
-location: src/stores/slices/notesSlice.ts:1286 (`fetchNotes` with `keepOlder`); line numbers at `loop/integration` `5a473674`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Plausible, not reproduced. The refresh after Back fills boxes whose first read failed, and each grows above the reader. This is the DW-577 movement on another path; story 14.1 accepted it only for a later load. Rare: needs a failed box read first.
-status: open
+archived: 2026-12-04
 
 ### DW-615: A successful older Love Notes page clears `notesIsLoading` without checking the load ticket, so a Back refresh can look settled early.
 origin: epic 14 retrospective (R3), 2026-11-30
-location: src/stores/slices/notesSlice.ts:1422-1433; src/components/love-notes/MessageList.tsx:383-392; line numbers at `loop/integration` `5a473674`
+location: src/stores/slices/notesSlice.ts:1598-1609 (the ticket check at :1599, the success write at :1605-1609) and :1627-1630 (the failure write); src/components/love-notes/MessageList.tsx:399-442; line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Verified in the code; pre-existing (`76b67a4c~1` lines 1363–1367). The stale-thread branch checks `notesLoadTicket === loadTicket` before lowering the flag; the success branch does not. Story 14.2's one ask for older notes after Back reads that flag, so it can ask while another load still runs. No user-visible effect has been seen.
+reason: Verified in the code; pre-existing (`76b67a4c~1` lines 1363–1367). The stale-thread branch checks `notesLoadTicket === loadTicket` before lowering the flag; the success branch does not. Story 14.2's one ask for older notes after Back reads that flag, so it can ask while another load still runs. No user-visible effect has been seen. 2026-12-04 triage: the Back case named here no longer reaches the success branch: since c00b0b59 a page asked for before the tap is dropped by `notesPlaceGen` (notesSlice.ts:1598), and no page can start during Back's refresh (:1485). The reachable case is the `love-notes` refresher (:941-944, signed-in start and reconnect) starting while an older page is in flight. The same-session failure write (:1627-1630) lowers the flag without the ticket check too.
 status: open
 
 ### DW-616: An older Love Notes page's question-box reads have no time limit, so one hung read keeps the spinner up and blocks further history.
+
+status: done 2026-12-04
 origin: epic 14 retrospective (R4), 2026-11-30
-location: src/stores/slices/notesSlice.ts:696-715 (`readPageReplyDays`); line numbers at `loop/integration` `5a473674`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Plausible, not reproduced. Introduced by story 14.1, which makes a page wait for its box reads before it lands. A read that never answers holds the page and the spinner indefinitely.
-status: open
+archived: 2026-12-04
 
 ### DW-617: After Back restores the thread at the bottom, following new notes waits on Virtuoso reporting the bottom, which no end-to-end test covers.
 origin: epic 14 retrospective (R5), 2026-11-30
-location: src/components/love-notes/MessageList.tsx:447 (`holdPlace`); src/components/love-notes/__tests__/MessageList.restore.test.tsx:191-199; line numbers at `loop/integration` `5a473674`
+location: src/components/love-notes/MessageList.tsx:497 (`holdPlace`), :332 (`isAtBottom` starts false on a restore); src/components/love-notes/__tests__/MessageList.restore.test.tsx:191-200; line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Test gap. The bottom report is tested only on the unit test's stand-in for Virtuoso, and no Playwright test restores at the bottom and then receives a note.
@@ -5007,51 +4959,51 @@ status: open
 
 ### DW-618: A width change between the reply tap and Back (folding, unfolding or rotating the Duo, the side column appearing) restores a scroll distance measured at the old width.
 origin: epic 14 retrospective (R6), 2026-11-30
-location: src/stores/slices/notesSlice.ts:1060-1062; line numbers at `loop/integration` `5a473674`
+location: src/stores/slices/notesSlice.ts:1241-1244 (`keepNoteThreadPlace`); src/components/love-notes/MessageList.tsx:379-382 (`getState`), :568-570 (`restoreStateFrom`); line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects the fix in epic 15 story 1, once backlog bug 10 (restore by note, not by distance), to cover it.
+reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects the fix in epic 15 story 1, once backlog bug 10 (restore by note, not by distance), to cover it. 2026-12-04 triage: the kept place is not a bare distance. Virtuoso's snapshot holds every measured row size with the scroll position and restores both (react-virtuoso 4.18.24 dist/index.mjs:2117-2139). MessageList sets no overscan, so rows above the view are not mounted on Back and keep their old-width sizes: the same row should land at the top of the view, and only rows in view are measured at the new width. Story 15.1 did not restore by note (its plan says DW-618 stays open). UNVERIFIED in a browser: no test changes the width between the tap and Back.
 status: open
 
 ### DW-619: Picture notes above the restored reply remount on Back at their loading-box size and then grow, which can push the reply down.
-origin: epic 14 retrospective (R7), 2026-11-30
-location: src/components/love-notes/MessageList.tsx:503-505; line numbers at `loop/integration` `5a473674`
-source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
-severity: low
-reason: Plausible, not reproduced; no Back test seeds a picture. The retrospective expects the fix in epic 15 story 1, once backlog bug 10, to cover it.
+
 status: done 2026-12-01
 resolution: resolved by story 15.2
 resolution-undo: d544a6b2eabff02e4b73335e867f625ee6bf8a1c179c2e82184ea368e8a26b75 2026-12-01 7374617475733a206f70656e
+origin: epic 14 retrospective (R7), 2026-11-30
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+archived: 2026-12-04
 
 ### DW-620: Reported, not checked: three smaller Back and older-page miscounts in Love Notes.
 origin: epic 14 retrospective (R8), 2026-11-30
-location: src/components/love-notes/MessageList.tsx (`compareNotes`, `olderAdded`, the online re-ask); line numbers at `loop/integration` `5a473674`
+location: src/stores/slices/notesSlice.ts:1448 (unsent notes placed after the server's page); src/components/love-notes/MessageList.tsx:130-164 (`compareNotes`, `olderAdded`), :387-419 (`askForOlderNotes`, asked only online); line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: From the retrospective's review (Adversarial #3, #7, #9), not re-checked: a failed or queued note moved to the end by the Back refresh shifts the kept rows by one; `olderAdded` miscounts when an unsent note came first; coming back online near the top asks for no older page until a scroll. All UNVERIFIED.
+reason: From the retrospective's review (Adversarial #3, #7, #9), not re-checked: a failed or queued note moved to the end by the Back refresh shifts the kept rows by one; `olderAdded` miscounts when an unsent note came first; coming back online near the top asks for no older page until a scroll. All UNVERIFIED. 2026-12-04 triage, each item read in the code at 236fb147: (1) verified, an unsent note with newer notes after it moves to the end on any refresh (notesSlice.ts:1448), so above the kept place it leaves the rows after it one row higher on Back; (2) `compareNotes` counts the server's page as an older page when the thread's first note was unsent, which keeps the reader at that note, and no wrong position was found, UNVERIFIED in a browser; (3) verified and written in the code (MessageList.tsx:387-388) and the 14.1 plan: back online, nothing asks for older notes until the next scroll.
 status: open
 
 ### DW-621: The Love Notes list solves "ask for older notes later" twice, and `askForOlderNotes` is called from three places.
+
+status: done 2026-12-04
 origin: epic 14 retrospective (G1), 2026-11-30
-location: src/components/love-notes/MessageList.tsx:270-277 (14.1's `hasShownEnd` re-ask) and :375-403 (14.2's `askWhenLoaded`/`sawLoad`/`rangeSeen`, an effect with no dependency list); line numbers at `loop/integration` `5a473674`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Simplification: merge the two when the list is next touched.
-status: open
+archived: 2026-12-04
 
 ### DW-622: Love Notes specs repeat the older-page read filter, `notesInStore` and the 40 px bubble check instead of sharing them.
-origin: epic 14 retrospective (G2), 2026-11-30
-location: tests/support/helpers/love-notes-thread.ts:4-5,201,235; tests/e2e/notes/love-notes-back-to-reply.spec.ts:272,309,314,335,355; tests/e2e/notes/love-notes-place-keeping.spec.ts:216; line numbers at `loop/integration` `5a473674`
-source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
-severity: low
-reason: AGENTS.md: Supabase read globs are `*_READ` constants in `tests/support/helpers/reads.ts`, and a helper defined in a spec moves to `tests/support/helpers/`. The filter `created_at=lt.` is typed five times with no constant; `notesInStore` is defined three times, twice in one spec; the "bubble 40 px above the field" check is written four times; the helper's header names two importers, not three.
+
 status: done 2026-12-01
 resolution: resolved by story 15.1
 resolution-undo: e1b87295ac236a934be2566e29189369873a1b82c39aa4c0133524d091ca61cc 2026-12-01 7374617475733a206f70656e
+origin: epic 14 retrospective (G2), 2026-11-30
+source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
+severity: low
+archived: 2026-12-04
 
 ### DW-623: `readPageReplyDays` is a near-copy of `resolveReplyDays` in the notes store.
 origin: epic 14 retrospective (G3), 2026-11-30
-location: src/stores/slices/notesSlice.ts:662-673 and :696-712; line numbers at `loop/integration` `5a473674`
+location: src/stores/slices/notesSlice.ts:757-772 and :791-809; line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Both deduplicate day ids, read them all and drop failures. Merge into one helper.
@@ -5059,10 +5011,10 @@ status: open
 
 ### DW-624: Unchecked: the header above the oldest Love Note is now a fixed 120 px (80 px before epic 14 while more notes remained), and "This is the beginning of your love story" may overlap the first note.
 origin: epic 14 retrospective (S2), 2026-11-30
-location: src/components/love-notes/MessageList.tsx:181,206-214; line numbers at `loop/integration` `5a473674`
+location: src/components/love-notes/MessageList.tsx:190,216-226 (`BeginningOfConversation` at :88-98); line numbers at main `236fb147`
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
-reason: Epic 14 ruled out any change to how the thread looks. Nobody has looked at it on screen. Settle it with Playwright screenshots of the thread's top, with the spinner and with the beginning text, on the Duo folded and unfolded, at `5a473674` and at `76b67a4c~1` (retrospective action 4). UNVERIFIED.
+reason: Epic 14 ruled out any change to how the thread looks. Nobody has looked at it on screen. Settle it with Playwright screenshots of the thread's top, with the spinner and with the beginning text, on the Duo folded and unfolded, at `5a473674` and at `76b67a4c~1` (retrospective action 4). UNVERIFIED. 2026-12-04 triage: the box around "This is the beginning of your love story" was 120 px before epic 14 as well (`76b67a4c~1` MessageList.tsx:330, `hasMore ? 80 : 120`) with the same contents, so only the box shown while more notes remain grew, from 80 to 120 px. By the classes' sizes the sentence ends 92 px down the 120 px box. Still not looked at on a screen.
 status: open
 
 ### DW-625: A partner's note that reaches Love Notes in its first ~0.2 s shows fully, then dims as its fade finishes.
@@ -5075,19 +5027,19 @@ status: open
 
 ### DW-626: Back from a reply's box opens Love Notes at the very top when the reader had scrolled exactly the 120 px header's height down at the tap.
 origin: spec-deferred 162389366884
-location: src/components/love-notes/MessageList.tsx:561-563 (restoreStateFrom); node_modules/react-virtuoso/dist/index.mjs:2119, :2137, :1232
+location: src/components/love-notes/MessageList.tsx:379-382 (`getState`), :568-570 (`restoreStateFrom`), :190 (`HEADER_HEIGHT`); node_modules/react-virtuoso/dist/index.mjs:2119, :2137, :1232; line numbers at main `236fb147`
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load-plan.md`
 severity: low
 reason: Found while building epic 15 story 1. react-virtuoso 4.18.24 saves a place as the scroll position minus the header's height (`getState`, dist/index.mjs:2119, `b -= C`) and restores it as `{ index: 0, align: 'start', offset: scrollTop }` (`ir`, :2137). A saved 0 matches `$e` (:1232), the "no initial location" check, so the restore never scrolls and the list opens at scroll 0, 120 px above the reply. The new Past questions test hit it because one wheel step is 120 px; the test now scrolls 150 px first. Rare: a finger scroll stops on an exact pixel only by chance. A fix must stay inside the epic 14 boundary (place kept only through Virtuoso's own settings), for example a header height Virtuoso cannot collide with, or a Virtuoso fix upstream.
 status: open
 
 ### DW-627: An older page dropped because a reply's box was tapped is neither shown nor saved to the device, and is not asked for again if the device is offline at Back.
+
+status: done 2026-12-04
 origin: spec-deferred b1a32f1c46e8
-location: src/stores/slices/notesSlice.ts (fetchOlderNotes, the notesPlaceGen drop)
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-back-lands-a-page-too-high-while-older-notes-load-plan.md`
 severity: low
-reason: Found in epic 15 story 1's review. `fetchOlderNotes` returns before `saveNotesCopy` when `notesPlaceGen` moved, so the page read before the tap is thrown away and read again after Back. `askForOlderNotes` (MessageList.tsx) asks only online and within 10 rows of the top, so a device that goes offline between the tap and Back shows those older notes only once it is back online and the reader scrolls to the top. Before the fix the page was on screen and in the `love-notes` copy. Rare: it needs the connection to drop during the seconds on Daily or Past questions, and nothing is lost on the server. Keeping the page aside and landing it after Virtuoso has placed the restored list would fix it, which is more than a direct correction.
-status: open
+archived: 2026-12-04
 
 ### DW-628: Start-up loads every saved love-note picture into memory and holds them all for the session, with no cap or eviction.
 origin: spec-deferred fce1b3bcf1ae
@@ -5096,6 +5048,7 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note
 severity: low
 reason: Found in story 15.2's review. `applySavedNotes` holds every picture in the `love-notes` copy, which keeps the whole confirmed thread (older pages included, `saveNotesCopy`); `heldImages.ts` never evicts before sign-out, and each entry keeps a blob URL and a loaded `HTMLImageElement` (pictures up to 2048 px). Start-up waits for the loads, bounded at 2 s (`HOLD_TIMEOUT_MS`). A row that fetched its picture itself makes a second URL for the same blob. Rare: it matters only for a thread with hundreds of saved pictures; for tens it costs milliseconds. A fix (hold only the newest page at start-up and the rest as their page draws, or an LRU cap) is more than a direct correction.
 status: open
+decision: 2026-12-04 to-po — as recommended (answer 2: As recommended.)
 
 ### DW-629: A removed note's picture can be held again, until sign-out, when a page's picture read was already running as the removal confirmed.
 origin: spec-deferred 2bb98080c4f6
@@ -5106,12 +5059,12 @@ reason: Found in story 15.2's review. `removeNote` calls `releaseImages` then `d
 status: open
 
 ### DW-630: The website's first load after a deploy (or a first visit) downloads a main chunk 97 kB gzip larger before the first screen.
+
+status: done 2026-12-04
 origin: spec-deferred 9fa9e510026e
-location: src/App.tsx:29-37
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photos-partner-and-settings-show-a-full-screen-spinner-plan.md`
 severity: low
-reason: Story 15.3 moved Daily, Photos, Partner, Settings and the shared useFocusTrap chunk into the main chunk: 217.48 kB (69.84 kB gzip) to 583.75 kB (166.83 kB gzip). Reloads served from the service worker's precache or the iOS shell's local bundle show no change: production build, CPU slowed 6x, 10 runs each twice, first screen median about 400 ms both, dock about 620-640 ms both. Only an uncached load on a slow link pays the download (the old worker does not hold the new build's hashed main chunk). Real but met only on slow connections right after a deploy; the alternative (preloading lazy chunks) contradicts the approach bug 9 set. Would settle: a throttled-network timing of the first load after a deploy, and an owner decision on the size budget.
-status: open
+archived: 2026-12-04
 
 ### DW-631: AGENTS.md's view-registration line calls App.tsx's render chain "home, then the lazy views", but Daily, Photos, Partner, Settings and Love Notes are now static imports.
 origin: spec-deferred b0991921e18d
@@ -5120,61 +5073,63 @@ source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-daily-photo
 severity: low
 reason: AGENTS.md:20 describes the `currentView ===` render chain in `src/App.tsx` as "(home, then the lazy views)". Since bug 9 (Love Notes) and story 15.3 (Daily, Photos, Partner, Settings) those views are static imports; only MoodTracker and AdminPanel stay lazy. An agent adding a view may copy the lazy pattern, bringing back the full-screen spinner on its first opening that epic 15 removed. The fix edits an agent-context file, so it needs its own documentation-only commit, not this build.
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 3: As recommended.)
 
 ### DW-632: A Photos tile can start on a held image that has not finished loading, so it shows an empty card and then the photo with no fade, or a broken image if the load fails.
 origin: spec-deferred ea364e16c53a
 location: src/services/heldImages.ts (holdImage, heldImageUrl); src/components/PhotoGallery/PhotoGridItem.tsx
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
 severity: low
-reason: Found in story 15.4's review. `holdImage` (src/services/heldImages.ts) puts the entry in the map, so `heldImageUrl` answers with its URL, as soon as the blob is read, before its `Image` has loaded. A batch that passed `HOLD_TIMEOUT_MS`, or a hold made by `holdIfOnFirstPage` (src/services/photoImageCache.ts), can leave an entry still loading when a tile mounts; `PhotoGridItem` then treats it as held (opacity 1, no placeholder, hook off). If that load then fails, `forget()` revokes the URL and the tile keeps a broken image at opacity 1 and never shows "Not saved on this device", because its `onError` sets `loadedUrl` to the same null. Rare: it needs a tile to mount within the load time of an image held moments before, or a corrupt cached blob. The fix (answer `heldImageUrl` only for a loaded entry) changes the module story 15.2's love-note rows share and their tests, which is more than a direct correction.
+reason: Found in story 15.4's review. `holdImage` (src/services/heldImages.ts) puts the entry in the map, so `heldImageUrl` answers with its URL, as soon as the blob is read, before its `Image` has loaded. A batch that passed `HOLD_TIMEOUT_MS`, or a hold made by `holdIfOnFirstPage` (src/services/photoImageCache.ts), can leave an entry still loading when a tile mounts; `PhotoGridItem` then treats it as held (opacity 1, no placeholder, hook off). If that load then fails, `forget()` revokes the URL and the tile keeps a broken image at opacity 1 and never shows "Not saved on this device", because its `onError` sets `loadedUrl` to the same null. Rare: it needs a tile to mount within the load time of an image held moments before, or a corrupt cached blob. The fix (answer `heldImageUrl` only for a loaded entry) changes the module story 15.2's love-note rows share and their tests, which is more than a direct correction. 2026-12-04 triage: one premise is wrong. A damaged saved image shows a broken image on a tile's normal path too (PhotoGridItem.tsx:146-149), because usePhotoImage answers ready for any cached blob (usePhotoImage.ts:104), and "Not saved on this device" shows only when the hook answers unavailable or error (PhotoGridItem.tsx:62). So answering heldImageUrl only for a loaded entry removes the empty card, not the broken image of a damaged file. A love-note row starts on a still-loading held picture the same way (LoveNoteMessage.tsx:111-122).
 status: open
 
 ### DW-633: Start-up and each photo-list answer now wait for the first page's saved images to be held (up to 2 s), and that wait was never measured.
 origin: spec-deferred 45ab39f3c0b4
-location: src/stores/slices/settingsSlice.ts:150-160; src/stores/slices/photosSlice.ts (showSavedPhotos, loadPhotos)
+location: src/stores/slices/settingsSlice.ts:157-167; src/stores/slices/photosSlice.ts (showSavedPhotos, loadPhotos)
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
 severity: medium
 reason: Found in story 15.4's review. `initializeApp` (src/stores/slices/settingsSlice.ts) now awaits `showSavedPhotos()`, which reads up to 20 cached images from IndexedDB and waits for them to load, capped at `HOLD_TIMEOUT_MS` (2 s), before the start-up screen clears, on every reload whatever the route. Each `loadPhotos` server answer (also the sign-in refresher) waits on `holdPage` before it is shown and saved, though already-held paths are skipped at once. The build measured only dock tap to Photos' first frame (no slower than the baseline). Unverified: medium if true. Would settle: reload-to-first-dock-frame timings on a production build with 20 seeded 2048x1536 JPEGs and the CPU slowed 4x, fix against baseline. (declared severity: medium (unverified))
 status: open
+decision: 2026-12-04 to-po — as recommended (answer 4: As recommended.)
 
 ### DW-634: Two e2e tests failed once in a full run and passed in four later runs: love-notes-saved-pictures Back from Past questions, and photos-offline with storage refused.
+
+status: done 2026-12-04
 origin: spec-deferred 977cf960fc0f
-location: tests/e2e/notes/love-notes-saved-pictures.spec.ts:245; tests/e2e/offline/photos-offline.spec.ts:137
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-grey-tiles-and-fades-every-photo-in-on-each-visit-plan.md`
 severity: low
-reason: Seen in story 15.4's verification, 2026-12-01: the first full run of the Verification Playwright set (38 tests, 2 workers) failed "[P0] Back from Past questions, after tapping an earlier day's reply" in tests/e2e/notes/love-notes-saved-pictures.spec.ts on `toBeInViewport`, and "[P1] with storage refused, the oldest image is left out and shows a placeholder offline" in tests/e2e/offline/photos-offline.spec.ts. Both passed in the next four runs (24, 38 and 60 tests, repeat-each up to 3). The later runs overwrote the failure artifacts, so the errors beyond the first line are lost. Cause UNVERIFIED: load on the shared local stack, or a timing gap in either spec. Would settle: a burn-in of both specs with `--repeat-each=20` keeping the traces of any failure. (declared severity: low (unverified))
-status: open
+archived: 2026-12-04
 
 ### DW-635: A partner who chose the display name "Partner" loses "· shared with Partner" on Photos, because the store cannot tell that name from the placeholder.
+
+status: done 2026-12-04
 origin: spec-deferred c1d13d610e41
-location: src/components/PhotoGallery/PhotoGallery.tsx (partnerName); src/api/partnerService.ts (UNNAMED_PARTNER_NAME)
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-photos-shows-y-and-p-and-no-partner-name-until-a-network-read-plan.md`
 severity: low
-reason: Found in story 15.5. `partnerService.getPartner` stores the literal `UNNAMED_PARTNER_NAME` ('Partner') as `displayName` for a partner with no chosen name, and Photos now reads the name from the store and counts that value as no name, so a partner who really chose "Partner" shows no "· shared with" (the badge is "P" either way). `displayNameRefusal` does not refuse the name "Partner". Harmless cosmetic loss; the fix would be a separate "named" flag on `PartnerInfo`, which this story's Never list rules out.
-status: open
+archived: 2026-12-04
 
 ### DW-636: When more than 30 saved past questions show and the reader scrolls past the 30th before a full first page answers, the list shrinks to the server's 30 under them.
+
+status: done 2026-12-04
 origin: spec-deferred d1f09869244b
-location: src/stores/slices/dailyHistorySlice.ts (showSavedHistoryStep, loadDailyHistory)
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
 severity: low
-reason: Found in story 15.6 (the exposure its plan names). The saved done days now show from the first frame, all of them (the copy has no cap and the background fill saves every older done day). A full first page replaces a list filled from the copy rather than merging with it, the rule a failed first read already used, so a reader who scrolled past the 30th saved row before the page answers sees the list cut to the server's 30 rows, paging on from there. Not measured: it needs more than 30 answered days and a slow first read. Would settle: merge by day_id and keep the saved rows older than the page's oldest once the copy is known to be complete.
-status: open
+archived: 2026-12-04
 
 ### DW-637: partner-past-questions-offline's relink test fails often on a 409 from get_daily_day, with or without story 15.6's change.
+
+status: done 2026-12-04
 origin: spec-deferred 13faf782eecc
-location: tests/e2e/partner/partner-past-questions-offline.spec.ts:431
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
 severity: low
-reason: Seen in story 15.6's verification, 2026-12-01: run alone with --repeat-each=12 --workers=4, "a reload whose reads fail shows C's name..." failed 7 of 12 times with the change and 4 of 12 on the baseline slice and settings code, each time on the network-error monitor's "POST 409 .../rpc/get_daily_day". The test relinks throwaway A from B to C and reloads, so two Daily reads for the new pair may race on the server. Cause UNVERIFIED: the 409 body was not read. Would settle: read the 409 body in a trace and compare the two get_daily_day calls the reload makes. (declared severity: low (unverified))
-status: open
+archived: 2026-12-04
 
 ### DW-638: After a start, a reply box's jump to a past question older than the 30 newest loses its row when the server's first page replaces the saved list.
 origin: spec-deferred c5546a44d5e2
 location: src/stores/slices/dailyHistorySlice.ts (loadDailyHistory, historyFromCopy); src/components/PartnerView/PastQuestionsPage.tsx:149-160
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-past-questions-wait-for-the-server-although-the-answered-days-plan.md`
 severity: medium
-reason: Found in story 15.6's follow-up review. Start-up lays every saved done day on dailyHistory (historyFromCopy true). A reply box opening /partner/history with a target finds that row in the saved list, scrolls to it and clears the target (PastQuestionsPage's target effect runs before PartnerView's loadDailyHistory). The first full server page then replaces the list with the newest 30 (kept is empty after a copy fill), so a target older than those 30 is gone and nothing scrolls back to it. Needs only more than 30 answered days and a box tapped after a fresh start; no slow read or reader scroll, so it is wider than the scroll-past-30 entry above. Same root cause as that entry: the plan's intent replaces a copy fill and never merges. Holding the target until the first read settles is no trivial fix: a target opened from the bell on Partner starts no new read, so it would never clear. Would settle: the merge that entry names (keep saved rows older than the page once the copy is complete), or a target that knows whether a first-page read is still due.
+reason: Found in story 15.6's follow-up review. Start-up lays every saved done day on dailyHistory (historyFromCopy true). A reply box opening /partner/history with a target finds that row in the saved list, scrolls to it and clears the target (PastQuestionsPage's target effect runs before PartnerView's loadDailyHistory). The first full server page then replaces the list with the newest 30 (kept is empty after a copy fill), so a target older than those 30 is gone and nothing scrolls back to it. Needs only more than 30 answered days and a box tapped after a fresh start; no slow read or reader scroll, so it is wider than the scroll-past-30 entry above. Same root cause as that entry: the plan's intent replaces a copy fill and never merges. Holding the target until the first read settles is no trivial fix: a target opened from the bell on Partner starts no new read, so it would never clear. Would settle: the merge that entry names (keep saved rows older than the page once the copy is complete), or a target that knows whether a first-page read is still due. 2026-12-04 triage: still true at 236fb147 (dailyHistorySlice.ts:256 empties a copy-filled list before a full page). One sentence above does not match the code: a bell line tapped on Partner does start a read (NotificationsBell.tsx:306, since 45acb4e4, 2026-11-29), so a target held until the first read settles would clear there; it would still shrink the list and page back to the row, so the merge stays the recommended fix. Absorbs DW-636 (On Past questions, with more than 30 answered questions saved, the list can shrink to 30 under you if you scroll down quickly before the server answers.).
 status: open
 
 ### DW-639: Home's empty events line can flash before a saved anniversary's card if the anniversaries copy read lands after start-up ends.
@@ -5195,37 +5150,35 @@ status: open
 
 ### DW-641: Test constants PHONE_VIEWPORT (390x844) and the kit ink colours are copied into each spec instead of shared from tests/support/helpers.
 origin: spec-deferred 17d3e394cf8d
-location: tests/e2e/daily/streak-week-today.spec.ts:29
+location: tests/support/helpers/streak-up.ts:76 (the shared PHONE_VIEWPORT); local copies in tests/e2e/home/home-date-entry-points.spec.ts:28, tests/e2e/navigation/dock.spec.ts:22, tests/e2e/navigation/settings-navigation-rules.spec.ts:35 and tests/e2e/settings/ anniversary-pages:25, date-pages:32, dates-list:35, event-pages:26, new-date-forms:29, partner-page:24, settings-stack:22, settings-touch-floor:29 (.spec.ts); ink at tests/e2e/notes/notes-kit.spec.ts:34-37 and tests/e2e/daily/streak-week-today.spec.ts:34; line numbers at main `236fb147`
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-today-s-flame-in-the-streak-week-row-is-filled-once-both-hav-plan.md`
 severity: low
-reason: PHONE_VIEWPORT = { width: 390, height: 844 } is declared locally in partner-page, new-date-forms, date-pages, event-pages, anniversary-pages, settings-stack and home-date-entry-points specs, and story 16.1's streak-week-today.spec.ts adds another; the kit ink RGB values are also in notes-kit.spec.ts:35-36. AGENTS.md asks for a shared helper that the specs import. Pre-existing pattern; consolidating it touches specs outside this story, so a change to the phone size or the ink token needs one edit per copy.
+reason: PHONE_VIEWPORT = { width: 390, height: 844 } is declared locally in partner-page, new-date-forms, date-pages, event-pages, anniversary-pages, settings-stack and home-date-entry-points specs, and story 16.1's streak-week-today.spec.ts adds another; the kit ink RGB values are also in notes-kit.spec.ts:35-36. AGENTS.md asks for a shared helper that the specs import. Pre-existing pattern; consolidating it touches specs outside this story, so a change to the phone size or the ink token needs one edit per copy. 2026-12-04 triage: streak-week-today.spec.ts no longer declares PHONE_VIEWPORT; it imports the one story 16.2 (`7d216ee2`) exported from tests/support/helpers/streak-up.ts:76 (`a55f3827`), as eleven other specs do. Eleven specs still declare their own (the entry named seven), and eight more type `{ width: 390, height: 844 }` in place: login-kit, home-kit, theme-sweep, love-notes-load-failed, notes-kit, partner-streak, birthdays-wedding and settings-kit. streak-week-today.spec.ts:34 still types the ink values notes-kit.spec.ts:34-37 holds.
 status: open
 
 ### DW-642: logout.spec.ts "the server ending the session elsewhere, then sign in" fails now and then with "Network errors detected".
+
+status: done 2026-12-04
 origin: spec-deferred ed872ec53b3a
-location: tests/e2e/auth/logout.spec.ts
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-the-first-screen-after-sign-in-already-shows-the-right-dock-plan.md`
 severity: low
-reason: Seen by the story 16.3 build in 1 of 4 runs with src/App.tsx and LoginScreen.tsx reverted to the baseline (e077fdac), so it predates this change; it passes when run alone. Cause UNVERIFIED: which request the network-error monitor caught was not recorded.
-status: open
+archived: 2026-12-04
 
 ### DW-643: A page kept in memory past midnight keeps yesterday's orange streak until its re-read answers, and for good when that read fails (the rest of DW-605 after story 16.4).
+
+status: done 2026-12-03
 origin: spec-deferred 5a15d593df94
-location: src/stores/slices/dailyStreakSlice.ts:147
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
 severity: medium
-reason: Story 16.4 re-dates the streak only where the saved copy is read (streakOnDay in readSavedStreak), and showSavedStreakStep lays that copy over an empty store only (`get().coupleStreak === null`, src/stores/slices/dailyStreakSlice.ts). A page that was backgrounded overnight and brought back with no reload, or left on screen across midnight, still holds yesterday's answer in the store: useDailyDayRereads calls loadCoupleStreak on `visibilitychange` and at 00:00:05, the guard skips the saved copy, and the dock fire, Daily's chip and the Partner card stay orange until the server answers, or for good offline. The ticket puts "an app left open across midnight whose re-read fails" out and says "this story covers opening the app", so the build did not change it. How often the iPhone app resumes rather than starts fresh is UNVERIFIED, so the grade is the higher one. A fix would pass the store's own streak through streakOnDay when a read starts; that changes what an app left open shows, which the ticket excludes, so it needs the product owner's decision. Same root as DW-605, whose offline-start half this story fixed; file as one with it. Found by the story 16.4 review.
-status: done 2026-12-03
-resolution: `loadCoupleStreak` passes a streak already in memory through `streakOnDay` before the read starts, and the store shows the server's own answer through it when that lands dated before the device's date (src/stores/slices/dailyStreakSlice.ts), so an app kept open or behind past midnight leaves yesterday's orange at once and stays right when the read fails; the stored copy is unchanged. `fix(daily): a streak dated before the device's date is shown on the device's date` and its review fix; tests/unit/stores/coupleStreakPastMidnight.test.ts and the past-midnight test in tests/e2e/daily/streak-new-day.spec.ts.
+archived: 2026-12-04
 
 ### DW-644: A saved orange streak read in a later calendar week shows the saved week's flames under this week's weekday letters, with no today slot, until the server answers.
+
+status: done 2026-12-03
 origin: spec-deferred bcd7b3d68d8a
-location: src/services/dailyStreakCopy.ts:74
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/bug-on-a-new-day-the-streak-shows-yesterday-s-orange-until-the-s-plan.md`
 severity: low
-reason: streakOnDay (src/services/dailyStreakCopy.ts) hands a saved `calendar_week` that does not hold the device's date on exactly as saved, and StreakRow draws it: on a Sunday after a Saturday save, or any later week, Daily's strip and the Partner card show last week's seven flames under S M T W T F S with none marked today, so last week's done dates read as this week's. Story 16.4's screenshots new-week-daily.png and new-week-partner.png (tests/e2e/daily/streak-new-day.spec.ts, "a streak saved in an earlier week") show a Saturday flame filled orange on a Wednesday. The dock fire, the chip and the card are right (plain and grey). Before story 16.4 the same stale week showed with its last date drawn as today's done flame, so this is not new; that story took the today mark off. Rare: the row is only on Daily and the Partner page, and online the server's answer has usually arrived before either is opened, so it shows on a slow answer or offline in a new week; that is why it is filed rather than rejected. Showing the new week instead means building a calendar week on the device, which goes past the owner's exception "for the day change only" (2026-12-02), so it needs the owner's decision. Found by the story 16.4 review.
-status: done 2026-12-03
-resolution: `streakOnDay` builds the device's Sunday-to-Saturday week when the saved `calendar_week` does not hold the device's date (open up to the device's date, upcoming after), so the row shows this week with today marked and no flame under the wrong letter (src/services/dailyStreakCopy.ts). Same commits as DW-643; tests/unit/services/dailyStreakCopy.test.ts and 'a streak saved in an earlier week shows this week with today marked' in tests/e2e/daily/streak-new-day.spec.ts.
+archived: 2026-12-04
 
 ### DW-645: A both-answered push taken late can replace a newer saved streak of the same date, so the dock can lose its orange fire until the server answers, or for good offline.
 origin: spec-deferred 64af0f6dbbb6
@@ -5237,7 +5190,7 @@ status: open
 
 ### DW-646: At start-up a pushed streak can be laid over the server's answer when that answer lands during the saved-streak step's two storage reads.
 origin: spec-deferred 0aca8564563f
-location: src/stores/slices/dailyStreakSlice.ts:161
+location: src/stores/slices/dailyStreakSlice.ts:191-204 (`showSavedStreakStep`)
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
 reason: showSavedStreakStep (src/stores/slices/dailyStreakSlice.ts) sets the store when `pushed` is true whatever is shown, and showSavedStreak's isCurrent does not include the read counter. Start-up's showSavedStreak and the refresher's loadCoupleStreak share one take and both learn `pushed`; if the refresher's server answer were set between showSavedStreak's take and its own set, the pushed streak would replace that answer in the store until the next streak read (the copy ends up the server's). The window is two IndexedDB reads against a whole network round trip that starts after the same reads, so it was not reproduced and is very unlikely; filed as rare but real. A fix: remember what was shown when the step began and overwrite only if it is still that, with a test that holds a storage read open.
@@ -5260,83 +5213,82 @@ reason: By design a failed streak read is logged with console.error in the Edge 
 status: open
 
 ### DW-649: AGENTS.md's new sandbox-push line forbids printing a device push token or passing it as an argument, but sim push-token prints it and --token passes it.
+
+status: done 2026-12-04
 origin: spec-deferred dafd78a225db
-location: AGENTS.md:42
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
-reason: The line story 16.5 added under Running and verifying ends "Never print, write or pass as an argument the three APNS_* values or a device's push token." The driver the same line documents does both with the token: `sim push-token` prints it for a check to capture, and `sim sandbox-push --token TOKEN`, `sim banner --sandbox --token TOKEN` and `apns-send.mjs TOKEN FILE` take it as an argument. The team id is also already public as DEVELOPMENT_TEAM in ios/App/App.xcodeproj/project.pbxproj. The rule that holds: the key and the key id are never printed, written or passed as an argument; a push token never goes into a plan, a report, a commit or a saved output. Deferred because a review may not edit AGENTS.md; the sentence should be reworded to that.
-status: open
+archived: 2026-12-04
 
 ### DW-650: UNVERIFIED on a real iPhone: the simulator holds a push for a shell closed about 18 s or more until it next runs; a phone doing the same would never open orange from closed.
 origin: spec-deferred 703270606dbc
 location: scripts/sim-driver/README.md
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
-reason: Seen on the iOS 27.2 simulator on 2026-12-02: when the shell's process ends, SpringBoard moves its push topic "from Enabled to Opportunistic", and about 18 s later the simulator's push service tells Apple. From then on Apple answers 200 and holds the push until the shell next runs (a push to a shell closed for 3 minutes did not arrive in 60 s and arrived within a second of `xcrun simctl launch`). The simulator proof therefore pushes within a second or two of closing the shell. If a real phone held a push for a closed app the same way, the banner would not show while the app is closed and the notification extension would run only after the app was opened, so the closed case of story 16.5 would do nothing there (the background case is not affected). Whether a phone does this is unverified; pushes to a closed phone are the app's existing feature, which suggests it does not. What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer (declared severity: medium (unverified))
+reason: Seen on the iOS 27.2 simulator on 2026-12-02: when the shell's process ends, SpringBoard moves its push topic "from Enabled to Opportunistic", and about 18 s later the simulator's push service tells Apple. From then on Apple answers 200 and holds the push until the shell next runs (a push to a shell closed for 3 minutes did not arrive in 60 s and arrived within a second of `xcrun simctl launch`). The simulator proof therefore pushes within a second or two of closing the shell. If a real phone held a push for a closed app the same way, the banner would not show while the app is closed and the notification extension would run only after the app was opened, so the closed case of story 16.5 would do nothing there (the background case is not affected). Whether a phone does this is unverified; pushes to a closed phone are the app's existing feature, which suggests it does not. What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer (declared severity: medium (unverified)) 2026-12-04 triage: the reason above lost the end of its last sentence. The source plan (line 58) ends: What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer second, and see whether the banner arrives and the app opens on the orange fire.
 status: open
 
 ### DW-651: PushedStreakStore.take reads streak.json and then deletes it, so a push the notification extension saves between the two steps is deleted unread.
+
+status: done 2026-12-04
 origin: spec-deferred 0c7040dd2bbf
-location: ios/App/Shared/PushedStreakStore.swift:60
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
-reason: take (ios/App/Shared/PushedStreakStore.swift) reads the file with Data(contentsOf:) and then calls removeStreak(); the extension is another process and can write a newer streak.json in between, which the delete then removes while the older one is returned. The window is microseconds and a server read follows every take, so online the server's answer corrects it at once; offline the older pushed streak would show. Not reproduced; filed as rare but real. A fix: move the file aside first, then read and delete the moved file, with a case in scripts/pushed-streak/main.swift; it is a native change, so it needs a shell rebuild and the simulator check again.
-status: open
+archived: 2026-12-04
 
 ### DW-652: A pushed streak from a former partner (a late push after re-pairing) replaces the current pair's saved streak, which then shows nothing offline until the server answers.
+
+status: done 2026-12-04
 origin: spec-deferred 95611a4234d6
-location: src/services/pushedStreak.ts:104
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: low
-reason: mergePushedStreak checks the push's user_id but not its partner_id (src/services/pushedStreak.ts): it saves the streak tagged with the push's partner. readSavedStreak shows a copy only for the current partner, so a streak pushed for an earlier pairing and delivered late is never shown, but it has replaced the current pair's copy, and an offline start then has no saved streak until the server answers and rewrites it. It needs an account that changed partner and a push held from before the change, which this couple app is unlikely to see; filed as rare but real. A fix would pass the current partner into mergePushedStreak and drop a push for another one.
-status: open
+archived: 2026-12-04
 
 ### DW-653: Past midnight, a day left on screen whose re-read fails keeps the "Today's question" label above yesterday's date.
 origin: follow-up build to the epic 16 retrospective (S2, S3), 2026-12-03
-location: src/components/DailyQuestion/DailyQuestion.tsx:195 (`StreakHeader`)
+location: src/components/DailyQuestion/DailyQuestion.tsx:200 (`StreakHeader`, :189-225)
 severity: low
 reason: `StreakHeader` always titles the day "Today's question". When the app is kept open or behind past midnight and the day's re-read fails or the app is offline, `dailyDaySlice` keeps the day on screen unless a saved day for the new date exists, so the label sits above yesterday's date (seen in the past-midnight screenshot of tests/e2e/daily/daily-streak-up-waits.spec.ts: "Today's question / Tuesday, December 1" on 2 December). The streak beside it is now on the device's date, and the sentence and Waiting card are hidden when the streak marks that day done; the label is the part left. Fixing it needs either new words for a day that is not today or hiding the label, which is the owner's choice.
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 5: As recommended.)
 
 ### DW-654: A day on screen with no own pick, beside a streak that marks its date done, still says the partner "hasn't picked yet" and offers Send.
 origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
-location: src/components/DailyQuestion/DailyQuestion.tsx:425 (`DayCard`)
+location: src/components/DailyQuestion/DailyQuestion.tsx:428-432 (`DayCard`, the `partnerStatus` line)
 severity: low
 reason: The streak marks a date done only when both have answered, so the saved day can be `none` beside it only when the own pick was made on another device and this one has not read it yet (a pushed streak opened offline, or a failed day read). `streakSaysDayDone` hides the "Your half is in" sentence, the Waiting card and the nudge sheet for a saved `me` day; the `none` and `partner` states were outside that fix, so the card still reads "<partner> hasn't picked yet" with the two choices and Send. Offline, a pick sent then is queued as any offline pick is; online, the server answers with the day it already holds, so Send brings the reveal. Needs two devices on one account, so rare.
 status: open
 
 ### DW-655: The +1 wait reads the streak's seven-date week, so a half-answered day seven or more dates old, left on screen beside a streak whose today is not done, is not held back.
+
+status: done 2026-12-04
 origin: follow-up build to the epic 16 retrospective (S2), 2026-12-03
-location: src/components/DailyQuestion/streakClaimWait.ts:49
 severity: low
-reason: `streakSaysDayDone` looks the day on screen up in `streak.week`, the seven dates ending on the streak's date. A day seven or more dates before the streak's date is not in it, so a grey or blue streak cannot make the +1 wait beside it or hide the Waiting card (an orange streak still waits beside any day that is not its own date answered by both). Reaching it needs the same day on screen for a week with every day read failing, while streak reads succeed.
-status: open
+archived: 2026-12-04
 
 ### DW-656: After a both-answered push, Daily opened offline plays the +1 and shows the orange badge while the card still says "Your half is in", and the +1 does not replay when the reveal loads.
+
+status: done 2026-12-03
 origin: epic 16 retrospective (S2), 2026-12-03
-location: src/components/DailyQuestion/DailyQuestion.tsx:753-776 (the +1 claim waits for any finished day read, `readFor`) and 864-871 (the "Your half is in" sentence); line numbers at `loop/integration` `650e36ec`
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: medium
-reason: Read in the code, not run. The push carries the streak but not the day's question (story 16.5). When the app is opened offline after the push, or the day's read fails, the saved day is still `me` while the saved streak says today is done: the +1 is claimed and played, the badge is orange, and the card says the streak lights up when the partner answers. The claim is recorded, so the +1 does not play again when the reveal loads. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`db30fb67`, `7f97a638`, `2d494215`: the +1 waits for the day's own answer and Daily hides what the streak contradicts); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main; until then the fault is on `loop/integration` and on pull request #566.
-status: done 2026-12-03
-resolution: the +1's claim waits while the streak marks the date of the day on screen as done and that day is not answered by both (`claimWaitsForDay`, src/components/DailyQuestion/streakClaimWait.ts), so nothing plays or is stored until the day's own answer arrives, and Daily hides the "Your half is in" sentence, the Waiting card and the nudge sheet meanwhile (`streakSaysDayDone`). Reproduced in the browser before the fix, in both the pushed-offline and the failed-day-read forms: tests/e2e/daily/daily-streak-up-waits.spec.ts. `fix(daily): the streak's +1 waits for the day's own answer` and the two fixes after it.
+archived: 2026-12-04
 
 ### DW-657: A saved streak that is grey or blue and dated before the device's date is shown unchanged, so the week row marks yesterday's slot as today until the server answers, and for good offline.
+
+status: done 2026-12-03
 origin: epic 16 retrospective (S3), 2026-12-03
-location: src/services/dailyStreakCopy.ts:65 (`streakOnDay` returns any streak that is not orange as saved); line numbers at `loop/integration` `650e36ec`
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: low
-reason: Verified in the code; as built, not a slip: story 16.4's ticket moved "today" to the device's date only for a saved orange streak, and `tests/unit/services/dailyStreakCopy.test.ts` pins it. It is the same-week twin of DW-644 and goes past the "day change only" exception the owner approved for story 16.4, so widening it was the retrospective's open question 2. A follow-up build on the local branch `fix/streak-day-edges-and-plus-one-wait` changes this (`13ce0427`, `d9d26629`, with AGENTS.md's Daily streak line reworded in `e80ae004` and `eaef92b0`); it is not merged and has no pull request as of 2026-12-03. Close this entry when that change reaches main.
-status: done 2026-12-03
-resolution: `streakOnDay` moves any streak dated before the device's date, grey and blue included, to the device's date (src/services/dailyStreakCopy.ts); the owner asked for the wider rule on 2026-12-02 and AGENTS.md's Daily streak line states it. `fix(daily): a streak dated before the device's date is shown on the device's date`; tests/unit/services/dailyStreakCopy.test.ts and 'a grey streak saved yesterday opens with the device's date as today on every frame' in tests/e2e/daily/streak-new-day.spec.ts.
+archived: 2026-12-04
 
 ### DW-658: A both-answered push that lands in the same instant as a log-out can leave the outgoing account's streak file in the shared folder of the signed-out iPhone app until the next sign-in.
+
+status: done 2026-12-04
 origin: epic 16 retrospective (S4), 2026-12-03
-location: ios/App/Shared/PushedStreakStore.swift:45-54 (`save`) against 79-82 (`clear`); line numbers at `loop/integration` `650e36ec`
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: low
-reason: Verified in the code, not reproduced. `save` reads the registered account, then writes `streak.json`; the notification extension is another process, so a log-out's `clear` can run between the two steps, and the file is then written after the folder was emptied. Nothing shows it: with no account registered the next `take` deletes any waiting streak and hands nothing over, and a streak for another account is deleted unread (lines 60-76). The cost is one account's streak file left on a signed-out phone until the next sign-in. A fix is a native change (write, then re-check the account and delete on a mismatch, with a case in `scripts/pushed-streak/main.swift`), so it needs a shell rebuild, the simulator check again and a reinstall. Sits beside DW-651, the same store's read-then-delete gap.
-status: open
+archived: 2026-12-04
 
 ### DW-659: Unseen: in the iPhone app, after a Google sign-in the sign-in wait shows "Signing in..." with a spinner on the password button, which was not used, while the Google button still reads "Redirecting to Google...".
 origin: epic 16 retrospective (S6), 2026-12-03
@@ -5356,42 +5308,43 @@ status: open
 
 ### DW-661: Epic 16's specs repeat each other's steps: the Settings log-out, the sign-in form, the every-frame fire check, the on-screen check and the saved-streak type are each written in two or three files.
 origin: epic 16 retrospective ("The same thing written twice by different tickets"), 2026-12-03
-location: tests/e2e/auth/logout.spec.ts:57 and 85-101; tests/e2e/auth/sign-in-first-frame.spec.ts:105 and 263-284; tests/e2e/daily/streak-pushed.spec.ts:68, 198-207, 264, 326 and 345-365; tests/e2e/daily/streak-new-day.spec.ts:66 and 90-146; tests/e2e/daily/streak-week-today.spec.ts:70-86; tests/support/helpers/streak-up.ts:39-82; tests/support/helpers/throwaway-account.ts:45-52; line numbers at `loop/integration` `650e36ec`
+location: tests/e2e/auth/logout.spec.ts:72-79 and 213-227; tests/e2e/auth/sign-in-first-frame.spec.ts:106-119 and 271-285; tests/e2e/daily/streak-pushed.spec.ts:68, 202-207, 264-270, 320-325 and 345-365; tests/e2e/daily/streak-new-day.spec.ts:91 and 117-179; tests/e2e/daily/streak-week-today.spec.ts:70-86; tests/support/helpers/streak-up.ts:88-136; tests/support/helpers/throwaway-account.ts:45-52; tests/e2e/notes/notification-bell.spec.ts:398-411; line numbers at main `236fb147`
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/epic-screens-show-the-truth-the-moment-they-open-retrospective.md`
 severity: low
-reason: Verified in the code. Each story's build wrote its own copy because it did not know the other's, against AGENTS.md's shared-helpers rule. (1) Logging out from Settings with the `**/auth/v1/logout**` interception: logout.spec.ts, sign-in-first-frame.spec.ts and streak-pushed.spec.ts. (2) Filling in the sign-in form: `signInAgain` (logout.spec.ts) and `signInWithHeldReads` (sign-in-first-frame.spec.ts), beside the older `signIn` in throwaway-account.ts. (3) "Every frame shows this fire": helpers in streak-new-day.spec.ts, three hand-written loops in streak-pushed.spec.ts. (4) "Inside the screen and clear of the dock": `expectRowOnScreen` (streak-week-today.spec.ts) and `expectBarButton` (streak-up.ts). (5) `type SavedStreak`, identical in streak-new-day.spec.ts and streak-pushed.spec.ts. The phone screen size is DW-641, not repeated here. Move each to `tests/support/helpers/` and import it; the unmerged follow-up branch `fix/streak-day-edges-and-plus-one-wait` reworks several of these files, so check what is left once it lands.
+reason: Verified in the code. Each story's build wrote its own copy because it did not know the other's, against AGENTS.md's shared-helpers rule. (1) Logging out from Settings with the `**/auth/v1/logout**` interception: logout.spec.ts, sign-in-first-frame.spec.ts and streak-pushed.spec.ts. (2) Filling in the sign-in form: `signInAgain` (logout.spec.ts) and `signInWithHeldReads` (sign-in-first-frame.spec.ts), beside the older `signIn` in throwaway-account.ts. (3) "Every frame shows this fire": helpers in streak-new-day.spec.ts, three hand-written loops in streak-pushed.spec.ts. (4) "Inside the screen and clear of the dock": `expectRowOnScreen` (streak-week-today.spec.ts) and `expectBarButton` (streak-up.ts). (5) `type SavedStreak`, identical in streak-new-day.spec.ts and streak-pushed.spec.ts. The phone screen size is DW-641, not repeated here. Move each to `tests/support/helpers/` and import it; the unmerged follow-up branch `fix/streak-day-edges-and-plus-one-wait` reworks several of these files, so check what is left once it lands. 2026-12-04 triage: the follow-up branch `fix/streak-day-edges-and-plus-one-wait` landed as PR #572 (`27349327`) and all five items are still on main at `236fb147`; the lines moved, so the location is updated. tests/e2e/notes/notification-bell.spec.ts:398-411 holds a fourth copy of the Settings log-out with the `**/auth/v1/logout**` interception.
 status: open
 
 ### DW-662: Once in a full browser-test run, a reply the sender had just sent was missing from the sender's own Love Notes thread while the partner's thread showed it.
 origin: proof runs for PR #573 (numbered Playwright runs), 2026-12-03
-location: tests/e2e/notes/love-notes-reply.spec.ts:339 (`expectBox(noteOn(own, first), ownSide)` in "[P0] a note sent after X has no box in either thread; a reply shows its box live, by side, after a reload and twice"); line number at `348b33f4`
+location: src/stores/slices/notesSlice.ts:1414-1420 (fetchNotes keeps only notes that still carry a tempId); tests/e2e/notes/love-notes-reply.spec.ts:361 (`expectBox(noteOn(own, first), ownSide)`, the check that failed; line number at `236fb147`)
 source_spec: none
 severity: medium
-reason: Seen once, not reproduced. In one of two full `tests/e2e` runs going side by side (run 1, pairs 2 and 3; the other run passed 495 of 495), the check that the sender's own thread shows the reply with its question box timed out: the box was found three times but not visible, and the failure screenshot of the sender's page shows only the earlier plain note, with the reply gone, while the partner's page shows the reply and its box. The note's text is unique to the test and both pages are the run's own pair, so another run's accounts are not involved. The test then passed 16 times in a row on its own and 10 more times in each of two runs going at once (with `love-notes-realtime.spec.ts`). Not established: whether the app can drop a just-sent note from the sender's thread (for example a thread read that was answered before the insert and lands after it) or the test reads the thread at a moment the app is entitled to redraw it. Start from `notesSlice.sendNote` and the `love-notes` copy's refresh.
+reason: Seen once, not reproduced. In one of two full `tests/e2e` runs going side by side (run 1, pairs 2 and 3; the other run passed 495 of 495), the check that the sender's own thread shows the reply with its question box timed out: the box was found three times but not visible, and the failure screenshot of the sender's page shows only the earlier plain note, with the reply gone, while the partner's page shows the reply and its box. The note's text is unique to the test and both pages are the run's own pair, so another run's accounts are not involved. The test then passed 16 times in a row on its own and 10 more times in each of two runs going at once (with `love-notes-realtime.spec.ts`). Not established: whether the app can drop a just-sent note from the sender's thread (for example a thread read that was answered before the insert and lands after it) or the test reads the thread at a moment the app is entitled to redraw it. Start from `notesSlice.sendNote` and the `love-notes` copy's refresh. 2026-12-04 triage: the question the entry leaves open is answered from the code, not from a run: the app can drop the note. fetchNotes rebuilds the thread from the server page plus the notes that still carry a tempId (notesSlice.ts:1414-1420, :1448); a note the drain has confirmed (confirmOptimisticNote, :1090) or the partner's broadcast added (addNote, :1638) has none, so a page read before the insert and applied after it (:1451) drops the note and saves the copy without it (:1453). The test sends straight after opening Love Notes (love-notes-reply.spec.ts:357-358), while the mount's read is in flight.
 status: open
 
 ### DW-663: AGENTS.md's day-change wait rule does not say waitClearOfDailyTurns takes the turn hours to avoid, so a spec whose pages sit in fixed zones has no pointer to it.
 origin: spec-deferred 3c1ba0436632
-location: AGENTS.md, section Known pitfalls
+location: AGENTS.md:78
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-browser-tests-no-longer-fail-when-a-run-crosses-a-day-change-plan.md`
 severity: low
 reason: Story 17.1 gave `waitClearOfDailyTurns(testInfo, timeZone?, turnHours?)` and `msUntilClearOfDailyTurns` an optional list of whole wall-clock hours that replaces 00:00 and 08:00 (`tests/support/helpers/events.ts`); `tests/e2e/daily/daily-late-answer.spec.ts` passes 10 and 11 on UTC, the midnights of Pacific/Kiritimati and Pacific/Pago_Pago. AGENTS.md, Known pitfalls ("A test that seeds or reads a date from the host clock calls `waitClearOfDailyTurns(testInfo)`...") still names only "midnight and 08:00; pass 'UTC' where the data turns on UTC". The story could not edit AGENTS.md: INV-1 keeps it to test files and INV-2 sends any other change to the ledger. Fix: add to that rule that a test whose data turns at other hours passes them as the third argument. Found by the story's review (2026-12-03, quick lens).
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 6: As recommended.)
 
 ### DW-664: A seeded Settings date can still leave a bell reminder on the pool pair when a test holds it across 9:00 on a reminder day.
+
+status: done 2026-12-04
 origin: spec-deferred e38a1dc43a6d
-location: tests/support/helpers/pair-dates.ts
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-settings-date-tests-check-dates-they-seeded-themselves-plan.md`
 severity: low
-reason: seedPairDates (tests/support/helpers/pair-dates.ts) stamps each seeded date's updated_at with the seed instant, so the local stack's date-reminder-lines job (every 5 minutes) passes over it: plan_date_reminder_lines keeps a line only when its 9:00 moment is at or after the date's changed_at (supabase/migrations/20261129030000_server_date_reminder_lines.sql:202). One window is left: a test that seeds before 9:00:00 in the account's stored zone and still holds the date when the job's 9:00 tick runs, on one of the days the fixed dates have a line (own birthday 4 Apr: 4-5 Mar, 28-29 Mar, 3-5 Apr; partner birthday 23 Nov: 23-24 Oct, 16-17 Nov, 22-24 Nov; the start date 15 Jun and wedding date 18 Sep the same way when the pair's couple_settings row already existed). The job then inserts notifications rows of kind date_reminder and date_reminder_lines_written rows for both partners; teardown restores only the seeded columns and the row audit does not count notifications (tests/support/helpers/row-audit.ts), so they stay on the pair. The two tests hold their dates for about 3 seconds, so this is about one run in a million; not reproduced. A full fix would wait clear of 9:00 in the pair's stored zone before seeding, or delete the pair's date_reminder rows at teardown. Filed rather than fixed because either adds a guard for a state not shown to occur.
-status: open
+archived: 2026-12-04
 
 ### DW-665: Specs that arm a plain read observer just before a reload can fail with "No response received" when the page being left starts the same read.
 origin: spec-deferred 148f846076d1
 location: tests/e2e/daily/daily-pinned-line.spec.ts:178
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-browser-checks-after-a-reload-wait-for-the-server-s-answer-plan.md`
 severity: low
-reason: `interceptNetworkCall`'s observe mode (and the standalone `observeOn`) takes the first matching request whichever document sent it, and throws when the reload cuts that request off. Story 17.3 met it in `tests/e2e/daily/daily-pinned-line.spec.ts`, test 12.3-E2E-004: 1 failed of 37 on the first full run of the ticket's eight-spec command, then 3 of 3 with the order forced (a held day read started on the page being left after the observer was armed). That test now uses `observeReadAfterNavigation` (`tests/support/helpers/read-after-navigation.ts`), which takes only a read the loaded document sent. The same pattern is left in the same file's second-session reload (`observeOn` on `DAILY_DAY_READ`, then `second.reload()` at line 184): Daily re-reads the day on every channel join (`useDailyPickListener.ts:81-82`), and `second` joined long before, so the exposure there is small and it was not reproduced. No other spec was swept. UNVERIFIED: how many other sites arm a plain observer before a `reload` or `goto` on a read the page being left starts by itself (the bell's lines on every channel join and every 30 seconds, the daily day on every channel join). Fix: sweep `tests/e2e` for that pattern and switch each site to `observeReadAfterNavigation`. Found by story 17.3's build and its review (2026-12-03, quick lens). Epic 17 retrospective R2, 2026-12-04, checked on main at `2da62a63`: three more sites arm a plain observer right before a reload, none reproduced as a failure: `tests/e2e/notes/love-notes-reply.spec.ts:282-293` (`reloadThread`: `observeOn` on `LOVE_NOTES_READ`, then `page.reload()`, then a wait for `notesIsLoading` false), `tests/e2e/settings/date-pages.spec.ts:133-135` (`interceptNetworkCall` on `COUPLE_SETTINGS_READ`, then `page.reload()`) and `tests/e2e/navigation/settings-navigation-rules.spec.ts:117-122` (`interceptNetworkCall` on `UPCOMING_EVENTS_READ`, then `page.reload()`, then a wait for `eventsIsLoading` false, which can already be false before the reloaded page asks the server). The sweep this entry asks for covers them.
+reason: `interceptNetworkCall`'s observe mode (and the standalone `observeOn`) takes the first matching request whichever document sent it, and throws when the reload cuts that request off. Story 17.3 met it in `tests/e2e/daily/daily-pinned-line.spec.ts`, test 12.3-E2E-004: 1 failed of 37 on the first full run of the ticket's eight-spec command, then 3 of 3 with the order forced (a held day read started on the page being left after the observer was armed). That test now uses `observeReadAfterNavigation` (`tests/support/helpers/read-after-navigation.ts`), which takes only a read the loaded document sent. The same pattern is left in the same file's second-session reload (`observeOn` on `DAILY_DAY_READ`, then `second.reload()` at line 184): Daily re-reads the day on every channel join (`useDailyPickListener.ts:81-82`), and `second` joined long before, so the exposure there is small and it was not reproduced. No other spec was swept. UNVERIFIED: how many other sites arm a plain observer before a `reload` or `goto` on a read the page being left starts by itself (the bell's lines on every channel join and every 30 seconds, the daily day on every channel join). Fix: sweep `tests/e2e` for that pattern and switch each site to `observeReadAfterNavigation`. Found by story 17.3's build and its review (2026-12-03, quick lens). Epic 17 retrospective R2, 2026-12-04, checked on main at `2da62a63`: three more sites arm a plain observer right before a reload, none reproduced as a failure: `tests/e2e/notes/love-notes-reply.spec.ts:282-293` (`reloadThread`: `observeOn` on `LOVE_NOTES_READ`, then `page.reload()`, then a wait for `notesIsLoading` false), `tests/e2e/settings/date-pages.spec.ts:133-135` (`interceptNetworkCall` on `COUPLE_SETTINGS_READ`, then `page.reload()`) and `tests/e2e/navigation/settings-navigation-rules.spec.ts:117-122` (`interceptNetworkCall` on `UPCOMING_EVENTS_READ`, then `page.reload()`, then a wait for `eventsIsLoading` false, which can already be false before the reloaded page asks the server). The sweep this entry asks for covers them. 2026-12-04 triage: swept every `.reload()` under tests/e2e and tests/support at 236fb147: twenty sites arm a plain observer right before a reload, in fourteen specs and tests/support/helpers/settings-screen.ts:87 (reloadDatesList). Seven watch DAILY_DAY_READ (daily-pinned-line:178, daily-question-after-pick-nudge:67, daily-question-pick-and-reveal:110 and :138, daily-streak-up:77, daily-streak-milestone:79, daily-question-write-tomorrow:50), two LOVE_NOTES_READ (love-notes-reply:283, display-name-setup:399), five COUPLE_SETTINGS_READ (couple-start-date:136, date-pages:133, birthdays-wedding:247, :335, :360) and six a glob that pins query parameters (settings-navigation-rules:117, settings-screen.ts:87, events-history-pagination:491, display-name-setup:132 and :195, account-data:168). The fix as written needs one more step: pathOfRead (read-after-navigation.ts:57-64) refuses a glob that pins query parameters, so those six cannot switch until the helper accepts them. Sites before a `goto` were not swept.
 status: open
 
 ### DW-666: No test pins the events page cap: a 500-page getEventsPage request cut down to one page still passes every unit test.
@@ -5412,7 +5365,7 @@ status: open
 
 ### DW-668: A love-note send's failure banner stays on screen after a later send succeeds, because a successful send clears only the database-refusal banner.
 origin: spec-deferred 22f0c87a18ff
-location: src/stores/slices/notesSlice.ts:1924
+location: src/stores/slices/notesSlice.ts:1087 (text drain), :1985 (picture send), :2233 (Retry); line numbers at main `236fb147`
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-love-note-stays-in-the-box-when-the-partner-lookup-fails-plan.md`
 severity: low
 reason: `notesSlice.ts` clears `notesError` after a successful send only when it equals `NOTE_REFUSED_MESSAGE` (the text drain at 1018-1020, the picture send at 1924-1926, the retry at 2174-2176). Any other send reason ("TypeError: Failed to fetch", an offline sentence, "Failed to send note") stays until Dismiss is tapped or the thread loads again. So a failed partner lookup shows its reason, the person taps Send again, the note is delivered, and the failure still shows above it. Not caused by story 17.7: before it, a text note whose lookup failed set the same banner and a retyped note that then sent left it up in the same way, as an offline refusal followed by a send still does. Story 17.7 makes the sequence more likely, since the kept note is now re-sent with one tap. No test covers a refused send followed by a successful one; the new browser spec taps Dismiss between its sends. A fix changes when the banner clears, which E17-REQ-33 to E17-REQ-43 do not name (INV-9), so it was not made here. Epic 17 retrospective R10, 2026-12-04, checked on main at `2da62a63`: still no test sends successfully after a refused send with the banner left up; `tests/e2e/notes/love-notes-send-refused.spec.ts` taps Dismiss (its helper at line 145) before every send, so a fix needs a new test for that sequence.
@@ -5441,6 +5394,7 @@ source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-the-photo-upl
 severity: low
 reason: `PhotoUpload.tsx:385` puts "Supports emoji and multiple lines" and "500 characters remaining" in one `flex items-center justify-between` row with no gap. At 390x844 with the 84 px side column the dialog's panel is 274 px wide, each hint wraps to two lines, and the two sit flush against each other, so the row reads "Supports emoji and 500 characters / multiple lines remaining". Seen in story 17.9's screenshot `upload-dialog-390.png`, both before and after the Tags field was removed. The two hints together need about 380 px on one line and the panel's inner width is 318 px on a plain 390 px phone (no side column), so they wrap there too (widths estimated from the screenshot, not measured). Not caused by story 17.9, which does not touch that row; its ticket says the caption field must not change (INV-9), so no fix was made here. A fix is a layout choice: a gap between the hints, or the countdown on its own line.
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 7: As recommended.)
 
 ### DW-672: Two database test files fail on a local stack that browser tests have used, because they count every account's notification rows instead of only their own.
 origin: spec-deferred a6b478afd8f5
@@ -5471,8 +5425,9 @@ origin: spec-deferred df697adf87e3
 location: src/components/LoginScreen/LoginScreen.tsx:359
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-sign-in-screen-tests-check-every-message-and-button-the-scre-plan.md`
 severity: low
-reason: Measured on 2026-12-03 at `d7683ce6` with Playwright's Chromium and WebKit against `npx vite --mode test` at 390x844: with a valid email and the password `12345` typed key by key, "Sign in" is enabled, a click sends no request to `/auth/v1/token`, and `login-error` never appears (count 0). The password field reports `validity.tooShort = true` and the browser shows its own bubble (Chromium: "Please lengthen this text to 6 characters or more (you are currently using 5 characters)."; WebKit: "Use at least 6 characters"). Cause: `src/components/LoginScreen/LoginScreen.tsx:359` gives the password field `minLength={6}`, so the browser refuses the submit before `handleSubmit` runs and the branch at lines 170-173 (`setError('Password must be at least 6 characters')`) is not reached by typing. It is reached only when the value was put in by a script (a browser counts a field as too short only after a person's own edit), which is UNVERIFIED for password managers. The trace's AUTH-02 says a password under 6 characters "shows 'Password must be at least 6 characters'". The app differs: a person sees the browser's bubble instead. "Nothing is sent" holds. Under E17-REQ-32 story 17.13 adds no test for this line and leaves it open; a component test could reach the branch only through a raw form submit, a state a typing person cannot produce. Not fixed here: INV-1 keeps this story to test files. A fix is an app choice: drop `minLength` (and `noValidate` or not) so the app's own message shows, or delete the unreachable branch and reword the trace line. DW-290 (done 2026-09-26, archived) named the same branch as "probably unreachable for typed input"; the code was left as it is.
+reason: Measured on 2026-12-03 at `d7683ce6` with Playwright's Chromium and WebKit against `npx vite --mode test` at 390x844: with a valid email and the password `12345` typed key by key, "Sign in" is enabled, a click sends no request to `/auth/v1/token`, and `login-error` never appears (count 0). The password field reports `validity.tooShort = true` and the browser shows its own bubble (Chromium: "Please lengthen this text to 6 characters or more (you are currently using 5 characters)."; WebKit: "Use at least 6 characters"). Cause: `src/components/LoginScreen/LoginScreen.tsx:359` gives the password field `minLength={6}`, so the browser refuses the submit before `handleSubmit` runs and the branch at lines 170-173 (`setError('Password must be at least 6 characters')`) is not reached by typing. It is reached only when the value was put in by a script (a browser counts a field as too short only after a person's own edit), which is UNVERIFIED for password managers. The trace's AUTH-02 says a password under 6 characters "shows 'Password must be at least 6 characters'". The app differs: a person sees the browser's bubble instead. "Nothing is sent" holds. Under E17-REQ-32 story 17.13 adds no test for this line and leaves it open; a component test could reach the branch only through a raw form submit, a state a typing person cannot produce. Not fixed here: INV-1 keeps this story to test files. A fix is an app choice: drop `minLength` (and `noValidate` or not) so the app's own message shows, or delete the unreachable branch and reword the trace line. DW-290 (done 2026-09-26, archived) named the same branch as "probably unreachable for typed input"; the code was left as it is. 2026-12-04 triage: the branch at LoginScreen.tsx:170-173 is not unreachable, so "delete the unreachable branch" is not one of the fixes. DW-290's resolution (archive) records a Playwright check in which a value put in by a script, as a password manager or autofill can, skips the field's minimum-length rule and reaches the branch, which then shows the sentence. The choices are to drop `minLength` so typed input shows the app's sentence too, or to reword the trace line. The story's plan corrects the same paragraph under Corrections (2026-12-03).
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 8: As recommended.)
 
 ### DW-676: StreakUp.test.tsx carries a second copy of DailyQuestion.celebration.test.tsx's motion/react mock instead of both files importing one shared kit.
 origin: spec-deferred f24f899575c4
@@ -5487,7 +5442,7 @@ origin: spec-deferred 9fe48dd0a55e
 location: src/stores/slices/messagesSlice.ts:464
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-home-tests-cover-the-message-pick-the-together-card-and-upco-plan.md`
 severity: low
-reason: Read at 09e7928c, not run in the app. `updateCurrentMessage` (src/stores/slices/messagesSlice.ts:464) recomputes only when the remembered id is missing from `messages`; it never checks the id against `rotationPool`, the list with drafts (custom messages with `active: false`) left out. `updateCustomMessage` (messagesSlice.ts:702-750, reached from the edit form's active switch) sets `active` and reloads `messages`, and nothing removes the id from `messageHistory.shownMessages`; the only prune is the sign-out one (authSlice.ts:476-479). So a message shown today and then switched off is still today's message after a reload. Rare: the person must switch off the very message Home shows that day. Story 17.17's requirement says a draft is "never the day's message"; its new test ("updateCurrentMessage with a draft custom message > never picks the draft, on any of 30 days in a row", tests/unit/stores/updateCurrentMessageStaleCache.test.ts) covers the pick with nothing remembered, which is the trace's HOME-01 line "A custom message that is a draft is left out of the daily pick". Fix: test the remembered id against `rotationPool` at :464, with a unit test that remembers a draft's id for today and expects another message. Found by the story 17.17 review; an app change, so out of a test story (INV-1, INV-2).
+reason: Read at 09e7928c, not run in the app. `updateCurrentMessage` (src/stores/slices/messagesSlice.ts:464) recomputes only when the remembered id is missing from `messages`; it never checks the id against `rotationPool`, the list with drafts (custom messages with `active: false`) left out. `updateCustomMessage` (messagesSlice.ts:702-750, reached from the edit form's active switch) sets `active` and reloads `messages`, and nothing removes the id from `messageHistory.shownMessages`; the only prune is the sign-out one (authSlice.ts:476-479). So a message shown today and then switched off is still today's message after a reload. Rare: the person must switch off the very message Home shows that day. Story 17.17's requirement says a draft is "never the day's message"; its new test ("updateCurrentMessage with a draft custom message > never picks the draft, on any of 30 days in a row", tests/unit/stores/updateCurrentMessageStaleCache.test.ts) covers the pick with nothing remembered, which is the trace's HOME-01 line "A custom message that is a draft is left out of the daily pick". Fix: test the remembered id against `rotationPool` at :464, with a unit test that remembers a draft's id for today and expects another message. Found by the story 17.17 review; an app change, so out of a test story (INV-1, INV-2). 2026-12-04 triage: still true at 236fb147. The check at :464 alone changes Home only at the next start: loadMessages keeps currentMessage while its id is still in `messages` (messagesSlice.ts:313) and calls updateCurrentMessage only when there is none (:319), so the fix also needs a re-pick after updateCustomMessage makes today's message a draft.
 status: open
 
 ### DW-678: Six Settings test files still declare their own PARTNER, and five their own LINKED, instead of importing the two fixtures settingsPageKit.tsx now exports.
@@ -5499,12 +5454,12 @@ reason: src/components/Settings/__tests__/. `grep -l "const PARTNER: PartnerInfo
 status: open
 
 ### DW-679: The already-deleted anniversary browser test fails on a working app if the app re-reads anniversaries on its own between the partner's delete and the Delete tap.
+
+status: done 2026-12-04
 origin: spec-deferred e355fe2c48e2
-location: tests/e2e/settings/anniversary-pages.spec.ts:227
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
 severity: low
-reason: tests/e2e/settings/anniversary-pages.spec.ts, "[P1] a delete of an anniversary the partner already deleted is done, and it leaves the list". Before the admin client deletes the row the test asks the store for one more read and waits for it, which covers every read the app had started by then (the queue in src/services/accountDataQueue.ts sends them in call order). It cannot cover a read the app starts afterwards: src/hooks/useDatesChangedListener.ts re-reads on a Realtime re-join (a SUBSCRIBED after the channel's first join, line 65) and on a return to the front (line 52). Such a read answered after the delete replaces the whole list (`mirrorAnniversaries`, datesSlice.ts), the open page leaves for the Dates list (AnniversaryPages.tsx:116-118), and the tap on `settings-anniversary-delete` finds no button. UNVERIFIED as a failure: read from the code, never seen in a run (the spec passed on each of its runs in story 17.18). The window is the two admin calls and one tap, well under a second, and needs the local Realtime socket to drop and re-join inside it. `events-write-failures.spec.ts:252`, the event test this one is modelled on, has the same window for events and has no drain at all. No direct fix is known: holding the app's reads with a route would also hold the read the test relies on. Named in the story's plan (Implementation Notes, Review patch 1) and filed under the plan's exposures rule.
-status: open
+archived: 2026-12-04
 
 ### DW-680: events-write-failures.spec.ts:276 asserts that no settings-date-error box shows, but that box belongs to the event page, which is already gone, so the check cannot fail.
 origin: spec-deferred 082bee251e2a
@@ -5519,7 +5474,7 @@ origin: spec-deferred 311e571c4abc
 location: tests/unit/stores/notesSlice.reply.test.ts:216
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-love-notes-tests-run-the-real-picture-checks-and-read-the-di-plan.md`
 severity: low
-reason: A successful picture `sendNote` starts `void saveNotesCopy(userId, requestedInSession)` (`src/stores/slices/notesSlice.ts:1932`) and returns without waiting for it; `saveNotesCopy` logs `[NotesSlice] Failed to save the love-notes copy:` when the write fails (643). AGENTS.md, Known pitfalls: a test that starts fire-and-forget work a store action logs from waits for it to finish before it ends, because a line logged after a Vitest file ends is reported as an unhandled `EnvironmentTeardownError` and the run exits 1 with every test green. `tests/unit/stores/notesSlice.reply.test.ts` "stores the day, shows the box on the optimistic and the confirmed note, and clears the bar" (216-240) awaits the send, asserts and ends with no wait on the copy; its `afterEach` only signs the stores out. Story 17.19's review found the same in its own new test and fixed it there with `vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']))`. Pre-existing: story 17.19 does not touch `notesSlice.reply.test.ts`. UNVERIFIED: no failing run was seen, and how many other store tests end the same way was not counted (every test that awaits a successful picture `sendNote` and then ends is a candidate). CI shuffles the unit suite, so any of them can be the last test in its file.
+reason: A successful picture `sendNote` starts `void saveNotesCopy(userId, requestedInSession)` (`src/stores/slices/notesSlice.ts:1932`) and returns without waiting for it; `saveNotesCopy` logs `[NotesSlice] Failed to save the love-notes copy:` when the write fails (643). AGENTS.md, Known pitfalls: a test that starts fire-and-forget work a store action logs from waits for it to finish before it ends, because a line logged after a Vitest file ends is reported as an unhandled `EnvironmentTeardownError` and the run exits 1 with every test green. `tests/unit/stores/notesSlice.reply.test.ts` "stores the day, shows the box on the optimistic and the confirmed note, and clears the bar" (216-240) awaits the send, asserts and ends with no wait on the copy; its `afterEach` only signs the stores out. Story 17.19's review found the same in its own new test and fixed it there with `vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']))`. Pre-existing: story 17.19 does not touch `notesSlice.reply.test.ts`. UNVERIFIED: no failing run was seen, and how many other store tests end the same way was not counted (every test that awaits a successful picture `sendNote` and then ends is a candidate). CI shuffles the unit suite, so any of them can be the last test in its file. 2026-12-04 triage: line numbers moved. At main `236fb147` the picture send's unawaited write is `src/stores/slices/notesSlice.ts:1993` and `saveNotesCopy` is 702-714 (the log line is 713). The same unawaited `void saveNotesCopy(...)` is in the queue drain (1091), the sent-by-another-tab path (1023) and `addNote` (1659). A grep finds 46 picture `sendNote` call sites in nine files under `tests/unit/stores` (reply 12, sendRefused 9, idempotency 9, localCopyWrites 7, sessionGuard 3, offlineQueue 2, pictureSend 2, signInRenewal 1, queueRateLimit 1); which end on a successful send was not checked one by one.
 status: open
 
 ### DW-682: The photo upload action refuses at 94.95 percent of 1 GB and warns at 79.95, a twentieth of a point before the 95 and 80 the trace states and the service's own level uses.
@@ -5539,12 +5494,12 @@ reason: `initializeApp` clears the start-up screen after awaiting the saved copi
 status: open
 
 ### DW-684: In the iPhone app a switch of accounts with no log out unregisters the device from Apple, so SHELL-25's "without unregistering" cannot be shown there and stays open.
+
+status: done 2026-12-04
 origin: spec-deferred 35f651763089
-location: src/stores/slices/authSlice.ts:422
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
 severity: low
-reason: Seen on 2026-12-04 at `083c4982` on the iPhone 18 Pro Max simulator (iOS 27.2), the shell built from the working tree against the local stack. With Casey signed in, every sign-in of Casey's was ended on the local server (a password sign-in there, then `POST /auth/v1/logout?scope=global`). Pressing Photos, "Seeded photo 1", Delete photo and Delete then showed the login form (`sim dump`: an Email field, a Password field, "Sign in"), and Casey still had the same number of photos on the server, so the delete was never sent. `sim signin other` then signed Harper in from that login form. After it `push_devices` (read as `user_id` only) held Casey's row still and a second, new row for Harper; the table's token is unique and `register_push_device` moves a row whose token another account registers (`supabase/migrations/20261031000000_push_devices.sql`), so the device had a new token, which is what an unregister from Apple followed by a new registration gives. Cause, from the code: `photoService.deletePhoto` asks `supabase.auth.getUser()` first (`src/services/photoService.ts:424`); the SDK removes the stored session when the server says it is gone (`node_modules/@supabase/auth-js/dist/main/GoTrueClient.js:2726-2729`); that is a transition to signed out, so `discardAccountState` runs with no user and calls `stopPushesForSignOut` (`src/stores/slices/authSlice.ts:422`), the same clearing a log out runs, unregister included. The in-place branch (`clearDeliveredForSwitch`, `authSlice.ts:423`) needs a sign-in while another account's session is still live, and the app shows the login screen only when there is no session (`src/App.tsx:852-855`), so no screen of the shell reaches it. The other caller (`authSlice.ts:547`, a fresh sign-in whose owner marker names another account) is not reached here either: the sign-out above already cleared the marker. The trace's SHELL-25 says "switching accounts without logging out clears delivered notifications and the badge", with the stated behaviour "without unregistering". What a person sees holds and is now proven on the simulator (`switch: notification center`, `switch: badge` in `scripts/sim-driver/check-sign-out.zsh`): Notification Center and the badge are empty after the switch. "Without unregistering" does not hold on this path and stays proven only by the unit test with mocked plugins (`tests/unit/stores/signOutStopsDevicePushes.test.ts:141`). Under E17-REQ-32 story 17.23 leaves that stated behaviour open. Not fixed here: INV-1 keeps this story to `scripts/sim-driver/**`. The choice is the owner's or a developer's: reword the trace line to what the shell does (a switch is a sign-out followed by a sign-in), or keep it as a rule for the web app only, where a second tab can sign in over a live session.
-status: open
+archived: 2026-12-04
 
 ### DW-685: `sim badge` prints `badge: none` and exits 0 whenever an app is in front, whatever the icon's badge is, so a check that reads it without pressing Home first passes on a badge that is still there.
 origin: spec-deferred 6ce06c9abed4
@@ -5583,7 +5538,7 @@ origin: epic 17 retrospective (R1), 2026-12-04
 location: tests/unit/services/fakePhotosBackend.ts:204; tests/unit/services/photoService.deletePhoto.test.ts:23-73
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code. Line numbers at main `2da62a63`. Story 17.8 built its own hoisted fake in `photoService.deletePhoto.test.ts:23-73`, whose Storage `remove` answers whatever the test sets. Story 17.21 later built the shared `fakePhotosBackend.ts` (used by `photoService.storageQuota.test.ts` and `photoService.idempotency.test.ts`), whose `remove()` (line 204) always succeeds. A future delete test on the shared fake cannot make the file delete fail, so it cannot reach the path where `deletePhoto` keeps the album row (`src/services/photoService.ts:453`). AGENTS.md's shared-helpers rule asks for one copy. Fix: give the shared fake a failing-`remove` option and move 17.8's test onto it. Prevention (retrospective): a story that adds a "shared" fixture moves the existing copies onto it.
+reason: Verified in the code. Line numbers at main `2da62a63`. Story 17.8 built its own hoisted fake in `photoService.deletePhoto.test.ts:23-73`, whose Storage `remove` answers whatever the test sets. Story 17.21 later built the shared `fakePhotosBackend.ts` (used by `photoService.storageQuota.test.ts` and `photoService.idempotency.test.ts`), whose `remove()` (line 204) always succeeds. A future delete test on the shared fake cannot make the file delete fail, so it cannot reach the path where `deletePhoto` keeps the album row (`src/services/photoService.ts:453`). AGENTS.md's shared-helpers rule asks for one copy. Fix: give the shared fake a failing-`remove` option and move 17.8's test onto it. Prevention (retrospective): a story that adds a "shared" fixture moves the existing copies onto it. 2026-12-04 triage: the shared fake's query builder (tests/unit/services/fakePhotosBackend.ts:97-193) also has no row delete(), so deletePhoto cannot run on it at all today; moving story 17.8's test onto it needs a row delete and a record of the deletes asked for, as well as a settable remove answer.
 status: open
 
 ### DW-690: Home's Upcoming layout test clears the pair's events but not their anniversaries, so an anniversary a failed run left behind can change the rows it measures.
@@ -5607,32 +5562,33 @@ origin: epic 17 retrospective (R6), 2026-12-04
 location: src/config/images.ts:31; supabase/functions/upload-love-note-image/handler.ts:78
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Pre-existing. Agent report, partly verified. Line numbers at main `2da62a63`. Verified: `IMAGE_VALIDATION.MAX_FILE_SIZE_BYTES` is 25 MiB (`src/config/images.ts:31`); the love-note upload function's `MAX_FILE_SIZE_BYTES` is 5 MiB (`handler.ts:78`); story 17.12 measured the Photos bucket answering 413 for one byte over 10 MiB (`tests/api/photos-bucket-rules.spec.ts`). The pictures are shrunk before upload, so most never reach the caps. UNVERIFIED: that a failed shrink sends the original file, and what the person sees when a 10 to 25 MB photo or a 5 to 25 MB note picture is then refused (the retrospective's agent report says a general error). Settle it by reading the compression fallback and running an upload whose shrink fails.
+reason: Pre-existing. Agent report, partly verified. Line numbers at main `2da62a63`. Verified: `IMAGE_VALIDATION.MAX_FILE_SIZE_BYTES` is 25 MiB (`src/config/images.ts:31`); the love-note upload function's `MAX_FILE_SIZE_BYTES` is 5 MiB (`handler.ts:78`); story 17.12 measured the Photos bucket answering 413 for one byte over 10 MiB (`tests/api/photos-bucket-rules.spec.ts`). The pictures are shrunk before upload, so most never reach the caps. UNVERIFIED: that a failed shrink sends the original file, and what the person sees when a 10 to 25 MB photo or a 5 to 25 MB note picture is then refused (the retrospective's agent report says a general error). Settle it by reading the compression fallback and running an upload whose shrink fails. 2026-12-04 triage: its two UNVERIFIED lines are settled by reading main 236fb147, not by running an upload. A failed shrink does send the original: compressImage catches every failure and returns the file with fallbackUsed true (src/services/imageCompressionService.ts:109-125), and no caller reads fallbackUsed or checks the size against the destination's cap. Photos then shows 'Upload failed - no photo returned' (photoService.ts:405-408 returns null, photosSlice.ts:363-365). Love Notes marks the note 'Failed to send · Tap to retry' and Retry re-sends the same blob, so it fails every time (notesSlice.ts:1908-1919, :2146-2149). In Photos the dialog loads the picture first (PhotoUpload.tsx:99-105), so a file the browser cannot open stops with 'Failed to load image' and never reaches the fallback. What either looks like on a screen is still UNVERIFIED.
 status: open
+decision: 2026-12-04 fix-now — as recommended (answer 9: As recommended.)
 
 ### DW-693: A love note with a picture asks the server for the partner before it checks the picture, so a picture of the wrong type is refused only after a server round trip, and when that lookup fails the person sees its reason instead of the picture's.
+
+status: done 2026-12-04
 origin: epic 17 retrospective (R7), 2026-12-04
-location: src/stores/slices/notesSlice.ts:1832-1848
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code, not run. Line numbers at main `2da62a63`. The picture send calls `lookupPartnerId()` at line 1832 and `imageCompressionService.validateImageFile` only at line 1848. The order predates story 17.7, which swapped `getPartnerId` for `lookupPartnerId` in place. A file the type check would refuse at once first waits on the lookup, and if that lookup fails the person sees the lookup's reason instead of the file's. Fix: check the file before the lookup.
-status: open
+archived: 2026-12-04
 
 ### DW-694: A love-note send that fails after the signed-in account changed returns as if it succeeded, so the composer clears for an account that is no longer signed in.
+
+status: done 2026-12-04
 origin: epic 17 retrospective (R8), 2026-12-04
-location: src/stores/slices/notesSlice.ts:2033-2039
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code, not run. Line numbers at main `2da62a63`. In the send's failure path `if (!ownsRequest()) return;` (line 2033) comes before `if (!inThread) throw new NoteRefusedError(...)` (line 2039), so when the account changed during the send the action returns normally, and the composer then clears as for a sent note (the retrospective's reading; not run here). Rare: it needs a sign-out or account switch during the send. Fix: decide what a send that outlived its account returns, and test that the composer keeps its text.
-status: open
+archived: 2026-12-04
 
 ### DW-695: A sign-in screen unit test mocks a rejected sign-in, an answer the real signIn never gives, against AGENTS.md's "mock only answers the server can return".
+
+status: done 2026-12-04
 origin: epic 17 retrospective (R9), 2026-12-04
-location: src/components/LoginScreen/__tests__/LoginScreen.messages.test.tsx:130-145
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code. Line numbers at main `2da62a63`. The test "shows the unexpected-error message and frees Sign in when sign-in throws" sets `actions.signIn.mockRejectedValue(new TypeError('Failed to fetch'))`; its own comment says the real `signIn` returns every failure as `error`. Story 17.13's review rejected the finding as testing the screen's own guard; the retrospective re-raises it because AGENTS.md says to mock only answers the server can return, and a guard no real answer reaches is tested against an impossible state. To settle: either show a path where the real `signIn` rejects, or drop or rewrite the test.
-status: open
+archived: 2026-12-04
 
 ### DW-696: Six smaller test-helper faults found by the epic 17 retrospective: a path reader, a JPEG size reader, a held read never released, a wait that hangs under a frozen clock, a time-zone-dependent spec and a late bell-dot check.
 origin: epic 17 retrospective (R11), 2026-12-04
@@ -5652,10 +5608,10 @@ status: open
 
 ### DW-698: Epic 17's tests repeat each other's code: the note bubble finder in five specs, the log-out steps three more times, and story 17.7's message sentences typed in two test files.
 origin: epic 17 retrospective (D1), 2026-12-04
-location: tests/e2e/offline/love-notes-offline-copy.spec.ts; tests/e2e/offline/needs-a-connection.spec.ts; tests/e2e/offline/love-notes-offline-send.spec.ts; tests/e2e/notes/love-notes-picture-only.spec.ts; tests/e2e/auth/logout.spec.ts; tests/e2e/notes/love-notes-send-refused.spec.ts:62-63
+location: tests/e2e/offline/love-notes-offline-copy.spec.ts:62; tests/e2e/offline/needs-a-connection.spec.ts:414; tests/e2e/offline/love-notes-offline-send.spec.ts:43; tests/e2e/notes/love-notes-picture-only.spec.ts:68; tests/e2e/auth/logout.spec.ts:134; tests/e2e/notes/love-notes-send-refused.spec.ts:52, 54; tests/unit/stores/notesSlice.sendRefused.test.ts:86, 96; src/components/love-notes/__tests__/MessageInput.sendRefused.test.tsx:101, 108; line numbers at main `236fb147`
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code. Line numbers at main `2da62a63`. (1) A `noteBubble` function is defined in each of the five specs above (story 17.14 added the `logout.spec.ts` copy). (2) `logout.spec.ts` intercepts `**/auth/v1/logout**` and logs out by hand at lines 214, 242, 375, 401, 428, 539 and 607; DW-661 already asks for one log-out helper, so fix both together. (3) The banner sentences story 17.7 checks are typed as constants in `love-notes-send-refused.spec.ts:62-63` and again in `tests/unit/stores/notesSlice.sendRefused.test.ts`. The retrospective's fourth item, `love-notes-send-refused.spec.ts` repeating `openNotesThread`, is no longer on main. DW-676 and DW-678 hold the motion mock and the Settings fixtures and are not repeated here. Fix: move each to `tests/support/helpers/` (or a shared kit) and import it, per AGENTS.md's shared-helpers rule.
+reason: Verified in the code. Line numbers at main `2da62a63`. (1) A `noteBubble` function is defined in each of the five specs above (story 17.14 added the `logout.spec.ts` copy). (2) `logout.spec.ts` intercepts `**/auth/v1/logout**` and logs out by hand at lines 214, 242, 375, 401, 428, 539 and 607; DW-661 already asks for one log-out helper, so fix both together. (3) The banner sentences story 17.7 checks are typed as constants in `love-notes-send-refused.spec.ts:62-63` and again in `tests/unit/stores/notesSlice.sendRefused.test.ts`. The retrospective's fourth item, `love-notes-send-refused.spec.ts` repeating `openNotesThread`, is no longer on main. DW-676 and DW-678 hold the motion mock and the Settings fixtures and are not repeated here. Fix: move each to `tests/support/helpers/` (or a shared kit) and import it, per AGENTS.md's shared-helpers rule. 2026-12-04 triage: love-notes-send-refused.spec.ts:62-63 hold `NO_PARTNER` and `COMPOSER_MESSAGE`; the two banner sentences typed again in notesSlice.sendRefused.test.ts:86 and :96 are at :52 and :54, and MessageInput.sendRefused.test.tsx:101 and :108 type `SERVER_UNREACHABLE` and `COMPOSER_MESSAGE` a third time. The note bubble finder also exists as `noteOn` (tests/e2e/notes/love-notes-reply.spec.ts:227) and `messageOf` (tests/e2e/notes/love-notes-back-to-reply.spec.ts:154). The log-out interception in logout.spec.ts is at :213, :241, :374, :400, :427, :538 and :606.
 status: open
 
 ### DW-699: Epic 17's tests stray from three project patterns: typed Supabase paths instead of reads.ts constants, a typed 390x844 viewport, and negated checks on console spies that the lint rule does not see.
@@ -5663,5 +5619,5 @@ origin: epic 17 retrospective (D2), 2026-12-04
 location: tests/e2e/notes/love-notes-send-refused.spec.ts:70, 225, 328; tests/e2e/photos/photo-delete-file-failure.spec.ts:42-43; tests/e2e/photos/photo-upload-flow.spec.ts:62; eslint.config.js:175
 source_spec: `tickets/epic-test-review-fixes-2026-12/epic-test-review-fixes-2026-12-retrospective.md`
 severity: low
-reason: Verified in the code. Line numbers at main `2da62a63`. (1) AGENTS.md says Supabase read globs are the `*_READ` constants in `tests/support/helpers/reads.ts`; `love-notes-send-refused.spec.ts` types `'/rest/v1/users'` at lines 225 and 328, `photo-delete-file-failure.spec.ts:42-43` types `/storage/v1/object/photos` and `/rest/v1/photos`, and `photo-upload-flow.spec.ts:62` types `/rest/v1/photos`. (2) `love-notes-send-refused.spec.ts:70` types `{ width: 390, height: 844 }` instead of `PHONE_VIEWPORT`. (3) Epic 17 added `.not.toHaveBeenCalled()` checks on console spies (`photoService.deletePhoto.test.ts:207, 220`, `navigationSlice.dockWalk.test.ts:143, 167, 184`, `imageCompressionService.test.ts:141`); the lint selector at `eslint.config.js:175` matches only the bare positive form, so these pass lint. Open question: whether the AGENTS.md console-spy rule should cover the negated form; an absence check is meaningful, but it passes on a spy that was never attached. `together-card-years.spec.ts` seeding from `clockAnchor()` without `waitClearOfDailyTurns` was judged correct by the retrospective and is not filed.
+reason: Verified in the code. Line numbers at main `2da62a63`. (1) AGENTS.md says Supabase read globs are the `*_READ` constants in `tests/support/helpers/reads.ts`; `love-notes-send-refused.spec.ts` types `'/rest/v1/users'` at lines 225 and 328, `photo-delete-file-failure.spec.ts:42-43` types `/storage/v1/object/photos` and `/rest/v1/photos`, and `photo-upload-flow.spec.ts:62` types `/rest/v1/photos`. (2) `love-notes-send-refused.spec.ts:70` types `{ width: 390, height: 844 }` instead of `PHONE_VIEWPORT`. (3) Epic 17 added `.not.toHaveBeenCalled()` checks on console spies (`photoService.deletePhoto.test.ts:207, 220`, `navigationSlice.dockWalk.test.ts:143, 167, 184`, `imageCompressionService.test.ts:141`); the lint selector at `eslint.config.js:175` matches only the bare positive form, so these pass lint. Open question: whether the AGENTS.md console-spy rule should cover the negated form; an absence check is meaningful, but it passes on a spy that was never attached. `together-card-years.spec.ts` seeding from `clockAnchor()` without `waitClearOfDailyTurns` was judged correct by the retrospective and is not filed. 2026-12-04 triage: part (3)'s worry does not hold. Vitest's `toHaveBeenCalled` throws a TypeError on a function that is not a spy before it reads the negation (`node_modules/vitest/dist/chunks/index.D5jWOaqm.js:1898-1922`), so `.not.toHaveBeenCalled()` cannot pass on a spy that was never attached; each of the six named checks has its spy attached in the same file, and the sixth file's path is `src/services/__tests__/imageCompressionService.test.ts`. Part (2) is the same copy open DW-641 holds. Part (1)'s five lines are pathnames, not read globs, and 117 lines in 51 spec files under `tests/e2e` type a Supabase path the same way.
 status: open
