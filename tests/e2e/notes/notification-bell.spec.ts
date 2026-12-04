@@ -27,6 +27,7 @@ import { abortReads, readsPast } from '../../support/helpers/abort-reads';
 import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   firstCountedFrame,
+  frameFaults,
   installFirstFrames,
   letFramesPass,
   startFramesOnNextLoad,
@@ -473,19 +474,15 @@ test.describe('Notification bell', () => {
       await slowedCopyReads(page, BELL_LINES_KIND),
       'premise: the reloaded page read the saved lines, late'
     ).toBeGreaterThan(0);
-    const first = firstCountedFrame(recording, true);
-    const counted = recording.frames.slice(first);
-    const withoutDot = counted
-      .map((frame, index) => ({ index: first + index, dot: frame.present.includes(BELL_DOT) }))
-      .filter((frame) => !frame.dot)
-      .map((frame) => frame.index);
+    const counted = recording.frames.length - firstCountedFrame(recording, true);
+    const withoutDot = frameFaults(recording, true, (frame) =>
+      frame.present.includes(BELL_DOT) ? null : "the bell's dot is missing"
+    );
     expect(
       withoutDot,
-      `the bell's dot is on every frame from the first with the dock (${counted.length} counted)`
+      `the bell's dot is on every frame from the first with the dock (${counted} counted)`
     ).toEqual([]);
-    expect(counted.length, 'frames with the dock were recorded').toBeGreaterThanOrEqual(
-      FRAMES_AFTER_DOT
-    );
+    expect(counted, 'frames with the dock were recorded').toBeGreaterThanOrEqual(FRAMES_AFTER_DOT);
 
     // AND: the device goes offline, and the dot, the line and its dot are still there.
     await codeLoaded;
