@@ -92,6 +92,30 @@ describe('NoteReplyBar', () => {
     expect(heading).toHaveTextContent(/^Replying to the question from Nov 5$/);
   });
 
+  it('waits out the rest of the day when its midnight timer fires a moment early (DW-576)', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(2026, 10, 5, 23, 59, 30));
+    render(<NoteReplyBar draft={DRAFT} partnerName="Jessie" onStop={vi.fn()} />);
+    const heading = screen.getByTestId('note-reply-bar-heading');
+    expect(heading).toHaveTextContent(/^Replying to today's question$/);
+
+    // The device's clock falls 10 ms behind the timer: setting the faked clock
+    // back keeps the timer's remaining wait, so its 30 s end at 23:59:59.990.
+    vi.setSystemTime(new Date(2026, 10, 5, 23, 59, 29, 990));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    // The timer has fired with the date still Nov 5: nothing changes yet.
+    expect(new Date().getDate(), 'premise: the wait ended before the date turned').toBe(5);
+    expect(heading).toHaveTextContent(/^Replying to today's question$/);
+
+    // The bar waited again for the rest of the day.
+    act(() => {
+      vi.advanceTimersByTime(10);
+    });
+    expect(heading).toHaveTextContent(/^Replying to the question from Nov 5$/);
+  });
+
   it('reads the date again when the page comes back to the front past midnight (DW-576)', () => {
     // Only `Date` is faked, so no midnight timer fires: the return to the front alone
     // moves the heading, as on a phone whose timers slept with the page.
