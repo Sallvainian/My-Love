@@ -6,7 +6,9 @@
  * the day; every SUBSCRIBED re-reads today's, because a broadcast is never
  * replayed. Every one but `daily_nudge` also re-reads the couple's streak.
  * The `callbackOnly` form (Daily's mount, beside App's full one) holds a
- * `daily_pick` handler alone and re-reads nothing (DW-600).
+ * `daily_pick` handler alone and re-reads nothing (DW-600) while a full mount
+ * holds a joined subscription; while none does, it does the pick's re-reads
+ * itself.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
@@ -260,6 +262,22 @@ describe('useDailyPickListener', () => {
   });
 
   describe('the callbackOnly form (DW-600)', () => {
+    /**
+     * App's full mount, holding a subscription on a joined channel: the
+     * registry hands SUBSCRIBED to every subscriber it holds.
+     */
+    const mountFullAndJoin = async () => {
+      const full = renderHook(() => useDailyPickListener());
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+      act(() => subscribe.mock.calls[0][0].onStatus!('SUBSCRIBED'));
+      // The join's own re-read of today and the streak is not what these tests count.
+      expect(state.loadDailyDay).toHaveBeenCalledTimes(1);
+      expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
+      state.loadDailyDay.mockClear();
+      state.loadCoupleStreak.mockClear();
+      return full;
+    };
+
     it('holds one subscriber with a daily_pick handler alone', async () => {
       renderHook(() => useDailyPickListener(vi.fn(), { callbackOnly: true }));
       await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
@@ -271,12 +289,13 @@ describe('useDailyPickListener', () => {
       expect(handlers.onStatus).toBeUndefined();
     });
 
-    it('a daily_pick calls onPartnerPick with the day id and re-reads nothing', async () => {
+    it('beside a full mount that holds a subscription, its daily_pick handler calls onPartnerPick with the day id and re-reads nothing', async () => {
       const onPartnerPick = vi.fn();
+      await mountFullAndJoin();
       renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
-      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2));
 
-      act(() => subscribe.mock.calls[0][0].daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
+      act(() => subscribe.mock.calls[1][0].daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
 
       expect(onPartnerPick).toHaveBeenCalledTimes(1);
       expect(onPartnerPick).toHaveBeenCalledWith(DAY_ID);
@@ -288,7 +307,7 @@ describe('useDailyPickListener', () => {
     it("beside App's full mount, one daily_pick and one daily_nudge each re-read the day once, and the callback is called once", async () => {
       const onPartnerPick = vi.fn();
       // App's mount, then Daily's: both subscribe to the same partner channel.
-      renderHook(() => useDailyPickListener());
+      await mountFullAndJoin();
       renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
       await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2));
       // The channel hands one broadcast to every subscriber that has a handler for it.
@@ -315,6 +334,66 @@ describe('useDailyPickListener', () => {
       expect(state.refreshDailyDay).toHaveBeenCalledTimes(2);
       expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
       expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(state.loadDailyDay).not.toHaveBeenCalled();
+    });
+
+    it("while App's full mount holds no subscription (its subscribe was refused), a daily_pick re-reads the day and the streak once", async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failure = new Error('no channel');
+      const onPartnerPick = vi.fn();
+      // App's subscribe is refused; Daily, opened afterwards, gets through.
+      subscribe.mockRejectedValueOnce(failure);
+      renderHook(() => useDailyPickListener());
+      await waitFor(() =>
+        expect(consoleSpy).toHaveBeenCalledWith(
+          '[useDailyPickListener] Could not listen for a partner pick:',
+          failure
+        )
+      );
+      renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(2));
+
+      act(() => subscribe.mock.calls[1][0].daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
+
+      expect(state.refreshDailyDay).toHaveBeenCalledTimes(1);
+      expect(state.refreshDailyDay).toHaveBeenCalledWith(DAY_ID);
+      expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledWith(DAY_ID);
+      expect(state.loadDailyDay).not.toHaveBeenCalled();
+    });
+
+    it('re-reads on a daily_pick again once the full mount has released the subscription it held, however often that one joined', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failure = new Error('no channel');
+      const onPartnerPick = vi.fn();
+      const full = await mountFullAndJoin();
+      // A re-join of the same subscription: still one full mount.
+      act(() => subscribe.mock.calls[0][0].onStatus!('SUBSCRIBED'));
+      state.loadDailyDay.mockClear();
+      state.loadCoupleStreak.mockClear();
+
+      // A new session releases it, and the subscribe that follows is refused.
+      subscribe.mockRejectedValueOnce(failure);
+      state.authSessionVersion = 1;
+      full.rerender();
+      await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(consoleSpy).toHaveBeenCalledWith(
+          '[useDailyPickListener] Could not listen for a partner pick:',
+          failure
+        )
+      );
+      renderHook(() => useDailyPickListener(onPartnerPick, { callbackOnly: true }));
+      await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(3));
+
+      act(() => subscribe.mock.calls[2][0].daily_pick!({ event: 'daily_pick', day_id: DAY_ID }));
+
+      expect(onPartnerPick).toHaveBeenCalledTimes(1);
+      expect(onPartnerPick).toHaveBeenCalledWith(DAY_ID);
+      expect(state.refreshDailyDay).toHaveBeenCalledTimes(1);
+      expect(state.refreshDailyDay).toHaveBeenCalledWith(DAY_ID);
+      expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
       expect(state.loadDailyDay).not.toHaveBeenCalled();
     });
 
