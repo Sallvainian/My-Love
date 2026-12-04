@@ -122,6 +122,45 @@ describe('navigationSlice Partner page', () => {
       expect(useAppStore.getState().partnerHistoryTarget).toBeNull();
     });
 
+    it('opening the page already open takes the new target and adds no second entry', async () => {
+      useAppStore.getState().setView('partner');
+      const before = window.history.length;
+      useAppStore.getState().openPartnerPage('history');
+
+      useAppStore.getState().openPartnerPage('history', { scrollToDay: target });
+
+      expect(window.history.length).toBe(before + 1);
+      expect(window.location.pathname).toBe('/partner/history');
+      expect(window.history.state).toEqual({
+        view: 'partner',
+        partnerPath: 'history',
+        inApp: true,
+        depth: 2,
+      });
+      expect(useAppStore.getState().currentView).toBe('partner');
+      expect(useAppStore.getState().partnerPath).toBe('history');
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual(target);
+
+      // One Back leaves the page.
+      window.history.back();
+      await vi.waitFor(() => expect(window.location.pathname).toBe('/partner'));
+    });
+
+    it('opening the page a fresh load is already on replaces its entry without claiming it', () => {
+      // As App's initial route detection leaves a reload of /partner/history.
+      window.history.replaceState(null, '', '/partner/history');
+      useAppStore.getState().setView('partner', true);
+      useAppStore.getState().showPartnerPage('history');
+      const before = window.history.length;
+
+      useAppStore.getState().openPartnerPage('history', { scrollToDay: target });
+
+      expect(window.history.length).toBe(before);
+      expect(window.location.pathname).toBe('/partner/history');
+      expect(window.history.state).toEqual({ view: 'partner', partnerPath: 'history' });
+      expect(useAppStore.getState().partnerHistoryTarget).toEqual(target);
+    });
+
     it('clearPartnerHistoryTarget empties it', () => {
       useAppStore.setState({ partnerHistoryTarget: target });
 
