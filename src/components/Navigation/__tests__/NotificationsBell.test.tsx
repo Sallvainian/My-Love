@@ -277,6 +277,25 @@ describe('NotificationsBell', () => {
       expect(within(old).queryByTestId('notification-line-dot')).not.toBeInTheDocument();
     });
 
+    it("draws an unread line's text bold and a read line's text plain", async () => {
+      showLines([UNREAD, READ_BATCH]);
+      renderBell();
+      await userEvent.click(bell());
+
+      const unread = screen.getByTestId('notification-line');
+      expect(unread).toHaveAttribute('data-unread', 'true');
+      const unreadText = within(unread).getByText('Jessie sent you a love note');
+      expect(unreadText).toHaveClass('font-semibold');
+      expect(unreadText).not.toHaveClass('font-normal');
+
+      await userEvent.click(screen.getByTestId('notifications-tab-old'));
+      const read = screen.getByTestId('notification-line');
+      expect(read).toHaveAttribute('data-unread', 'false');
+      const readText = within(read).getByText('Jessie sent you 3 love notes');
+      expect(readText).toHaveClass('font-normal');
+      expect(readText).not.toHaveClass('font-semibold');
+    });
+
     it('reads nothing when the list is opened, tabs are switched and it is closed', async () => {
       showLines([UNREAD]);
       renderBell();

@@ -20,6 +20,7 @@ import {
   seedPairDays,
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
+import { emulateSideColumn } from '../../support/helpers/love-notes-thread';
 import { COUPLE_STREAK_READ, DAILY_HISTORY_READ } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -174,10 +175,7 @@ test.describe('Partner history page', () => {
 
       if (form === 'column') {
         // The iPhone Duo's 84pt side column, as `env(safe-area-inset-left)`.
-        const session = await page.context().newCDPSession(page);
-        await session.send('Emulation.setSafeAreaInsetsOverride', {
-          insets: { left: 84, right: 0, top: 0, bottom: 0 },
-        });
+        await emulateSideColumn(page, 'left');
       }
 
       const ownStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });

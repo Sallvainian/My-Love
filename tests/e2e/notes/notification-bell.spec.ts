@@ -23,6 +23,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
+import { abortReads, readsPast } from '../../support/helpers/abort-reads';
 import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   BELL_LINES_KIND,
@@ -30,8 +31,11 @@ import {
   savedLocalCopy,
 } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
-import { goOffline } from '../../support/helpers/offline';
-import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
+import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
+import {
+  countAtNextDocument,
+  observeReadAfterNavigation,
+} from '../../support/helpers/read-after-navigation';
 import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
@@ -415,5 +419,78 @@ test.describe('Notification bell', () => {
       .poll(() => savedLocalCopy(page, BELL_PENDING_KIND, userId), { message: 'the kept visit' })
       .toBeNull();
     expect(await page.evaluate(() => window.__APP_STORE__?.getState().bellLines)).toEqual([]);
+  });
+
+  test('[P1] SHELL-18 after a reload whose read of the lines gets no answer, and then offline, the saved line and both dots show', async ({
+    page,
+    supabaseAdmin,
+  }) => {
+    // GIVEN: one unread line, shown on Home and saved on the device.
+    await seedPartnerNote(supabaseAdmin, 'saved first');
+    await page.goto('/');
+    await expect(bellDot(page)).toBeVisible();
+    await expect
+      .poll(async () => await savedLocalCopy<{ isRead: boolean }[]>(page, BELL_LINES_KIND), {
+        message: 'premise: the unread line is saved on the device',
+      })
+      .toEqual([expect.objectContaining({ isRead: false })]);
+
+    // WHEN: the page reloads and its read of the lines gets no answer.
+    const aborted = await abortReads(page, NOTIFICATION_LINES_READ);
+    const atReload = countAtNextDocument(page, aborted);
+    const codeLoaded = startUpCodeLoaded(page);
+    await page.reload();
+
+    // THEN: the bell carries its dot, from the saved copy alone.
+    await expect(bellDot(page)).toBeVisible();
+    // The reloaded page's own read was tried and aborted: no answer drew the dot.
+    await readsPast(aborted, await atReload);
+
+    // AND: the device goes offline, and the dot, the line and its dot are still there.
+    await codeLoaded;
+    await goOffline(page, true);
+    await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
+    await expect(bellDot(page)).toBeVisible();
+    await openBell(page);
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveText(sentOne());
+    await expect(page.getByTestId('notification-line-dot')).toBeVisible();
+    await expect(bellDot(page)).toBeVisible();
+  });
+
+  test('[P1] SHELL-18 a failed read of the lines keeps the line and both dots on screen', async ({
+    page,
+    supabaseAdmin,
+  }) => {
+    // GIVEN: one unread line, shown in the open list.
+    await seedPartnerNote(supabaseAdmin, 'failed refresh');
+    await page.goto('/');
+    await expect(bellDot(page)).toBeVisible();
+    await openBell(page);
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveText(sentOne());
+    await expect(page.getByTestId('notification-line-dot')).toBeVisible();
+
+    // WHEN: the next read of the lines fails (a dropped connection, not a server error).
+    const aborted = await abortReads(page, NOTIFICATION_LINES_READ);
+    const before = aborted.count();
+    const failureLogged = page.waitForEvent('console', {
+      predicate: (message) =>
+        message.text().includes('[Notifications] Failed to load the bell lines:'),
+    });
+    // Resolves once the read was tried and its failure caught.
+    await page.evaluate(() => window.__APP_STORE__!.getState().loadBellLines());
+    expect(aborted.count(), 'the read was tried').toBeGreaterThan(before);
+    await failureLogged;
+
+    // THEN: the line, its dot and the bell's dot stay.
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveText(sentOne());
+    await expect(page.getByTestId('notification-line-dot')).toBeVisible();
+    await expect(bellDot(page)).toBeVisible();
+    expect(
+      await page.evaluate(() => window.__APP_STORE__!.getState().bellLines.length),
+      'the store still holds the line'
+    ).toBe(1);
   });
 });

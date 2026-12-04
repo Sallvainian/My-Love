@@ -15,6 +15,7 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { navigateTo } from '../../support/helpers/navigation';
+import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
 import { createPhotoInsert } from '../../support/factories/photos';
 
 /** The phone-width viewport the layout checks below run at, as the kit specs do. */
@@ -46,6 +47,36 @@ const VIEW_WITNESS: Record<(typeof DOCK_DESTINATIONS)[number], (page: Page) => L
     page.getByTestId('photo-gallery').or(page.getByTestId('photo-gallery-empty-state')),
   partner: (page) => page.getByTestId('partner-view'),
 };
+
+/**
+ * Where the page's content sits across the screen, in CSS px: the viewport's
+ * width, the width the page is laid out in (`clientWidth`, never a literal 390:
+ * a classic, non-overlay scrollbar narrows it), the content box of `<main>`
+ * (its box less its own side padding), the box of the view inside it
+ * (`viewTestId`), and the dock's box.
+ */
+async function acrossTheScreen(page: Page, viewTestId: string) {
+  return page.evaluate((id) => {
+    const main = document.querySelector('main#main-content');
+    const view = document.querySelector(`[data-testid="${id}"]`);
+    const dock = document.querySelector('[data-testid="nav-dock"]');
+    if (!main || !view || !dock) throw new Error(`[dock.spec] no <main>, ${id} or dock`);
+    const mainBox = main.getBoundingClientRect();
+    const viewBox = view.getBoundingClientRect();
+    const dockBox = dock.getBoundingClientRect();
+    const style = getComputedStyle(main);
+    return {
+      viewport: window.innerWidth,
+      width: document.documentElement.clientWidth,
+      content: {
+        left: mainBox.left + parseFloat(style.paddingLeft),
+        right: mainBox.right - parseFloat(style.paddingRight),
+      },
+      view: { left: viewBox.left, right: viewBox.right, inMain: main.contains(view) },
+      dock: { left: dockBox.left, right: dockBox.right, width: dockBox.width },
+    };
+  }, viewTestId);
+}
 
 test.describe('Bottom Dock', () => {
   test.beforeEach(async ({ page }) => {
@@ -243,6 +274,66 @@ test.describe('Bottom Dock', () => {
       await expect(page.getByTestId(`nav-${view}`)).toHaveAttribute('aria-current', 'page');
       for (const other of ALL_DESTINATIONS.filter((v) => v !== view)) {
         await expect(page.getByTestId(`nav-${other}`)).not.toHaveAttribute('aria-current', 'page');
+      }
+    });
+  }
+
+  // SHELL-03: the side column takes its width from the page. `<main>` pads by
+  // `--dock-left`/`--dock-right` (index.css), which nothing typechecks.
+  for (const side of ['right', 'left'] as const) {
+    test(`[P1] should end the page's content at the side column's edge, column on the ${side}`, async ({
+      page,
+    }) => {
+      // GIVEN: A phone-size page with the 84px side column on one side only
+      await emulateSideColumn(page, side);
+      await page.setViewportSize(PHONE_VIEWPORT);
+      await page.goto('/');
+      await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+      await expect(page.locator('html')).toHaveAttribute('data-dock', `column-${side}`);
+
+      for (const { view, viewTestId } of [
+        { view: 'home', viewTestId: 'home-view' },
+        { view: 'notes', viewTestId: 'love-notes-view' },
+      ] as const) {
+        // WHEN: Home shows, then Love Notes (a view pinned to the screen)
+        if (view !== 'home') await navigateTo(page, view);
+        await expect(page).toHaveURL(PATHS[view]);
+        await expect(page.getByTestId(viewTestId)).toBeVisible();
+        await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+
+        const {
+          viewport,
+          width,
+          content,
+          view: viewBox,
+          dock,
+        } = await acrossTheScreen(page, viewTestId);
+        expect(viewport, 'premise: the phone width').toBe(PHONE_VIEWPORT.width);
+        expect(viewBox.inMain, `premise: ${viewTestId} is inside <main>`).toBe(true);
+        expect(dock.width, 'premise: the dock capsule has a width').toBeGreaterThan(0);
+        // The strip's inner edge, and the screen edge on the side with no column
+        const strip = side === 'right' ? width - SIDE_COLUMN : SIDE_COLUMN;
+
+        if (side === 'right') {
+          // THEN: The content box ends at the strip's edge, not under it or short of it
+          expect(content.right, `${view}: <main>'s content`).toBeLessThanOrEqual(strip);
+          expect(content.right, `${view}: <main>'s content`).toBeGreaterThanOrEqual(strip - 1);
+          expect(content.left, `${view}: <main>'s content, other side`).toBe(0);
+          // AND: The view inside it does not escape the padding
+          expect(viewBox.right, `${view}: ${viewTestId}`).toBeLessThanOrEqual(strip);
+          expect(viewBox.left, `${view}: ${viewTestId}`).toBeGreaterThanOrEqual(0);
+          // AND: The dock capsule is inside the strip
+          expect(dock.left, `${view}: the dock`).toBeGreaterThanOrEqual(strip);
+          expect(dock.right, `${view}: the dock`).toBeLessThanOrEqual(width);
+        } else {
+          expect(content.left, `${view}: <main>'s content`).toBeGreaterThanOrEqual(strip);
+          expect(content.left, `${view}: <main>'s content`).toBeLessThanOrEqual(strip + 1);
+          expect(content.right, `${view}: <main>'s content, other side`).toBe(width);
+          expect(viewBox.left, `${view}: ${viewTestId}`).toBeGreaterThanOrEqual(strip);
+          expect(viewBox.right, `${view}: ${viewTestId}`).toBeLessThanOrEqual(width);
+          expect(dock.right, `${view}: the dock`).toBeLessThanOrEqual(strip);
+          expect(dock.left, `${view}: the dock`).toBeGreaterThanOrEqual(0);
+        }
       }
     });
   }

@@ -119,6 +119,39 @@ describe('navigationSlice dock walk', () => {
     expect(go).toHaveBeenCalledTimes(2);
   });
 
+  // SHELL-05: the wait is one second. The numbers are typed here, never read
+  // from the app's constant, so a changed wait fails.
+  it('waits one second for the step back: nothing lands at 999 ms, the pick lands at 1,000 ms', async () => {
+    useAppStore.getState().setView('mood');
+    await vi.waitFor(() => expect(window.location.pathname).toBe('/mood'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+
+    const entryBefore = window.history.state;
+    const lengthBefore = window.history.length;
+
+    useAppStore.getState().setView('photos');
+    expect(go, 'premise: the step back was asked for and got no answer').toHaveBeenCalledTimes(1);
+    // The store shows the pick from the tap itself; what waits is its history entry.
+    expect(useAppStore.getState().currentView).toBe('photos');
+
+    vi.advanceTimersByTime(999);
+
+    expect(window.location.pathname).toBe('/mood');
+    expect(window.history.state).toEqual(entryBefore);
+    expect(window.history.length).toBe(lengthBefore);
+    expect(warn).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(1);
+
+    expect(window.location.pathname).toBe('/photos');
+    expect(window.history.state).toEqual({ view: 'photos', inApp: true, depth: 1 });
+    expect(useAppStore.getState().currentView).toBe('photos');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("'photos'"));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('does not land anything when the walk ended before the timer', async () => {
     useAppStore.getState().setView('mood');
     await vi.waitFor(() => expect(window.location.pathname).toBe('/mood'));
