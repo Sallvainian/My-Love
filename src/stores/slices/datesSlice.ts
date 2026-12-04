@@ -15,7 +15,10 @@
  * renders the countdowns offline and no other account on the device can read
  * them. `loadAnniversariesFromServer` is the kind's refresher (signed-in start,
  * reconnect, on demand): it shows the saved copy at once, then replaces mirror
- * and copy with the server's rows. Every write goes to the server first and to
+ * and copy with the server's rows. `showSavedAnniversaries` lays the saved copy
+ * on the mirror alone, with the same rules; the app's start-up
+ * (`initializeApp`) awaits it, so a saved anniversary is in Home's Upcoming
+ * list before the start-up screen ends. Every write goes to the server first and to
  * the mirror and copy only after it succeeded, with the usual
  * `{ userId, authSessionVersion }` capture-and-recheck around the await. Writes
  * throw, so the Settings form can show the reason (offline included).
@@ -98,6 +101,13 @@ export interface DatesSlice {
    * a page can tell an anniversary that is absent from one not loaded yet.
    */
   loadAnniversariesFromServer: () => Promise<boolean>;
+  /**
+   * Lay the saved anniversaries copy on the settings mirror, with no server
+   * read. Only over nothing newer: a session that already has a server answer
+   * or a confirmed write keeps it. Only for the session that asked. Never
+   * throws. Start-up awaits it (`initializeApp`).
+   */
+  showSavedAnniversaries: () => Promise<void>;
 
   /**
    * The couple-settings local-copy refresher: show the saved copy, then — when
@@ -339,6 +349,32 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
   };
 
   /**
+   * Lays the saved copy on the mirror, unless this session already has a
+   * server answer or a confirmed write, which is newer. Outside the
+   * account-data queue, so a queued write cannot hold the countdowns back.
+   * Answers whether the mirror now holds an answer (the copy just laid, or the
+   * newer one), or `null` when the account or the session changed during the
+   * read, and nothing was written.
+   */
+  const applySavedAnniversaries = async (
+    requestedBy: string,
+    requestedInSession: number
+  ): Promise<boolean | null> => {
+    if (isFresh(requestedBy, requestedInSession)) return true;
+    const saved = parseSavedAnniversaries(
+      await readLocalCopy<unknown>(requestedBy, ANNIVERSARIES_COPY_KIND)
+    );
+    if (get().userId !== requestedBy || get().authSessionVersion !== requestedInSession) {
+      return null;
+    }
+    // A server answer or a confirmed write landed while the copy was read.
+    if (isFresh(requestedBy, requestedInSession)) return true;
+    if (!saved) return false;
+    set((state) => (state.settings ? { settings: withAnniversaries(state.settings, saved) } : {}));
+    return true;
+  };
+
+  /**
    * Drops one anniversary from the mirror and the copy: after a confirmed
    * delete, or when an edit found no row because the partner deleted it. Only
    * for the session that asked.
@@ -462,25 +498,11 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
       const isCurrent = () =>
         get().userId === requestedBy && get().authSessionVersion === requestedInSession;
 
-      // 1. The saved copy, at once — online or offline. Outside the account-data
-      // queue, so a queued write cannot hold the countdowns back; skipped once
-      // this session has a server answer or a confirmed write, which is newer.
+      // 1. The saved copy, at once — online or offline; skipped once this
+      // session has a server answer or a confirmed write, which is newer.
       // Either one is an answer for the offline return below.
-      let hasAnswer = isFresh(requestedBy, requestedInSession);
-      if (!hasAnswer) {
-        const saved = parseSavedAnniversaries(
-          await readLocalCopy<unknown>(requestedBy, ANNIVERSARIES_COPY_KIND)
-        );
-        if (!isCurrent()) return false;
-        if (saved && !isFresh(requestedBy, requestedInSession)) {
-          set((state) =>
-            state.settings ? { settings: withAnniversaries(state.settings, saved) } : {}
-          );
-          hasAnswer = true;
-        } else if (isFresh(requestedBy, requestedInSession)) {
-          hasAnswer = true;
-        }
-      }
+      const hasAnswer = await applySavedAnniversaries(requestedBy, requestedInSession);
+      if (hasAnswer === null) return false;
 
       // 2. Offline there is nothing to ask; the copy (or nothing) stays shown.
       if (!isOnline()) return hasAnswer;
@@ -508,6 +530,16 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
         // The mirror and the copy stay as they were, so Home keeps its countdowns.
         console.error('[Settings] Failed to load anniversaries from the server:', error);
         return false;
+      }
+    },
+
+    showSavedAnniversaries: async () => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) return;
+      try {
+        await applySavedAnniversaries(userId, authSessionVersion);
+      } catch (error) {
+        console.error('[Settings] Could not read the saved anniversaries:', error);
       }
     },
 

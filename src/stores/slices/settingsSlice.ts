@@ -20,7 +20,8 @@
  *   and awaits showSavedNotes (Notes), showSavedPartner (Partner),
  *   showSavedOwnProfile (Profile), showSavedDailyDay (Daily), showSavedStreak
  *   (Partner's streak), showSavedDailyHistory (Partner's past questions),
- *   showSavedPhotos (Photos) and showSavedEvents (Home's empty events line)
+ *   showSavedPhotos (Photos), showSavedEvents (Home's empty events line) and
+ *   showSavedAnniversaries (Dates: the anniversaries in Home's Upcoming list)
  *   before it clears the start-up screen
  *
  * Persistence:
@@ -150,7 +151,8 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
         // the saved photo list (its first page's images held), so a reload onto
         // Photos opens on the grid and not the skeleton, and whether the saved
         // events hold no upcoming event, so a reload onto Home shows "No upcoming events yet"
-        // on its first frame. All
+        // on its first frame, and the saved anniversaries, which share that
+        // list, so the line never shows ahead of a saved anniversary's card. All
         // are device reads; none waits on the network.
         const [copy] =
           requestedBy && stillCurrent()
@@ -164,6 +166,7 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
                 get().showSavedDailyHistory(),
                 get().showSavedPhotos(),
                 get().showSavedEvents(),
+                get().showSavedAnniversaries(),
               ])
             : [null];
 
