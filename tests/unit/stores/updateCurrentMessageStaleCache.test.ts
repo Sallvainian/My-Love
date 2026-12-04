@@ -51,6 +51,7 @@ import { storageService } from '../../../src/services/storage';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { getDailyMessage } from '../../../src/utils/messageRotation';
 import { fakeCustomMessagesApi } from '../helpers/fakeAccountDataApis';
+import { aCustomMessage } from './loaderIdentityGuardsFixture';
 
 type Message = ReturnType<typeof useAppStore.getState>['messages'][number];
 
@@ -216,20 +217,7 @@ describe("today's custom message made a draft while the app is open", () => {
       await storageService.addMessage({ text, category: 'reason', isCustom: false, createdAt: at });
     }
     await writeMessageData(user, {
-      custom: [
-        {
-          id: MINE,
-          text: 'MINE',
-          category: 'custom',
-          isCustom: true,
-          userId: user,
-          serverId: SERVER_ID,
-          active: true,
-          isFavorite: false,
-          createdAt: at,
-          tags: [],
-        },
-      ],
+      custom: [{ ...aCustomMessage(), id: MINE, text: 'MINE', userId: user, serverId: SERVER_ID }],
       bundledFavoriteIds: [],
       nextCustomId: MINE + 1,
     });
