@@ -382,9 +382,15 @@ describe('showSavedStreak', () => {
 
 describe('a streak pushed into the iOS shell', () => {
   /** The server's streak before the partner answered: today (2030-03-07) not done. */
-  const notDone = coupleStreak({ held: 4, run: 0, today_state: 'grey', week: streakWeek() });
+  const notDone = coupleStreak({
+    held: 4,
+    done: 4,
+    run: 0,
+    today_state: 'grey',
+    week: streakWeek(),
+  });
   /** The streak the push carries: the same streak with today done. */
-  const done = coupleStreak({ held: 5, run: 1 });
+  const done = coupleStreak({ held: 5, done: 5, run: 1 });
   const pushedFor = (userId: string) => ({
     user_id: userId,
     partner_id: PARTNER_B,
@@ -521,7 +527,7 @@ describe('a streak pushed into the iOS shell', () => {
     async (_name, shownAtStart) => {
       useAppStore.setState({ coupleStreak: shownAtStart });
       // The server's answer, read after the push was sent: one more day done than it says.
-      const newer = coupleStreak({ held: 6, run: 2 });
+      const newer = coupleStreak({ held: 6, done: 6, run: 2 });
       shell.take.mockResolvedValueOnce({ pushed: pushedFor(A) });
       fetchCoupleStreak.mockResolvedValue({ status: 'ok', streak: newer });
       // Start-up's read of the saved streak gets the pushed streak from storage and is then
