@@ -9,6 +9,9 @@
  *   at 360px, opening Home leaves it unread and a tap moves it to Old;
  * - partner photos are one counted line, and opening Photos from the dock reads
  *   it while an unread love-note line stays unread;
+ * - the partner's nudge is one line, the dock carries no dot or count while it
+ *   is unread, and opening Daily from the dock reads it (the nudge row is
+ *   seeded, as the server writes one that is not held);
  * - an account with no partner gets a partner request live with no reload (the
  *   30 second re-read; nothing can poke an unlinked account), the Partner visit
  *   reads it, and after the accept the requester gets the acceptance line;
@@ -19,8 +22,9 @@
  * The pool tests use this worker's own pair; nothing here
  * links, unlinks or resets a pool account. The request test makes throwaway
  * accounts (deleted at teardown, which cascades their items). Setup and teardown
- * clear only the pair's own `notifications`, `events` and seeded `photos` rows
- * and the notes carrying this test's own text.
+ * clear only the pair's own `notifications`, `events`, daily days (their picks
+ * and nudges go with them) and seeded `photos` rows and the notes carrying this
+ * test's own text.
  */
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
@@ -28,12 +32,17 @@ import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-ses
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import type { TypedSupabaseClient } from '../../support/factories';
-import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
+import {
+  clearPairDays,
+  readPairDayIds,
+  seedPairDays,
+} from '../../support/factories/daily-question';
 import { createPhotoInsert } from '../../support/factories/photos';
 import {
   isoDateDaysFromNow,
   resolveOwnPair,
   waitClearOfDailyTurns,
+  waitClearOfReminderTicks,
 } from '../../support/helpers/events';
 import { BELL_LINES_KIND, savedByLoadedDocument } from '../../support/helpers/local-copy';
 import { PNG_BYTES } from '../../support/helpers/love-notes';
@@ -41,7 +50,7 @@ import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
+import { DAILY_PICK_SEND, NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -325,6 +334,90 @@ test.describe('Notification bell: every kind of line', () => {
     await expect(lines(page)).toHaveCount(1);
     await expect(lines(page)).toHaveText(`${partnerName} added 2 photos`);
     await showNewTab(page);
+  });
+
+  test("[P1] 12.2-E2E-005 the partner's nudge is one line in New, the dock carries no dot or count while it is unread, and opening Daily from the dock reads it", async ({
+    page,
+    supabaseAdmin,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // The day seeded below leaves the user unanswered, the state in which the
+    // local stack's 8 PM reminder job writes the user a row.
+    await waitClearOfReminderTicks(testInfo);
+    const pair = { userId, partnerId };
+    const sentence = `${partnerName} nudged you`;
+
+    // GIVEN: the partner has answered today's question and the user has not, the
+    // one state the server takes a nudge in, and the partner's nudge from the
+    // waiting card's button. The row is seeded not held, as the server writes one
+    // from 08:00 on the user's clock, so the hour this runs at decides nothing.
+    await clearPairDays(supabaseAdmin, pair);
+    await seedPairDays(supabaseAdmin, pair, [{ daysAgo: 0, picks: 'partner' }]);
+    const dayIds = await readPairDayIds(supabaseAdmin, pair);
+    expect(dayIds, 'the pair has exactly one day').toHaveLength(1);
+    const nudge = await supabaseAdmin.from('daily_nudges').insert({
+      from_user: partnerId,
+      to_user: userId,
+      day_id: dayIds[0],
+      source: 'button',
+      held: false,
+    });
+    expect(nudge.error).toBeNull();
+    // Premise: the insert's own trigger wrote the user's item, unread.
+    const written = await itemsOf(supabaseAdmin, 'daily_nudge');
+    expect(written).toHaveLength(1);
+    expect(written[0].read_at).toBeNull();
+
+    // WHEN: the user opens Home and the bell.
+    await page.goto('/');
+    await expect(bellDot(page)).toBeVisible();
+    await openBell(page);
+
+    // THEN: New holds the nudge as one unread line, with the pinned line the
+    // unanswered question keeps there.
+    await expect(page.getByTestId('notification-pinned-line')).toBeVisible();
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveText(sentence);
+    await expect(lines(page)).toHaveAttribute('data-kind', 'daily_nudge');
+    await expect(lines(page)).toHaveAttribute('data-unread', 'true');
+    await expect(page.getByTestId('notification-line-dot')).toBeVisible();
+    await page.getByTestId('notifications-catcher').click();
+
+    // AND: while the line is unread, the dock's five buttons carry no dot and no count.
+    const dock = page.getByTestId('nav-dock');
+    await expect(dock.getByRole('button')).toHaveCount(5);
+    await expect(dock.locator('[data-testid$="-badge"]')).toHaveCount(0);
+
+    // WHEN: the user opens Daily from the dock.
+    await navigateTo(page, 'daily');
+
+    // THEN: the visit read the nudge on the server.
+    await recurseUntil(
+      () => itemsOf(supabaseAdmin, 'daily_nudge'),
+      (items) => {
+        expect(items).toHaveLength(1);
+        expect(items[0].read_at, 'the visit read the nudge').not.toBeNull();
+      }
+    );
+
+    // AND: the line has left New, where the pinned line stays, and is in Old with no dot.
+    await openBell(page);
+    await expect(page.getByTestId('notification-pinned-line')).toBeVisible();
+    await expect(lines(page)).toHaveCount(0);
+    await showOldTab(page);
+    await expect(lines(page)).toHaveCount(1);
+    await expect(lines(page)).toHaveText(sentence);
+    await expect(page.getByTestId('notification-line-dot')).toBeHidden();
+    await page.getByTestId('notifications-catcher').click();
+
+    // WHEN: the user answers the question, which takes the pinned line away.
+    const pick = interceptNetworkCall({ method: 'POST', url: DAILY_PICK_SEND });
+    await page.getByTestId('daily-option-this').click();
+    await page.getByTestId('daily-send-pick').click();
+    expect((await pick).status).toBe(200);
+
+    // THEN: nothing holds the bell's dot any more: the read nudge does not.
+    await expect(bellDot(page)).toBeHidden();
   });
 
   test('[P1] 12.2-E2E-004 the server writes "Tomorrow: {label}" for an event dated the day after the latest 9:00, with no device open, and the bell shows it once', async ({
