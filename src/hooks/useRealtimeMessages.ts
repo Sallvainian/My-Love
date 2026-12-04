@@ -282,7 +282,11 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
      */
     let epoch = 0;
 
-    /** Set by a re-arm, so its SUBSCRIBED reads the notes missed meanwhile. */
+    /**
+     * Set by a failed join, a dropped channel or a re-arm, so the SUBSCRIBED
+     * that follows reads the notes missed meanwhile. Never set for the first
+     * clean join: the page has just read the thread.
+     */
     let catchUpOnJoin = false;
 
     /**
@@ -375,8 +379,9 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
         retryCountRef.current = 0;
         signalWhileRetrying = false;
         setReport({ key: currentUserId, status: 'connected' });
-        // After a re-arm the feed was down for a while, and a broadcast missed
-        // then is never re-sent: read the thread again, as a reconnect does.
+        // After a failed join, a drop or a re-arm the feed was down for a
+        // while, and a broadcast missed then is never re-sent: read the thread
+        // again, as a reconnect does.
         if (catchUpOnJoin) {
           catchUpOnJoin = false;
           void refreshLocalCopy(LOVE_NOTES_COPY_KIND);
@@ -433,6 +438,12 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
         } else {
           console.error('[useRealtimeMessages] Subscription error:', err);
         }
+
+        // The feed is down from here until a join is reported, whether that is
+        // the replacement channel's, the SDK's own rejoin of this one, or a
+        // re-arm's after the retries run out. A note broadcast in that gap is
+        // never re-sent, so that join reads the thread again (DW-607).
+        catchUpOnJoin = true;
 
         // Check if max retries exceeded
         if (retryCountRef.current >= RETRY_CONFIG.maxRetries) {
@@ -685,14 +696,12 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
     const rearm = () => {
       if (cancelled) return;
       if (!gaveUp) {
-        // Still retrying, or connected: remember it only while retrying. A
-        // retry that then joins was down just as long as a feed that gave up,
-        // and a note broadcast meanwhile (or a boot read that failed) is never
-        // re-sent, so its SUBSCRIBED catches up too. If the retries run out
-        // instead, the give-up re-arm below sets the same flag.
+        // Still retrying, or connected: remember it only while retrying, so
+        // that if the retries run out the give-up re-arms at once. A retry
+        // that joins instead catches up without it: the failure that started
+        // the retries already set `catchUpOnJoin`.
         if (retryCountRef.current > 0) {
           signalWhileRetrying = true;
-          catchUpOnJoin = true;
         }
         return;
       }
