@@ -277,28 +277,20 @@ function knownOffline(): boolean {
 }
 
 /**
- * The message for a partner lookup that failed. One that found the device
- * offline says so in the screen's own sentence rather than its bare reason.
+ * The message for a partner lookup that failed, on a thread load, a send or a
+ * Retry. One that found the device offline says so in the screen's own
+ * sentence, and one that got no answer from the server in the app's sentence
+ * for that, never in the browser's own error text ("TypeError: Failed to
+ * fetch"). Any other shows its reason.
  */
 function lookupFailure(
   lookup: Extract<PartnerLookup, { status: 'error' }>,
   offlineText: string,
   fallback: string
 ): string {
-  return lookup.offline ? offlineText : lookup.reason || fallback;
-}
-
-/**
- * The banner for a send or a Retry whose partner lookup failed. One that got
- * no answer from the server says so in the app's sentence for that, never in
- * the browser's own error text ("TypeError: Failed to fetch").
- */
-function sendLookupFailure(
-  lookup: Extract<PartnerLookup, { status: 'error' }>,
-  offlineText: string
-): string {
+  if (lookup.offline) return offlineText;
   if (lookup.unreachable) return CONNECTION_FAILED_MESSAGE;
-  return lookupFailure(lookup, offlineText, 'Failed to send note');
+  return lookup.reason || fallback;
 }
 
 /**
@@ -1706,7 +1698,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             const lookup = await lookupPartnerId();
             if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
             if (lookup.status === 'error') {
-              throw new Error(sendLookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION));
+              throw new Error(
+                lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, 'Failed to send note')
+              );
             }
             toUserId = lookup.partnerId;
             if (!ownsRequest()) return;
@@ -1780,7 +1774,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const lookup = await lookupPartnerId();
         if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
         if (lookup.status === 'error') {
-          throw new Error(sendLookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION));
+          throw new Error(
+            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
+          );
         }
         const partnerId = lookup.partnerId;
 
@@ -2065,7 +2061,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const lookup = await lookupPartnerId();
         if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
         if (lookup.status === 'error') {
-          throw new Error(sendLookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION));
+          throw new Error(
+            lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, 'Failed to send note')
+          );
         }
         const partnerId = lookup.partnerId;
 

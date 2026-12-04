@@ -355,7 +355,7 @@ describe('notesSlice love-notes local copy', () => {
       }
     });
 
-    it('online with no partner loaded, a failed lookup refuses the send with its reason and the copy is unchanged', async () => {
+    it('online with no partner loaded, a lookup that got no answer refuses the send with the connection sentence and the copy is unchanged', async () => {
       savedCopies.set(key(USER_A), [row('1')]);
       // navigator.onLine stays true: the lookup itself fails, so the saved
       // thread shows and the send reaches the lookup.
@@ -371,9 +371,11 @@ describe('notesSlice love-notes local copy', () => {
         NoteRefusedError
       );
 
-      // A failed read is never "unlinked": refused with its reason.
+      // A failed read is never "unlinked": refused with the connection sentence.
       expect(lookupPartnerId).toHaveBeenCalled();
-      expect(store.getState().notesError).toBe('TypeError: Failed to fetch');
+      expect(store.getState().notesError).toBe(
+        "Couldn't reach the server. Check your connection and try again."
+      );
       expect(stateIds(store)).toEqual(['1']);
       expect(writeLocalCopy).not.toHaveBeenCalled();
       expect(savedIds()).toEqual(['1']);

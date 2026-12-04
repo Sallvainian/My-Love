@@ -7,15 +7,16 @@
  * configured" for a partner read that merely failed. Now the reason goes in the
  * page banner, the composer keeps the note and shows no message of its own, and
  * only an account that really has no partner reads "Partner not configured".
- * A send whose partner read got no answer from the server reads the app's
- * connection sentence, not the browser's own error text.
+ * A send or a thread load whose partner read got no answer from the server
+ * reads the app's connection sentence, not the browser's own error text.
  *
  * 1. A picture send while the partner read fails: this worker's own pooled,
  *    linked account. The read fails only from the tap on Send.
  * 2. A text send with no partner loaded while the partner read fails: the same
  *    account in a browser where every partner read has failed since the page
  *    opened, so the store never learned the partner. The thread load's own
- *    banner (the same failed read, in the browser's own words) is closed first.
+ *    banner (the same failed read, in the same sentence) is pictured, then
+ *    closed, so the send is what raises the banner again.
  * 3. An account with no partner: a throwaway account, never the pool. The
  *    thread load's own "Partner not configured" is closed first, so each send
  *    is what raises the banner again.
@@ -42,11 +43,9 @@ import { createThrowaway, signIn } from '../../support/helpers/throwaway-account
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /**
- * What the partner lookup gives as its reason when its request errors in
- * Chromium. The thread load's banner still shows it as it is.
+ * What the banner reads when a partner lookup got no answer from the server,
+ * on a thread load and on a send.
  */
-const LOOKUP_FAILED = 'TypeError: Failed to fetch';
-/** What a send's banner reads when its partner lookup got no answer from the server. */
 const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 const NO_PARTNER = 'Partner not configured';
 const COMPOSER_MESSAGE = 'Failed to send. Try again.';
@@ -214,11 +213,11 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     const lookupsGivenUp = countLookupsGivenUp(page);
 
     // GIVEN: every partner read has failed since the page opened, so the store
-    // holds no partner and the thread load shows the failed read's reason.
+    // holds no partner and the thread load says the server could not be reached.
     partnerReads.failFromNow();
     await page.goto('/notes');
     await expect(page.getByTestId('love-notes-view')).toBeVisible();
-    await expect(banner(page)).toHaveText(LOOKUP_FAILED);
+    await expect(banner(page)).toHaveText(SERVER_UNREACHABLE);
     // The page starts more than one thread load, and each writes the banner as
     // its own lookup gives up, about 7 seconds after it began. A load still
     // between retries would put a closed banner back, so every lookup begun by
@@ -243,6 +242,9 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
       await page.evaluate(() => window.__APP_STORE__?.getState().partner ?? null),
       'premise: no partner is loaded'
     ).toBeNull();
+    // The thread load's banner, pictured once fully drawn.
+    await expect(banner(page).locator('xpath=..')).toHaveCSS('opacity', '1');
+    await page.screenshot({ path: testInfo.outputPath('open-lookup-failed.png') });
     await closeBanner(page);
     const failedBeforeSend = partnerReads.failed();
     await composerInput(page).fill(text);

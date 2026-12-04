@@ -67,6 +67,9 @@ import {
 } from './notesSliceCopyFixture';
 import { serialized } from './serializedState';
 
+/** The banner for a partner lookup that got no answer from the server. */
+const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
+
 /** A note held on this device under its `tempId`, not yet confirmed by the server. */
 function pendingNote(tempId: string, overrides: Partial<LoveNote> = {}): LoveNote {
   return { ...row(tempId), id: tempId, tempId, ...overrides };
@@ -166,14 +169,14 @@ describe('notesSlice love-notes local copy', () => {
       expect(writeLocalCopy).not.toHaveBeenCalled();
     });
 
-    it('offline with no copy: empty with an error, as today', async () => {
+    it('offline with no copy: empty with the connection sentence, never the lookup reason', async () => {
       goOffline();
       const store = createTestStore();
 
       await store.getState().fetchNotes();
 
       expect(store.getState().notes).toEqual([]);
-      expect(store.getState().notesError).toBe('TypeError: Failed to fetch');
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
       expect(writeLocalCopy).not.toHaveBeenCalled();
     });
 
@@ -485,6 +488,34 @@ describe('notesSlice love-notes local copy', () => {
 
       expect(lookupPartnerId).not.toHaveBeenCalled();
       expect(readLocalCopy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fetchOlderNotes', () => {
+    it('a lookup that got no answer raises no banner over notes, and the connection sentence over an empty thread', async () => {
+      server.rows = [row('1'), row('2')];
+      const store = createTestStore();
+      await store.getState().fetchNotes(1);
+      expect(stateIds(store)).toEqual(['2']);
+      expect(store.getState().notesHasMore).toBe(true);
+      goOffline();
+      lookupPartnerId.mockClear();
+
+      // Notes on screen: the failed read changes nothing and raises no banner.
+      await store.getState().fetchOlderNotes(1);
+
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(stateIds(store)).toEqual(['2']);
+      expect(store.getState().notesError).toBeNull();
+
+      // An empty thread: the banner shows, in the app's sentence.
+      store.setState({ notes: [] });
+      await store.getState().fetchOlderNotes(1);
+
+      expect(lookupPartnerId).toHaveBeenCalledTimes(2);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
     });
   });
 

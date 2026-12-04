@@ -161,7 +161,16 @@ export function deferred<T = void>() {
 /** Waits until `n` page reads in this test are parked on `server.hold`. */
 export const readsHeld = (n: number) => vi.waitFor(() => expect(server.heldReads).toBe(n));
 
+/**
+ * The server cannot be reached while `navigator.onLine` stays true: the
+ * partner lookup answers as the real one does when its read gets no answer,
+ * with the browser's own error text as the reason, marked unreachable.
+ */
 export function goOffline() {
-  lookupPartnerId.mockResolvedValue({ status: 'error', reason: 'TypeError: Failed to fetch' });
+  lookupPartnerId.mockResolvedValue({
+    status: 'error',
+    reason: 'TypeError: Failed to fetch',
+    unreachable: true,
+  });
   getPartnerId.mockResolvedValue(null);
 }
