@@ -229,6 +229,20 @@ export function signOutLiveStores() {
   }
 }
 
+/**
+ * Resolves once every local-copy write already started has ended, saved or
+ * failed. A send and a drain start the thread's save without waiting for it
+ * (`void saveNotesCopy`), and a save that fails logs; a line logged after the
+ * test file has ended fails the whole run. IndexedDB answers the requests on
+ * one store in the order they were made, so this read, made after those writes,
+ * is answered after the last of them. Call it in `afterEach`: after
+ * `signOutLiveStores()`, since a signed-out store starts no further save, and
+ * with real timers, which IndexedDB runs on.
+ */
+export async function copyWritesEnded() {
+  await readLocalCopy(A, LOVE_NOTES_COPY_KIND);
+}
+
 /** The ids in the account's saved love-notes copy. */
 export const copyIds = async (userId = A) =>
   (await readLocalCopy<{ id: string }[]>(userId, LOVE_NOTES_COPY_KIND))?.map((n) => n.id);

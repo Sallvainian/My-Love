@@ -18,16 +18,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
+import { writeLocalCopy } from '../../../src/services/localCopy';
 import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
-import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
+import { LOVE_NOTES_COPY_KIND, NoteRefusedError } from '../../../src/stores/slices/notesSlice';
 import type { NoteReplyDraft } from '../../../src/types/models';
 import {
   A,
   clearStores,
   copyIds,
+  copyWritesEnded,
   createTestStore,
   deferred,
   fakeFrom,
+  SAVED_COPY_ROW,
   sendEphemeralBroadcast,
   server,
   setOnline,
@@ -100,8 +103,10 @@ describe('notesSlice: sending a picture note', () => {
       .mockResolvedValueOnce({ storagePath: SECOND_PATH, compressedSize: 6 });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     signOutLiveStores();
+    // A send or a drain may have left the thread's copy save running.
+    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 
@@ -133,6 +138,38 @@ describe('notesSlice: sending a picture note', () => {
     // The send saves the thread's copy without waiting for it: the test ends
     // only once that write has landed.
     await vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']));
+  });
+
+  it('the wait every test ends on lasts until the copy save a sent picture started has ended', async () => {
+    const SAVE_FAILED = '[NotesSlice] Failed to save the love-notes copy:';
+    // The save fails as an IndexedDB write does, in its own time after it was
+    // asked for: the copy is added rather than put, and the row saved before
+    // refuses a second one under its key.
+    await writeLocalCopy(A, LOVE_NOTES_COPY_KIND, [SAVED_COPY_ROW]);
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+      this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore['put']>
+    ) {
+      return this.name === 'local-copies' ? this.add(...args) : put.apply(this, args);
+    });
+    const store = createTestStore();
+
+    await store.getState().sendNote('pic', picture());
+
+    // The send is over and the note confirmed, and its save has not answered.
+    expect(store.getState().notes).toEqual([
+      expect.objectContaining({ id: 'server-1', sending: false }),
+    ]);
+    expect(console.error).not.toHaveBeenCalledWith(SAVE_FAILED, expect.anything());
+
+    await copyWritesEnded();
+
+    expect(console.error).toHaveBeenCalledWith(
+      SAVE_FAILED,
+      expect.objectContaining({ name: 'ConstraintError' })
+    );
+    expect(await copyIds()).toEqual([SAVED_COPY_ROW.id]);
   });
 
   describe('Retry of a failed picture note', () => {
