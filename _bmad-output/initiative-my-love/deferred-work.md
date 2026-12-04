@@ -5039,7 +5039,7 @@ origin: backlog bug 9 review (pass 1, finding 3), 2026-11-30
 location: src/components/love-notes/MessageList.tsx (`standInContext`, `enteringKeys: NO_KEYS`) and src/components/love-notes/ThreadStandIn.tsx
 source_spec: `backlog/bug-love-notes-shows-its-notes-late-and-fades-them-in-when-it-opens-plan.md`
 severity: low
-reason: While react-virtuoso hides its list for about 170 ms on opening, the stand-in draws every note with no entrance; a note the opening's refresh brings inside that window shows at full opacity there, while Virtuoso's hidden row starts its 200 ms fade, so at the swap the note dips to the fade's current opacity. The owner's rule is that such a note fades in. It needs a server answer carrying a new note inside the window; the fix (holding entrance keys until Virtuoso has placed the list) adds state and branches.
+reason: While react-virtuoso hides its list for about 170 ms on opening, the stand-in draws every note with no entrance; a note the opening's refresh brings inside that window shows at full opacity there, while Virtuoso's hidden row starts its 200 ms fade, so at the swap the note dips to the fade's current opacity. The owner's rule is that such a note fades in. It needs a server answer carrying a new note inside the window; the fix (holding entrance keys until Virtuoso has placed the list) adds state and branches. 2026-12-04 dw-resolve follow-up: the browser test named in the resolution is now titled "[P1] DW-625 a note that arrives while the opening list is still being placed shows once, never dims and ends fully visible" (the visible fade itself is not asserted; the row's entrance is). The empty-thread cases the review found are fixed too: a thread that was empty gives its first notes no entrance, so nothing fades under the plain copy; proven by "[P1] DW-625 the first notes of a thread with nothing saved show at once, with no fade under the stand-in" and "[P1] DW-625 the first note sent in an empty thread shows at once and never dims" in tests/e2e/notes/love-notes-first-frame.spec.ts, and by "draws the first notes of a thread that was empty at once, in the stand-in and in the list under it" (MessageList.standIn.test.tsx) and "shows the first note of a thread that was empty at once, and fades in the next" (MessageList.entrance.test.tsx). The one kept case, a refresh that replaces every note of a thread that had notes, has its own entry.
 status: done 2026-12-04
 resolution: Confirmed first in a browser: with the old code a note the opening's refresh brought while the list was still hidden went from fully visible to opacity 0.75 as the real list took over, then brightened again. Of the triage's two smaller ways, the second is built: while the plain copy of the thread is up, `MessageList.tsx` draws in it only the notes the thread opened with, so a note that arrives meanwhile first shows in the real list, already fading up, and never gets less visible. (The first way, fading the copy's note too, would still dip: the real row starts its fade about 30 ms after the copy draws the note.) A thread that is new as a whole is still drawn in the copy, so the copy is never empty; that rare case (more than a page of new notes answered within a fifth of a second) keeps the old behaviour. Proved by `tests/e2e/notes/love-notes-first-frame.spec.ts`, "[P1] DW-625 a note that arrives while the opening list is still being placed fades in once and never dims" (it first checks the note arrived while the copy was drawn, then that from its first frame the note is in every frame, once, never less visible than the frame before, ends fully visible, and that no other note fades), and by `src/components/love-notes/__tests__/MessageList.standIn.test.tsx`, "leaves a note that arrives while the list is hidden out of the stand-in: it shows in the list, playing its entrance" (opened at the newest note and restored) and "still draws a thread that is new as a whole, so the stand-in is never empty".
 
@@ -5810,4 +5810,52 @@ origin: dw-resolve 2026-12-04, named by the web-and-signin triage, adjacent to D
 location: src/components/LoginScreen/LoginScreen.tsx:329 (the email box has type="email")
 severity: low
 reason: The same kind of gap DW-675 closed for the password length: the browser stops the form before the app's own check for trace line AUTH-02 can show its sentence. UNVERIFIED in a browser.
+status: open
+
+### DW-716: A refresh that replaces every note of an open thread inside its first fifth of a second can still dim the notes once.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: src/components/love-notes/MessageList.tsx:555 (the `openedWith.length > 0 ? openedWith : notes` fallback)
+severity: low
+reason: When more than a page of new notes is answered while react-virtuoso is still placing the list, none of the notes the thread opened with remain, so the plain copy draws the whole new thread fully visible while the real rows fade underneath, and they can dip as the list takes over: the fault DW-625 fixed for a single arriving note. Kept on purpose so the copy is never empty, and pinned by "still draws a thread that is new as a whole, so the stand-in is never empty" in MessageList.standIn.test.tsx. Read from the code, UNVERIFIED in a browser.
+status: open
+
+### DW-717: A removed love note can be put back in the thread by a broadcast delivered twice, and one guard for removed notes has no test.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: src/stores/slices/notesSlice.ts:1821 (`addNote`), :1589 (`!pendingRemoval.includes(note.id)` in `newerThanAnswer`)
+severity: low
+reason: `addNote` skips a note only when its id is already in the thread and does not look at `notesPendingRemoval`, so a broadcast replayed after a reconnect for a note removed in this session would put it back in the thread and the saved copy until the next read. Read from the code, UNVERIFIED in a run. The check at :1589 guards the state this produces (a note in the thread and also pending removal) and no test fails when it is taken out; test it once the `addNote` case is settled.
+status: open
+
+### DW-718: A note written offline and sent as the app starts stays out of the thread when the thread load that was out fails.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: src/stores/slices/notesSlice.ts (fetchNotes: the confirmed row handed to a read that is out, and that read's map dropped after a failed answer; :1627-1649 at 80504c82)
+severity: low
+reason: A queued note confirmed before the thread shows it is now kept when a thread read answered before its insert lands (fixed in the follow-up). When that read fails instead of answering, it adds nothing and the held row is dropped, so the thread and the saved copy show the saved thread without the note until the next read that succeeds; the partner still gets it. Seen in a run by the reviewer (the follow-up test's own setup, then a PostgREST error as the read's answer, leaves the thread at note 1 with the new note stored on the server and its queue row gone); the code before the follow-up gives the same result. It needs a connection where the send gets through and the thread load does not.
+status: open
+
+### DW-719: After five refused Realtime subscribes the partner-events listener stays silent until the session or the online flag changes.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: src/api/listenToPartnerEvents.ts:71-76 (gives up), src/hooks/useDailyPickListener.ts:136 (restarted only by the effect's session and online dependencies), :97-108 (Daily's fallback)
+severity: low
+reason: `listenToPartnerEvents` stops retrying for good after `RETRY_CONFIG.maxRetries` failed subscribes, about half a minute, and nothing starts it again while the phone still counts as online and the session is unchanged. The follow-up gave Daily a fallback for a partner's pick only: while App's listener holds no subscription, Daily's own mount still does nothing for a nudge (`daily_nudge`), an accepted partner request (`partner_linked`) or a re-join (`SUBSCRIBED`), and the other routed listeners stay silent too. The owner would notice it only after the app started during a connection problem longer than that: live updates then wait until the app comes back to the front or the screen is opened again. The cause is the give-up, one layer above the hook.
+status: open
+
+### DW-720: Five browser tests still type the love-note test id in place instead of using the shared finder.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: tests/e2e/notes/love-notes-realtime.spec.ts:268, tests/e2e/notes/love-notes-read-marker.spec.ts:74, tests/e2e/notes/love-notes.spec.ts:94, tests/e2e/notes/notification-bell.spec.ts:192, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:371
+severity: low
+reason: Each writes `getByTestId('love-note-message').getByText(text)` (the text inside a bubble). `noteBubble(page, text).getByText(text)` from tests/support/helpers/love-notes.ts finds the same elements, and AGENTS.md asks for the shared helper; they were outside the finding the follow-up fixed, which named the bubble finder itself. 2026-12-04 dw-resolve follow-up: two more in-place copies of shared helpers are in tests/e2e/notes/love-notes-first-frame.spec.ts, in the "reload online with an unsent note" test: `isNoteInsert` (:87) types `/rest/v1/love_notes` where `LOVE_NOTES_PATH` (tests/support/helpers/reads.ts) holds it, and :381 types `page.getByLabel('Love note message input')` where `composerInput` (tests/support/helpers/love-notes.ts) finds it.
+status: open
+
+### DW-721: The notifications-page harness error check in the push switches test can never fail.
+
+origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
+location: tests/e2e/settings/push-switches-daily.spec.ts:57, tests/support/harnesses/notifications-page.tsx:34-50
+severity: low
+reason: The test checks `window.__notificationsPageError` is undefined after `settings-notifications` is visible, but the harness draws the page only after every step of `mount()` that can throw, so a failed mount stops at the wait for the page with its cause unread and the check never sees an error. Read from the code, not run. The login-google-wait harness had the same shape and was fixed by deleting its catch, so the mount's error fails the test itself.
 status: open
