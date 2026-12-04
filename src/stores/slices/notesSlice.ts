@@ -1069,9 +1069,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
    * the note stays when the answer lands. A note confirmed while the thread
    * did not show it (a queued note the drain sent before the thread showed the
    * queue) is in no thread to stay in, so its entry holds the confirmed row
-   * for the answer to add; the entry of a note the thread shows holds null. A
-   * map is dropped when its read settles, so a note that arrived before a read
-   * was sent is never kept by it. Per slice instance.
+   * for the answer to add; the entry of a note the thread shows holds null,
+   * and a held row is let go once a read sent after the confirmation has
+   * answered. A map is dropped when its read settles, so a note that arrived
+   * before a read was sent is never kept by it. Per slice instance.
    */
   const readsOut = new Set<Map<string, LoveNote | null>>();
   /**
@@ -1636,6 +1637,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
+        // A row another read still holds for a note confirmed before this read
+        // was sent is let go: this answer has had its say about that note,
+        // whether it brought it or not (removed on the account's other device),
+        // so the older answer must not add it back.
+        for (const heldByOther of readsOut) {
+          if (heldByOther === arrivedSince) continue;
+          for (const [noteId, row] of heldByOther) {
+            if (row && !arrivedSince.has(noteId)) heldByOther.set(noteId, null);
+          }
+        }
         hasMoreFromServerFor = { userId, authSessionVersion: requestedInSession };
         await saveNotesCopy(userId, requestedInSession);
         void resolveReplyDays(userId, requestedInSession);

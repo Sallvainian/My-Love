@@ -221,6 +221,22 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     expect(savedIds()).toEqual(['1']);
   });
 
+  it('stays out when a read sent after it was confirmed is answered without it', async () => {
+    const { store, showSaved, land } = await confirmedWhileUnshown();
+    await showSaved();
+    // A read sent after the confirmation is answered without the note:
+    // removed on this account's other device. Its answer has had its say.
+    server.rows = [row('1')];
+    await store.getState().fetchNotes();
+    expect(server.heldReads).toBe(1);
+    expect(stateIds(store)).toEqual(['1']);
+
+    await land();
+
+    expect(stateIds(store)).toEqual(['1']);
+    expect(savedIds()).toEqual(['1']);
+  });
+
   it('adds nothing for a note a read brought to the thread before its confirmation arrived and a later answer dropped', async () => {
     server.rows = [row('1')];
     const store = createTestStore();
