@@ -499,16 +499,9 @@ export function expectNotesShownAtOnce(
   recording: Recording,
   options: { reload?: boolean; shows: string; partnerName: string }
 ): void {
-  const { frames, actionAt } = recording;
+  const { frames } = recording;
   expect(options.partnerName, 'premise: the partner has a name').not.toBe('Partner');
-  let first: number;
-  if (options.reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else {
-    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
-    first = frames.findIndex((frame) => frame.t > actionAt!);
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const first = firstCountedFrame(recording, options.reload ?? false);
   const faults: string[] = [];
   const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
   frames.forEach((frame, index) => {

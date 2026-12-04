@@ -35,6 +35,7 @@ import {
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
 import {
+  firstCountedFrame,
   installFirstFrames,
   letFramesPass,
   startFrames,
@@ -101,15 +102,8 @@ const slowEventsCopyRead = (page: Page, delayMs: number) =>
  * `cardAllowed`, the line or the card), and none shows the error line.
  */
 function expectLineAtOnce(recording: Recording, reload: boolean, cardAllowed = false) {
-  const { frames, actionAt } = recording;
-  let first: number;
-  if (reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else {
-    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
-    first = frames.findIndex((frame) => frame.t > actionAt!);
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const { frames } = recording;
+  const first = firstCountedFrame(recording, reload);
   const faults: string[] = [];
   let homeFrames = 0;
   frames.forEach((frame, index) => {

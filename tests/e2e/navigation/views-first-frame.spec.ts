@@ -24,6 +24,7 @@ import { clearPairDays, seedPairDays } from '../../support/factories/daily-quest
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
+  firstCountedFrame,
   installFirstFrames,
   letFramesPass,
   startFrames,
@@ -158,15 +159,8 @@ function screenFault(
  * Home, the screen it left), with no spinner and no loading screen.
  */
 function expectOpenedAtOnce(recording: Recording, screen: Screen, reload: boolean) {
-  const { frames, actionAt } = recording;
-  let first: number;
-  if (reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else {
-    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
-    first = frames.findIndex((frame) => frame.t > actionAt!);
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const { frames } = recording;
+  const first = firstCountedFrame(recording, reload);
   const faults: string[] = [];
   frames.forEach((frame, index) => {
     const at = `frame ${index} (${Math.round(frame.t - frames[0].t)} ms)`;
