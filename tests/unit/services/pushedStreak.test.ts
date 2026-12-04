@@ -44,16 +44,22 @@ const A = 'USER-A';
 const PARTNER = 'PARTNER-X';
 const current = () => true;
 
-/** The push's `streak` object for `A`: today (2030-03-07, the fixtures' date) done. */
-const pushedFor = (userId = A, streak = coupleStreak({ held: 5, run: 2 })) => ({
+/**
+ * The push's `streak` object for `A`: today (2030-03-07, the fixtures' date) done. Its `done`
+ * is its `held`, as in every server answer.
+ */
+const pushedFor = (userId = A, streak = coupleStreak({ held: 5, done: 5, run: 2 })) => ({
   user_id: userId,
   partner_id: PARTNER,
   answer: { status: 'ok', streak },
 });
 
-/** A copy saved before the push: today not done, read with the same partner. */
+/**
+ * A copy saved before the push: today not done, read with the same partner. Its `done` is its
+ * `held`, one done day fewer than the default push counts.
+ */
 const SAVED_BEFORE = {
-  ...coupleStreak({ held: 4, today_state: 'grey', week: streakWeek() }),
+  ...coupleStreak({ held: 4, done: 4, today_state: 'grey', week: streakWeek() }),
   partner_id: PARTNER,
 };
 
@@ -100,12 +106,14 @@ describe('mergePushedStreak', () => {
 
   it('replaces a copy saved on the same date, where today was not done yet', async () => {
     await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, SAVED_BEFORE);
+    // The usual push: it counts one more done day than the copy saved with the same partner.
     const pushed = pushedFor();
     plugin.take.mockResolvedValue({ pushed });
 
     expect(await mergePushedStreak(A, current)).toBe(true);
 
     expect(await savedCopy()).toEqual({ ...pushed.answer.streak, partner_id: PARTNER });
+    expect(pushed.answer.streak.done).toBeGreaterThan(SAVED_BEFORE.done);
   });
 
   it('replaces a copy saved on an earlier date', async () => {
@@ -220,14 +228,17 @@ describe('mergePushedStreak', () => {
     });
 
     it('replaces a copy that counts the same done days', async () => {
-      await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...SAVED_AFTER, partner_id: PARTNER });
-      // The same two done days, read later: the pair no longer chose alike on one of them.
-      const pushed = pushedFor(A, streakOfDays(['done', 'done'], { same: 1 }));
+      // Read while yesterday was still open for one of the pair: one done day, 2030-03-05.
+      const saved = streakOfDays(['done', 'open', 'open']);
+      await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...saved, partner_id: PARTNER });
+      // The same one done day, read after yesterday closed for both: yesterday is missed now.
+      const pushed = pushedFor(A, streakOfDays(['done', 'missed', 'open']));
       plugin.take.mockResolvedValue({ pushed });
 
       expect(await mergePushedStreak(A, current)).toBe(true);
 
       expect(await savedCopy()).toEqual({ ...pushed.answer.streak, partner_id: PARTNER });
+      expect(pushed.answer.streak.done).toBe(saved.done);
     });
 
     it.each([
