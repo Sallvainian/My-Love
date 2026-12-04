@@ -312,6 +312,12 @@ export const LOOKUP_FAILED = {
 /** The partner read answers again. */
 export const LOOKUP_LINKED = { status: 'linked', partnerId: PARTNER } as const;
 
+/** The upload function's limit, 5 MB, written out and never read from the app. */
+export const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** The lookup found the device offline: the connection dropped after Send. */
+export const LOOKUP_OFFLINE = { status: 'error', reason: 'offline', offline: true } as const;
+
 /** A picture chosen for a note. */
 export const picture = () => new File(['x'], 'p.jpg', { type: 'image/jpeg' });
 

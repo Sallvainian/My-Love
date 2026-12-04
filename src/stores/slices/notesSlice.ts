@@ -94,7 +94,9 @@
  * - A banner a send or a Retry raised goes when a note whose Send or Retry was
  *   tapped after it went up is confirmed sent (a queued text note, a picture
  *   note or a Retry). A note already on its way when the banner went up leaves
- *   it: the reason is for a later note, still in the box or showing Retry. A
+ *   it: the reason is for a later note, still in the box or showing Retry. An
+ *   offline refusal is the exception: any note confirmed sent takes it down,
+ *   since a note that reached the server shows the device is online again. A
  *   banner a thread load raised stays: a note that sends does not say the
  *   thread loaded. In one pass of the queue, a note the database refused keeps
  *   its banner while the notes after it send.
@@ -920,7 +922,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   /**
    * The tap that last put each queued note on its way (its Send, or its latest
    * Retry), by tempId, for the drain that confirms it. A row left from an
-   * earlier session has none: it was not tapped after any banner here went up.
+   * earlier session has none: it was not tapped after any banner here went
+   * up, so it takes down an offline refusal only.
    */
   const queuedNoteTaps = new Map<string, number>();
   /** The banner about to be set to `sentence` is a send's or a Retry's. */
@@ -935,10 +938,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
   /**
    * A note is confirmed sent: the reason an earlier send or Retry failed goes,
-   * when this note's Send or Retry (`tap`) came after the banner went up.
+   * when this note's Send or Retry (`tap`) came after the banner went up. An
+   * offline refusal goes whichever note lands: a note that reached the server
+   * shows the device is online again.
    */
   const clearSendBanner = (tap: number) => {
-    if (tap <= sendBannerTap) return;
+    const offlineRefusal =
+      sendBanner === IMAGE_NOTE_NEEDS_CONNECTION || sendBanner === NOTES_SEND_NEEDS_CONNECTION;
+    if (!offlineRefusal && tap <= sendBannerTap) return;
     if (sendBanner !== null && get().notesError === sendBanner) set({ notesError: null });
     sendBanner = null;
   };
@@ -1062,9 +1069,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
    * the note stays when the answer lands. A note confirmed while the thread
    * did not show it (a queued note the drain sent before the thread showed the
    * queue) is in no thread to stay in, so its entry holds the confirmed row
-   * for the answer to add; the entry of a note the thread shows holds null. A
-   * map is dropped when its read settles, so a note that arrived before a read
-   * was sent is never kept by it. Per slice instance.
+   * for the answer to add; the entry of a note the thread shows holds null,
+   * and a held row is let go once a read sent after the confirmation has
+   * answered. A map is dropped when its read settles, so a note that arrived
+   * before a read was sent is never kept by it. Per slice instance.
    */
   const readsOut = new Set<Map<string, LoveNote | null>>();
   /**
@@ -1593,16 +1601,19 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         );
         // A note confirmed since this read was sent, while the thread did not
         // show it: no thread held it to keep, so its confirmed row is added,
-        // unless the page holds it, a later read has brought it to the thread
-        // or it was removed since. It goes after the page and before the notes
-        // kept from the thread: the queue sends in the order written, so it
-        // was written before any note still sending.
+        // unless the page holds it, it was removed since, or the thread has
+        // come to show it: by its row (a later read brought it), or still
+        // queued under the key it was composed with (its queue row could not
+        // be deleted, and the next pass of the queue confirms that note).
         const confirmedUnshown = [...arrivedSince.values()].filter(
           (row): row is LoveNote =>
             row !== null &&
             !pageIds.has(row.id) &&
             !pendingRemoval.includes(row.id) &&
-            !current.some((note) => note.id === row.id)
+            !current.some(
+              (note) =>
+                note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
+            )
         );
         revokePreviewUrlsFromNotes(
           current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
@@ -1615,10 +1626,32 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        const notes = [...olderKept, ...notesInChatOrder, ...confirmedUnshown, ...keptAfterPage];
+        // Each added row takes its place among the notes kept from the thread:
+        // after the confirmed ones the server stored before it (both carry the
+        // server's time, so they compare), and ahead of any note still sending,
+        // since the queue sends in the order written.
+        const keptWithUnshown = [...keptAfterPage];
+        for (const row of confirmedUnshown) {
+          const storedAt = Date.parse(row.created_at);
+          const next = keptWithUnshown.findIndex(
+            (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
+          );
+          keptWithUnshown.splice(next === -1 ? keptWithUnshown.length : next, 0, row);
+        }
+        const notes = [...olderKept, ...notesInChatOrder, ...keptWithUnshown];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
+        // A row another read still holds for a note confirmed before this read
+        // was sent is let go: this answer has had its say about that note,
+        // whether it brought it or not (removed on the account's other device),
+        // so the older answer must not add it back.
+        for (const heldByOther of readsOut) {
+          if (heldByOther === arrivedSince) continue;
+          for (const [noteId, row] of heldByOther) {
+            if (row && !arrivedSince.has(noteId)) heldByOther.set(noteId, null);
+          }
+        }
         hasMoreFromServerFor = { userId, authSessionVersion: requestedInSession };
         await saveNotesCopy(userId, requestedInSession);
         void resolveReplyDays(userId, requestedInSession);

@@ -6,7 +6,9 @@
  * banner (`notesError`) only when its own Send or Retry was tapped after the
  * banner went up. A note already on its way, a text note on a slow connection,
  * leaves the reason a later note was refused with: that note is still in the
- * box, or still shows Retry. A failed older-page load takes the banner over as
+ * box, or still shows Retry. A "You are offline" reason is the exception: any
+ * note that lands takes it down, since a note that reached the server shows
+ * the device is online again. A failed older-page load takes the banner over as
  * a failed thread load does, so a note that sends afterwards leaves it up.
  *
  * Runs through the real slice and the real `note-queue` on fake-indexeddb;
@@ -18,7 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
-import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
+import {
+  IMAGE_NOTE_NEEDS_CONNECTION,
+  NoteRefusedError,
+} from '../../../src/stores/slices/notesSlice';
 import {
   A,
   clearStores,
@@ -27,6 +32,8 @@ import {
   fakeFrom,
   LOOKUP_FAILED,
   LOOKUP_LINKED,
+  LOOKUP_OFFLINE,
+  NOTE_IMAGE_MAX_BYTES,
   picture,
   sendEphemeralBroadcast,
   server,
@@ -37,7 +44,13 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
-import { SERVER_UNREACHABLE } from '../../support/love-note-sentences';
+import {
+  NO_PARTNER,
+  NOTE_REFUSED,
+  PICTURE_TOO_LARGE,
+  SERVER_UNREACHABLE,
+  TEXT_NOTE_NEEDS_CONNECTION,
+} from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -70,14 +83,6 @@ vi.mock('../../../src/services/imageCompressionService', () => ({
     })),
   },
 }));
-
-/** The banner sentences, typed out so a test checks the words a person reads. */
-const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
-const REFUSED = "Something went wrong and this note couldn't be sent.";
-const NOT_CONFIGURED = 'Partner not configured';
-
-/** The upload function's limit, 5 MB, written out and never read from the app. */
-const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 const uploadAnswers = () =>
   uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/pic.jpg`, compressedSize: 3 });
@@ -142,8 +147,8 @@ const PICTURE_REFUSALS: Array<[string, (store: Store) => Promise<string>]> = [
         fallbackUsed: true,
       });
       const sending = store.getState().sendNote('look at this', chosen);
-      await expectRefusedWith(store, sending, TOO_LARGE);
-      return TOO_LARGE;
+      await expectRefusedWith(store, sending, PICTURE_TOO_LARGE);
+      return PICTURE_TOO_LARGE;
     },
   ],
   [
@@ -153,8 +158,8 @@ const PICTURE_REFUSALS: Array<[string, (store: Store) => Promise<string>]> = [
       // The next save to reach the server is the picture note's.
       server.outcomes.push({ reject: '23514' });
       const sending = store.getState().sendNote('look at this', picture());
-      await expectRefusedWith(store, sending, REFUSED);
-      return REFUSED;
+      await expectRefusedWith(store, sending, NOTE_REFUSED);
+      return NOTE_REFUSED;
     },
   ],
 ];
@@ -249,6 +254,30 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
       expectConfirmed(store, 'pic');
       expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
     });
+
+    it('a picture note sent later leaves the reason a text note sent before it was refused with', async () => {
+      const store = createTestStore();
+      uploadAnswers();
+      const refusal = deferred();
+      const reply = deferred();
+      server.outcomes = [{ reject: '23514', hold: refusal.promise }, { hold: reply.promise }];
+      await store.getState().sendNote('words alone');
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+      const sendingPicture = store.getState().sendNote('look at this', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(2));
+
+      // The database refuses the text note while the picture note is still sending.
+      refusal.resolve();
+      await vi.waitFor(() => expect(store.getState().notesError).toBe(NOTE_REFUSED));
+      expect(noteOf(store, 'words alone')).toMatchObject({ error: true, sending: false });
+
+      reply.resolve();
+      await sendingPicture;
+
+      expectConfirmed(store, 'look at this');
+      // The text note still shows Retry: its reason stays.
+      expect(store.getState().notesError).toBe(NOTE_REFUSED);
+    });
   });
 
   describe('a note tapped after the banner went up takes it down', () => {
@@ -279,6 +308,45 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
     });
   });
 
+  describe('a "You are offline" reason goes when any note lands', () => {
+    it('a text note written offline takes down the reason a picture was refused with after it, once it is sent', async () => {
+      const store = createTestStore();
+      setOnline(false);
+      await store.getState().sendNote('words alone');
+      expect(noteOf(store, 'words alone')).toMatchObject({ queued: true, sending: false });
+      const refused = store.getState().sendNote('look at this', picture());
+      await expectRefusedWith(store, refused, IMAGE_NOTE_NEEDS_CONNECTION);
+      expect(server.upserts).toBe(0);
+
+      setOnline(true);
+      await store.getState().drainQueuedNotes();
+
+      expectConfirmed(store, 'words alone');
+      // A note reached the server: the device is online again.
+      expect(store.getState().notesError).toBeNull();
+    });
+
+    it('a picture note still sending takes down the reason of a text note whose partner read found the device offline', async () => {
+      const store = createTestStore({ partnerLoaded: false });
+      uploadAnswers();
+      const reply = deferred();
+      server.outcomes = [{ hold: reply.promise }];
+      const sendingPicture = store.getState().sendNote('look at this', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+
+      // The connection drops: the text note's partner read finds the device offline.
+      server.lookup = LOOKUP_OFFLINE;
+      const refused = store.getState().sendNote('keep these words');
+      await expectRefusedWith(store, refused, TEXT_NOTE_NEEDS_CONNECTION);
+
+      reply.resolve();
+      await sendingPicture;
+
+      expectConfirmed(store, 'look at this');
+      expect(store.getState().notesError).toBeNull();
+    });
+  });
+
   describe('a failed older-page load takes the banner over', () => {
     it("leaves an older-page load's banner up, even one that reads the same as the send's did", async () => {
       const store = createTestStore({ partnerLoaded: false });
@@ -286,14 +354,14 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
       store.setState({ notes: [SHOWN] });
       server.lookup = { status: 'unlinked' };
       const refused = store.getState().sendNote('keep these words');
-      await expectRefusedWith(store, refused, NOT_CONFIGURED);
+      await expectRefusedWith(store, refused, NO_PARTNER);
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
 
       // The older-page load is answered the same way: the banner is the load's now.
       await store.getState().fetchOlderNotes();
       expect(lookupPartnerId).toHaveBeenCalledTimes(2);
       expect(store.getState().notesIsLoading).toBe(false);
-      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
+      expect(store.getState().notesError).toBe(NO_PARTNER);
 
       server.lookup = LOOKUP_LINKED;
       await store.getState().sendNote('keep these words');
@@ -305,7 +373,7 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
         'already shown',
         'keep these words',
       ]);
-      expect(store.getState().notesError).toBe(NOT_CONFIGURED);
+      expect(store.getState().notesError).toBe(NO_PARTNER);
     });
   });
 });
