@@ -74,15 +74,20 @@ function watchSends(page: Page): Sends {
 
 /**
  * Route every partner read of this page: let through until `failFromNow`, then
- * failed as a request that errors. `failed` counts the reads failed so far.
+ * failed as a request that errors. `failed` counts the reads failed so far, and
+ * `begun` the lookups among them: the client retries a read that errors three
+ * times, after 1, 2 and 4 seconds, and marks each retry (postgrest-js
+ * `X-Retry-Count`), so a failed read without the mark is a lookup's first try.
  */
 async function routePartnerReads(page: Page) {
   let failing = false;
   let failed = 0;
+  let begun = 0;
   // playwright-utils deviation: every partner read after the switch must fail, and as a request that errors; interceptNetworkCall answers one call and cannot abort a request.
   await page.route(PARTNER_ID_READS, (route) => {
     if (!failing) return route.continue();
     failed += 1;
+    if (!route.request().headers()['x-retry-count']) begun += 1;
     return route.abort();
   });
   return {
@@ -90,7 +95,29 @@ async function routePartnerReads(page: Page) {
       failing = true;
     },
     failed: () => failed,
+    begun: () => begun,
   };
+}
+
+/**
+ * What a partner lookup logs once its last retry has failed and it answers its
+ * caller: `lookupPartnerId` (`supabaseClient`) and `partnerService.getPartner`.
+ */
+const LOOKUP_GAVE_UP =
+  /\[Supabase\] Failed to get partner ID|\[PartnerService\] Error fetching user record/;
+
+/**
+ * Counts the partner lookups that have given up. Between a lookup's tries no
+ * request is in flight, so only its log says it is over. Attach before the page
+ * loads.
+ */
+function countLookupsGivenUp(page: Page): () => number {
+  let givenUp = 0;
+  // playwright-utils deviation: counts every lookup that gives up; the utilities observe requests, and a lookup waiting between retries has none.
+  page.on('console', (message) => {
+    if (message.type() === 'error' && LOOKUP_GAVE_UP.test(message.text())) givenUp += 1;
+  });
+  return () => givenUp;
 }
 
 /** Close the banner, so the next send is what raises it. */
@@ -177,6 +204,7 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     const sends = watchSends(page);
     const usersReads = trackReads(page, '/rest/v1/users');
     const partnerReads = await routePartnerReads(page);
+    const lookupsGivenUp = countLookupsGivenUp(page);
 
     // GIVEN: every partner read has failed since the page opened, so the store
     // holds no partner and the thread load shows the failed read's reason.
@@ -184,6 +212,20 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
     await page.goto('/notes');
     await expect(page.getByTestId('love-notes-view')).toBeVisible();
     await expect(banner(page)).toHaveText(LOOKUP_FAILED);
+    // The page starts more than one thread load, and each writes the banner as
+    // its own lookup gives up, about 7 seconds after it began. A load still
+    // between retries would put a closed banner back, so every lookup begun by
+    // now has to give up before the banner is closed.
+    const lookupsBegun = partnerReads.begun();
+    await recurseUntil(
+      async () => lookupsGivenUp(),
+      (v) => {
+        expect(
+          v,
+          'every partner lookup begun before the banner has given up'
+        ).toBeGreaterThanOrEqual(lookupsBegun);
+      }
+    );
     await recurseUntil(
       async () => usersReads.inFlight(),
       (v) => {
