@@ -6,12 +6,14 @@
  * and composer controls resolve to the kit colours (no light surface left in
  * dark mode), a sent note's bubble shares the Send button's `fill` pink, and
  * the page does not scroll. The kit colours are `--kit-*` variables that switch
- * under `prefers-color-scheme`, so `emulateMedia` alone flips them.
+ * under `prefers-color-scheme`, so `emulateMedia` alone flips them. The
+ * composer's picture preview is measured too: its box fits the picture, with
+ * the remove button on the picture (DW-669).
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import type { Locator, Page } from '@playwright/test';
-import { deleteSentNote } from '../../support/helpers/love-notes';
+import { attachPicture, deleteSentNote, solidPngFile } from '../../support/helpers/love-notes';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
 
 type Scheme = 'light' | 'dark';
@@ -45,6 +47,19 @@ const COMPOSER_BOTTOM_PAD_PX = 12;
 /** Slack over that pad: the gap is measured from the input's box, which need
  * not end flush with the composer row. */
 const LAYOUT_TOLERANCE_PX = 4;
+
+/**
+ * Pictures for the composer's preview, with the size each is drawn at there: no
+ * wider than 200px and no taller than 150px (`max-w-50 max-h-37.5` in
+ * src/components/love-notes/ImagePreview.tsx), keeping its shape.
+ */
+const PREVIEW_PICTURES = [
+  { shape: 'wide', file: solidPngFile(800, 400, [214, 120, 140]), width: 200, height: 100 },
+  { shape: 'tall', file: solidPngFile(300, 900, [214, 120, 140]), width: 50, height: 150 },
+] as const;
+
+/** The preview box's border, `border` in ImagePreview.tsx, on each side. */
+const PREVIEW_BORDER_PX = 1;
 
 /** Text on the `fill` pink: white in both themes. */
 const KIT_ON_FILL = 'rgb(255, 255, 255)'; // #ffffff
@@ -261,4 +276,61 @@ test.describe('Love Notes on the style kit', () => {
       expect(gap).toBeLessThanOrEqual(COMPOSER_BOTTOM_PAD_PX + LAYOUT_TOLERANCE_PX);
     }).toPass();
   });
+
+  for (const { shape, file, width, height } of PREVIEW_PICTURES) {
+    test(`[P1] DW-669 should fit the preview's box to a ${shape} picture, with the remove button on the picture`, async ({
+      page,
+    }, testInfo) => {
+      await openNotes(page, 'light');
+
+      // WHEN: a picture is attached, and its preview has settled (the picture
+      // is decoded and the preview's entrance, which scales it up, is over)
+      await attachPicture(page, file);
+      const preview = page.getByTestId('image-preview');
+      const picture = preview.getByAltText('Selected image preview');
+      await expect(picture).toHaveJSProperty('complete', true);
+      await expect(picture).not.toHaveJSProperty('naturalWidth', 0);
+      await expect(preview).toHaveCSS('transform', 'none');
+
+      const size = await picture.evaluate((img) => {
+        const box = (element: Element) => {
+          const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+          return { top, left, right, bottom, width, height };
+        };
+        const frame = img.parentElement!;
+        return {
+          picture: box(img),
+          frame: box(frame),
+          remove: box(frame.querySelector('button[aria-label="Remove selected image"]')!),
+        };
+      });
+      await page.screenshot({ path: testInfo.outputPath(`preview-${shape}-390.png`) });
+
+      // THEN: the picture is drawn at its capped size
+      expect(Math.abs(size.picture.width - width), `picture width ${size.picture.width}`).toBeLessThan(
+        0.5
+      );
+      expect(
+        Math.abs(size.picture.height - height),
+        `picture height ${size.picture.height}`
+      ).toBeLessThan(0.5);
+
+      // AND: the grey box is the picture plus its border, no wider and no taller
+      expect(
+        Math.abs(size.frame.width - (width + 2 * PREVIEW_BORDER_PX)),
+        `box width ${size.frame.width} around a ${width}px picture`
+      ).toBeLessThan(0.5);
+      expect(
+        Math.abs(size.frame.height - (height + 2 * PREVIEW_BORDER_PX)),
+        `box height ${size.frame.height} around a ${height}px picture`
+      ).toBeLessThan(0.5);
+
+      // AND: the remove button lies on the picture
+      await expect(preview.getByRole('button', { name: 'Remove selected image' })).toBeVisible();
+      expect(size.remove.left).toBeGreaterThanOrEqual(size.picture.left);
+      expect(size.remove.top).toBeGreaterThanOrEqual(size.picture.top);
+      expect(size.remove.right).toBeLessThanOrEqual(size.picture.right);
+      expect(size.remove.bottom).toBeLessThanOrEqual(size.picture.bottom);
+    });
+  }
 });

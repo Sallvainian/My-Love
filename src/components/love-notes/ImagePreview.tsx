@@ -77,11 +77,14 @@ function ImagePreviewComponent({ file, onRemove, isCompressing = false }: ImageP
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 10, scale: 0.95 }}
       transition={{ duration: 0.2 }}
-      className="relative inline-block"
+      // `self-start`: the composer is a flex column, which would stretch this to
+      // the row's width
+      className="relative inline-block self-start"
       data-testid="image-preview"
     >
-      {/* Image thumbnail */}
-      <div className="relative overflow-hidden rounded-[14px] border border-line bg-card2">
+      {/* Image thumbnail. `w-fit`: the box is the picture's size, also under a
+          size line wider than a narrow picture. */}
+      <div className="relative w-fit overflow-hidden rounded-[14px] border border-line bg-card2">
         {previewUrl && (
           <img
             src={previewUrl}
