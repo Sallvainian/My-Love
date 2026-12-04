@@ -302,7 +302,25 @@ describe('showSavedBellLines (awaited by start-up)', () => {
     expect(state().bellLinesLoaded).toBe(false);
   });
 
-  it('never throws when the device read fails, so start-up goes on', async () => {
+  it('shows the saved lines as saved when the device read of the kept visits fails', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD, READ]);
+    await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, { love_note: kept(VISITED_AT) });
+    // The lines are read inside localCopy's own module, so the next read through
+    // this mock is the kept visits': it fails as the real read does, by its answer.
+    vi.mocked(readLocalCopyStatus).mockResolvedValueOnce({ status: 'failed' });
+
+    await expect(state().showSavedBellLines()).resolves.toBeUndefined();
+
+    expect(vi.mocked(readLocalCopyStatus).mock.calls).toEqual([[A, BELL_PENDING_READS_COPY_KIND]]);
+    expect(state().bellLines).toEqual([UNREAD, READ]);
+    expect(state().bellLinesLoaded).toBe(true);
+    expect(await savedPending()).toEqual({ love_note: kept(VISITED_AT) });
+  });
+
+  // No device read rejects today: `readLocalCopyStatus` catches every error and
+  // answers `failed`. This pins the action's own catch, which keeps start-up
+  // going should a read ever throw.
+  it('never throws if a device read ever rejects (none does today), so start-up goes on', async () => {
     await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
     const failure = new Error('the database is closing');
     vi.mocked(readLocalCopyStatus).mockRejectedValueOnce(failure);

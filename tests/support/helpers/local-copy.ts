@@ -127,7 +127,8 @@ export async function savedByLoadedDocument(page: Page, kind: string): Promise<b
  * what shows whether start-up waits for that read. The app reads a copy through
  * `idb`, which listens for the request's `success` event; that listener is what
  * runs late. {@link slowedCopyReads} counts the reads slowed, so a spec can show
- * the delay was in play.
+ * the delay was in play: a read is counted as its answer is held back, so one
+ * listened to another way (`onsuccess`) is neither slowed nor counted.
  */
 export async function slowLocalCopyRead(page: Page, kind: string, delayMs: number): Promise<void> {
   await page.addInitScript(
@@ -136,15 +137,21 @@ export async function slowLocalCopyRead(page: Page, kind: string, delayMs: numbe
       IDBObjectStore.prototype.get = function (query: IDBValidKey | IDBKeyRange) {
         const request = get.call(this, query);
         if (this.name === 'local-copies' && Array.isArray(query) && query[1] === copyKind) {
-          const slowed = (window.__slowedCopyReads ??= {});
-          slowed[copyKind] = (slowed[copyKind] ?? 0) + 1;
           const listen = request.addEventListener.bind(request);
+          let counted = false;
+          const late = (listener: EventListener) => (event: Event) => {
+            // Counted here, where the answer is held back, and once for a read.
+            if (!counted) {
+              counted = true;
+              const slowed = (window.__slowedCopyReads ??= {});
+              slowed[copyKind] = (slowed[copyKind] ?? 0) + 1;
+            }
+            setTimeout(() => listener(event), ms);
+          };
           request.addEventListener = ((type: string, listener: EventListener, options?: unknown) =>
             listen(
               type,
-              type === 'success'
-                ? (event: Event) => setTimeout(() => listener(event), ms)
-                : listener,
+              type === 'success' ? late(listener) : listener,
               options as AddEventListenerOptions
             )) as typeof request.addEventListener;
         }
