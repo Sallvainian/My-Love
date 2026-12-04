@@ -54,8 +54,8 @@ export class ReadAfterNavigationTimeoutError extends Error {
  * first `*` or `?`. The path must end the URL's path, so a sibling RPC or table
  * whose name only starts the same way is not the read. The query glob matches
  * the whole query string, its leading `?` included, as the intercept utility's
- * picomatch does: `*` is any run of characters, `?` any one character, and the
- * rest is literal. So `table*` takes any query string or none, `table?*` requires
+ * picomatch does ({@link matchesQueryGlob}): `*` is any run of characters, `?`
+ * any one character, and the rest is literal. So `table*` takes any query string or none, `table?*` requires
  * one, and `table?select=name*` or `table*id=eq.*` takes only the read that
  * carries those parameters. A glob with no query part (an RPC's) takes any.
  *
@@ -78,15 +78,42 @@ function matcherOfRead(glob: string): (candidate: URL) => boolean {
     );
   }
   if (queryGlob === '') return (candidate) => candidate.pathname.endsWith(path);
-  const query = new RegExp(
-    `^${queryGlob
-      .split(/([*?])/)
-      .map((part) =>
-        part === '*' ? '[^/]*' : part === '?' ? '[^/]' : part.replace(/[.+^$|]/g, '\\$&')
-      )
-      .join('')}$`
-  );
-  return (candidate) => candidate.pathname.endsWith(path) && query.test(candidate.search);
+  return (candidate) =>
+    candidate.pathname.endsWith(path) && matchesQueryGlob(queryGlob, candidate.search);
+}
+
+/**
+ * Whether `text` (a URL's query string) matches `glob` whole: `*` is any run of
+ * characters and `?` any one character, neither ever a `/`, and every other
+ * character of the glob is itself. The glob is walked character by character
+ * and never turned into a regular expression, so nothing in it needs escaping.
+ * A `*` first takes nothing; when the text stops matching, the last `*` takes
+ * one character more and the walk goes on from there.
+ */
+function matchesQueryGlob(glob: string, text: string): boolean {
+  if (text.includes('/')) return false;
+  let globAt = 0;
+  let textAt = 0;
+  let starAt = -1;
+  let starTextAt = 0;
+  while (textAt < text.length) {
+    if (glob[globAt] === '*') {
+      starAt = globAt;
+      starTextAt = textAt;
+      globAt += 1;
+    } else if (glob[globAt] === '?' || glob[globAt] === text[textAt]) {
+      globAt += 1;
+      textAt += 1;
+    } else if (starAt !== -1) {
+      starTextAt += 1;
+      globAt = starAt + 1;
+      textAt = starTextAt;
+    } else {
+      return false;
+    }
+  }
+  while (glob[globAt] === '*') globAt += 1;
+  return globAt === glob.length;
 }
 
 /**

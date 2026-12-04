@@ -324,6 +324,47 @@ describe('observeReadAfterNavigation', () => {
     expect(otherTable).not.toHaveBeenCalled();
   });
 
+  // The query glob is matched character by character, with no regular expression built
+  // from it, so no character of a glob can be read as anything but itself, * or ?.
+  it.each([
+    {
+      name: 'a dot, a plus and the other characters a regular expression reads specially are themselves',
+      url: '**/rest/v1/events?*event_date=gte.2026+01$a^b|c*',
+      notTaken: ['?event_date=gteX2026+01$a^b|c', '?event_date=gte.202601$a^b|c'],
+      own: '?select=*&event_date=gte.2026+01$a^b|c&order=event_date.asc',
+    },
+    {
+      name: 'a * gives way when the text after it comes up more than once',
+      url: '**/rest/v1/events?*id=eq.*&limit=1',
+      notTaken: ['?select=id&id=eq.7&limit=10'],
+      own: '?select=id&id=eq.7&id=eq.8&limit=1',
+    },
+    {
+      name: 'a ? is one character, never none',
+      url: '**/rest/v1/events?select=i?&limit=1',
+      notTaken: ['?select=i&limit=1', '?select=idx&limit=1'],
+      own: '?select=id&limit=1',
+    },
+    {
+      name: 'neither * nor ? takes a /',
+      url: '**/rest/v1/events*event_date=gte.*',
+      notTaken: ['?event_date=gte.2026/12', '?a/b&event_date=gte.2026'],
+      own: '?event_date=gte.2026-12',
+    },
+  ])('matches the query glob by its characters: $name', async ({ url, notTaken, own }) => {
+    const fake = fakePage();
+    const observed = observeReadAfterNavigation(fake.page, { method: 'GET', url });
+    const others = notTaken.map(() => vi.fn(async () => null));
+    fake.navigate();
+    notTaken.forEach((query, index) => {
+      fake.send(fakeRequest('GET', '/rest/v1/events', others[index], query));
+    });
+    fake.send(fakeRequest('GET', '/rest/v1/events', answer(200, [{ row: 'own' }]), own));
+
+    await expect(observed).resolves.toEqual({ status: 200, responseJson: [{ row: 'own' }] });
+    for (const other of others) expect(other).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a brace list', '**/rest/v1/{users,moods}*'],
     ['a character class', '**/rest/v1/users?select=[a-z]*'],
