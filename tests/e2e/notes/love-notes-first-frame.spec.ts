@@ -172,6 +172,38 @@ async function installFrameHold(page: Page) {
   });
 }
 
+/**
+ * How the note carrying `text` showed from the first frame it was drawn in:
+ * that frame's index (-1 when it never showed), every frame from there on in
+ * which it was not drawn exactly once or was less visible than in the frame
+ * before, and its opacity in the last frame.
+ */
+function drawnOnceNeverDimming(
+  recorded: Frame[],
+  text: string
+): { first: number; faults: string[]; last: number } {
+  const shown = recorded.map((frame) =>
+    frame.notes.filter((note) => note.drawn && note.text.includes(text))
+  );
+  const first = shown.findIndex((copies) => copies.length > 0);
+  const faults: string[] = [];
+  let before = 0;
+  if (first < 0) return { first, faults, last: before };
+  shown.slice(first).forEach((copies, offset) => {
+    const frame = recorded[first + offset];
+    const at = `frame ${first + offset} (${Math.round(frame.t - recorded[0].t)} ms)`;
+    if (copies.length !== 1) {
+      faults.push(`${at}: the note is drawn ${copies.length} times`);
+      return;
+    }
+    if (copies[0].opacity < before) {
+      faults.push(`${at}: the note dims from opacity ${before} to ${copies[0].opacity}`);
+    }
+    before = copies[0].opacity;
+  });
+  return { first, faults, last: before };
+}
+
 /** The six ways into Love Notes, as the [P0] tests above take them. */
 const WAYS = [
   'dock-first',
@@ -384,7 +416,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await expect(page.getByTestId('notes-error-banner')).toHaveCount(0);
   });
 
-  test('[P1] DW-625 a note that arrives while the opening list is still being placed fades in once and never dims', async ({
+  test('[P1] DW-625 a note that arrives while the opening list is still being placed shows once, never dims and ends fully visible', async ({
     page,
     supabaseAdmin,
     fixture,
@@ -441,34 +473,23 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
 
     // No frame was recorded between the tap and the note, so a frame with the
     // stand-in in it is one drawn after the note arrived
-    const copiesOf = (frame: Frame) => frame.notes.filter((note) => note.text.includes(arrived));
     expect(
       recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
       'premise: the stand-in was still drawn after the note arrived'
     ).toBe(true);
 
     // THEN: from the first frame the note shows in, it is in every frame, once,
-    // and never less visible than in the frame before
-    const shown = recorded.map((frame) => copiesOf(frame).filter((note) => note.drawn));
-    const first = shown.findIndex((copies) => copies.length > 0);
+    // and never less visible than in the frame before. That its fade is seen is
+    // not checked: the entrance starts in the hidden list, so how much of it is
+    // left when the list shows depends on how long the frames take.
+    const { first, faults, last } = drawnOnceNeverDimming(recorded, arrived);
     expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
-    const faults: string[] = [];
-    let before = 0;
-    shown.slice(first).forEach((copies, offset) => {
-      const frame = recorded[first + offset];
-      const at = `frame ${first + offset} (${Math.round(frame.t - recorded[0].t)} ms)`;
-      if (copies.length !== 1) {
-        faults.push(`${at}: the note is drawn ${copies.length} times`);
-        return;
-      }
-      if (copies[0].opacity < before) {
-        faults.push(`${at}: the note dims from opacity ${before} to ${copies[0].opacity}`);
-      }
-      before = copies[0].opacity;
-    });
     expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
-    expect(before, 'the note ends fully visible').toBe(1);
-    expect(playedEntrance(recorded, arrived), 'the arrived note fades in').toBe(true);
+    expect(last, 'the note ends fully visible').toBe(1);
+    expect(
+      playedEntrance(recorded, arrived),
+      "the arrived note's row plays its entrance, in view or still under the stand-in"
+    ).toBe(true);
     expect(otherNotesMoving(recorded, [arrived]), 'no other note fades in').toEqual([]);
   });
 
