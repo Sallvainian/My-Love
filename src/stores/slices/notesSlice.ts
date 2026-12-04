@@ -359,6 +359,29 @@ function lookupFailure(
 }
 
 /**
+ * The partner a thread load, a send or a Retry is for, read with
+ * `lookupPartnerId`, which keeps "no partner" apart from "the read failed".
+ * Throws the banner's error for either: "Partner not configured" only for a
+ * conclusive `unlinked` answer (`onUnlinked` is called first, for a caller
+ * that treats that answer apart), and `lookupFailure` with the action's two
+ * sentences for a read that failed. The session re-check after it stays with
+ * the caller, which returns on a session that ended.
+ */
+async function requirePartnerId(
+  offlineText: string,
+  generic: string,
+  onUnlinked?: () => void
+): Promise<string> {
+  const lookup = await lookupPartnerId();
+  if (lookup.status === 'unlinked') {
+    onUnlinked?.();
+    throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
+  }
+  if (lookup.status === 'error') throw lookupFailure(lookup, offlineText, generic);
+  return lookup.partnerId;
+}
+
+/**
  * What the banner says for a failure caught in a thread load, a send or a
  * Retry: the error's sentence when it was written for a person, the app's
  * connection sentence for a request that got no answer from the server, and
@@ -1332,17 +1355,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Known offline: no request goes out. The saved thread still shows,
           // and the reason shows only over an empty thread (keepThreadClear).
           if (startedOffline) throw new NotesBannerError(NOTES_LOAD_NEEDS_CONNECTION);
-          // lookupPartnerId keeps "unlinked" apart from "the read failed":
-          // offline the lookup fails, and that must keep the saved thread.
-          const lookup = await lookupPartnerId();
-          if (lookup.status === 'unlinked') {
-            conclusiveError = true;
-            throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-          }
-          if (lookup.status === 'error') {
-            throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
-          }
-          const partnerId = lookup.partnerId;
+          // The lookup keeps "unlinked" apart from "the read failed": offline
+          // the lookup fails, and that must keep the saved thread.
+          const partnerId = await requirePartnerId(
+            NOTES_LOAD_NEEDS_CONNECTION,
+            NOTES_LOAD_FAILED_MESSAGE,
+            () => {
+              conclusiveError = true;
+            }
+          );
 
           logger.debug('[NotesSlice] Fetching notes for conversation:', { userId, partnerId, limit });
 
@@ -1521,15 +1542,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Same split as fetchNotes: offline the lookup fails, which is a failed
         // read, not an unlinked account.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') {
-          conclusiveError = true;
-          throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        }
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        const partnerId = await requirePartnerId(
+          NOTES_LOAD_NEEDS_CONNECTION,
+          NOTES_LOAD_FAILED_MESSAGE,
+          () => {
+            conclusiveError = true;
+          }
+        );
 
         // Get the oldest message timestamp for pagination
         const oldestNote = notes[0];
@@ -1765,12 +1784,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // conclusive `linked` answer will do.
           let toUserId = get().partner?.id ?? null;
           if (!toUserId) {
-            const lookup = await lookupPartnerId();
-            if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-            if (lookup.status === 'error') {
-              throw lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-            }
-            toUserId = lookup.partnerId;
+            toUserId = await requirePartnerId(
+              NOTES_SEND_NEEDS_CONNECTION,
+              NOTE_SEND_FAILED_MESSAGE
+            );
             if (!ownsRequest()) return;
           }
 
@@ -1837,14 +1854,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const replyDay = draft ? replyDayFromDraft(draft) : null;
         const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
 
-        // lookupPartnerId keeps "no partner" apart from "the read failed": only
-        // a conclusive answer says the partner is not configured.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        // The lookup keeps "no partner" apart from "the read failed": only a
+        // conclusive answer says the partner is not configured.
+        const partnerId = await requirePartnerId(
+          IMAGE_NOTE_NEEDS_CONNECTION,
+          NOTE_SEND_FAILED_MESSAGE
+        );
 
         // The session that composed this note has ended: sending now would post
         // a note the signed-in session never showed as sending. Re-checked after
@@ -2141,12 +2156,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Get partner ID. As in sendNote, a lookup that failed is not "no
         // partner". A throw here leaves the note failed, with Retry.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        const partnerId = await requirePartnerId(
+          IMAGE_NOTE_NEEDS_CONNECTION,
+          NOTE_SEND_FAILED_MESSAGE
+        );
 
         if (!ownsRequest()) return;
 
