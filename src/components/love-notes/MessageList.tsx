@@ -375,10 +375,19 @@ export function MessageList({
   if (notes.length === 0 && restoreState !== null) setRestoreState(null);
 
   // Tapping a reply's question box keeps the list's place, as Virtuoso gives
-  // it, for the Back that returns here
+  // it, for the Back that returns here. One place is kept a pixel off: Virtuoso
+  // gives the position less the header's height, so a reader exactly the
+  // header's height down (the first note touching the top of the view) is 0,
+  // and its restore turns the snapshot into the initial place `{ index: 0,
+  // align: 'start', offset: 0 }`, which it reads as no place at all and so
+  // opens at the very top, the header's height too high (react-virtuoso
+  // 4.18.24 `dist/index.mjs`: `getState` at 2119, `ir` at 2137, the check
+  // `$e` at 1232). 1 is not that place, and a pixel is not seen.
   const keepNoteThreadPlace = useAppStore((state) => state.keepNoteThreadPlace);
   const keepThreadPlace = useCallback(() => {
-    listRef.current?.getState(keepNoteThreadPlace);
+    listRef.current?.getState((snapshot) =>
+      keepNoteThreadPlace(snapshot.scrollTop === 0 ? { ...snapshot, scrollTop: 1 } : snapshot)
+    );
   }, [keepNoteThreadPlace]);
 
   // Calculate whether to show "Beginning of conversation"

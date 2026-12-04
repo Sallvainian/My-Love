@@ -365,6 +365,49 @@ test.describe('Back from a reply question returns the thread to the tapped reply
     await expectStillAt(page, fixture.nearTop, before);
   });
 
+  test('[P1] DW-626 the first loaded note touching the top of the view at the tap: Back opens the reply where it was, not a header lower', async ({
+    page,
+    fixture,
+  }) => {
+    // GIVEN: the older page's read is aborted, so the loaded top stays the top,
+    // and the reader is the header's 120 px (one wheel step) down from it: the
+    // header is exactly out of view and the first loaded note touches the top
+    let blocked = 0;
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (!isOlderNotesRead(route.request().url())) return route.continue();
+      blocked += 1;
+      return route.abort();
+    });
+    await openThread(page, fixture.newest);
+    await scrollToTopUntil(page, () => blocked > 0);
+    for (let frame = 0; frame < 12; frame++) await frames(page);
+    await page.mouse.wheel(0, 120);
+    await expect
+      .poll(() => threadScroller(page).evaluate((scroller) => scroller.scrollTop), {
+        message: "premise: the reader is exactly the header's height down",
+      })
+      .toBe(120);
+    for (let frame = 0; frame < 12; frame++) await frames(page);
+    expect(await notesInStore(page), 'premise: the older page did not land').toBe(
+      TOTAL - NEWEST_PAGE_FIRST
+    );
+    expect(await boxWhollyInView(page, fixture.nearTop), 'premise: the reply is on screen').toBe(
+      true
+    );
+    const before = await topOf(page, fixture.nearTop);
+
+    // WHEN: the box is tapped and the reader comes Back
+    await tapBox(page, fixture.nearTop, 'daily');
+    await goBackToNotes(page, fixture.nearTop);
+
+    // THEN: the reply is where it was, the header still out of view
+    await expectStillAt(page, fixture.nearTop, before);
+    expect(
+      await threadScroller(page).evaluate((scroller) => scroller.scrollTop),
+      'the list did not open at its very top'
+    ).toBeGreaterThanOrEqual(120 - 2);
+  });
+
   for (const way of [
     { opens: 'daily', from: 'Daily', reply: 'nearTop' },
     { opens: 'history', from: 'Past questions', reply: 'nearTopEarlier' },
