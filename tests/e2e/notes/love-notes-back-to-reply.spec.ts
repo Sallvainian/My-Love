@@ -8,9 +8,9 @@
  * (`getState`) and handed back as `restoreStateFrom`; these specs measure that
  * in a browser, since jsdom measures nothing.
  *
- * One fixture: today and two earlier days seeded with both picks (cleared before
- * and after) and a thread of 80 notes, so the newest page (50) is notes 30-79
- * and notes 0-29 are one older page. Replies naming a day sit at:
+ * The fixture of tests a to g: today and two earlier days seeded with both picks
+ * (cleared before and after) and a thread of 80 notes, so the newest page (50) is
+ * notes 30-79 and notes 0-29 are one older page. Replies naming a day sit at:
  *   - 60 (today) and 55 (earlier day): on the newest page, far from its top;
  *   - 31 (today) and 33 (earlier day): near the newest page's top (within the 10-row ask range);
  *   - 27 (earlier day): on the older page.
@@ -27,6 +27,10 @@
  *    page finishes before Back or as Back opens (from Daily and from Past
  *    questions): the reply is where it was, and the older page is asked for
  *    again and lands above it.
+ * h. DW-617, on a short thread of its own whose reply is the note before the
+ *    newest: Back from Daily returns the thread to its newest note, and a note
+ *    sent then is followed to the field, with no New message button: the
+ *    restored list took Virtuoso's report that it is at the bottom.
  *
  * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
  * pooled accounts cannot sign out in Playwright.
@@ -36,8 +40,9 @@
  * abort a read the test later lets through.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
+import type { TypedSupabaseClient } from '../../support/factories';
 import {
   clearPairDays,
   readPairDayIdsByDate,
@@ -45,6 +50,7 @@ import {
   seedPairDays,
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
+import type { Cleanup } from '../../support/fixtures/cleanup';
 import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   installFirstFrames,
@@ -54,7 +60,13 @@ import {
   startFrames,
   stopFrames,
 } from '../../support/helpers/first-frames';
-import { boxOn, noteBubble, tapBox } from '../../support/helpers/love-notes';
+import {
+  boxOn,
+  composerInput,
+  deleteOwnPairNotes,
+  noteBubble,
+  tapBox,
+} from '../../support/helpers/love-notes';
 import {
   DUO,
   expectBubbleAtField,
@@ -68,7 +80,7 @@ import {
   type Seed,
 } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
-import { isOlderNotesRead, LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { isOlderNotesRead, LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const TOTAL = 80;
@@ -91,24 +103,39 @@ interface Fixture {
   isTodayWriter: boolean;
 }
 
+/**
+ * Seed this worker's pair's days `daysAgo` (0 is today) with both picks, cleared
+ * before and after, and give the pair, the moment the dates were read at and
+ * each seeded day's id.
+ */
+async function seedDays(
+  supabaseAdmin: TypedSupabaseClient,
+  cleanup: Cleanup,
+  testInfo: TestInfo,
+  daysAgo: number[]
+) {
+  await waitClearOfDailyTurns(testInfo);
+  const pair = await resolveWorkerPairIds(supabaseAdmin);
+  await clearPairDays(supabaseAdmin, pair);
+  cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+  await seedPairDays(
+    supabaseAdmin,
+    pair,
+    daysAgo.map((ago) => ({ daysAgo: ago, picks: 'both' as const }))
+  );
+  const now = new Date();
+  const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
+  const dayId = (ago: number): string => {
+    const id = ids[isoDateDaysFromNow(-ago, now)];
+    expect(id, `premise: day ${ago} is seeded`).toBeTruthy();
+    return id;
+  };
+  return { pair, now, dayId };
+}
+
 const test = base.extend<{ fixture: Fixture }>({
   fixture: async ({ page, supabaseAdmin, cleanup }, use, testInfo) => {
-    await waitClearOfDailyTurns(testInfo);
-    const pair = await resolveWorkerPairIds(supabaseAdmin);
-    await clearPairDays(supabaseAdmin, pair);
-    cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
-    await seedPairDays(
-      supabaseAdmin,
-      pair,
-      [0, 3, 4].map((daysAgo) => ({ daysAgo, picks: 'both' as const }))
-    );
-    const now = new Date();
-    const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
-    const dayId = (daysAgo: number): string => {
-      const id = ids[isoDateDaysFromNow(-daysAgo, now)];
-      expect(id, `premise: day ${daysAgo} is seeded`).toBeTruthy();
-      return id;
-    };
+    const { pair, now, dayId } = await seedDays(supabaseAdmin, cleanup, testInfo, [0, 3, 4]);
 
     const stamp = randomUUID().slice(0, 8);
     const replies = new Map<number, { name: string; dayId: string }>([
@@ -142,13 +169,18 @@ const test = base.extend<{ fixture: Fixture }>({
   },
 });
 
+/** The bubble of the note reading `content` ends 40 px above the text field, once rows settle. */
+async function expectAtField(page: Page, content: string) {
+  await expect(async () => {
+    const { notes, fieldTop } = await layout(page, [content]);
+    expectBubbleAtField(notes[0], fieldTop);
+  }).toPass();
+}
+
 /** Open Love Notes at the Duo's size and wait until the thread has settled at its newest note. */
 async function openThread(page: Page, newest: string) {
   await openAt(page, DUO.unfolded, newest);
-  await expect(async () => {
-    const { notes, fieldTop } = await layout(page, [newest]);
-    expectBubbleAtField(notes[0], fieldTop);
-  }).toPass();
+  await expectAtField(page, newest);
 }
 
 /** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
@@ -583,5 +615,78 @@ test.describe('Back from a reply question returns the thread to the tapped reply
       expectBubbleAtField(notes[0], fieldTop);
     }).toPass();
     expect(await boxWhollyInView(page, fixture.today), 'the tapped reply is not kept').toBe(false);
+  });
+
+  test('[P1] DW-617 Back to a reply at the newest notes: a note sent then is followed to the field', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // GIVEN: a thread of its own, longer than the view, whose reply to today's
+    // question is the note before the newest, so its box shows at the bottom
+    const { dayId } = await seedDays(supabaseAdmin, cleanup, testInfo, [0]);
+    const stamp = randomUUID().slice(0, 8);
+    const reply = `${stamp} reply-at-the-bottom`;
+    const REPLY_AT = 12;
+    const seeds: Seed[] = Array.from({ length: REPLY_AT + 2 }, (_, index) => ({
+      content: index === REPLY_AT ? reply : `${stamp} note ${index}`,
+      mine: index % 2 === 0,
+      ...(index === REPLY_AT && { dayId: dayId(0) }),
+    }));
+    const newest = seeds[REPLY_AT + 1].content;
+    await seedThread(supabaseAdmin, cleanup, seeds);
+    await dismissWelcomeSplash(page);
+    await openThread(page, newest);
+    await expect(boxOn(page, reply)).toBeVisible();
+    await expectAtField(page, newest);
+    expect(await boxWhollyInView(page, reply), 'premise: the reply is in view at the bottom').toBe(
+      true
+    );
+    expect(
+      await threadScroller(page).evaluate((scroller) => scroller.scrollTop),
+      'premise: the thread is longer than its view'
+    ).toBeGreaterThan(0);
+
+    // WHEN: the box is tapped, the reader comes Back to the restored thread,
+    // still at its newest note, and sends a note
+    await tapBox(page, reply, 'daily');
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().noteThreadPlace != null), {
+        message: 'premise: the place was kept at the tap, so Back restores it',
+      })
+      .toBe(true);
+    await goBackToNotes(page, reply);
+    await expectAtField(page, newest);
+
+    const sent = `${stamp} sent after Back`;
+    cleanup.defer('delete the sent note', async () => {
+      const { error } = await deleteOwnPairNotes(supabaseAdmin, sent);
+      if (error) throw error;
+    });
+    const saved = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_SEND });
+    await composerInput(page).fill(sent);
+    await page.getByLabel('Send message', { exact: true }).click();
+    expect((await saved).status).toBe(201);
+    await expect
+      .poll(
+        () =>
+          page.evaluate((content) => {
+            const note = window.__APP_STORE__?.getState().notes.find((n) => n.content === content);
+            return note ? !note.sending : null;
+          }, sent),
+        { message: 'the sent note is in the store, confirmed' }
+      )
+      .toBe(true);
+
+    // THEN: the thread followed it: its bubble ends at the field and stays
+    // there, and nothing says a message is waiting below. The button is what
+    // shows that the restored list took Virtuoso's report of the bottom: a
+    // list still counted as scrolled up shows it for every new note.
+    await expectAtField(page, sent);
+    for (let frame = 0; frame < 12; frame++) await frames(page);
+    const { notes, fieldTop } = await layout(page, [sent]);
+    expectBubbleAtField(notes[0], fieldTop);
+    await expect(page.getByTestId('new-message-indicator')).toHaveCount(0);
   });
 });
