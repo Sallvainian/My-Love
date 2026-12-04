@@ -1601,14 +1601,19 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         );
         // A note confirmed since this read was sent, while the thread did not
         // show it: no thread held it to keep, so its confirmed row is added,
-        // unless the page holds it, a later read has brought it to the thread
-        // or it was removed since.
+        // unless the page holds it, it was removed since, or the thread has
+        // come to show it: by its row (a later read brought it), or still
+        // queued under the key it was composed with (its queue row could not
+        // be deleted, and the next pass of the queue confirms that note).
         const confirmedUnshown = [...arrivedSince.values()].filter(
           (row): row is LoveNote =>
             row !== null &&
             !pageIds.has(row.id) &&
             !pendingRemoval.includes(row.id) &&
-            !current.some((note) => note.id === row.id)
+            !current.some(
+              (note) =>
+                note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
+            )
         );
         revokePreviewUrlsFromNotes(
           current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))

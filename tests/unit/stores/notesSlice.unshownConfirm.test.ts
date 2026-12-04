@@ -8,7 +8,8 @@
  * can confirm the note while the thread shows nothing: its queue row is gone,
  * and an answer the server wrote before the insert does not hold it. The
  * confirmed row is then added when that answer lands, to the thread and the
- * saved copy, once, unless it was removed meanwhile.
+ * saved copy, once, in the server's order, unless it was removed meanwhile or
+ * a later read was answered without it.
  *
  * The saved thread's read is held, so the thread shows nothing while the
  * drain runs. The fake server computes a held read's answer when the hold is
@@ -27,6 +28,20 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 vi.mock('../../../src/api/ephemeralBroadcast', () => ({
   sendEphemeralBroadcast: vi.fn(async () => undefined),
 }));
+
+// The real queue, except that a test can make the delete of a sent note's row
+// fail, as a write the device's storage refuses does.
+const queueFault = vi.hoisted(() => ({ removalFails: false }));
+vi.mock('../../../src/services/noteQueue', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/services/noteQueue')>();
+  return {
+    ...actual,
+    removeQueuedNote: async (id: string) => {
+      if (queueFault.removalFails) throw new Error('QUEUE-DELETE-FAILED');
+      await actual.removeQueuedNote(id);
+    },
+  };
+});
 
 vi.mock('../../../src/services/localCopy', () => ({
   readLocalCopy: (userId: string, kind: string) => readLocalCopy(userId, kind),
@@ -68,9 +83,20 @@ const QUEUED = 'left from an earlier session';
  * read, so the thread shows nothing, when the drain sends the queued note and
  * the server confirms it as `server-1`. `showSaved` lets the saved thread
  * show; `land` answers the read with the rows the server held when it was
- * sent, or with `rows`.
+ * sent, or with `rows`. With `queueRowStays`, the delete of the sent note's
+ * queue row fails, so the thread then shows the note still queued. With
+ * `twoReads`, the refresh of a signed-in start is parked beside the read
+ * `read` names, and `land` answers both.
  */
-async function confirmedWhileUnshown(options?: { keepOlder?: boolean }) {
+async function confirmedWhileUnshown({
+  read,
+  queueRowStays = false,
+  twoReads = false,
+}: {
+  read?: { keepOlder?: boolean };
+  queueRowStays?: boolean;
+  twoReads?: boolean;
+} = {}) {
   await enqueueNote({
     id: 'temp-earlier',
     userId: USER_A,
@@ -90,27 +116,33 @@ async function confirmedWhileUnshown(options?: { keepOlder?: boolean }) {
 
   const answer = deferred();
   server.hold = answer.promise;
-  const reading = store.getState().fetchNotes(undefined, options);
-  await readsHeld(1);
+  const reading = [store.getState().fetchNotes(undefined, read)];
+  if (twoReads) reading.push(store.getState().fetchNotes(undefined, { keepOlder: true }));
+  await readsHeld(reading.length);
   const whenSent = [...server.rows];
   // Only that read is held: a read sent later is answered at once.
   server.hold = null;
 
+  queueFault.removalFails = queueRowStays;
   await store.getState().drainQueuedNotes();
-  // Confirmed: the server stored it and its queue row is gone, and the thread
-  // never showed it.
+  // Confirmed: the server stored it and its queue row is gone (unless its
+  // delete failed), and the thread never showed it.
   expect(server.rows.map((stored) => stored.id)).toEqual(['1', 'server-1']);
-  expect(await listQueuedNotes(USER_A)).toEqual([]);
+  expect((await listQueuedNotes(USER_A)).map((queued) => queued.id)).toEqual(
+    queueRowStays ? ['temp-earlier'] : []
+  );
   expect(stateIds(store)).toEqual([]);
 
   const showSaved = async () => {
     copyRead.resolve();
-    await vi.waitFor(() => expect(stateIds(store)).toEqual(['1']));
+    await vi.waitFor(() =>
+      expect(stateIds(store)).toEqual(queueRowStays ? ['1', 'temp-earlier'] : ['1'])
+    );
   };
   const land = async (rows = whenSent) => {
     server.rows = rows;
     answer.resolve();
-    await reading;
+    await Promise.all(reading);
     expect(store.getState().notesIsLoading).toBe(false);
   };
   return { store, showSaved, land };
@@ -118,13 +150,14 @@ async function confirmedWhileUnshown(options?: { keepOlder?: boolean }) {
 
 describe('notesSlice: a queued note confirmed before the thread shows it', () => {
   beforeEach(async () => {
+    queueFault.removalFails = false;
     await resetCopyFixture();
   });
 
   it.each(READS)(
     'stays in the thread and the saved copy when %s is answered as the server stood before it',
     async (_name, options) => {
-      const { store, showSaved, land } = await confirmedWhileUnshown(options);
+      const { store, showSaved, land } = await confirmedWhileUnshown({ read: options });
       await showSaved();
 
       await land();
@@ -218,6 +251,32 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     await land();
 
     expect(stateIds(store)).toEqual(['1']);
+    expect(savedIds()).toEqual(['1']);
+  });
+
+  it('shows once when two reads were out and both are answered as the server stood before it', async () => {
+    const { store, showSaved, land } = await confirmedWhileUnshown({ twoReads: true });
+    await showSaved();
+
+    await land();
+
+    expect(stateIds(store)).toEqual(['1', 'server-1']);
+    expect(savedIds()).toEqual(['1', 'server-1']);
+  });
+
+  it('shows once when its queue row could not be deleted and the thread shows it still queued', async () => {
+    const { store, showSaved, land } = await confirmedWhileUnshown({ queueRowStays: true });
+    expect(console.error).toHaveBeenCalledWith(
+      '[NotesSlice] Failed to remove a sent note from the queue:',
+      expect.objectContaining({ message: 'QUEUE-DELETE-FAILED' })
+    );
+    // The saved thread shows, and with it the note still in the queue.
+    await showSaved();
+
+    await land();
+
+    expect(stateIds(store)).toEqual(['1', 'temp-earlier']);
+    expect(store.getState().notes.filter((note) => note.content === QUEUED)).toHaveLength(1);
     expect(savedIds()).toEqual(['1']);
   });
 
