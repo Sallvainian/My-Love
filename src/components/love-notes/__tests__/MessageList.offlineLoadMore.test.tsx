@@ -15,7 +15,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNetworkStatus } from '../../../hooks/useNetworkStatus';
 import type { LoveNote } from '../../../types/models';
-import { reportAtBottom, reportRange, resetVirtuoso } from './virtuosoKit';
+import { firstItemIndex, reportAtBottom, reportRange, resetVirtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -39,18 +39,27 @@ const notes: LoveNote[] = Array.from({ length: 40 }, (_, index) => ({
   created_at: new Date(Date.UTC(2026, 8, 20, 10, 0, index)).toISOString(),
 }));
 
+/** The page an ask for older notes brings: ten notes from the minute before note 1. */
+const olderPage: LoveNote[] = Array.from({ length: 10 }, (_, index) => ({
+  id: `older-${index + 1}`,
+  from_user_id: 'partner',
+  to_user_id: 'me',
+  content: `older note ${index + 1}`,
+  created_at: new Date(Date.UTC(2026, 8, 20, 9, 59, index)).toISOString(),
+}));
+
 /** The network status as the list reads it, on screen for a test to wait on. */
 function OnlineProbe() {
   const { isOnline } = useNetworkStatus();
   return <span data-testid="network">{isOnline ? 'online' : 'offline'}</span>;
 }
 
-function list(onLoadMore: () => void, isLoading = false) {
+function list(onLoadMore: () => void, isLoading = false, shown: LoveNote[] = notes) {
   return (
     <>
       <OnlineProbe />
       <MessageList
-        notes={notes}
+        notes={shown}
         currentUserId="me"
         partnerName="Partner"
         userName="Me"
@@ -138,7 +147,7 @@ describe('MessageList load-more across a reconnect', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('back online while a load is in flight, asks once when it settles and not when a later load does', async () => {
+  it('back online while a load is in flight, asks once when it settles and not when a later load does, even one that brings an older page', async () => {
     online = false;
     const onLoadMore = vi.fn();
     const { rerender } = render(list(onLoadMore));
@@ -156,6 +165,17 @@ describe('MessageList load-more across a reconnect', () => {
     // Another load settling asks for nothing: the reader has not scrolled
     rerender(list(onLoadMore, true));
     rerender(list(onLoadMore));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    // Nor does the load that brings the page asked for. The thread then starts
+    // at a note no page was asked from, so only the reconnect's ask being made
+    // once stops a second one. The list took the page (its first note's index
+    // dropped by the page's ten notes) before it is checked to have asked for
+    // nothing more.
+    const indexBefore = firstItemIndex();
+    rerender(list(onLoadMore, true));
+    rerender(list(onLoadMore, false, [...olderPage, ...notes]));
+    expect(firstItemIndex()).toBe(indexBefore - olderPage.length);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
