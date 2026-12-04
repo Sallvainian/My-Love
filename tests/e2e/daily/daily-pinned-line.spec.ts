@@ -174,12 +174,10 @@ test.describe('Notification bell: the pinned Daily line', () => {
 
     await log.step('AND: the second session shows it until its page is reloaded, then not');
     await expect(bellDot(second)).toBeVisible();
-    // Armed before the reload: the page's own read answers with the answered day.
-    const secondRead = observeOn({
-      page: second,
+    // Armed before the reload: the reloaded page's own read answers with the answered day.
+    const secondRead = observeReadAfterNavigation(second, {
       method: 'POST',
       url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await second.reload();
     expect((await secondRead).status).toBe(200);

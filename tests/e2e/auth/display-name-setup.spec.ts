@@ -30,6 +30,7 @@ import type { TypedSupabaseClient } from '../../support/factories';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { deleteSentNote } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   LOVE_NOTES_READ,
   LOVE_NOTE_SEND,
@@ -129,7 +130,10 @@ test.describe('Display Name Setup', () => {
     // profile on load. Asserting it is *visible* rather than absent is what
     // makes that observable — a `toHaveCount(0)` would pass whether or not the
     // gate ever ran.
-    const coldGate = interceptNetworkCall({ method: 'GET', url: gateNameRead(account.userId) });
+    const coldGate = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: gateNameRead(account.userId),
+    });
     await page.reload();
     const coldName = await coldGate;
     expect(coldName.status).toBe(200);
@@ -192,7 +196,10 @@ test.describe('Display Name Setup', () => {
     // And it survives a reload — which is the case the old trigger broke, and
     // also what proves the gate is reading the saved name back rather than
     // remembering a React state flag.
-    const reloadGate = interceptNetworkCall({ method: 'GET', url: gateNameRead(account.userId) });
+    const reloadGate = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: gateNameRead(account.userId),
+    });
     await page.reload();
     const reloadName = await reloadGate;
     expect(reloadName.status).toBe(200);
@@ -396,7 +403,7 @@ test.describe('Display Name Edit', () => {
     // also DW-107's own wording — "the name shows in chat after reload" — and it
     // re-resolves the name from the profile row rather than from the React state
     // the save left behind.
-    const threadRead = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
+    const threadRead = observeReadAfterNavigation(page, { method: 'GET', url: LOVE_NOTES_READ });
     await page.reload();
     const thread = await threadRead;
     expect(thread.status).toBe(200);

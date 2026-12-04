@@ -22,36 +22,46 @@
  * 4. An account with no partner: a throwaway account, never the pool. The
  *    thread load's own "Partner not configured" is closed first, so each send
  *    is what raises the banner again.
+ * 5. The refused text note of test 2, sent again with the banner left up once
+ *    the partner read answers (DW-668): the banner stays while the note is
+ *    sending and goes when the note is sent. This one does send a note, to this
+ *    worker's own partner, deleted by its content afterwards.
  *
  * The partner read fails as a request that errors (`route.abort()`), or in
  * test 3 is answered with PostgREST's statement-timeout error, in this
- * browser only; the pooled couple stays linked in the database. Nothing is
- * sent, so there is no row to delete: each test checks that no `love_notes`
- * insert and no picture upload went out. Each saves a 390x844 screenshot of
- * its end state under the test's output folder.
+ * browser only; the pooled couple stays linked in the database. In tests 1 to
+ * 4 nothing is sent, so there is no row to delete: each checks that no
+ * `love_notes` insert and no picture upload went out. Each test saves a
+ * 390x844 screenshot of its end state under the test's output folder.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
+import { holdReads, readsPast } from '../../support/helpers/abort-reads';
 import {
   attachPicture,
   composerInput,
+  deleteSentNote,
+  noteBubble,
   solidPngFile,
   UPLOAD_FUNCTION,
 } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
-import { LOVE_NOTES_PATH, LOVE_NOTES_READ, PARTNER_ID_READS } from '../../support/helpers/reads';
+import {
+  LOVE_NOTE_SEND,
+  LOVE_NOTES_PATH,
+  LOVE_NOTES_READ,
+  PARTNER_ID_READS,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { trackReads, type ReadTracker } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import {
+  COMPOSER_MESSAGE,
+  SEND_FAILED,
+  SERVER_UNREACHABLE,
+} from '../../support/love-note-sentences';
 
-/**
- * What the banner reads when a partner lookup got no answer from the server,
- * on a thread load and on a send.
- */
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
-/** What a send's banner reads when it failed for a reason with no sentence of its own. */
-const SEND_FAILED = "Couldn't send your note. Try again.";
 /** What PostgREST answers, with status 500, when Postgres ends a query that ran too long. */
 const STATEMENT_TIMEOUT = {
   code: '57014',
@@ -60,7 +70,6 @@ const STATEMENT_TIMEOUT = {
   message: 'canceling statement due to statement timeout',
 };
 const NO_PARTNER = 'Partner not configured';
-const COMPOSER_MESSAGE = 'Failed to send. Try again.';
 
 /** Big enough for the composer's thumbnail to show in the screenshot. */
 const PICTURE = solidPngFile(160, 120, [219, 39, 119]);
@@ -93,7 +102,8 @@ function watchSends(page: Page): Sends {
 /**
  * Route every partner read of this page: let through until `failFromNow`, then
  * failed as a request that errors, or with `'answered'` answered by the server
- * with a statement timeout. `failed` counts the reads failed so far, and
+ * with a statement timeout, until `passFromNow` lets them through again.
+ * `failed` counts the reads failed so far, and
  * `begun` the lookups among them: the client retries a read that errors three
  * times, after 1, 2 and 4 seconds, and marks each retry (postgrest-js
  * `X-Retry-Count`), so a failed read without the mark is a lookup's first try.
@@ -113,6 +123,9 @@ async function routePartnerReads(page: Page, how: 'errors' | 'answered' = 'error
   return {
     failFromNow: () => {
       failing = true;
+    },
+    passFromNow: () => {
+      failing = false;
     },
     failed: () => failed,
     begun: () => begun,
@@ -138,6 +151,46 @@ function countLookupsGivenUp(page: Page): () => number {
     if (message.type() === 'error' && LOOKUP_GAVE_UP.test(message.text())) givenUp += 1;
   });
   return () => givenUp;
+}
+
+/**
+ * Open Love Notes in a browser where every partner read has failed since the
+ * page opened, so the store holds no partner and the thread load says the
+ * server could not be reached. Returns with that banner still up, once it can
+ * be closed for good: the page starts more than one thread load, and each
+ * writes the banner as its own lookup gives up, about 7 seconds after it began.
+ * A load still between retries would put a closed banner back, so every lookup
+ * begun by then has to give up first. Call it before the page loads.
+ */
+async function openWithNoPartnerLoaded(page: Page) {
+  const usersReads = trackReads(page, '/rest/v1/users');
+  const partnerReads = await routePartnerReads(page);
+  const lookupsGivenUp = countLookupsGivenUp(page);
+
+  partnerReads.failFromNow();
+  await page.goto('/notes');
+  await expect(page.getByTestId('love-notes-view')).toBeVisible();
+  await expect(banner(page)).toHaveText(SERVER_UNREACHABLE);
+  const lookupsBegun = partnerReads.begun();
+  await recurseUntil(
+    async () => lookupsGivenUp(),
+    (v) => {
+      expect(v, 'every partner lookup begun before the banner has given up').toBeGreaterThanOrEqual(
+        lookupsBegun
+      );
+    }
+  );
+  await recurseUntil(
+    async () => usersReads.inFlight(),
+    (v) => {
+      expect(v, 'every users read the page started has settled').toBe(0);
+    }
+  );
+  expect(
+    await page.evaluate(() => window.__APP_STORE__?.getState().partner ?? null),
+    'premise: no partner is loaded'
+  ).toBeNull();
+  return partnerReads;
 }
 
 /** Close the banner, so the next send is what raises it. */
@@ -222,40 +275,10 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
   }, testInfo) => {
     const text = `E2E-REFUSED-TEXT-${Date.now()}`;
     const sends = watchSends(page);
-    const usersReads = trackReads(page, '/rest/v1/users');
-    const partnerReads = await routePartnerReads(page);
-    const lookupsGivenUp = countLookupsGivenUp(page);
 
     // GIVEN: every partner read has failed since the page opened, so the store
     // holds no partner and the thread load says the server could not be reached.
-    partnerReads.failFromNow();
-    await page.goto('/notes');
-    await expect(page.getByTestId('love-notes-view')).toBeVisible();
-    await expect(banner(page)).toHaveText(SERVER_UNREACHABLE);
-    // The page starts more than one thread load, and each writes the banner as
-    // its own lookup gives up, about 7 seconds after it began. A load still
-    // between retries would put a closed banner back, so every lookup begun by
-    // now has to give up before the banner is closed.
-    const lookupsBegun = partnerReads.begun();
-    await recurseUntil(
-      async () => lookupsGivenUp(),
-      (v) => {
-        expect(
-          v,
-          'every partner lookup begun before the banner has given up'
-        ).toBeGreaterThanOrEqual(lookupsBegun);
-      }
-    );
-    await recurseUntil(
-      async () => usersReads.inFlight(),
-      (v) => {
-        expect(v, 'every users read the page started has settled').toBe(0);
-      }
-    );
-    expect(
-      await page.evaluate(() => window.__APP_STORE__?.getState().partner ?? null),
-      'premise: no partner is loaded'
-    ).toBeNull();
+    const partnerReads = await openWithNoPartnerLoaded(page);
     // The thread load's banner, pictured once fully drawn.
     await expect(banner(page).locator('xpath=..')).toHaveCSS('opacity', '1');
     await page.screenshot({ path: testInfo.outputPath('open-lookup-failed.png') });
@@ -273,6 +296,86 @@ test.describe('Love Notes: a send refused before the note reaches the thread', (
       failedBeforeSend
     );
     await page.screenshot({ path: testInfo.outputPath('text-lookup-failed.png') });
+  });
+});
+
+test.describe('Love Notes: a refused note sent again with the banner left up', () => {
+  /**
+   * The note the test puts on the server, recorded before the second tap on
+   * Send, and whether its insert answered 2xx. Deleted from `test.afterEach`,
+   * so a failure mid-test cannot leave it in this worker pair's thread.
+   */
+  let sentNote: string | null = null;
+  let committed = false;
+
+  test.afterEach(async ({ supabaseAdmin }) => {
+    const content = sentNote;
+    const wasCommitted = committed;
+    sentNote = null;
+    committed = false;
+    if (content) await deleteSentNote(supabaseAdmin, content, wasCommitted);
+  });
+
+  test('[P1] DW-668 the banner of a refused send stays while the note sends again, and goes once it is sent', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    const text = `E2E-REFUSED-THEN-SENT-${Date.now()}`;
+    const sends = watchSends(page);
+
+    // GIVEN: no partner is loaded, the thread load's banner is closed, and a
+    // text note was refused because its own partner read failed: the reason is
+    // in the banner and the words are still in the box.
+    const partnerReads = await openWithNoPartnerLoaded(page);
+    await closeBanner(page);
+    await composerInput(page).fill(text);
+    await sendButton(page).click();
+    await expectKeptInBox(page, sends, { text, picture: false, reason: SERVER_UNREACHABLE });
+
+    // WHEN: the partner read answers again and Send is tapped a second time,
+    // with the banner left up. The note's insert is held on its way out.
+    partnerReads.passFromNow();
+    const insert = await holdReads(page, LOVE_NOTE_SEND);
+    const saved = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_SEND });
+    sentNote = text;
+    await sendButton(page).click();
+
+    // THEN: the note is in the thread, still sending, and the banner still up.
+    await readsPast(insert, 0);
+    await expect(noteBubble(page, text).getByTestId('love-note-status')).toHaveText('Sending...');
+    await expect(banner(page)).toBeVisible();
+    await expect(banner(page)).toHaveText(SERVER_UNREACHABLE);
+    await page.screenshot({ path: testInfo.outputPath('refused-then-sending.png') });
+
+    // WHEN: the insert answers.
+    insert.release();
+    const { status } = await saved;
+    committed = status >= 200 && status < 300;
+    expect(committed, `the note was saved (status ${status})`).toBe(true);
+
+    // THEN: the store holds the saved note, the thread shows it as sent, the
+    // box is empty, and only then is the banner gone.
+    await recurseUntil(
+      () =>
+        page.evaluate(
+          (content) =>
+            (window.__APP_STORE__?.getState().notes ?? [])
+              .filter((note) => note.content === content)
+              .map((note) => ({ confirmed: !note.tempId, sending: note.sending ?? false })),
+          text
+        ),
+      (v) => {
+        expect(v, 'the store holds the note once, confirmed').toEqual([
+          { confirmed: true, sending: false },
+        ]);
+      }
+    );
+    await expect(noteBubble(page, text)).toBeVisible();
+    await expect(noteBubble(page, text).getByTestId('love-note-status')).toHaveCount(0);
+    await expect(noteBubble(page, text).getByLabel('Retry sending message')).toHaveCount(0);
+    await expect(composerInput(page)).toHaveValue('');
+    await expect(banner(page)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('refused-then-sent.png') });
   });
 });
 

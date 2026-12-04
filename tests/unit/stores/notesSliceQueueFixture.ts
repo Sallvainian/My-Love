@@ -44,7 +44,9 @@ type Outcome =
   | 'network'
   | { reject: string; hold?: Promise<void> }
   /** Commit, then hold the reply until released. */
-  | { hold: Promise<void> };
+  | { hold: Promise<void> }
+  /** A stalled socket: nothing is committed and no reply comes (see `stalled`). */
+  | 'stall';
 
 export const server = {
   rows: [] as Row[],
@@ -57,9 +59,12 @@ export const server = {
     | { status: 'unlinked' }
     | { status: 'error'; reason: string; offline?: true; unreachable?: true },
   readError: null as { message: string } | null,
+  /** How many of the next reads of one `love_notes` row get no reply (see `stalled`). */
+  stalledLookups: 0,
   /** Every table a request went to, in order. */
   requests: [] as string[],
   reset() {
+    this.stalledLookups = 0;
     this.requests = [];
     this.rows = [];
     this.seq = 0;
@@ -87,9 +92,32 @@ function readBuilder() {
   return api;
 }
 
+/**
+ * A request on a stalled socket: it answers only when the signal it was given
+ * (`abortSignal`) aborts, with the error postgrest-js gives for a fetch its
+ * time limit ended, and with no signal it never answers.
+ */
+function stalled(signal: AbortSignal | undefined) {
+  return new Promise<{ data: null; error: unknown }>((resolve) => {
+    signal?.addEventListener('abort', () =>
+      resolve({
+        data: null,
+        error: { message: 'TimeoutError: signal timed out', details: '', hint: '', code: '' },
+      })
+    );
+  });
+}
+
 function notesBuilder() {
   const filters: Array<[string, unknown]> = [];
   let payload: Omit<Row, 'id' | 'created_at'> | null = null;
+  let signal: AbortSignal | undefined;
+  /** Whether this read of one row is one of the stalled ones. */
+  const lookupStalls = () => {
+    if (server.stalledLookups === 0) return false;
+    server.stalledLookups -= 1;
+    return true;
+  };
   const find = () =>
     server.rows.find((r) => filters.every(([col, v]) => (r as unknown as Record<string, unknown>)[col] === v));
   const api = {
@@ -105,10 +133,18 @@ function notesBuilder() {
       filters.push([col, value]);
       return api;
     },
+    abortSignal(given: AbortSignal) {
+      signal = given;
+      return api;
+    },
     async maybeSingle() {
-      if (!payload) return { data: find() ?? null, error: null };
+      if (!payload) {
+        if (lookupStalls()) return stalled(signal);
+        return { data: find() ?? null, error: null };
+      }
       server.upserts += 1;
       const outcome = server.outcomes.shift() ?? 'ok';
+      if (outcome === 'stall') return stalled(signal);
       if (outcome === 'network') {
         return { data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } };
       }
@@ -135,6 +171,7 @@ function notesBuilder() {
       return { data: inserted ? { ...inserted } : null, error: null };
     },
     async single() {
+      if (lookupStalls()) return stalled(signal);
       const match = find();
       if (!match) return { data: null, error: { code: 'PGRST116', message: 'No rows found', details: '', hint: '' } };
       return { data: { ...match }, error: null };

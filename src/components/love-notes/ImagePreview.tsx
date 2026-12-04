@@ -77,11 +77,14 @@ function ImagePreviewComponent({ file, onRemove, isCompressing = false }: ImageP
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 10, scale: 0.95 }}
       transition={{ duration: 0.2 }}
-      className="relative inline-block"
+      // `self-start`: the composer is a flex column, which would stretch this to
+      // the row's width
+      className="relative inline-block self-start"
       data-testid="image-preview"
     >
-      {/* Image thumbnail */}
-      <div className="relative overflow-hidden rounded-[14px] border border-line bg-card2">
+      {/* Image thumbnail. `w-fit`: the box is the picture's size, also under a
+          size line wider than a narrow picture. */}
+      <div className="relative w-fit overflow-hidden rounded-[14px] border border-line bg-card2">
         {previewUrl && (
           <img
             src={previewUrl}
@@ -101,17 +104,15 @@ function ImagePreviewComponent({ file, onRemove, isCompressing = false }: ImageP
           <X size={16} aria-hidden="true" />
         </button>
 
-        {/* Compression/uploading overlay */}
+        {/* Compression/uploading overlay: the spinner alone, which fits the
+            narrowest picture. Its word is on the size line below, outside
+            this box, which cuts off what does not fit. */}
         {isCompressing && (
           <div
-            className="absolute inset-0 flex items-center justify-center bg-black/40"
-            role="status"
-            aria-live="polite"
+            className="absolute inset-0 flex items-center justify-center bg-black/40 text-white"
+            aria-hidden="true"
           >
-            <div className="flex items-center gap-2 text-sm text-white">
-              <LoaderCircle className="animate-spin" size={16} aria-hidden="true" />
-              <span>Compressing...</span>
-            </div>
+            <LoaderCircle className="animate-spin" size={16} />
           </div>
         )}
       </div>
@@ -126,6 +127,11 @@ function ImagePreviewComponent({ file, onRemove, isCompressing = false }: ImageP
         {showCompressionIndicator && !isCompressing && (
           <span className="text-muted" data-testid="image-preview-large-file">
             (large file)
+          </span>
+        )}
+        {isCompressing && (
+          <span role="status" aria-live="polite">
+            Compressing...
           </span>
         )}
       </div>

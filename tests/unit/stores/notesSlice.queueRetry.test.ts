@@ -10,6 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
+import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import { CONNECTION_FAILURE } from '../../support/sqlstate';
 import {
   A,
@@ -182,6 +183,51 @@ describe('notesSlice offline send queue', () => {
       await failOnce(store, 1);
 
       await expectRetryAfter(5_000, 2);
+    });
+
+    it('a save that gets no answer ends the pass when its time runs out, and the retry sends it and the note behind it', async () => {
+      // One per time limit a request started (`AbortSignal.timeout`), in order
+      const limits: AbortController[] = [];
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+        const limit = new AbortController();
+        limits.push(limit);
+        return limit.signal;
+      });
+      const store = createTestStore();
+      server.outcomes = ['stall'];
+      setOnline(false);
+      await store.getState().sendNote('stalled');
+      await store.getState().sendNote('behind it');
+      setOnline(true);
+
+      const pass = store.getState().drainQueuedNotes();
+      await until(() => server.upserts === 1);
+
+      // The pass waits on the stalled save, under the usual request limit: the
+      // note behind it is not sent and no retry is set
+      expect(limits).toHaveLength(1);
+      expect(AbortSignal.timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+      expect(store.getState().notes.find((note) => note.content === 'stalled')).toMatchObject({
+        sending: true,
+      });
+      expect(vi.getTimerCount()).toBe(0);
+
+      // The limit runs out, as `AbortSignal.timeout` ends a request
+      limits[0].abort(new DOMException('signal timed out', 'TimeoutError'));
+      await pass;
+
+      // The pass ended as a transient failure: nothing stored, both notes still
+      // queued, and one retry set
+      expect(server.upserts).toBe(1);
+      expect(server.rows).toEqual([]);
+      expect(await queuedIds()).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(1);
+
+      await expectRetryAfter(5_000, 2);
+      await until(() => server.rows.length === 2);
+      expect(server.rows.map((r) => r.content)).toEqual(['stalled', 'behind it']);
+      await until(() => store.getState().notes.every((note) => note.id.startsWith('server-')));
+      expect(await queuedIds()).toEqual([]);
     });
 
     it('a second transient failure does not schedule a second retry', async () => {

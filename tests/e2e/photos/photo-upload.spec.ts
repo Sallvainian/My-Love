@@ -4,9 +4,12 @@
  * Critical path: Users must be able to upload photos.
  * Covers upload modal and file selection.
  *
- * Test IDs: 4.4-E2E-001, 4.4-E2E-002, DW-206-E2E-001, 17.9-E2E-001
+ * Test IDs: 4.4-E2E-001, 4.4-E2E-002, DW-206-E2E-001, 17.9-E2E-001,
+ * DW-671-E2E-001, DW-671-E2E-002, DW-671-E2E-003
  */
 import { writeFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { solidPngFile } from '../../support/helpers/love-notes';
 import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
@@ -16,6 +19,72 @@ import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 /** A point in the viewport's top-left corner, outside the centred upload modal. */
 const OUTSIDE_TAP = { x: 4, y: 4 };
+
+/** The two hints under the caption box. */
+const CAPTION_HINT = 'Supports emoji and multiple lines';
+const CAPTION_COUNTDOWN = '500 characters remaining';
+/** The least space between the two hints when they share a line, `gap-x-4`. */
+const HINT_GAP_PX = 16;
+
+/**
+ * Open the upload dialog, choose a picture and wait until the dialog has
+ * settled (the preview decoded, the open animation over, the fonts in), then
+ * measure the two hints under the caption box and the row they sit in.
+ */
+async function measureCaptionHints(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
+  await openGallery(page, interceptNetworkCall);
+  await page
+    .getByTestId('photo-gallery-upload-fab')
+    .or(page.getByTestId('photo-gallery-empty-upload-button'))
+    .click();
+  const modal = page.getByTestId('photo-upload-modal');
+  await expect(modal).toBeVisible();
+  await page
+    .getByTestId('photo-upload-file-input')
+    .setInputFiles(solidPngFile(600, 400, [214, 120, 140]));
+  const preview = page.getByTestId('photo-upload-preview-image');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveJSProperty('complete', true);
+  await expect(preview).toHaveJSProperty('naturalWidth', 600);
+  await expect(page.getByTestId('photo-upload-overlay')).toHaveCSS('transform', 'none');
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+
+  const hint = modal.getByText(CAPTION_HINT, { exact: true });
+  const countdown = modal.getByText(CAPTION_COUNTDOWN, { exact: true });
+  await countdown.scrollIntoViewIfNeeded();
+  await expect(hint).toBeVisible();
+  await expect(countdown).toBeVisible();
+
+  return page.evaluate(
+    ({ hintText, countdownText }) => {
+      const box = (element: Element) => {
+        const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+        return { top, left, right, bottom, width, height };
+      };
+      const panel = document.querySelector('[data-testid="photo-upload-modal"]')!;
+      const paragraph = (text: string) =>
+        Array.from(panel.querySelectorAll('p')).find((p) => p.textContent === text)!;
+      const hintElement = paragraph(hintText);
+      const countdownElement = paragraph(countdownText);
+      return {
+        viewWidth: window.innerWidth,
+        row: box(countdownElement.parentElement!),
+        sameRow: countdownElement.parentElement === hintElement.parentElement,
+        hint: {
+          ...box(hintElement),
+          lineHeight: parseFloat(getComputedStyle(hintElement).lineHeight),
+        },
+        countdown: {
+          ...box(countdownElement),
+          lineHeight: parseFloat(getComputedStyle(countdownElement).lineHeight),
+        },
+      };
+    },
+    { hintText: CAPTION_HINT, countdownText: CAPTION_COUNTDOWN }
+  );
+}
 
 test.describe('Photo Upload', () => {
   test('[P0] 4.4-E2E-001 should open upload modal when upload button clicked', async ({
@@ -252,5 +321,70 @@ test.describe('Photo Upload', () => {
     await expect(modal.getByLabel(/tags/i)).toHaveCount(0);
     await expect(modal.getByTestId('photo-upload-tags-input')).toHaveCount(0);
     await expect(modal.getByText(/comma-separated/i)).toHaveCount(0);
+  });
+
+  for (const { id, sideColumn } of [
+    { id: 'DW-671-E2E-001', sideColumn: false },
+    { id: 'DW-671-E2E-002', sideColumn: true },
+  ]) {
+    test(`[P1] ${id} on a phone${sideColumn ? ' with the side column' : ''}, the caption's countdown sits on its own line under the first hint`, async ({
+      page,
+      interceptNetworkCall,
+    }, testInfo) => {
+      // GIVEN: a phone-sized screen, too narrow for the two hints side by side
+      if (sideColumn) await emulateSideColumn(page);
+      await page.setViewportSize(PHONE_VIEWPORT);
+
+      // WHEN: a picture is chosen, which shows the caption box and its hints
+      const size = await measureCaptionHints(page, interceptNetworkCall);
+      await expect(page.getByTestId('nav-dock')).toHaveAttribute(
+        'data-form',
+        sideColumn ? 'column' : 'bottom'
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`caption-hints-390${sideColumn ? '-side-column' : ''}.png`),
+      });
+
+      // THEN: each hint is one line of text
+      expect(size.viewWidth, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.width);
+      expect(size.sameRow, 'premise: the two hints share one row element').toBe(true);
+      expect(size.hint.height, 'the first hint is one line').toBeLessThan(
+        size.hint.lineHeight * 1.5
+      );
+      expect(size.countdown.height, 'the countdown is one line').toBeLessThan(
+        size.countdown.lineHeight * 1.5
+      );
+
+      // AND: the countdown starts under the first hint, at the same left edge
+      expect(size.countdown.top).toBeGreaterThanOrEqual(size.hint.bottom);
+      expect(Math.abs(size.countdown.left - size.hint.left)).toBeLessThan(0.5);
+
+      // AND: neither runs out of the row
+      expect(size.hint.right).toBeLessThanOrEqual(size.row.right + 0.5);
+      expect(size.countdown.right).toBeLessThanOrEqual(size.row.right + 0.5);
+    });
+  }
+
+  test('[P1] DW-671-E2E-003 on a wide screen, the two caption hints share one line', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // GIVEN: a screen wide enough for the two hints side by side
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const size = await measureCaptionHints(page, interceptNetworkCall);
+    await page.screenshot({ path: testInfo.outputPath('caption-hints-1280.png') });
+
+    // THEN: both are one line, level with each other
+    expect(size.viewWidth, 'premise: the page is at the wide size').toBe(1280);
+    expect(size.sameRow, 'premise: the two hints share one row element').toBe(true);
+    expect(size.hint.height).toBeLessThan(size.hint.lineHeight * 1.5);
+    expect(size.countdown.height).toBeLessThan(size.countdown.lineHeight * 1.5);
+    expect(Math.abs(size.countdown.top - size.hint.top)).toBeLessThan(0.5);
+
+    // AND: the first hint starts the row, the countdown ends it, with space between
+    expect(Math.abs(size.hint.left - size.row.left)).toBeLessThan(0.5);
+    expect(Math.abs(size.countdown.right - size.row.right)).toBeLessThan(0.5);
+    expect(size.countdown.left - size.hint.right).toBeGreaterThanOrEqual(HINT_GAP_PX);
   });
 });

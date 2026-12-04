@@ -20,6 +20,7 @@
 import { test, expect } from '../../support/merged-fixtures';
 import { savedByLoadedDocument } from '../../support/helpers/local-copy';
 import { seedPairDates } from '../../support/helpers/pair-dates';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   COUPLE_SETTINGS_READ,
   OWN_PROFILE_READ,
@@ -27,9 +28,8 @@ import {
   partnerRecordRead,
 } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 /** A row the app read as an array of at most one (`maybeSingle`), or `undefined` for none. */
 const firstRow = <T>(json: unknown): T | undefined =>
@@ -130,7 +130,10 @@ test.describe('Settings > Dates > date pages', () => {
     // WHEN: the page reloads, and its own read has answered and been saved (the saved copy
     // enables the row at once, so a save by the reloaded document is the sign its store took
     // the answer)
-    const reloadRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
+    const reloadRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: COUPLE_SETTINGS_READ,
+    });
     await page.reload();
     expect((await reloadRead).status).toBe(200);
     await expect.poll(() => savedByLoadedDocument(page, 'couple-settings')).toBe(true);

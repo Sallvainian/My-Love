@@ -53,7 +53,7 @@ vi.mock('../../../src/services/heldImages', () => ({
     [...new Set(paths.filter((path): path is string => !!path))].filter(
       (path) => !held.paths.has(path)
     ),
-  holdSavedImages: (userId: string, paths: string[], isCurrent: () => boolean) =>
+  holdSavedImages: (userId: string, paths: string[], isCurrent: (path: string) => boolean) =>
     held.hold(userId, paths, isCurrent),
   releaseImages: (userId: string, paths: string[]) => held.release(userId, paths),
   releaseAllImages: vi.fn(),
@@ -89,6 +89,7 @@ import {
 
 const PIC = `${PARTNER}/saved.jpg`;
 const OLDER_PIC = `${PARTNER}/older.jpg`;
+const OTHER_PIC = `${PARTNER}/other.jpg`;
 
 /** A hold that stays open until the test settles it; reports the thread as it was asked. */
 function openHold(store: ReturnType<typeof createTestStore>) {
@@ -96,11 +97,11 @@ function openHold(store: ReturnType<typeof createTestStore>) {
   const asked: {
     userId: string;
     paths: string[];
-    isCurrent: () => boolean;
+    isCurrent: (path: string) => boolean;
     threadThen: string[];
   }[] = [];
   held.hold.mockImplementation(
-    async (userId: string, paths: string[], isCurrent: () => boolean) => {
+    async (userId: string, paths: string[], isCurrent: (path: string) => boolean) => {
       asked.push({ userId, paths, isCurrent, threadThen: stateIds(store) });
       await gate.promise;
     }
@@ -183,9 +184,9 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       const shown = store.getState().showSavedNotes();
       await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
       // The hold is told whose session it serves: a sign-out makes it stop holding
-      expect(hold.asked[0].isCurrent()).toBe(true);
+      expect(hold.asked[0].isCurrent(PIC)).toBe(true);
       store.setState({ authSessionVersion: 2 });
-      expect(hold.asked[0].isCurrent()).toBe(false);
+      expect(hold.asked[0].isCurrent(PIC)).toBe(false);
       hold.release();
       await shown;
 
@@ -293,6 +294,60 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       await store.getState().removeNote('2');
 
       expect(held.release).not.toHaveBeenCalled();
+    });
+
+    // The fake server keeps answering with a removed note, as a page read
+    // sent before the removal committed does.
+    it('a page whose pictures were being read as the removal confirmed does not hold the removed note’s picture again', async () => {
+      server.rows = [row('1', { image_url: PIC }), row('2', { image_url: OTHER_PIC })];
+      const store = createTestStore();
+      await store.getState().fetchNotes();
+      const hold = openHold(store);
+
+      const refreshing = store.getState().fetchNotes();
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      // The page arrives newest first.
+      expect(hold.asked[0].paths).toEqual([OTHER_PIC, PIC]);
+      expect(hold.asked[0].isCurrent(PIC)).toBe(true);
+
+      await store.getState().removeNote('1');
+
+      // The removal is confirmed and its picture released: the hold still
+      // reading the cache is refused that picture, and only that one.
+      expect(held.release).toHaveBeenCalledWith(USER_A, [PIC]);
+      expect(hold.asked[0].isCurrent(PIC)).toBe(false);
+      expect(hold.asked[0].isCurrent(OTHER_PIC)).toBe(true);
+      hold.release();
+      await refreshing;
+      expect(stateIds(store)).toEqual(['2']);
+    });
+
+    it('a page read after the removal leaves the removed note’s picture out of what it holds', async () => {
+      server.rows = [row('1', { image_url: PIC }), row('2', { image_url: OTHER_PIC })];
+      const store = createTestStore();
+      await store.getState().fetchNotes();
+      await store.getState().removeNote('1');
+      held.hold.mockClear();
+
+      await store.getState().fetchNotes();
+
+      expect(held.hold).toHaveBeenCalledTimes(1);
+      expect(held.hold.mock.calls[0][1]).toEqual([OTHER_PIC]);
+      expect(stateIds(store)).toEqual(['2']);
+    });
+
+    it('a page that brings only a removed note’s picture holds nothing', async () => {
+      server.rows = [row('1', { image_url: PIC }), row('2')];
+      const store = createTestStore();
+      await store.getState().fetchNotes();
+      await store.getState().removeNote('1');
+      held.hold.mockClear();
+
+      await store.getState().fetchNotes();
+
+      // The page has landed (note 2 shows) and nothing was asked of the hold.
+      expect(stateIds(store)).toEqual(['2']);
+      expect(held.hold).not.toHaveBeenCalled();
     });
   });
 });

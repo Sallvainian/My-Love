@@ -15,6 +15,7 @@
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** What the banner reads when a thread load failed for a reason with no sentence of its own. */
@@ -27,7 +28,7 @@ const STATEMENT_TIMEOUT = {
   message: 'canceling statement due to statement timeout',
 };
 
-test.use({ viewport: { width: 390, height: 844 } });
+test.use({ viewport: PHONE_VIEWPORT });
 
 test.beforeEach(async ({ page }) => {
   await dismissWelcomeSplash(page);

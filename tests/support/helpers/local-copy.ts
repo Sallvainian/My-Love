@@ -7,6 +7,13 @@
  */
 import type { Page } from '@playwright/test';
 
+declare global {
+  interface Window {
+    /** How many reads of each saved kind {@link slowLocalCopyRead} has slowed in this document. */
+    __slowedCopyReads?: Record<string, number>;
+  }
+}
+
 /** `notificationsSlice`'s local-copy kind for the bell's lines (`BELL_LINES_COPY_KIND`). */
 export const BELL_LINES_KIND = 'bell-lines';
 
@@ -99,6 +106,49 @@ export async function savedByLoadedDocument(page: Page, kind: string): Promise<b
   if (parsedAt === null) return false;
   const savedAt = (await savedCopyRow<unknown>(page, kind))?.savedAt;
   return savedAt !== undefined && savedAt > parsedAt;
+}
+
+/**
+ * Every later document of `page` answers a read of the saved `kind` copy
+ * `delayMs` late. The read takes a few milliseconds otherwise, so this is what
+ * keeps a screen waiting on the device long enough for a frame to catch it, and
+ * what shows whether start-up waits for that read. The app reads a copy through
+ * `idb`, which listens for the request's `success` event; that listener is what
+ * runs late. {@link slowedCopyReads} counts the reads slowed, so a spec can show
+ * the delay was in play.
+ */
+export async function slowLocalCopyRead(page: Page, kind: string, delayMs: number): Promise<void> {
+  await page.addInitScript(
+    ({ copyKind, ms }) => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (query: IDBValidKey | IDBKeyRange) {
+        const request = get.call(this, query);
+        if (this.name === 'local-copies' && Array.isArray(query) && query[1] === copyKind) {
+          const slowed = (window.__slowedCopyReads ??= {});
+          slowed[copyKind] = (slowed[copyKind] ?? 0) + 1;
+          const listen = request.addEventListener.bind(request);
+          request.addEventListener = ((type: string, listener: EventListener, options?: unknown) =>
+            listen(
+              type,
+              type === 'success'
+                ? (event: Event) => setTimeout(() => listener(event), ms)
+                : listener,
+              options as AddEventListenerOptions
+            )) as typeof request.addEventListener;
+        }
+        return request;
+      };
+    },
+    { copyKind: kind, ms: delayMs }
+  );
+}
+
+/**
+ * How many reads of the saved `kind` copy {@link slowLocalCopyRead} has slowed in
+ * the document `page` shows.
+ */
+export async function slowedCopyReads(page: Page, kind: string): Promise<number> {
+  return page.evaluate((copyKind) => window.__slowedCopyReads?.[copyKind] ?? 0, kind);
 }
 
 /**

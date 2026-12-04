@@ -23,9 +23,8 @@ import { openHome } from '../../support/helpers/home-screen';
 import { fillNewEventForm } from '../../support/helpers/new-date-forms';
 import { EVENTS_WRITE } from '../../support/helpers/reads';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 /** A Home card's tap target, named by the card's label. */
 const cardButton = (page: Page, label: string) => page.getByRole('button', { name: label });

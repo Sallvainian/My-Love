@@ -1,6 +1,12 @@
 /**
  * notesSlice — a picture note is marked as uploading while it uploads, and a
  * Retry sends the shrunk picture kept on the note (trace NOTES-12, NOTES-13).
+ * A picture the shrink left over the size the upload function stores (a failed
+ * shrink answers the chosen file) is refused before any upload, with the
+ * reason in the banner and no note left in the thread to retry (DW-692).
+ * A save, or the requests around it, that gets no answer is abandoned when its
+ * time limit runs out, so the send settles and the note is left failed with
+ * Retry (DW-606).
  *
  * Every other store test file's shrink mock hands back the file it was given,
  * so none can tell the picture kept on the note from the one the person chose.
@@ -10,7 +16,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
+import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import { imageCompressionService } from '../../../src/services/imageCompressionService';
+import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
+import { NoteRefusedError } from '../../../src/stores/slices/notesSlice';
+import type { NoteReplyDraft } from '../../../src/types/models';
 import {
   A,
   clearStores,
@@ -180,5 +190,196 @@ describe('notesSlice: sending a picture note', () => {
         expect(imageCompressionService.compressImage).toHaveBeenCalledWith(chosen);
       }
     );
+  });
+
+  describe('a picture the shrink left over the size the upload function stores', () => {
+    /** The upload function's limit, 5 MB, written out and never read from the app. */
+    const NOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+    const TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
+
+    /** A chosen picture of `size` zero bytes. */
+    const chosenOf = (size: number) =>
+      new File([new Uint8Array(size)], 'p.jpg', { type: 'image/jpeg' });
+
+    /** What the real shrink answers when it fails: the chosen file, flagged. */
+    function shrinkFailsFor(chosen: File) {
+      vi.mocked(imageCompressionService.compressImage).mockResolvedValue({
+        blob: chosen,
+        width: 0,
+        height: 0,
+        originalSize: chosen.size,
+        compressedSize: chosen.size,
+        fallbackUsed: true,
+      });
+    }
+
+    /** A reply bar showing when Send is tapped. */
+    const DRAFT: NoteReplyDraft = {
+      dayId: '00000000-0000-4000-8000-0000000000d1',
+      day: '2026-11-05',
+      question: { this: 'Beach day', that: 'Mountain day' },
+      myChoice: 'this',
+      partnerChoice: 'that',
+    };
+
+    it('refuses one byte over with the reason, uploads nothing and leaves no note to retry', async () => {
+      const store = createTestStore();
+      const chosen = chosenOf(NOTE_IMAGE_MAX_BYTES + 1);
+      expect(chosen.size).toBe(5_242_881);
+      shrinkFailsFor(chosen);
+      store.getState().startNoteReply(DRAFT);
+
+      // The rejection is the signal that the send settled.
+      const refusal: unknown = await store
+        .getState()
+        .sendNote('big', chosen)
+        .then(
+          () => null,
+          (error: unknown) => error
+        );
+
+      // Refused as a note the composer keeps, with the reason in the banner
+      expect(refusal).toBeInstanceOf(NoteRefusedError);
+      expect((refusal as Error).message).toBe(TOO_LARGE);
+      expect(store.getState().notesError).toBe(TOO_LARGE);
+      // The shrink ran on the chosen file, and its answer was not uploaded
+      expect(imageCompressionService.compressImage).toHaveBeenCalledWith(chosen);
+      expect(uploadCompressedBlob).not.toHaveBeenCalled();
+      expect(server.upserts).toBe(0);
+      expect(server.rows).toEqual([]);
+      // No note stays in the thread with a Retry, its preview is released and
+      // the reply bar is back with the note
+      expect(store.getState().notes).toEqual([]);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+      expect(store.getState().noteReplyDraft).toEqual(DRAFT);
+    });
+
+    it('sends one of exactly that size', async () => {
+      const store = createTestStore();
+      const chosen = chosenOf(NOTE_IMAGE_MAX_BYTES);
+      expect(chosen.size).toBe(5_242_880);
+      shrinkFailsFor(chosen);
+
+      await store.getState().sendNote('at the limit', chosen);
+
+      expect(uploadCompressedBlob).toHaveBeenCalledTimes(1);
+      expect(uploadCompressedBlob.mock.calls[0][0]).toBe(chosen);
+      expect(server.rows).toEqual([expect.objectContaining({ image_url: FIRST_PATH })]);
+      expect(store.getState().notes).toEqual([
+        expect.objectContaining({ id: 'server-1', error: false, sending: false }),
+      ]);
+      expect(store.getState().notesError).toBeNull();
+      // The send saves the thread's copy without waiting for it: the test ends
+      // only once that write has landed.
+      await vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']));
+    });
+  });
+
+  describe('a save that gets no answer (DW-606)', () => {
+    /** One per time limit the send started (`AbortSignal.timeout`), in the order they started. */
+    let limits: AbortController[];
+    /** The time limit runs out, as `AbortSignal.timeout` ends a request. */
+    const runOut = (limit: AbortController) =>
+      limit.abort(new DOMException('signal timed out', 'TimeoutError'));
+    /** What the stalled request answers once its limit has run out. */
+    const TIMED_OUT = expect.objectContaining({ message: 'TimeoutError: signal timed out' });
+
+    beforeEach(() => {
+      limits = [];
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+        const limit = new AbortController();
+        limits.push(limit);
+        return limit.signal;
+      });
+    });
+
+    it('settles when the save runs out of time, leaving the note failed with its picture, and Retry sends it', async () => {
+      const store = createTestStore();
+      server.outcomes = ['stall'];
+
+      const sending = store.getState().sendNote('pic', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+
+      // The save is pending under the usual request limit, the note still sending
+      expect(limits).toHaveLength(1);
+      expect(AbortSignal.timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+      expect(store.getState().notes[0]).toMatchObject({ content: 'pic', sending: true });
+
+      runOut(limits[0]);
+      await sending;
+
+      // Failed, with the shrunk picture kept for Retry; nothing was stored, so
+      // the uploaded picture nothing points at is removed
+      const failed = store.getState().notes[0];
+      expect(failed).toMatchObject({ error: true, sending: false, imageUploading: false });
+      expect(failed.imageBlob).toBe(shrunk);
+      expect(server.rows).toEqual([]);
+      expect(deleteLoveNoteImage).toHaveBeenCalledExactlyOnceWith(FIRST_PATH);
+
+      await store.getState().retryFailedMessage(failed.tempId!);
+
+      expect(server.rows).toEqual([
+        expect.objectContaining({ idempotency_key: failed.tempId, image_url: SECOND_PATH }),
+      ]);
+      expect(store.getState().notes).toEqual([
+        expect.objectContaining({ id: 'server-1', error: false, sending: false }),
+      ]);
+    });
+
+    it('settles when the check for a stored note gets no answer either, and keeps the uploaded picture', async () => {
+      const store = createTestStore();
+      server.outcomes = ['stall'];
+      server.stalledLookups = 1;
+
+      const sending = store.getState().sendNote('pic', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+      runOut(limits[0]);
+      // The check that no stored note points at the picture is pending in its turn
+      await vi.waitFor(() => expect(limits).toHaveLength(2));
+      expect(AbortSignal.timeout).toHaveBeenLastCalledWith(REQUEST_TIMEOUT_MS);
+      expect(store.getState().notes[0]).toMatchObject({ sending: true });
+
+      runOut(limits[1]);
+      await sending;
+
+      expect(store.getState().notes[0]).toMatchObject({ error: true, sending: false });
+      expect(store.getState().notes[0].imageBlob).toBe(shrunk);
+      // A check that failed keeps the picture: a stored note may point at it
+      expect(deleteLoveNoteImage).not.toHaveBeenCalled();
+      expect(console.warn).toHaveBeenCalledWith(
+        '[NotesSlice] Keeping uploaded image: could not check whether a note references it',
+        TIMED_OUT
+      );
+    });
+
+    it('a Retry settles when the read of the note already stored gets no answer', async () => {
+      const store = createTestStore();
+      // The first send is stored, and only its reply is lost
+      server.outcomes = ['lose'];
+      await store.getState().sendNote('pic', picture());
+      const failed = store.getState().notes[0];
+      expect(failed).toMatchObject({ error: true, sending: false });
+      expect(server.rows).toEqual([
+        expect.objectContaining({ idempotency_key: failed.tempId, image_url: FIRST_PATH }),
+      ]);
+      const before = limits.length;
+
+      // The Retry's save finds the stored row, and the read of that row stalls
+      server.stalledLookups = 1;
+      const retrying = store.getState().retryFailedMessage(failed.tempId!);
+      await vi.waitFor(() => expect(limits).toHaveLength(before + 2));
+      expect(server.upserts).toBe(2);
+      expect(AbortSignal.timeout).toHaveBeenLastCalledWith(REQUEST_TIMEOUT_MS);
+      expect(store.getState().notes[0]).toMatchObject({ sending: true });
+
+      runOut(limits[before + 1]);
+      await retrying;
+
+      // Failed again, to retry later; still one stored row, and the second
+      // upload, which that row does not point at, is removed
+      expect(store.getState().notes[0]).toMatchObject({ error: true, sending: false });
+      expect(server.rows).toHaveLength(1);
+      expect(deleteLoveNoteImage).toHaveBeenCalledExactlyOnceWith(SECOND_PATH);
+    });
   });
 });

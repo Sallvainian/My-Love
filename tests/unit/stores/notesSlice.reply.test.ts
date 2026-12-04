@@ -83,6 +83,9 @@ const DRAFT: NoteReplyDraft = {
 };
 const { dayId: _dayId, ...BOX } = DRAFT;
 
+/** A second reply, started while a note sent with the first is still on its way. */
+const OTHER_DRAFT: NoteReplyDraft = { ...DRAFT, dayId: OTHER_DAY_ID };
+
 /** The partner's side of the same day: their pick first. */
 const READER_BOX = { ...BOX, myChoice: 'that', partnerChoice: 'this' } as const;
 
@@ -204,11 +207,64 @@ describe('notesSlice reply to a daily question', () => {
 
       expect(store.getState().noteReplyDraft).toEqual(DRAFT);
     });
+
+    describe('while the partner is looked up (not loaded yet)', () => {
+      /** A text send that waits on its partner lookup until `release` is called. */
+      function sendDuringLookup(content: string) {
+        const store = createTestStore({ partnerLoaded: false });
+        const hold = deferred();
+        vi.mocked(lookupPartnerId).mockImplementationOnce(async () => {
+          await hold.promise;
+          return { status: 'linked', partnerId: PARTNER };
+        });
+        store.getState().startNoteReply(DRAFT);
+        const sending = store.getState().sendNote(content);
+        // The send is waiting on the lookup: the bar changes below land in that wait.
+        expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+        expect(store.getState().notes).toEqual([]);
+        return { store, sending, release: hold.resolve };
+      }
+
+      it('X tapped meanwhile: the note still carries the question that showed at Send', async () => {
+        const { store, sending, release } = sendDuringLookup('this one!');
+
+        store.getState().stopNoteReply();
+        release();
+        await sending;
+
+        expect(store.getState().notes[0]).toMatchObject({
+          content: 'this one!',
+          couple_day_id: DAY_ID,
+          replyDay: BOX,
+        });
+        expect(store.getState().noteReplyDraft).toBeNull();
+        await store.getState().drainQueuedNotes();
+        expect(server.rows).toHaveLength(1);
+        expect(server.rows[0]).toMatchObject({ content: 'this one!', couple_day_id: DAY_ID });
+      });
+
+      it('another reply started meanwhile stays in the bar, and the note keeps its own question', async () => {
+        const { store, sending, release } = sendDuringLookup('this one!');
+
+        store.getState().startNoteReply(OTHER_DRAFT);
+        release();
+        await sending;
+
+        expect(store.getState().notes[0]).toMatchObject({
+          content: 'this one!',
+          couple_day_id: DAY_ID,
+          replyDay: BOX,
+        });
+        expect(store.getState().noteReplyDraft).toEqual(OTHER_DRAFT);
+        await store.getState().drainQueuedNotes();
+        expect(server.rows).toHaveLength(1);
+        expect(server.rows[0]).toMatchObject({ content: 'this one!', couple_day_id: DAY_ID });
+      });
+    });
   });
 
   describe('a picture reply', () => {
     const PICTURE = () => new File(['abc'], 'p.jpg', { type: 'image/jpeg' });
-    const OTHER_DRAFT: NoteReplyDraft = { ...DRAFT, dayId: OTHER_DAY_ID };
 
     beforeEach(() => {
       uploadCompressedBlob.mockResolvedValue({ storagePath: `${A}/uploaded.jpg`, compressedSize: 3 });

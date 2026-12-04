@@ -6,13 +6,23 @@
  * and composer controls resolve to the kit colours (no light surface left in
  * dark mode), a sent note's bubble shares the Send button's `fill` pink, and
  * the page does not scroll. The kit colours are `--kit-*` variables that switch
- * under `prefers-color-scheme`, so `emulateMedia` alone flips them.
+ * under `prefers-color-scheme`, so `emulateMedia` alone flips them. The
+ * composer's picture preview is measured too: its box fits the picture, with
+ * the remove button on the picture, and while the note sends the spinner and
+ * its word are drawn whole, however narrow the picture (DW-669).
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import type { Locator, Page } from '@playwright/test';
-import { deleteSentNote } from '../../support/helpers/love-notes';
+import {
+  attachPicture,
+  deleteSentNote,
+  solidPngFile,
+  UPLOAD_FUNCTION,
+} from '../../support/helpers/love-notes';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
+import { KIT_INK } from '../../support/helpers/kit-colours';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 type Scheme = 'light' | 'dark';
 
@@ -31,11 +41,6 @@ const KIT_CARD2 = {
   dark: 'rgb(28, 34, 48)', // #1c2230
 } as const;
 
-const KIT_INK = {
-  light: 'rgb(31, 36, 48)', // #1f2430
-  dark: 'rgb(243, 244, 246)', // #f3f4f6
-} as const;
-
 /** `fill` is the same pink in both themes. */
 const KIT_FILL = 'rgb(219, 39, 119)'; // #db2777
 
@@ -46,13 +51,26 @@ const COMPOSER_BOTTOM_PAD_PX = 12;
  * not end flush with the composer row. */
 const LAYOUT_TOLERANCE_PX = 4;
 
+/**
+ * Pictures for the composer's preview, with the size each is drawn at there: no
+ * wider than 200px and no taller than 150px (`max-w-50 max-h-37.5` in
+ * src/components/love-notes/ImagePreview.tsx), keeping its shape.
+ */
+const PREVIEW_PICTURES = [
+  { shape: 'wide', file: solidPngFile(800, 400, [214, 120, 140]), width: 200, height: 100 },
+  { shape: 'tall', file: solidPngFile(300, 900, [214, 120, 140]), width: 50, height: 150 },
+] as const;
+
+/** The preview box's border, `border` in ImagePreview.tsx, on each side. */
+const PREVIEW_BORDER_PX = 1;
+
 /** Text on the `fill` pink: white in both themes. */
 const KIT_ON_FILL = 'rgb(255, 255, 255)'; // #ffffff
 
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 async function openNotes(page: Page, colorScheme: Scheme) {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await page.goto('/notes');
   await expect(page.getByTestId('notes-partner-row')).toBeVisible();
@@ -260,5 +278,170 @@ test.describe('Love Notes on the style kit', () => {
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThanOrEqual(COMPOSER_BOTTOM_PAD_PX + LAYOUT_TOLERANCE_PX);
     }).toPass();
+  });
+
+  for (const { shape, file, width, height } of PREVIEW_PICTURES) {
+    test(`[P1] DW-669 should fit the preview's box to a ${shape} picture, with the remove button on the picture`, async ({
+      page,
+    }, testInfo) => {
+      await openNotes(page, 'light');
+
+      // WHEN: a picture is attached, and its preview has settled (the picture
+      // is decoded and the preview's entrance, which scales it up, is over)
+      await attachPicture(page, file);
+      const preview = page.getByTestId('image-preview');
+      const picture = preview.getByAltText('Selected image preview');
+      await expect(picture).toHaveJSProperty('complete', true);
+      await expect(picture).not.toHaveJSProperty('naturalWidth', 0);
+      await expect(preview).toHaveCSS('transform', 'none');
+
+      const size = await picture.evaluate((img) => {
+        const box = (element: Element) => {
+          const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+          return { top, left, right, bottom, width, height };
+        };
+        const frame = img.parentElement!;
+        return {
+          picture: box(img),
+          frame: box(frame),
+          remove: box(frame.querySelector('button[aria-label="Remove selected image"]')!),
+        };
+      });
+      await page.screenshot({ path: testInfo.outputPath(`preview-${shape}-390.png`) });
+
+      // THEN: the picture is drawn at its capped size
+      expect(Math.abs(size.picture.width - width), `picture width ${size.picture.width}`).toBeLessThan(
+        0.5
+      );
+      expect(
+        Math.abs(size.picture.height - height),
+        `picture height ${size.picture.height}`
+      ).toBeLessThan(0.5);
+
+      // AND: the grey box is the picture plus its border, no wider and no taller
+      expect(
+        Math.abs(size.frame.width - (width + 2 * PREVIEW_BORDER_PX)),
+        `box width ${size.frame.width} around a ${width}px picture`
+      ).toBeLessThan(0.5);
+      expect(
+        Math.abs(size.frame.height - (height + 2 * PREVIEW_BORDER_PX)),
+        `box height ${size.frame.height} around a ${height}px picture`
+      ).toBeLessThan(0.5);
+
+      // AND: the remove button lies on the picture
+      await expect(preview.getByRole('button', { name: 'Remove selected image' })).toBeVisible();
+      expect(size.remove.left).toBeGreaterThanOrEqual(size.picture.left);
+      expect(size.remove.top).toBeGreaterThanOrEqual(size.picture.top);
+      expect(size.remove.right).toBeLessThanOrEqual(size.picture.right);
+      expect(size.remove.bottom).toBeLessThanOrEqual(size.picture.bottom);
+    });
+  }
+
+  test('[P1] DW-669 should draw the sending spinner and its word whole on a tall picture', async ({
+    page,
+  }, testInfo) => {
+    const tall = PREVIEW_PICTURES[1];
+    expect(tall.shape, 'premise: the narrow picture').toBe('tall');
+
+    // GIVEN: the picture's upload gets no answer until the test drops it, so
+    // the composer stays in its sending state while it is measured
+    let dropUpload: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      dropUpload = resolve;
+    });
+    let uploads = 0;
+    // playwright-utils deviation: the upload must be held while the sending state is measured and then dropped; interceptNetworkCall can neither hold a request nor abort one.
+    await page.route(UPLOAD_FUNCTION, async (route) => {
+      uploads += 1;
+      await held;
+      // The page may be gone when the gate opens at teardown
+      await route.abort('failed').catch(() => {});
+    });
+    await openNotes(page, 'light');
+    await attachPicture(page, tall.file);
+    const preview = page.getByTestId('image-preview');
+    const picture = preview.getByAltText('Selected image preview');
+    await expect(picture).toHaveJSProperty('complete', true);
+    await expect(picture).not.toHaveJSProperty('naturalWidth', 0);
+    await expect(preview).toHaveCSS('transform', 'none');
+
+    // WHEN: the picture is sent and its upload is out
+    await page.getByLabel(/send message/i).click();
+    await expect(preview.getByRole('status')).toHaveText('Compressing...');
+    await expect.poll(() => uploads, 'the upload is out, and held').toBeGreaterThan(0);
+
+    const size = await preview.evaluate((root) => {
+      const box = (element: Element) => {
+        const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+        return { top, left, right, bottom, width, height };
+      };
+      const frame = root.querySelector('img')!.parentElement!;
+      const word = Array.from(root.querySelectorAll('span, [role="status"]')).find(
+        (element) => element.children.length === 0 && element.textContent === 'Compressing...'
+      )!;
+      // Every box around the word that cuts off what runs outside it
+      const clippedBy: ReturnType<typeof box>[] = [];
+      for (let parent = word.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+          clippedBy.push(box(parent));
+        }
+      }
+      return {
+        viewWidth: window.innerWidth,
+        frame: box(frame),
+        // The spinner turns, so its drawn box changes size; its centre and
+        // its laid-out width do not
+        spinner: (() => {
+          const icon = root.querySelector('svg.animate-spin')!;
+          const drawn = box(icon);
+          return {
+            centreX: drawn.left + drawn.width / 2,
+            centreY: drawn.top + drawn.height / 2,
+            width: parseFloat(getComputedStyle(icon).width),
+          };
+        })(),
+        word: box(word),
+        clippedBy,
+      };
+    });
+    await page.screenshot({ path: testInfo.outputPath('preview-tall-sending-390.png') });
+    // The word's colour follows the theme: the same state in dark, for the eye
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: testInfo.outputPath('preview-tall-sending-390-dark.png') });
+
+    // THEN: the box is still the tall picture's, 50px wide plus its border
+    expect(
+      Math.abs(size.frame.width - (tall.width + 2 * PREVIEW_BORDER_PX)),
+      `box width ${size.frame.width}`
+    ).toBeLessThan(0.5);
+
+    // AND: the spinner lies inside the box, at its full 16px
+    expect(size.spinner.width, 'the spinner is 16px').toBe(16);
+    const radius = size.spinner.width / 2;
+    expect(size.spinner.centreX - radius).toBeGreaterThanOrEqual(size.frame.left);
+    expect(size.spinner.centreY - radius).toBeGreaterThanOrEqual(size.frame.top);
+    expect(size.spinner.centreX + radius).toBeLessThanOrEqual(size.frame.right);
+    expect(size.spinner.centreY + radius).toBeLessThanOrEqual(size.frame.bottom);
+
+    // AND: the word is inside the screen and inside every box that would cut it off
+    expect(size.word.width).toBeGreaterThan(0);
+    expect(size.word.left).toBeGreaterThanOrEqual(0);
+    expect(size.word.right).toBeLessThanOrEqual(size.viewWidth);
+    for (const clip of size.clippedBy) {
+      expect(size.word.left, 'the word starts inside the box').toBeGreaterThanOrEqual(
+        clip.left - 0.5
+      );
+      expect(size.word.right, 'the word ends inside the box').toBeLessThanOrEqual(
+        clip.right + 0.5
+      );
+      expect(size.word.top).toBeGreaterThanOrEqual(clip.top - 0.5);
+      expect(size.word.bottom).toBeLessThanOrEqual(clip.bottom + 0.5);
+    }
+
+    // The upload is dropped: the note fails in the thread, and nothing reached
+    // the server, so there is nothing to delete
+    dropUpload();
+    await expect(page.getByLabel('Retry sending message')).toBeVisible();
   });
 });

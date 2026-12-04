@@ -18,6 +18,7 @@ import { interceptNetworkCall as observeOn } from '@seontechnologies/playwright-
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { clockAnchor, resolveOwnPair } from '../../support/helpers/events';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   COUPLE_SETTINGS_READ,
   COUPLE_SETTINGS_SAVE,
@@ -133,7 +134,10 @@ test.describe('Couple start date shared by both partners', () => {
     await expect(sinceRow).not.toHaveAccessibleName('Together since, Not set');
 
     await log.step('This partner sees the same date after a reload');
-    const reloadRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
+    const reloadRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: COUPLE_SETTINGS_READ,
+    });
     await page.reload();
     expect((await reloadRead).status).toBe(200);
     await recurseUntil(() => storeStart(page), (v) => { expect(v).toBe(targetIso); });

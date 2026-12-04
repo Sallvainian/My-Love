@@ -99,6 +99,7 @@ export function fakeFrom(table: string) {
       },
       select: () => api,
       eq: () => api,
+      abortSignal: () => api,
       maybeSingle: async () => {
         if (!payload) return { data: null, error: null };
         if (server.insertError) return { data: null, error: server.insertError };

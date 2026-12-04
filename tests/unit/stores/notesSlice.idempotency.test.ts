@@ -110,6 +110,9 @@ function fakeFrom(table: string) {
       filters.push({ column, value });
       return api;
     },
+    abortSignal() {
+      return api;
+    },
     async maybeSingle() {
       if (writeRejected) {
         await backend.waitForWrite;

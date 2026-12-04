@@ -24,15 +24,15 @@ import { isoDateDaysFromNow, resolveOwnPair, seedEvent } from '../../support/hel
 import { openHome } from '../../support/helpers/home-screen';
 import { navigateTo } from '../../support/helpers/navigation';
 import { openNewDateForm } from '../../support/helpers/new-date-forms';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import { UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
 import {
   openDatesList,
   openSettingsFromHome,
   reloadDatesList,
 } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);
 
@@ -102,7 +102,7 @@ test.describe('Settings navigation rules', () => {
     await expect(page).toHaveURL(/\/settings\/dates$/);
 
     // WHEN: the list page is reloaded
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
 
     // THEN: it is still the Dates list at its URL
     await expect(page).toHaveURL(/\/settings\/dates$/);
@@ -114,7 +114,10 @@ test.describe('Settings navigation rules', () => {
     await expect(heading(page, label)).toBeVisible();
     // Armed before the reload: the saved events draw the page at once, so it is
     // checked only once the store holds the reloaded page's own events answer.
-    const eventsRead = interceptNetworkCall({ method: 'GET', url: UPCOMING_EVENTS_READ });
+    const eventsRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: UPCOMING_EVENTS_READ,
+    });
     await page.reload();
     expect((await eventsRead).status).toBe(200);
     await expect
@@ -156,7 +159,7 @@ test.describe('Settings navigation rules', () => {
     await expect(page.getByTestId('settings-new-event-name-field')).toBeVisible();
 
     // WHEN: the form page is reloaded
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
 
     // THEN: the Dates list shows at its URL, with no form
     await expect(page).toHaveURL(/\/settings\/dates$/);

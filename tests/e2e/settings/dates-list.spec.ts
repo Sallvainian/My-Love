@@ -30,9 +30,8 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 /** A row the app read as an array of at most one (`maybeSingle`), or `undefined` for none. */
 const firstRow = <T>(json: unknown): T | undefined => (Array.isArray(json) ? json[0] : json) as T | undefined;

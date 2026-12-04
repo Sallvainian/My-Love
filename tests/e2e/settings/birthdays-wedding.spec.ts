@@ -34,6 +34,7 @@ import {
   isoDateDaysFromNow,
   resolveOwnPair,
 } from '../../support/helpers/events';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   COUPLE_SETTINGS_READ,
   COUPLE_SETTINGS_SAVE,
@@ -42,6 +43,7 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { deferCoupleRowRemovalIfNew } from '../../support/helpers/teardown';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
@@ -245,7 +247,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     await log.step('This Home shows it after a reload');
     const reloadReads = [COUPLE_SETTINGS_READ, PARTNER_RECORD_READ].map((url) =>
-      interceptNetworkCall({ method: 'GET', url })
+      observeReadAfterNavigation(page, { method: 'GET', url })
     );
     await page.reload();
     for (const { status } of await Promise.all(reloadReads)) expect(status).toBe(200);
@@ -333,7 +335,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     await log.step('This Home shows it after a reload');
     const reloadReads = [COUPLE_SETTINGS_READ, PARTNER_RECORD_READ].map((url) =>
-      interceptNetworkCall({ method: 'GET', url })
+      observeReadAfterNavigation(page, { method: 'GET', url })
     );
     await page.reload();
     for (const { status } of await Promise.all(reloadReads)) expect(status).toBe(200);
@@ -357,7 +359,10 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
 
     // The saved copy still holds the wedding date, so the card reads '39 days'
     // until this reload's own couple read has answered.
-    const clearedRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
+    const clearedRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: COUPLE_SETTINGS_READ,
+    });
     await page.reload();
     expect((await clearedRead).status).toBe(200);
     await expect(
@@ -495,7 +500,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
     await expect(weddingCard.getByTestId('countdown-value')).toHaveText('39 days');
 
     await log.step('Each card runs a live clock that fits the card at phone width');
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(PHONE_VIEWPORT);
     const partnerClock = partnerCard.getByTestId('countdown-clock');
     await expect(partnerClock).toHaveText(/^\d{2}h \d{2}m \d{2}s$/);
     const firstReading = await partnerClock.textContent();
