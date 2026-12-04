@@ -44,10 +44,34 @@ function anniversaryOf(start: Date, years: number): Date {
   return at;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The calendar date of `at` in the device's time zone, as a count of days. */
+function calendarDay(at: Date): number {
+  return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / DAY_MS;
+}
+
+/** What a clock in the device's time zone shows at `at`, in milliseconds past midnight. */
+function clockTime(at: Date): number {
+  return (
+    ((at.getHours() * 60 + at.getMinutes()) * 60 + at.getSeconds()) * 1000 + at.getMilliseconds()
+  );
+}
+
 /**
- * Calculate time difference between two dates: one year for each anniversary
- * of the earlier one that has passed, in the device's time zone, then whole
- * 24-hour days, hours, minutes and seconds since the latest anniversary.
+ * Calculate time difference between two dates, in the device's time zone: one
+ * year for each anniversary of the earlier one that has passed, then one day
+ * for each calendar day since the latest anniversary, turning when the clock
+ * reaches the start's time of day, then the hours, minutes and seconds the
+ * clock shows past that time of day.
+ *
+ * Days are calendar days, not 24-hour blocks, so the day turns at the same
+ * clock time on the 23-hour and 25-hour days of a daylight-saving change. The
+ * remainder is read off the clock, so it follows the clock through the change:
+ * it moves on an hour when the clock skips one and repeats an hour when the
+ * clock does. It is held between 00h 00m 00s and 23h 59m 59s, which only a
+ * start whose own clock time the change skips or repeats ever reaches.
+ * `totalMilliseconds` is the real elapsed time.
  */
 function calculateTimeDifference(from: Date, to: Date): TimeDifference {
   const [start, end] = from.getTime() <= to.getTime() ? [from, to] : [to, from];
@@ -55,11 +79,19 @@ function calculateTimeDifference(from: Date, to: Date): TimeDifference {
   let years = end.getFullYear() - start.getFullYear();
   if (anniversaryOf(start, years).getTime() > end.getTime()) years -= 1;
 
-  const sinceAnniversary = end.getTime() - anniversaryOf(start, years).getTime();
-  const seconds = Math.floor(sinceAnniversary / 1000) % 60;
-  const minutes = Math.floor(sinceAnniversary / (1000 * 60)) % 60;
-  const hours = Math.floor(sinceAnniversary / (1000 * 60 * 60)) % 24;
-  const days = Math.floor(sinceAnniversary / (1000 * 60 * 60 * 24));
+  // Today's turn: the start's time of day on `end`'s date.
+  const turn = new Date(end);
+  turn.setHours(start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds());
+  const turned = end.getTime() >= turn.getTime();
+
+  const sinceAnniversary = calendarDay(end) - calendarDay(anniversaryOf(start, years));
+  const days = sinceAnniversary - (turned ? 0 : 1);
+
+  const onClock = clockTime(end) - clockTime(start) + (turned ? 0 : DAY_MS);
+  const sinceTurn = Math.min(Math.max(onClock, 0), DAY_MS - 1);
+  const seconds = Math.floor(sinceTurn / 1000) % 60;
+  const minutes = Math.floor(sinceTurn / (1000 * 60)) % 60;
+  const hours = Math.floor(sinceTurn / (1000 * 60 * 60));
 
   return {
     years,
