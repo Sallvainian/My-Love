@@ -605,7 +605,7 @@ describe('useRealtimeMessages', () => {
 
     it.each([
       ['catches up on the retried join when a sign-in renewal landed during the retries', true],
-      ['does not catch up on a retried join with no signal during the retries', false],
+      ['catches up on a retried join with no signal during the retries (DW-607)', false],
     ])('%s', async (_label, renewed) => {
       const { supabase } = await import('../../api/supabaseClient');
       const callbacks: Array<(status: string, err?: Error) => void> = [];
@@ -643,17 +643,97 @@ describe('useRealtimeMessages', () => {
         await vi.advanceTimersByTimeAsync(1100);
       });
       expect(supabase.channel).toHaveBeenCalledTimes(2);
+      // The read waits for the join: the feed is still down.
+      expect(mocks.refreshLocalCopy).not.toHaveBeenCalled();
 
       await act(async () => {
         emitStatus(callbacks.at(-1), 'SUBSCRIBED');
       });
       expect(hook.result.current.status).toBe('connected');
-      if (renewed) {
+      // A broadcast missed while the feed was down is never re-sent, so the
+      // join reads the thread again, with a renewal or without one.
+      expect(mocks.refreshLocalCopy).toHaveBeenCalledTimes(1);
+      expect(mocks.refreshLocalCopy).toHaveBeenCalledWith('love-notes');
+
+      hook.unmount();
+    });
+
+    /** Mount the hook on channels a test reports for, and report the first join. */
+    async function mountJoined() {
+      const { supabase } = await import('../../api/supabaseClient');
+      const callbacks: Array<(status: string, err?: Error) => void> = [];
+      vi.mocked(supabase.channel).mockImplementation(() => {
+        const channel = {
+          on: vi.fn().mockReturnThis(),
+          subscribe: vi.fn((callback?: (status: string, err?: Error) => void) => {
+            if (callback) callbacks.push(callback);
+            return channel;
+          }),
+        };
+        return channel as unknown as RealtimeChannel;
+      });
+
+      let hook!: ReturnType<typeof renderHook<ReturnType<typeof useRealtimeMessages>, unknown>>;
+      await act(async () => {
+        hook = renderHook(() => useRealtimeMessages());
+        await vi.runOnlyPendingTimersAsync();
+      });
+      await act(async () => {
+        emitStatus(callbacks.at(-1), 'SUBSCRIBED');
+      });
+      expect(hook.result.current.status).toBe('connected');
+      // The first clean join reads nothing: the page has just read the thread.
+      expect(mocks.refreshLocalCopy).not.toHaveBeenCalled();
+      return { supabase, hook, callbacks };
+    }
+
+    it.each(['CLOSED', 'CHANNEL_ERROR', 'TIMED_OUT'])(
+      'reads the thread once when a joined channel reports %s and its replacement joins (DW-607)',
+      async (drop) => {
+        const { supabase, hook, callbacks } = await mountJoined();
+
+        await act(async () => {
+          emitStatus(callbacks.at(-1), drop, new Error('Connection failed'));
+        });
+        expect(hook.result.current.status).toBe('reconnecting');
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1100);
+        });
+        expect(supabase.channel).toHaveBeenCalledTimes(2);
+        expect(mocks.refreshLocalCopy).not.toHaveBeenCalled();
+
+        await act(async () => {
+          emitStatus(callbacks.at(-1), 'SUBSCRIBED');
+        });
+        expect(hook.result.current.status).toBe('connected');
         expect(mocks.refreshLocalCopy).toHaveBeenCalledTimes(1);
         expect(mocks.refreshLocalCopy).toHaveBeenCalledWith('love-notes');
-      } else {
-        expect(mocks.refreshLocalCopy).not.toHaveBeenCalled();
+
+        hook.unmount();
       }
+    );
+
+    it("reads the thread once when the SDK's own rejoin brings the dropped channel back (DW-607)", async () => {
+      const { supabase, hook, callbacks } = await mountJoined();
+
+      await act(async () => {
+        emitStatus(callbacks.at(-1), 'CHANNEL_ERROR', new Error('Connection failed'));
+      });
+      expect(hook.result.current.status).toBe('reconnecting');
+      // The same channel reports its join again inside the 1 s backoff.
+      await act(async () => {
+        emitStatus(callbacks.at(-1), 'SUBSCRIBED');
+      });
+      expect(hook.result.current.status).toBe('connected');
+      expect(mocks.refreshLocalCopy).toHaveBeenCalledTimes(1);
+      expect(mocks.refreshLocalCopy).toHaveBeenCalledWith('love-notes');
+
+      // The retry it cancelled opens nothing, so nothing joins and reads again.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+      expect(supabase.channel).toHaveBeenCalledTimes(1);
+      expect(mocks.refreshLocalCopy).toHaveBeenCalledTimes(1);
 
       hook.unmount();
     });
