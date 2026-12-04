@@ -6,7 +6,7 @@
  * taken (a message and nothing about the account), missing (the "no account"
  * message) and error. An answer is shown only for the address still in the box.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PartnerSearchResult } from '../../../api/partnerService';
@@ -20,6 +20,7 @@ const EMAIL = 'jessie@example.test';
 
 const MISSING = "No account uses that email — check it's the one they sign in with.";
 const TAKEN = 'That account is already connected with a partner.';
+const SEARCH_FAILED = "Couldn't search just now. Check your connection and try again.";
 
 function makeState(overrides: Record<string, unknown> = {}) {
   return {
@@ -109,6 +110,24 @@ describe('PartnerConnect partner search', () => {
     expect(screen.queryByTestId('partner-search-empty')).not.toBeInTheDocument();
   });
 
+  it('found: empties the email box once the request is sent', async () => {
+    state = makeState({
+      searchResult: {
+        status: 'found',
+        user: { id: TARGET_ID, email: EMAIL, displayName: 'Jessie' },
+      },
+    });
+    render(<PartnerConnect />);
+    const user = await search(EMAIL);
+    const box = screen.getByLabelText("Your partner's email");
+    expect(box).toHaveValue(EMAIL);
+
+    await user.click(screen.getByTestId(`send-request-${TARGET_ID}`));
+
+    expect(state.sendPartnerRequest).toHaveBeenCalledWith(TARGET_ID);
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
   it('found without a chosen name: shows the address once, not a seed name', async () => {
     state = makeState({
       searchResult: { status: 'found', user: { id: TARGET_ID, email: EMAIL, displayName: null } },
@@ -146,7 +165,8 @@ describe('PartnerConnect partner search', () => {
     render(<PartnerConnect />);
     await search(EMAIL);
 
-    expect(screen.getByTestId('partner-search-error')).toHaveTextContent("Couldn't search");
+    // The whole sentence: it opens "Couldn't search", and a shorter or longer one fails.
+    expect(screen.getByTestId('partner-search-error').textContent).toBe(SEARCH_FAILED);
     expect(screen.queryByTestId('partner-search-empty')).not.toBeInTheDocument();
   });
 
