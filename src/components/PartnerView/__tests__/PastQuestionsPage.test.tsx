@@ -587,6 +587,18 @@ describe('PastQuestionsPage', () => {
     });
   });
 
+  describe('offline strip', () => {
+    it("has the offline banner right under the page's own bar, where the app header would have it", () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      renderPage();
+
+      const strip = screen.getByTestId('network-status-indicator');
+      expect(screen.getByTestId('partner-history-bar').nextElementSibling).toBe(strip);
+      expect(within(strip).getByTestId('network-status-banner')).toBeInTheDocument();
+      expect(within(strip).getByTestId('network-status-label')).toHaveTextContent(/^Offline$/);
+    });
+  });
+
   describe('scroll target', () => {
     const TARGET = { dayId: 'd2', day: '2026-11-02' };
     const list = () => [

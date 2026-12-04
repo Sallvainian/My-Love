@@ -7,26 +7,34 @@
  */
 import type { Page } from '@playwright/test';
 
+/** `notificationsSlice`'s local-copy kind for the bell's lines (`BELL_LINES_COPY_KIND`). */
+export const BELL_LINES_KIND = 'bell-lines';
+
+/** One row of the `local-copies` store, as the app writes it (`services/localCopy.ts`). */
+interface SavedCopyRow<T> {
+  value?: T;
+  savedAt?: number;
+}
+
 /**
- * The saved `value` of `kind` in the `local-copies` store, or `null` when there
- * is none to read: no signed-in account (when `owner` is left out), no
+ * The saved row of `kind` in the `local-copies` store, or `null` when there is
+ * none to read: no signed-in account (when `owner` is left out), no
  * `my-love-db` yet, no `local-copies` store, no row, or a failed read.
  *
- * `owner` defaults to the signed-in account. The database is never opened
- * before the app has created it: opening it first would create an empty one
- * ahead of the app's own upgrade.
+ * The database is never opened before the app has created it: opening it first
+ * would create an empty one ahead of the app's own upgrade.
  */
-export async function savedLocalCopy<T>(
+async function savedCopyRow<T>(
   page: Page,
   kind: string,
   owner?: string
-): Promise<T | null> {
+): Promise<SavedCopyRow<T> | null> {
   return page.evaluate(
     async ({ copyKind, copyOwner }) => {
       const userId = copyOwner ?? window.__APP_STORE__?.getState().userId;
       if (!userId) return null;
       if (!(await indexedDB.databases()).some(({ name }) => name === 'my-love-db')) return null;
-      return new Promise<T | null>((resolve) => {
+      return new Promise<SavedCopyRow<T> | null>((resolve) => {
         const open = indexedDB.open('my-love-db');
         open.onerror = () => resolve(null);
         open.onsuccess = () => {
@@ -42,7 +50,7 @@ export async function savedLocalCopy<T>(
             .get([userId, copyKind]);
           get.onsuccess = () => {
             db.close();
-            resolve((get.result?.value as T | undefined) ?? null);
+            resolve((get.result as SavedCopyRow<T> | undefined) ?? null);
           };
           get.onerror = () => {
             db.close();
@@ -53,6 +61,44 @@ export async function savedLocalCopy<T>(
     },
     { copyKind: kind, copyOwner: owner ?? null }
   );
+}
+
+/**
+ * The saved `value` of `kind` in the `local-copies` store, or `null` when there
+ * is none to read (see {@link savedCopyRow}). `owner` defaults to the signed-in
+ * account.
+ */
+export async function savedLocalCopy<T>(
+  page: Page,
+  kind: string,
+  owner?: string
+): Promise<T | null> {
+  return (await savedCopyRow<T>(page, kind, owner))?.value ?? null;
+}
+
+/**
+ * Whether the document `page` now shows has itself written the signed-in
+ * account's saved `kind`: the row's `savedAt` (`Date.now()` at every write) is
+ * later than the moment this document finished parsing, read from its own
+ * navigation timing and put on the same `Date.now()` clock.
+ *
+ * The app writes a copy right after its store takes a server answer, so `true`
+ * after a reload shows that the reloaded document's own answer is in the store.
+ * A write by the page the reload left cannot pass: that page stopped running
+ * when the new document was committed, before it was parsed. Every write of the
+ * loaded document does pass: its scripts run only once it is parsed. For a read
+ * whose slice has no loading flag to wait on; call it after the `reload` or
+ * `goto` has returned. `false` while there is no row or no signed-in account.
+ */
+export async function savedByLoadedDocument(page: Page, kind: string): Promise<boolean> {
+  const parsedAt = await page.evaluate(() => {
+    const [navigation] = performance.getEntriesByType('navigation');
+    const parsed = (navigation as PerformanceNavigationTiming | undefined)?.domInteractive ?? 0;
+    return parsed > 0 ? Date.now() - (performance.now() - parsed) : null;
+  });
+  if (parsedAt === null) return false;
+  const savedAt = (await savedCopyRow<unknown>(page, kind))?.savedAt;
+  return savedAt !== undefined && savedAt > parsedAt;
 }
 
 /**

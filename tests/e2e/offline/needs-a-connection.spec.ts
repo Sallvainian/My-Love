@@ -17,7 +17,10 @@
  * PartnerView's pending-request read on Partner. Tests on those screens
  * narrow the count to writes (every method but GET, less the app's read-only
  * RPCs, `READ_ONLY_RPCS` in reads.ts), and say so. The bell's read
- * (`rpc/get_notification_lines`) can land after any tap. The pending-request
+ * (`rpc/get_notification_lines`) can land after any tap, and so can the bell's
+ * visit mark (`rpc/mark_notifications_read`), which entering one of those
+ * screens sends in the background and no tap here does: the narrowed count
+ * leaves it out too (`isBellVisitMark` in reads.ts). The pending-request
  * read is a POST to
  * `rpc/get_my_pending_partner_requests`, and it can go out after the device is
  * offline: it waits on `auth.getUser()` first, and StrictMode sends it twice.
@@ -54,6 +57,8 @@ import {
   LOVE_NOTES_READ,
   PHOTOS_LIST_READ,
   OWN_PROFILE_READ,
+  PARTNER_ID_READS,
+  isBellVisitMark,
   isReadOnlyRpc,
   partnerRecordRead,
 } from '../../support/helpers/reads';
@@ -77,9 +82,10 @@ const SUPABASE_PATHS = ['/rest/v1', '/storage/v1', '/auth/v1', '/functions/v1'];
 
 /**
  * Record every request to the local Supabase API from now on. Arm it after
- * `goOffline(page, true)` and just before the tap. `writesOnly` skips GETs and
- * the read-only RPCs, for screens where a background read is known to run (see the
- * header); `partnerLookups` records the partner lookups either way.
+ * `goOffline(page, true)` and just before the tap. `writesOnly` skips GETs, the
+ * read-only RPCs and the bell's visit mark, for screens where background requests
+ * are known to run (see the header); `partnerLookups` records the partner lookups
+ * either way.
  */
 function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
   const supabase = new URL(process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321');
@@ -94,7 +100,12 @@ function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
     if (sameOrigin && url.pathname === '/rest/v1/users' && url.searchParams.get('select') === 'partner_id') {
       partnerLookups.push(`${request.method()} ${url.pathname}${url.search}`);
     }
-    if (writesOnly && (request.method() === 'GET' || isReadOnlyRpc(url.pathname))) return;
+    if (
+      writesOnly &&
+      (request.method() === 'GET' || isReadOnlyRpc(url.pathname) || isBellVisitMark(url.pathname))
+    ) {
+      return;
+    }
     if (sameOrigin && SUPABASE_PATHS.some((path) => url.pathname.startsWith(path))) {
       seen.push(`${request.method()} ${url.pathname}${url.search}`);
     }
@@ -329,7 +340,7 @@ test.describe('Partner requests offline', () => {
     // This browser only: an unlinked user with one pending incoming request.
     // The pool user stays linked in the database throughout.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner_id*', (route) =>
+    await page.route(PARTNER_ID_READS, (route) =>
       route.fulfill({ json: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' } })
     );
     // playwright-utils deviation: the route must be installed before the next navigation and answer every read; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.

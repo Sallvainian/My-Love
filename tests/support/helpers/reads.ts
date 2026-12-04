@@ -52,9 +52,13 @@ export function isOlderNotesRead(url: string): boolean {
   return url.includes('love_notes_visible') && url.includes(OLDER_NOTES_FILTER);
 }
 
+/** The path of the `love_notes` table, for a counter that matches a request's
+ * path rather than its whole URL (`trackReads`). */
+export const LOVE_NOTES_PATH = '/rest/v1/love_notes';
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
-export const LOVE_NOTE_SEND = '**/rest/v1/love_notes?*';
+export const LOVE_NOTE_SEND = `**${LOVE_NOTES_PATH}?*`;
 
 /** A custom message's save: the POST into `custom_messages`
  * (`customMessagesApi`). Observe it with `method: 'POST'`; the list is read
@@ -65,6 +69,11 @@ export const CUSTOM_MESSAGE_SAVE = '**/rest/v1/custom_messages*';
  * insert, the PATCH update or the DELETE. Observe it with that `method`; the
  * reads are {@link UPCOMING_EVENTS_READ} and {@link PAST_EVENTS_READ}. */
 export const EVENTS_WRITE = '**/rest/v1/events*';
+
+/** An anniversaries write from an anniversary's page or the New anniversary
+ * form (`anniversariesService`): the POST insert, the PATCH update or the
+ * DELETE. Observe it with that `method`; the read is {@link ANNIVERSARIES_READ}. */
+export const ANNIVERSARIES_WRITE = '**/rest/v1/anniversaries*';
 
 /** The couple's settings row (`coupleSettingsService`). */
 export const COUPLE_SETTINGS_READ = '**/rest/v1/couple_settings*';
@@ -89,6 +98,15 @@ export const FAVORITES_READ = '**/rest/v1/message_favorites?select=message_key*'
  * save too. For a route that holds or aborts them all; a spec that waits on one
  * read uses its own glob below. */
 export const USERS_READS = '**/rest/v1/users?*';
+
+/** Every read of the signed-in user's `partner_id`. Three places send it: the
+ * partner lookup (`lookupPartnerId` in `supabaseClient`, which a love note's
+ * send, the thread load and Realtime delivery all go through),
+ * `partnerService.getPartner`'s first read, and `partnerService.sendPartnerRequest`'s
+ * check that the sender has no partner yet. All three send
+ * `users?select=partner_id`, so no glob tells them apart: a route on this one
+ * fails or answers them all. */
+export const PARTNER_ID_READS = '**/rest/v1/users?select=partner_id*';
 
 /** The signed-in user's own profile (`profileService`). */
 export const OWN_PROFILE_READ = '**/rest/v1/users?select=display_name%2Cbirthday*';
@@ -149,6 +167,9 @@ export const DAILY_DAY_BY_ID_READ = '**/rest/v1/rpc/get_daily_day_by_id';
 /** A nudge's send (`dailyQuestionApi.sendDailyNudge`): the `send_daily_nudge` RPC. Observe it with `method: 'POST'`. */
 export const DAILY_NUDGE_SEND = '**/rest/v1/rpc/send_daily_nudge';
 
+/** The bell's lines (`notificationHistoryService.fetchNotificationLines`): the `get_notification_lines` RPC. Observe it with `method: 'POST'`. */
+export const NOTIFICATION_LINES_READ = '**/rest/v1/rpc/get_notification_lines';
+
 /**
  * Every RPC the app calls only to read. PostgREST takes an RPC as a POST, so a
  * watch for writes cannot tell these from a write by method and names them to
@@ -169,4 +190,20 @@ export const READ_ONLY_RPCS = [
 /** Whether a request path is one of the app's read-only RPCs. */
 export function isReadOnlyRpc(pathname: string): boolean {
   return READ_ONLY_RPCS.some((name) => pathname === `/rest/v1/rpc/${name}`);
+}
+
+/**
+ * Whether a request path is the bell's visit mark, the `mark_notifications_read`
+ * RPC (`notificationHistoryService.markNotificationsRead`). Entering Love Notes,
+ * Photos or Partner sends it in the background: `markBellKindRead` checks the
+ * connection, reads the device's saved visits, then sends, so a mark that began
+ * online can leave after the device has gone offline (it fails there and the
+ * visit is kept for later). A call that begins offline only keeps the visit and
+ * sends nothing, so offline no tap sends it. It writes, so it is not in
+ * `READ_ONLY_RPCS`; a watch for the writes an offline tap makes names it apart
+ * to skip it. Online, other things send it too, a tap on a bell line among
+ * them: never skip it in a watch that runs online.
+ */
+export function isBellVisitMark(pathname: string): boolean {
+  return pathname === '/rest/v1/rpc/mark_notifications_read';
 }

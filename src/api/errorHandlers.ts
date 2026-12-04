@@ -25,7 +25,7 @@ export const CONNECTION_FAILED_MESSAGE =
  * "Name: message" ("TypeError: Failed to fetch", "AbortError: …"). An error the
  * server sent always carries a code.
  */
-const isTransportFailure = (error: PostgrestError): boolean =>
+export const isTransportFailure = (error: PostgrestError): boolean =>
   !error.code &&
   typeof error.message === 'string' &&
   /^(TypeError|AbortError|TimeoutError|FetchError)\b/.test(error.message);

@@ -26,6 +26,7 @@ import { appBaseUrl } from '../support/auth/worker-pool';
 import type { TypedSupabaseClient } from '../support/factories';
 import { closeContext } from '../support/fixtures/cleanup';
 import { resolveOwnPair } from '../support/helpers/events';
+import { removeObjects } from '../support/helpers/storage-rules';
 import { test, expect } from '../support/merged-fixtures';
 
 const FUNCTION_PATH = '/functions/v1/upload-love-note-image';
@@ -81,20 +82,6 @@ function storagePathOf(body: string): string | null {
 }
 
 /**
- * Teardown for `cleanup.defer`: remove the objects a test created. Deferred
- * before the upload with an empty list the test fills in, so a path learned
- * from a 200 is removed even if a later assertion throws.
- */
-async function removeObjects(
-  supabaseAdmin: TypedSupabaseClient,
-  paths: string[]
-): Promise<void> {
-  if (paths.length === 0) return;
-  const { error } = await supabaseAdmin.storage.from(BUCKET).remove(paths);
-  if (error) throw new Error(`Failed to clean up ${paths.join(', ')}`, { cause: error });
-}
-
-/**
  * Teardown and setup for the shared rate limit: delete this account's own row
  * in `love_note_upload_counts`, so its next upload opens a fresh window.
  */
@@ -119,7 +106,9 @@ test.describe('Love note image upload limits', () => {
     const { userId } = await resolveOwnPair(supabaseAdmin);
     const before = await listOwnPrefix(supabaseAdmin, userId);
     const created: string[] = [];
-    cleanup.defer('remove the uploaded objects', () => removeObjects(supabaseAdmin, created));
+    cleanup.defer('remove the uploaded objects', () =>
+      removeObjects(supabaseAdmin, BUCKET, created)
+    );
 
     // playwright-utils deviation: apiRequest returns no response headers, and this case asserts x-ratelimit-remaining.
     const response = await request.post(FUNCTION_PATH, {
@@ -177,7 +166,7 @@ test.describe('Love note image upload limits', () => {
     const before = await listOwnPrefix(supabaseAdmin, userId);
     const created: string[] = [];
     cleanup.defer('remove the uploaded objects and reset the upload count', async () => {
-      await removeObjects(supabaseAdmin, created);
+      await removeObjects(supabaseAdmin, BUCKET, created);
       await resetUploadCount(supabaseAdmin, userId);
     });
 
@@ -231,7 +220,9 @@ test.describe('Love note image upload limits', () => {
     const { userId } = await resolveOwnPair(supabaseAdmin);
     const before = await listOwnPrefix(supabaseAdmin, userId);
     const created: string[] = [];
-    cleanup.defer('remove the uploaded objects', () => removeObjects(supabaseAdmin, created));
+    cleanup.defer('remove the uploaded objects', () =>
+      removeObjects(supabaseAdmin, BUCKET, created)
+    );
 
     const { status, body } = await apiRequest<UploadReply>({
       method: 'POST',
@@ -367,7 +358,9 @@ test.describe('Love note image upload limits', () => {
     cleanup.defer('close the browser context', () => closeContext(context));
     const page = await context.newPage();
     const created: string[] = [];
-    cleanup.defer('remove the uploaded objects', () => removeObjects(supabaseAdmin, created));
+    cleanup.defer('remove the uploaded objects', () =>
+      removeObjects(supabaseAdmin, BUCKET, created)
+    );
 
     // Any document on the dev server's origin will do — what is being measured
     // is the browser's own framing of a Blob body, not the page.

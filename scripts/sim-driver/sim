@@ -114,6 +114,10 @@ Page (points from the web view's top-left):
                          pan, up to 8 tries; then says whether the page went
                          back or stayed after the release.
   dump                   One JSON line: the web view's frame and its elements.
+  press LABEL            Tap the web view's button whose label is exactly
+                         LABEL (the words after press, joined by single
+                         spaces), waiting up to 15 s for one that can be
+                         tapped; fails naming the label when none shows.
   readout                The readout's lines.
 
 Notifications (the shell, or with --host the runner's host app, "Runner"):
@@ -1444,6 +1448,9 @@ case $cmd in
       drive swipe $1
     fi ;;
   dump) drive dump ;;
+  press)
+    (( $# )) || die 2 "press takes a button's LABEL"
+    drive press "$@" ;;
   readout) cmd_readout ;;
   background) require_window; ax control Home --device $UDID >/dev/null; say "pressed Home" ;;
   launch) require_booted; xcrun simctl launch $UDID $BUNDLE >/dev/null; say "launched $BUNDLE" ;;

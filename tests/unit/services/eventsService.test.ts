@@ -313,6 +313,7 @@ describe('eventsService', () => {
       [2.9, 2],
     ])('reads %s pages as %i per window', async (pages, expected) => {
       await eventsService.getEventsPage(undefined, pages);
+      expect(backend.queries).toHaveLength(2);
       for (const query of backend.queries) {
         expect(query.range).toEqual({ from: 0, to: expected * PAGE_SIZE });
       }
@@ -320,6 +321,7 @@ describe('eventsService', () => {
 
     it('never asks one request for more rows than PostgREST returns', async () => {
       await eventsService.getEventsPage(undefined, 500);
+      expect(backend.queries).toHaveLength(2);
       for (const query of backend.queries) {
         // supabase/config.toml max_rows is 1000: a capped answer would pass for a finished window.
         expect(query.range!.to + 1).toBeLessThanOrEqual(1000);
@@ -366,7 +368,9 @@ describe('eventsService', () => {
 
     it('throws any other PostgREST error, as getEventsPage does', async () => {
       backend.nextError = permissionDenied();
-      await expect(eventsService.getEvent('a')).rejects.toThrow();
+      await expect(eventsService.getEvent('a')).rejects.toThrow(
+        /Permission denied - check Row Level Security policies/
+      );
     });
 
     it('throws the plain connection message for a failure in flight', async () => {

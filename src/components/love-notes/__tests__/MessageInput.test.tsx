@@ -20,6 +20,7 @@ import {
 import { useAppStore } from '../../../stores/useAppStore';
 import type { NoteReplyDraft } from '../../../types/models';
 import { MessageInput } from '../MessageInput';
+import { jpegFile } from './loveNotesTestKit';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
 
@@ -71,9 +72,6 @@ const REPLY_DRAFT: NoteReplyDraft = {
   myChoice: 'this',
   partnerChoice: 'that',
 };
-
-/** The picture a user attaches in every image test. */
-const jpegFile = () => new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
 
 describe('MessageInput', () => {
   beforeEach(() => {
@@ -148,6 +146,24 @@ describe('MessageInput', () => {
       await user.paste(longText);
 
       expect(screen.getByTestId('message-input-counter')).toHaveTextContent(/^905\/1000$/);
+    });
+
+    it('shows no counter at 899 characters, and "900/1000" at 900', async () => {
+      const user = userEvent.setup();
+      render(<MessageInput />);
+
+      const textarea = screen.getByRole('textbox');
+      await user.click(textarea);
+      await user.paste('a'.repeat(899));
+
+      // The box holds the 899: only now does "no counter" mean it is below the start.
+      expect(textarea).toHaveValue('a'.repeat(899));
+      expect(screen.queryByTestId('message-input-counter')).toBeNull();
+
+      await user.keyboard('a');
+
+      expect(textarea).toHaveValue('a'.repeat(900));
+      expect(screen.getByTestId('message-input-counter')).toHaveTextContent(/^900\/1000$/);
     });
 
     it('should show warning color at 950+ characters', async () => {

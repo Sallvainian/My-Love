@@ -4,19 +4,28 @@
  * A linked pool account opens the partner's birthday page from the Dates list:
  * the title carries the partner's name, the Date row is read-only, the Footnote
  * says whose it is to set, and on the web there is no Remind me. Your birthday's
- * Date row opens the birthday field. A reload on a page stays on it. With the
+ * Date row opens the birthday field. A reload on a page stays on it: the Wedding
+ * test waits for the couple-settings read of the first load and of the reload, and
+ * for the Date row to be enabled, before it checks the page each time. With the
  * partner read faked unlinked, the Together since page falls back to the Dates
  * list. The save and Clear paths are driven in `couple-start-date.spec.ts` and
  * `birthdays-wedding.spec.ts`.
  *
- * Seeds nothing and writes nothing, so there is nothing to clean up; the unlinked
- * answer is a route on this browser only. Bottom-dock form on a phone viewport,
- * as `dates-list.spec.ts` runs.
+ * The partner's birthday test seeds that birthday on the worker's own pair through
+ * the admin client before sign-in, and teardown puts the column back as it was,
+ * pass or fail (`seedPairDates`). The other tests seed nothing and write nothing;
+ * the unlinked answer is a route on this browser only. Bottom-dock form on a phone
+ * viewport, as `dates-list.spec.ts` runs.
  */
 import { test, expect } from '../../support/merged-fixtures';
-import { dayMonth } from '../../support/helpers/dates-list-format';
-import { localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
-import { OWN_PROFILE_READ, partnerRecordRead } from '../../support/helpers/reads';
+import { savedByLoadedDocument } from '../../support/helpers/local-copy';
+import { seedPairDates } from '../../support/helpers/pair-dates';
+import {
+  COUPLE_SETTINGS_READ,
+  OWN_PROFILE_READ,
+  PARTNER_ID_READS,
+  partnerRecordRead,
+} from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -36,9 +45,13 @@ test.describe('Settings > Dates > date pages', () => {
     page,
     supabaseAdmin,
     interceptNetworkCall,
+    cleanup,
   }) => {
-    // GIVEN: a linked account, the partner record read armed before the sign-in that sends it
-    const { partnerId } = await resolveOwnPair(supabaseAdmin);
+    // GIVEN: a linked account whose partner has a birthday stored, and the partner record read
+    // armed before the sign-in that sends it
+    const { partnerId } = await seedPairDates(supabaseAdmin, cleanup, {
+      partnerBirthday: '1996-11-23',
+    });
     const partnerRead = interceptNetworkCall({ method: 'GET', url: partnerRecordRead(partnerId) });
     await openSettingsFromHome(page, interceptNetworkCall);
     const partner = firstRow<{ display_name: string | null; birthday: string | null }>(
@@ -46,6 +59,7 @@ test.describe('Settings > Dates > date pages', () => {
     );
     const partnerName = (partner?.display_name ?? '').trim();
     expect(partnerName).not.toBe('');
+    expect(partner?.birthday).toBe('1996-11-23');
 
     // WHEN: the partner's row on the Dates list is tapped
     await page.getByTestId('settings-dates-row').click();
@@ -57,10 +71,9 @@ test.describe('Settings > Dates > date pages', () => {
       page.getByRole('heading', { level: 1, name: `${partnerName}'s birthday` })
     ).toBeVisible();
 
-    // THEN: the Date row is read-only and shows the partner's birthday as the list does
+    // THEN: the Date row is read-only and shows the seeded birthday as the list does
     const row = page.getByTestId('settings-partner-birthday-date');
-    const shown = partner?.birthday ? dayMonth(localDateFromIso(partner.birthday)) : 'Not set';
-    await expect(row).toHaveText(new RegExp(`^Date${shown}$`));
+    await expect(row).toHaveText(/^Date23 Nov$/);
     await expect(row.locator('button, svg')).toHaveCount(0);
     await expect(page.getByTestId('settings-date-row')).toHaveCount(0);
 
@@ -101,15 +114,29 @@ test.describe('Settings > Dates > date pages', () => {
     await expect(page.getByTestId('settings-birthday-field')).toHaveAttribute('type', 'date');
   });
 
-  test('[P1] should stay on the Wedding page after a reload', async ({ page }) => {
-    // GIVEN: the Wedding page opened by its address
+  test('[P1] should stay on the Wedding page after a reload', async ({
+    page,
+    interceptNetworkCall,
+  }) => {
+    // GIVEN: the Wedding page opened by its address, its couple-settings read armed before the
+    // load and answered, and the Date row enabled (the page enables it once that answer is in
+    // the store, and would leave for the Dates list on an answer with no partner)
+    const firstRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
     await page.goto('/settings/dates/wedding');
+    expect((await firstRead).status).toBe(200);
+    await expect(page.getByTestId('settings-date-row')).toBeEnabled();
     await expect(page.getByRole('heading', { level: 1, name: 'Wedding' })).toBeVisible();
 
-    // WHEN: the page reloads
+    // WHEN: the page reloads, and its own read has answered and been saved (the saved copy
+    // enables the row at once, so a save by the reloaded document is the sign its store took
+    // the answer)
+    const reloadRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
     await page.reload();
+    expect((await reloadRead).status).toBe(200);
+    await expect.poll(() => savedByLoadedDocument(page, 'couple-settings')).toBe(true);
 
     // THEN: it is still the Wedding page
+    await expect(page.getByTestId('settings-date-row')).toBeEnabled();
     await expect(page.getByRole('heading', { level: 1, name: 'Wedding' })).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/dates\/wedding$/);
   });
@@ -122,7 +149,7 @@ test.describe('Settings > Dates > date pages', () => {
     // playwright-utils deviation: the route must be installed before the next navigation and
     // answer every match; interceptNetworkCall registers its route inside a test.step the
     // caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner_id*', (route) =>
+    await page.route(PARTNER_ID_READS, (route) =>
       route.fulfill({ json: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' } })
     );
 

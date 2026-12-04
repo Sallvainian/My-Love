@@ -409,10 +409,13 @@ class PhotoService {
   }
 
   /**
-   * Delete a photo from storage and database
+   * Delete a photo from storage and database: the stored file first, then its
+   * row, and the row only once Storage has answered the file delete with no
+   * error.
    *
    * @param photoId - Photo ID to delete
-   * @returns true if deleted successfully
+   * @returns true if deleted successfully; false, with the row left in place,
+   * when the file delete failed
    *
    * AC 6.0.6: Users can DELETE only their own photos
    */
@@ -448,8 +451,10 @@ class PhotoService {
 
       if (storageError) {
         console.error('[PhotoService] Storage delete error:', storageError);
-        // Continue to delete metadata even if storage delete fails
-        // (file might already be missing)
+        // Stop here and keep the row: deleting it would leave a stored file
+        // nobody can see or remove. A file that is already gone is no error
+        // (Storage answers `[]`), so that delete still goes on to the row.
+        return false;
       }
 
       // Delete metadata record

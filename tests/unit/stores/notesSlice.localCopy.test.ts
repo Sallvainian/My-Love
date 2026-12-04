@@ -67,6 +67,20 @@ import {
 } from './notesSliceCopyFixture';
 import { serialized } from './serializedState';
 
+/** The banner for a partner lookup, or a page read, that got no answer from the server. */
+const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
+/** The banner for a thread load that failed for a reason with no sentence of its own. */
+const LOAD_FAILED = "Couldn't load your notes. Try again.";
+/** The banner for a thread load with nobody signed in. */
+const SIGNED_OUT = 'Your sign-in has ended. Sign in again to see your notes.';
+/** What PostgREST answers when Postgres ends the query: the server was reached, and said so. */
+const STATEMENT_TIMEOUT = {
+  code: '57014',
+  message: 'canceling statement due to statement timeout',
+  details: null,
+  hint: null,
+};
+
 /** A note held on this device under its `tempId`, not yet confirmed by the server. */
 function pendingNote(tempId: string, overrides: Partial<LoveNote> = {}): LoveNote {
   return { ...row(tempId), id: tempId, tempId, ...overrides };
@@ -166,15 +180,54 @@ describe('notesSlice love-notes local copy', () => {
       expect(writeLocalCopy).not.toHaveBeenCalled();
     });
 
-    it('offline with no copy: empty with an error, as today', async () => {
+    it('offline with no copy: empty with the connection sentence, never the lookup reason', async () => {
       goOffline();
       const store = createTestStore();
 
       await store.getState().fetchNotes();
 
       expect(store.getState().notes).toEqual([]);
-      expect(store.getState().notesError).toBe('TypeError: Failed to fetch');
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
       expect(writeLocalCopy).not.toHaveBeenCalled();
+    });
+
+    it('a page read the server answered with an error, over an empty thread: the load sentence, never the database message', async () => {
+      server.readError = STATEMENT_TIMEOUT;
+      const store = createTestStore();
+
+      await store.getState().fetchNotes();
+
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notes).toEqual([]);
+      expect(store.getState().notesError).toBe(LOAD_FAILED);
+    });
+
+    it('a page read that got no answer from the server, over an empty thread: the connection sentence', async () => {
+      // What supabase-js answers for a fetch that failed before any response.
+      server.readError = {
+        code: '',
+        message: 'TypeError: Failed to fetch',
+        details: 'TypeError: Failed to fetch\n    at fetch (native)',
+        hint: '',
+      };
+      const store = createTestStore();
+
+      await store.getState().fetchNotes();
+
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notes).toEqual([]);
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+    });
+
+    it('with nobody signed in: the sign-in sentence, and no request', async () => {
+      const store = createTestStore();
+      store.setState({ userId: null });
+
+      await store.getState().fetchNotes();
+
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(SIGNED_OUT);
+      expect(lookupPartnerId).not.toHaveBeenCalled();
     });
 
     it('a failed page read keeps the copy and the state', async () => {
@@ -485,6 +538,56 @@ describe('notesSlice love-notes local copy', () => {
 
       expect(lookupPartnerId).not.toHaveBeenCalled();
       expect(readLocalCopy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fetchOlderNotes', () => {
+    it('a lookup that got no answer raises no banner over notes, and the connection sentence over an empty thread', async () => {
+      server.rows = [row('1'), row('2')];
+      const store = createTestStore();
+      await store.getState().fetchNotes(1);
+      expect(stateIds(store)).toEqual(['2']);
+      expect(store.getState().notesHasMore).toBe(true);
+      goOffline();
+      lookupPartnerId.mockClear();
+
+      // Notes on screen: the failed read changes nothing and raises no banner.
+      await store.getState().fetchOlderNotes(1);
+
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(stateIds(store)).toEqual(['2']);
+      expect(store.getState().notesError).toBeNull();
+
+      // An empty thread: the banner shows, in the app's sentence.
+      store.setState({ notes: [] });
+      await store.getState().fetchOlderNotes(1);
+
+      expect(lookupPartnerId).toHaveBeenCalledTimes(2);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+    });
+
+    it('over an empty thread, a lookup the server answered with an error shows the load sentence, never its reason', async () => {
+      const store = createTestStore();
+      lookupPartnerId.mockResolvedValue({ status: 'error', reason: STATEMENT_TIMEOUT.message });
+
+      await store.getState().fetchOlderNotes(1);
+
+      expect(lookupPartnerId).toHaveBeenCalledTimes(1);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(LOAD_FAILED);
+    });
+
+    it('with nobody signed in: the sign-in sentence, and no request', async () => {
+      const store = createTestStore();
+      store.setState({ userId: null });
+
+      await store.getState().fetchOlderNotes(1);
+
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBe(SIGNED_OUT);
+      expect(lookupPartnerId).not.toHaveBeenCalled();
     });
   });
 

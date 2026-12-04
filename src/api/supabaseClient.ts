@@ -10,12 +10,14 @@
 import {
   createClient,
   isAuthImplicitGrantRedirectError,
+  isAuthRetryableFetchError,
   SupabaseClient,
 } from '@supabase/supabase-js';
 import type { Database } from '../types/database.types';
 import { logger } from '../utils/logger';
 import { requestTimeout } from '../services/accountDataError';
 import { AUTH_STORAGE_KEY, createSessionGuardedFetch } from './authStorage';
+import { isTransportFailure } from './errorHandlers';
 
 // Re-export Database type for convenience
 export type { Database } from '../types/database.types';
@@ -311,6 +313,17 @@ export const resolveSignedInUserForDelivery = async (): Promise<SessionLookup> =
   return last;
 };
 
+/** `sessionMismatch`, with the session read's own error beside the reason when it failed. */
+const readSessionMismatch = async (
+  userId: string
+): Promise<{ reason: string; error?: unknown } | null> => {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) return { reason: error.message, error };
+  const sessionUserId = data.session?.user?.id ?? null;
+  if (sessionUserId === userId) return null;
+  return { reason: sessionUserId ? 'Signed-in account changed' : 'Not authenticated' };
+};
+
 /**
  * Why the session no longer belongs to `userId`, or null while it still does.
  *
@@ -319,13 +332,19 @@ export const resolveSignedInUserForDelivery = async (): Promise<SessionLookup> =
  * is about that signed-out request -- not evidence that `userId` has no row, no
  * partner or no name. Any answer read while this returns a reason is an error.
  */
-export const sessionMismatch = async (userId: string): Promise<string | null> => {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) return error.message;
-  const sessionUserId = data.session?.user?.id ?? null;
-  if (sessionUserId === userId) return null;
-  return sessionUserId ? 'Signed-in account changed' : 'Not authenticated';
-};
+export const sessionMismatch = async (userId: string): Promise<string | null> =>
+  (await readSessionMismatch(userId))?.reason ?? null;
+
+/**
+ * The lookup's answer for a session read that failed. With an expired access
+ * token the read has to renew the sign-in, and when that request gets no
+ * answer the SDK gives an `AuthRetryableFetchError` while the session stays
+ * stored: the server could not be reached, which is not a sign-out.
+ */
+const sessionReadFailure = (reason: string, error: unknown): PartnerLookup =>
+  isAuthRetryableFetchError(error)
+    ? { status: 'error', reason, unreachable: true }
+    : { status: 'error', reason };
 
 /**
  * Get partner user ID
@@ -337,7 +356,7 @@ export const sessionMismatch = async (userId: string): Promise<string | null> =>
 export type PartnerLookup =
   | { status: 'linked'; partnerId: string }
   | { status: 'unlinked' }
-  | { status: 'error'; reason: string; offline?: true };
+  | { status: 'error'; reason: string; offline?: true; unreachable?: true };
 
 /**
  * The partner lookup, with the two null cases kept apart.
@@ -360,6 +379,14 @@ export type PartnerLookup =
  * the query: the request could only fail, and every caller
  * already keeps what it shows on `error`. Checked after the session read,
  * which can resolve after the connection drops.
+ *
+ * A query that got no answer from the server (no connection, a dropped socket,
+ * a timeout) answers `error` marked `unreachable: true`, and so does a session
+ * read, before or after the query, that could not renew an expired sign-in for
+ * the same reason (`sessionReadFailure`). The `reason` is then the browser's
+ * own error text ("TypeError: Failed to fetch", "Failed to fetch"), which is
+ * for the log: a caller that shows the failure shows
+ * `CONNECTION_FAILED_MESSAGE`. No `reason` is written for a person.
  */
 const knownOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -373,7 +400,7 @@ export const lookupPartnerId = async (): Promise<PartnerLookup> => {
         console.error('[Supabase] Failed to get current session:', sessionError);
         // A failed getSession is not evidence of being signed out; the session
         // may be perfectly valid and the read transient.
-        return { status: 'error', reason: sessionError.message };
+        return sessionReadFailure(sessionError.message, sessionError);
       }
       console.error('[Supabase] Cannot get partner ID: User not authenticated');
       return { status: 'unlinked' };
@@ -393,11 +420,14 @@ export const lookupPartnerId = async (): Promise<PartnerLookup> => {
       .abortSignal(requestTimeout())
       .maybeSingle();
 
-    const mismatch = await sessionMismatch(currentUserId);
-    if (mismatch) return { status: 'error', reason: mismatch };
+    const mismatch = await readSessionMismatch(currentUserId);
+    if (mismatch) return sessionReadFailure(mismatch.reason, mismatch.error);
 
     if (error) {
       console.error('[Supabase] Failed to get partner ID:', error);
+      if (isTransportFailure(error)) {
+        return { status: 'error', reason: error.message, unreachable: true };
+      }
       return { status: 'error', reason: error.message };
     }
 

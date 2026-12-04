@@ -10,12 +10,15 @@
  * so a content collision or a mis-resolved identity deletes nothing of another
  * worker's — the same shape as the teardown in `love-notes-realtime.spec.ts`.
  */
+import { crc32, deflateSync } from 'node:zlib';
 import type { Page, Route } from '@playwright/test';
+import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import type { PostgrestError } from '@supabase/supabase-js';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
+import { LOVE_NOTES_READ } from './reads';
 
 /** The upload Edge Function a note's picture goes to, as a `page.route` glob. */
 export const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
@@ -32,10 +35,74 @@ export const PNG_BYTES = Buffer.from(
 /** That PNG as a file for `setInputFiles`. */
 export const PNG_FILE = { name: 'picture.png', mimeType: 'image/png', buffer: PNG_BYTES };
 
-/** Attach the PNG in the composer and wait for its preview. */
-export async function attachPicture(page: Page): Promise<void> {
-  await page.getByTestId('message-input-file').setInputFiles(PNG_FILE);
+/** The composer's text box. */
+export const composerInput = (page: Page) => page.getByLabel('Love note message input');
+
+/** One PNG chunk: its length, type, data and checksum. */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typed = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const chunk = Buffer.alloc(typed.length + 8);
+  chunk.writeUInt32BE(data.length, 0);
+  typed.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(typed), typed.length + 4);
+  return chunk;
+}
+
+/**
+ * A one-colour PNG of the given size, as a file for `setInputFiles`. For a
+ * screenshot that must show the composer's thumbnail: the preview draws a
+ * picture at its own size, so the 2x2 `PNG_FILE` is a dot there.
+ *
+ * `deflateLevel` 0 stores the pixels uncompressed, about three bytes each, for
+ * a test that needs a PNG larger in bytes than a JPEG of the same picture; left
+ * out, one colour deflates to a few kilobytes.
+ */
+export function solidPngFile(
+  width: number,
+  height: number,
+  rgb: [number, number, number],
+  deflateLevel?: number
+) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 2; // colour type: RGB
+  // Each row: filter type 0 (none), then the pixels.
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from(rgb))]);
+  const buffer = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk(
+      'IDAT',
+      deflateSync(
+        Buffer.concat(Array.from({ length: height }, () => row)),
+        deflateLevel === undefined ? undefined : { level: deflateLevel }
+      )
+    ),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  return { name: 'picture.png', mimeType: 'image/png', buffer };
+}
+
+/** Attach a picture (the 2x2 PNG unless one is given) in the composer and wait for its preview. */
+export async function attachPicture(page: Page, file: typeof PNG_FILE = PNG_FILE): Promise<void> {
+  await page.getByTestId('message-input-file').setInputFiles(file);
   await expect(page.getByAltText('Selected image preview')).toBeVisible();
+}
+
+/**
+ * Open Love Notes from a fresh load and wait for the thread's read to answer
+ * and the screen's heading to show.
+ */
+export async function openNotesThread(
+  page: Page,
+  interceptNetworkCall: InterceptNetworkCallFn
+): Promise<void> {
+  const threadRead = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
+  await page.goto('/notes');
+  expect((await threadRead).status).toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: /love notes/i })).toBeVisible();
 }
 
 /**

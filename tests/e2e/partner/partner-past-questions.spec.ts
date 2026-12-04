@@ -26,7 +26,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import {
   COUPLE_STREAK_READ,
@@ -35,7 +35,7 @@ import {
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
-import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { dismissStreakUp, expectClaimed } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 test.describe('Partner page past questions', () => {
@@ -53,8 +53,9 @@ test.describe('Partner page past questions', () => {
     partnerAuthToken,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     // Side effect: writes the partner identity's storage-state file.
     expect(partnerAuthToken).not.toBe('');
 
@@ -129,6 +130,10 @@ test.describe('Partner page past questions', () => {
     });
     await partnerPage.goto('/daily');
     expect((await partnerDay).status).toBe(200);
+    // The +1 plays only for a rise above a held total this device has stored, and a
+    // device with nothing stored keeps its first claim silently: wait for the claim of
+    // the four seeded days before the pick that makes it five.
+    await expectClaimed(partnerPage, 4);
 
     const reread = interceptNetworkCall({ method: 'POST', url: DAILY_HISTORY_READ });
     await partnerPage.getByTestId('daily-option-that').click();

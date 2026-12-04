@@ -15,11 +15,11 @@
  *      Alice's prompt nudge answers her snapshot with the prompt sent and Bob's two
  *      devices hear it (title "{Alice} nudged you", body "{Alice} answered the daily
  *      question and wants to know your answer!", the default sound), unless the
- *      server held it (the host clock before 08:00 on the day, which the row's `held`
- *      says, so the case never guesses the hour); a hand post of the same `{kind, id}`
- *      is a replay; the prompt again is refused `DQ010` and adds no row; the button is
- *      still taken and recorded as the button's; Bob, who has not picked, is refused
- *      `DQ007`; an unknown source is refused `22023`.
+ *      server held it (the host clock before 08:00 on the day: the case works that out
+ *      from the host clock and the row's `held` must say the same); a hand post of the
+ *      same `{kind, id}` is a replay; the prompt again is refused `DQ010` and adds no
+ *      row; the button is still taken and recorded as the button's; Bob, who has not
+ *      picked, is refused `DQ007`; an unknown source is refused `22023`.
  *   2. Carol and Dave, Dave's `daily_nudge` switch off: Carol's nudge succeeds and
  *      records nothing for Dave (shown by a hand post that answers all zeros plus an
  *      empty `requestsFor`, never by a sleep).
@@ -28,8 +28,10 @@
  *      answer carries `nudges` and no `nudge`, which the frozen old-build schema parses
  *      (criterion 18).
  *
- * The held branch, the release and the closing instant need instants of their own:
- * `push-daily-nudge-held.spec.ts`.
+ * The held branch and the release need instants of their own:
+ * `push-daily-nudge-held.spec.ts`. The exact closing instant at chosen instants and in
+ * other zones is checked in pgTAP, `supabase/tests/database/50_daily_nudges.sql`; case 1
+ * here checks it for the host's zone on the live day.
  *
  * A host-local midnight inside a test's timeout would turn the Daily day (and with it
  * the closing instant), and a host-local 08:00 would release a nudge held before it, so
@@ -107,14 +109,23 @@ test.describe('Daily nudge', () => {
     expect(snapshot.nudge).toBeUndefined();
     expect(snapshot.nudges.prompt_sent).toBe(true);
     expect(snapshot.nudges.button_sent).toBe(false);
-    expect(Date.parse(snapshot.nudges.closes_at!)).toBeGreaterThan(Date.now());
+    // It closes at the midnight that ends the seeded day on Bob's clock, and Bob's stored zone
+    // is the host's (`seedPairDays`), so that is the host-local midnight after today.
+    const today = new Date();
+    expect(Date.parse(snapshot.nudges.closes_at!)).toBe(
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime()
+    );
 
     const rows = await nudgesFrom(supabaseAdmin, alice);
     expect(rows).toHaveLength(1);
     expect(rows[0].to_user).toBe(bob.userId);
     expect(rows[0].source).toBe('prompt');
 
-    if (rows[0].held) {
+    // Held is "before 08:00 on Bob's clock", and Bob's clock is the host's: the flag must equal
+    // what the host clock says, and the branch follows that, never the server's own answer.
+    const beforeEight = new Date().getHours() < 8;
+    expect(rows[0].held).toBe(beforeEight);
+    if (beforeEight) {
       // Before 08:00 on the partner's clock the server holds it: recorded, no push yet.
       expect(await postKindToSender(supabaseAdmin, 'daily_nudge', rows[0].id)).toEqual(zeros);
       expect(await requestsFor(supabaseAdmin, rows[0].id, 'daily_nudge_id')).toEqual([]);

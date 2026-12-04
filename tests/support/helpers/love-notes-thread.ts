@@ -3,7 +3,12 @@
  *
  * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
  * the `love-notes-row-heights`, `love-notes-place-keeping`,
- * `love-notes-back-to-reply` and `love-notes-first-frame` specs.
+ * `love-notes-back-to-reply` and `love-notes-first-frame` specs. The photo
+ * upload spec (`tests/e2e/photos/photo-upload.spec.ts`) uses `emulateSideColumn`
+ * alone, to measure its dialog beside the side column without opening Love
+ * Notes; the dock spec (`tests/e2e/navigation/dock.spec.ts`) and the Partner
+ * history spec (`tests/e2e/partner/partner-history.spec.ts`) use it alone too,
+ * with the column on either side.
  *
  * Measured at the iPhone Duo's two sizes with its 84pt side column on the
  * right. The thread runs on react-virtuoso: its scroller is
@@ -66,12 +71,29 @@ export async function seedThread(
   });
 }
 
-/** Open Love Notes at a Duo size with the side column, and wait for the newest note. */
-export async function openAt(page: Page, size: { width: number; height: number }, newest: string) {
+/**
+ * Give `page` the iPhone Duo's side column: a safe-area inset of SIDE_COLUMN px
+ * on `side` and none on the other, as `env(safe-area-inset-right)` (the
+ * default) or `env(safe-area-inset-left)`. Call it before the page is opened.
+ */
+export async function emulateSideColumn(
+  page: Page,
+  side: 'left' | 'right' = 'right'
+): Promise<void> {
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setSafeAreaInsetsOverride', {
-    insets: { left: 0, right: SIDE_COLUMN, top: 0, bottom: 0 },
+    insets: {
+      left: side === 'left' ? SIDE_COLUMN : 0,
+      right: side === 'right' ? SIDE_COLUMN : 0,
+      top: 0,
+      bottom: 0,
+    },
   });
+}
+
+/** Open Love Notes at a Duo size with the side column, and wait for the newest note. */
+export async function openAt(page: Page, size: { width: number; height: number }, newest: string) {
+  await emulateSideColumn(page);
   await page.setViewportSize(size);
   await page.goto('/notes');
   await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');

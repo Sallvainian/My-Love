@@ -5,8 +5,13 @@
  * error block rendered only inside the preview/error steps -- so the user saw
  * nothing happen. The input also kept the rejected file as its value, so
  * picking the same file again fired no change event.
+ *
+ * And the preview step once a file is accepted (story 17.9): the dialog had a
+ * Tags field whose value was never sent with the photo, and a tag over 50
+ * characters or an eleventh tag disabled Upload. The field is gone, so nothing
+ * on the preview step can disable Upload.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,5 +106,47 @@ describe('PhotoUpload: a rejected file (DW-202)', () => {
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByTestId('photo-upload-preview-image')).toBeInTheDocument();
+  });
+});
+
+/** Pick a JPEG the validator accepts, on a freshly opened dialog: the preview step. */
+async function pickPicture() {
+  const user = userEvent.setup();
+  render(<PhotoUpload isOpen onClose={vi.fn()} />);
+
+  validateImageFile.mockReturnValueOnce({ valid: true });
+  await user.upload(
+    screen.getByTestId('photo-upload-file-input'),
+    new File(['x'], 'beach.jpg', { type: 'image/jpeg' })
+  );
+  // The preview step is on screen before anything is checked absent.
+  expect(screen.getByTestId('photo-upload-preview-image')).toBeInTheDocument();
+
+  return { user, dialog: within(screen.getByRole('dialog')) };
+}
+
+describe('PhotoUpload: the preview step (story 17.9)', () => {
+  it('shows no Tags label, field, hint, chip or error once a picture is chosen', async () => {
+    const { dialog } = await pickPicture();
+
+    expect(dialog.queryByLabelText(/tags/i)).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-tags-input')).toBeNull();
+    expect(dialog.queryByText(/comma-separated/i)).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-tag-0')).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-tag-error')).toBeNull();
+    expect(dialog.queryAllByText(/tag/i)).toHaveLength(0);
+  });
+
+  it('enables Upload with the caption empty and with it filled', async () => {
+    const { user, dialog } = await pickPicture();
+    const caption = dialog.getByTestId('photo-upload-caption-input');
+
+    expect(caption).toHaveValue('');
+    expect(dialog.getByTestId('photo-upload-submit-button')).toBeEnabled();
+
+    await user.type(caption, 'Sunset at the pier');
+
+    expect(caption).toHaveValue('Sunset at the pier');
+    expect(dialog.getByTestId('photo-upload-submit-button')).toBeEnabled();
   });
 });

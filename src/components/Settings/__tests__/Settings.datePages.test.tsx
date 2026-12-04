@@ -58,7 +58,7 @@ import { ALL_PUSH_PREFERENCES_ON } from '../../../services/pushPreferencesServic
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
 import { renderAt } from './settingsPageKit';
-import { formatDayMonth, formatListDate, toLocalDateTime } from '../settingsFields';
+import { formatDayMonth, formatListDate } from '../settingsFields';
 import { onPopState } from './settingsStackKit';
 
 const PARTNER: PartnerInfo = {
@@ -351,6 +351,9 @@ describe('Settings > Dates > date pages', () => {
       });
 
       it('opens from the Date row with one datetime-local field, in local time', async () => {
+        // Only `Date` is faked, so the page's `max` is this minute whenever the test runs.
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(2026, 8, 25, 12, 0));
         const user = userEvent.setup();
         await openFromDates(user, 'settings-dates-together-since');
         await heading('Together since');
@@ -361,7 +364,7 @@ describe('Settings > Dates > date pages', () => {
         const field = screen.getByTestId('settings-together-since-field');
         expect(field).toHaveAttribute('type', 'datetime-local');
         expect(field).toHaveValue('2022-02-03T12:00');
-        expect(field).toHaveAttribute('max', toLocalDateTime(new Date().toISOString()));
+        expect(field).toHaveAttribute('max', '2026-09-25T12:00');
         expect(saveButton()).toBeDisabled();
         expect(document.querySelectorAll('input')).toHaveLength(1);
       });

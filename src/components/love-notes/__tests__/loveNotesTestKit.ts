@@ -1,6 +1,15 @@
-/** Shared helpers for the `LoveNotes` component tests. */
-import { act, waitFor } from '@testing-library/react';
+/** Shared helpers for the `LoveNotes` and `MessageInput` component tests. */
+import { act, screen, waitFor } from '@testing-library/react';
 import { expect } from 'vitest';
+
+/** The picture a user attaches in the composer's image tests. */
+export const jpegFile = () => new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
+
+/** The composer's text box. */
+export const textbox = () => screen.getByRole('textbox', { name: /love note message input/i });
+
+/** The composer's Send button. */
+export const sendButton = () => screen.getByRole('button', { name: /send message/i });
 
 /** A mocked function as far as `settleNameLookups` reads it. */
 interface LookupMock {

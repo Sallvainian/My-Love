@@ -5369,3 +5369,211 @@ source_spec: none
 severity: medium
 reason: Seen once, not reproduced. In one of two full `tests/e2e` runs going side by side (run 1, pairs 2 and 3; the other run passed 495 of 495), the check that the sender's own thread shows the reply with its question box timed out: the box was found three times but not visible, and the failure screenshot of the sender's page shows only the earlier plain note, with the reply gone, while the partner's page shows the reply and its box. The note's text is unique to the test and both pages are the run's own pair, so another run's accounts are not involved. The test then passed 16 times in a row on its own and 10 more times in each of two runs going at once (with `love-notes-realtime.spec.ts`). Not established: whether the app can drop a just-sent note from the sender's thread (for example a thread read that was answered before the insert and lands after it) or the test reads the thread at a moment the app is entitled to redraw it. Start from `notesSlice.sendNote` and the `love-notes` copy's refresh.
 status: open
+
+### DW-663: AGENTS.md's day-change wait rule does not say waitClearOfDailyTurns takes the turn hours to avoid, so a spec whose pages sit in fixed zones has no pointer to it.
+origin: spec-deferred 3c1ba0436632
+location: AGENTS.md, section Known pitfalls
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-browser-tests-no-longer-fail-when-a-run-crosses-a-day-change-plan.md`
+severity: low
+reason: Story 17.1 gave `waitClearOfDailyTurns(testInfo, timeZone?, turnHours?)` and `msUntilClearOfDailyTurns` an optional list of whole wall-clock hours that replaces 00:00 and 08:00 (`tests/support/helpers/events.ts`); `tests/e2e/daily/daily-late-answer.spec.ts` passes 10 and 11 on UTC, the midnights of Pacific/Kiritimati and Pacific/Pago_Pago. AGENTS.md, Known pitfalls ("A test that seeds or reads a date from the host clock calls `waitClearOfDailyTurns(testInfo)`...") still names only "midnight and 08:00; pass 'UTC' where the data turns on UTC". The story could not edit AGENTS.md: INV-1 keeps it to test files and INV-2 sends any other change to the ledger. Fix: add to that rule that a test whose data turns at other hours passes them as the third argument. Found by the story's review (2026-12-03, quick lens).
+status: open
+
+### DW-664: A seeded Settings date can still leave a bell reminder on the pool pair when a test holds it across 9:00 on a reminder day.
+origin: spec-deferred e38a1dc43a6d
+location: tests/support/helpers/pair-dates.ts
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-settings-date-tests-check-dates-they-seeded-themselves-plan.md`
+severity: low
+reason: seedPairDates (tests/support/helpers/pair-dates.ts) stamps each seeded date's updated_at with the seed instant, so the local stack's date-reminder-lines job (every 5 minutes) passes over it: plan_date_reminder_lines keeps a line only when its 9:00 moment is at or after the date's changed_at (supabase/migrations/20261129030000_server_date_reminder_lines.sql:202). One window is left: a test that seeds before 9:00:00 in the account's stored zone and still holds the date when the job's 9:00 tick runs, on one of the days the fixed dates have a line (own birthday 4 Apr: 4-5 Mar, 28-29 Mar, 3-5 Apr; partner birthday 23 Nov: 23-24 Oct, 16-17 Nov, 22-24 Nov; the start date 15 Jun and wedding date 18 Sep the same way when the pair's couple_settings row already existed). The job then inserts notifications rows of kind date_reminder and date_reminder_lines_written rows for both partners; teardown restores only the seeded columns and the row audit does not count notifications
+status: open
+
+### DW-665: Specs that arm a plain read observer just before a reload can fail with "No response received" when the page being left starts the same read.
+origin: spec-deferred 148f846076d1
+location: tests/e2e/daily/daily-pinned-line.spec.ts:178
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-browser-checks-after-a-reload-wait-for-the-server-s-answer-plan.md`
+severity: low
+reason: `interceptNetworkCall`'s observe mode (and the standalone `observeOn`) takes the first matching request whichever document sent it, and throws when the reload cuts that request off. Story 17.3 met it in `tests/e2e/daily/daily-pinned-line.spec.ts`, test 12.3-E2E-004: 1 failed of 37 on the first full run of the ticket's eight-spec command, then 3 of 3 with the order forced (a held day read started on the page being left after the observer was armed). That test now uses `observeReadAfterNavigation` (`tests/support/helpers/read-after-navigation.ts`), which takes only a read the loaded document sent. The same pattern is left in the same file's second-session reload (`observeOn` on `DAILY_DAY_READ`, then `second.reload()` at line 184): Daily re-reads the day on every channel join (`useDailyPickListener.ts:81-82`), and `second` joined long before, so the exposure there is small and it was not reproduced. No other spec was swept. UNVERIFIED: how many other sites arm a plain observer before a
+status: open
+
+### DW-666: No test pins the events page cap: a 500-page getEventsPage request cut down to one page still passes every unit test.
+origin: spec-deferred 0df2a05c018b
+location: tests/unit/services/eventsService.test.ts:322
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-service-unit-tests-fail-when-the-error-or-query-they-name-is-plan.md`
+severity: low
+reason: tests/unit/services/eventsService.test.ts, "never asks one request for more rows than PostgREST returns", checks only an upper bound (range.to + 1 <= 1000). MAX_EVENTS_PAGES_PER_READ (src/services/eventsService.ts:276) is 19; lowered to 1, a 500-page request reads one page per window and the test stays green. A search of tests/ and src/ for the constant, "19 * PAGE_SIZE" and "to: 950" finds no assertion on the cap or its range. The fix the source names (verified-findings-2026-12-02.md, section D item 10): assert query.range equals { from: 0, to: 19 * PAGE_SIZE } in that test. Not done in story 17.4 because the story and the epic's Boundaries put that pin out of scope; found by the story's review and present before it. Low: a developer-only gap, and a wrongly lowered cap would only make a deep refresh read fewer rows, with Load more still continuing from the cursor.
+status: open
+
+### DW-667: Three checks in Settings.eventPages.test.tsx recompute daysFromToday() after the fixture was built, so they fail on a working app when a run crosses local midnight.
+origin: spec-deferred 30bed6c88693
+location: src/components/Settings/__tests__/Settings.eventPages.test.tsx:229
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-component-and-daily-api-unit-tests-hold-at-any-hour-and-pin-plan.md`
+severity: low
+reason: src/components/Settings/__tests__/Settings.eventPages.test.tsx. The file's beforeEach seeds `events: [makeEvent()]`, whose date is `daysFromToday(10)` read at that moment (settingsPageKit.tsx:46). Line 229 ("opens from its Dates row titled with the event...") later asserts the Date row against `formatListDate(daysFromToday(10), new Date())`, and line 747 ("is a date field holding the saved date...") asserts the field's value against `formatDateISO(daysFromToday(10))`; in the same test line 758 recomputes `daysFromToday(-30)` after reading it at line 750 for the save. When local midnight falls between the first read and the later one, the test expects a day later than the page shows and fails with the app right. This is the same defect as section F item 4's old line 312 (verified-findings-2026-12-02.md), which story 17.6 showed failing under a faked clock; these three lines were read, not run under one. The window is the time from beforeEach to the assertion, once a day. Not fixed in
+status: open
+
+### DW-668: A love-note send's failure banner stays on screen after a later send succeeds, because a successful send clears only the database-refusal banner.
+origin: spec-deferred 22f0c87a18ff
+location: src/stores/slices/notesSlice.ts:1924
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-love-note-stays-in-the-box-when-the-partner-lookup-fails-plan.md`
+severity: low
+reason: `notesSlice.ts` clears `notesError` after a successful send only when it equals `NOTE_REFUSED_MESSAGE` (the text drain at 1018-1020, the picture send at 1924-1926, the retry at 2174-2176). Any other send reason ("TypeError: Failed to fetch", an offline sentence, "Failed to send note") stays until Dismiss is tapped or the thread loads again. So a failed partner lookup shows its reason, the person taps Send again, the note is delivered, and the failure still shows above it. Not caused by story 17.7: before it, a text note whose lookup failed set the same banner and a retyped note that then sent left it up in the same way, as an offline refusal followed by a send still does. Story 17.7 makes the sequence more likely, since the kept note is now re-sent with one tap. No test covers a refused send followed by a successful one; the new browser spec taps Dismiss between its sends. A fix changes when the banner clears, which E17-REQ-33 to E17-REQ-43 do not name (INV-9), so it was not made here.
+status: open
+
+### DW-669: The composer's picture preview box stretches across the whole row, leaving an empty grey area beside a thumbnail that is at most 200px wide.
+origin: spec-deferred 357007642629
+location: src/components/love-notes/ImagePreview.tsx:80
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-love-note-stays-in-the-box-when-the-partner-lookup-fails-plan.md`
+severity: low
+reason: Seen in story 17.7's 390x844 screenshots `picture-lookup-failed.png` and `no-partner.png`: a 160px-wide picture sits at the left of a full-width grey box, and the remove button is at the row's far right, away from the picture. `ImagePreview.tsx:80` wraps the preview in `relative inline-block`, but the wrapper is a child of the composer's `flex flex-col` column (`MessageInput.tsx`), which stretches it to the row's width; the inner `bg-card2` box (84) fills it while the image is capped at `max-w-50` (89). A real photo is capped at the same 200px, so the grey area shows for every attached picture. Pre-existing: story 17.7 does not touch `ImagePreview.tsx`. UNVERIFIED against a design: no design board for the preview was checked, so whether the box was meant to hug the thumbnail is the reading of `inline-block`, not a confirmed spec.
+status: open
+
+### DW-670: deletePhoto still deletes a photo's album row when Storage refuses the file delete by policy, because a refusal answers with no error, the same as a file already gone.
+origin: spec-deferred d7252eebcb76
+location: src/services/photoService.ts:452
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-photo-stays-in-the-album-when-its-stored-file-could-not-be-plan.md`
+severity: low
+reason: Measured on the local stack on 2026-12-03 (storage-api v1.98.8, CLI 3.4.0, supabase-js `storage.from('photos').remove([path])`, two throwaway accounts): a delete of another account's file answers HTTP 200 `[]`, which supabase-js gives as `{ data: [], error: null }`, and the file stays. A delete of a file already gone answers exactly the same. `photoService.deletePhoto` stops only on `error` (story 17.8's fix), so after a refused file delete it goes on to delete the row and the stored file is left with no row, the outcome story 17.8 fixes for a delete that answers an error. Pre-existing, not caused by story 17.8: the code before it deleted the row after any file delete. Not fixed there because E17-REQ-37 requires that a file already gone still removes the row, and the two answers cannot be told apart without another read, which E17-REQ-36 and E17-REQ-37 do not name (INV-9). Reachability UNVERIFIED. On a stack built from the migrations an owner's delete is not refused: `deletePhoto`
+status: open
+
+### DW-671: On a phone the photo upload dialog's two caption hints wrap side by side with no gap and read as one muddled sentence.
+origin: spec-deferred ca67b9a3ce8c
+location: src/components/PhotoUpload/PhotoUpload.tsx:385
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-the-photo-upload-dialog-has-no-tags-field-plan.md`
+severity: low
+reason: `PhotoUpload.tsx:385` puts "Supports emoji and multiple lines" and "500 characters remaining" in one `flex items-center justify-between` row with no gap. At 390x844 with the 84 px side column the dialog's panel is 274 px wide, each hint wraps to two lines, and the two sit flush against each other, so the row reads "Supports emoji and 500 characters / multiple lines remaining". Seen in story 17.9's screenshot `upload-dialog-390.png`, both before and after the Tags field was removed. The two hints together need about 380 px on one line and the panel's inner width is 318 px on a plain 390 px phone (no side column), so they wrap there too (widths estimated from the screenshot, not measured). Not caused by story 17.9, which does not touch that row; its ticket says the caption field must not change (INV-9), so no fix was made here. A fix is a layout choice: a gap between the hints, or the countdown on its own line.
+status: open
+
+### DW-672: Two database test files fail on a local stack that browser tests have used, because they count every account's notification rows instead of only their own.
+origin: spec-deferred a6b478afd8f5
+location: supabase/tests/database/55_notification_kinds.sql:143
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-refuse-what-the-partner-request-bell-and-daily-plan.md`
+severity: medium
+reason: `supabase test db` (CLI 3.4.0) on the loop's shared local stack, 2026-12-03, with story 17.11's files in place: 44 of 46 files pass. `55_notification_kinds.sql` fails NOTIF-KIND-007 (have 1327, want 0), NOTIF-KIND-016 (have 426, want 0), NOTIF-KIND-019 (have 3, want 2) and NOTIF-KIND-020 (have 278, want 0), then stops at line 333 with "more than one row returned by a subquery used as an expression" after 23 of its 60 tests. `56_late_answer_notification.sql` fails NOTIF-LATE-003 (have 126, want 0). Cause, measured: `public.notifications` on that stack held 2,250 committed rows, the oldest from 2026-11-29, left by browser test runs. The failing checks count the table by kind with no account filter (55: lines 141-146, 218-222, 269-273 and 278-282, and line 333 reads "the" event row of every account; 56: line 134). With the table emptied inside the test's own transaction (`begin; delete from public.notifications; \i <file>`, rolled back, 2,250 rows still there afterwards) 55 passes 60 of
+status: open
+
+### DW-673: The Photos bucket has no list of accepted file types, so it stores a GIF, or a file of any type, sent straight to Storage; only the photo's album row refuses a type.
+origin: spec-deferred 85c8ad64dce9
+location: supabase/migrations/20251203190800_create_photos_table.sql:85
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-accept-and-refuse-pictures-as-the-rules-say-plan.md`
+severity: low
+reason: Read on the local stack on 2026-12-03 (CLI 3.4.0, storage-api v1.98.8): `storage.buckets.allowed_mime_types` is NULL for `photos`; the bucket row carries only `file_size_limit` 10485760. No migration and no `supabase/config.toml` section sets a type list (`grep -rn allowed_mime_types supabase/migrations supabase/config.toml` finds only a commented-out sample). Measured the same day with a pool account signed in through supabase-js: `storage.from('photos').upload('<own id>/probe-<n>.gif', <14 bytes starting GIF89a>, { contentType: 'image/gif' })` answered with the stored path and no error, and the service client listed the file. The probe file was removed. The trace's PHOTO-10 recommendation and story 17.12's ticket say the bucket refuses a GIF. It does not: the type rule is the `valid_mime_type` check on `public.photos` (JPEG, PNG, WebP), which refuses the album ROW, already tested by `tests/api/check-constraint-error-mapping.spec.ts` (case `valid_mime_type`). Story 17.12 pins no
+status: open
+
+### DW-674: The love-notes-images bucket has no size cap or type list, so a direct upload to Storage skips the upload function's 5 MB cap, 10-a-minute limit and content check.
+origin: spec-deferred 540bdf7d9ddf
+location: supabase/migrations/20251205000001_add_love_notes_images.sql:12
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-accept-and-refuse-pictures-as-the-rules-say-plan.md`
+severity: medium
+reason: Read on the local stack on 2026-12-03 (CLI 3.4.0, storage-api v1.98.8): `storage.buckets.file_size_limit` and `allowed_mime_types` are both NULL for `love-notes-images`. `supabase/migrations/20251205000001_add_love_notes_images.sql:12-14` creates the bucket with `id, name, public` only and no later migration changes it (`grep -rn "storage.buckets" supabase/migrations`). The bucket's INSERT policy (`20251205000002_add_mime_validation.sql`) checks only that the folder is the caller's own id and that the file name ends in jpg, jpeg, png or webp. Seen working: `tests/api/love-note-picture-access.spec.ts` (story 17.12) stores its picture with the uploader's own signed-in client, `storage.from('love-notes-images').upload('<own id>/….png', …)`, with no call to the upload function, and Storage accepts it. Reach: the app always uploads through the `upload-love-note-image` function, which checks sign-in, the 5 MB cap, the shared 10-a-minute count and the file's real contents. A signed-in person
+status: open
+
+### DW-675: A typed password under 6 characters never shows the sign-in screen's own message: the field's minimum-length rule stops the form first, so the trace's AUTH-02 line stays open.
+origin: spec-deferred df697adf87e3
+location: src/components/LoginScreen/LoginScreen.tsx:359
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-sign-in-screen-tests-check-every-message-and-button-the-scre-plan.md`
+severity: low
+reason: Measured on 2026-12-03 at `d7683ce6` with Playwright's Chromium and WebKit against `npx vite --mode test` at 390x844: with a valid email and the password `12345` typed key by key, "Sign in" is enabled, a click sends no request to `/auth/v1/token`, and `login-error` never appears (count 0). The password field reports `validity.tooShort = true` and the browser shows its own bubble (Chromium: "Please lengthen this text to 6 characters or more (you are currently using 5 characters)."; WebKit: "Use at least 6 characters"). Cause: `src/components/LoginScreen/LoginScreen.tsx:359` gives the password field `minLength={6}`, so the browser refuses the submit before `handleSubmit` runs and the branch at lines 170-173 (`setError('Password must be at least 6 characters')`) is not reached by typing. It is reached only when the value was put in by a script (a browser counts a field as too short only after a person's own edit), which is UNVERIFIED for password managers. The trace's AUTH-02 says a
+status: open
+
+### DW-676: StreakUp.test.tsx carries a second copy of DailyQuestion.celebration.test.tsx's motion/react mock instead of both files importing one shared kit.
+origin: spec-deferred f24f899575c4
+location: src/components/DailyQuestion/__tests__/StreakUp.test.tsx:17-47; src/components/DailyQuestion/__tests__/DailyQuestion.celebration.test.tsx:44-73
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-daily-tests-read-the-labels-and-the-1-screen-plan.md`
+severity: low
+reason: Found by the quick review of story 17.15 on 2026-12-03 and checked against both files. `src/components/DailyQuestion/__tests__/StreakUp.test.tsx:17-47` and `src/components/DailyQuestion/__tests__/DailyQuestion.celebration.test.tsx:44-73` each build the same mock: a `byTag` map, `motionFor`, a `forwardRef` wrapper and `m: new Proxy(...)`. They differ in one thing: the new one writes `initial` and `animate` into `data-initial` / `data-animate`, the old one drops them and writes `data-motion`. AGENTS.md ("Shared test helpers") says a helper a sibling file defines locally moves to a shared file and both import it. Harm: a change to how the mock renders a motion element has to be made twice, and the two can drift. No test is wrong today. Not fixed in 17.15: the fix edits `DailyQuestion.celebration.test.tsx`, which this story's plan kept untouched (977 lines, 23 under the limit), and it is more than a direct correction: a new kit file plus an import swap in a file with about 60 tests. It is
+status: open
+
+### DW-677: A custom message picked as today's and then made a draft stays today's message until the date changes: the remembered pick is honoured without checking it is still active.
+origin: spec-deferred 9fe48dd0a55e
+location: src/stores/slices/messagesSlice.ts:464
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-home-tests-cover-the-message-pick-the-together-card-and-upco-plan.md`
+severity: low
+reason: Read at 09e7928c, not run in the app. `updateCurrentMessage` (src/stores/slices/messagesSlice.ts:464) recomputes only when the remembered id is missing from `messages`; it never checks the id against `rotationPool`, the list with drafts (custom messages with `active: false`) left out. `updateCustomMessage` (messagesSlice.ts:702-750, reached from the edit form's active switch) sets `active` and reloads `messages`, and nothing removes the id from `messageHistory.shownMessages`; the only prune is the sign-out one (authSlice.ts:476-479). So a message shown today and then switched off is still today's message after a reload. Rare: the person must switch off the very message Home shows that day. Story 17.17's requirement says a draft is "never the day's message"; its new test ("updateCurrentMessage with a draft custom message > never picks the draft, on any of 30 days in a row", tests/unit/stores/updateCurrentMessageStaleCache.test.ts) covers the pick with nothing remembered, which is the
+status: open
+
+### DW-678: Six Settings test files still declare their own PARTNER, and five their own LINKED, instead of importing the two fixtures settingsPageKit.tsx now exports.
+origin: spec-deferred ce7b600d35df
+location: src/components/Settings/__tests__/settingsPageKit.tsx:18
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: src/components/Settings/__tests__/. `grep -l "const PARTNER: PartnerInfo"` lists Settings.anniversaryPages, Settings.dates, Settings.eventPages, Settings.datePages, Settings.partner and Settings.newDatePages (.test.tsx); `grep -l "^const LINKED"` lists the first four and Settings.newDatePages. Five of the six PARTNER copies are identical to the kit's (id partner-1, Harper, linkedSince null, birthday 1991-04-04); Settings.partner.test.tsx:41 differs (linkedSince set, birthday null). Three LINKED copies equal the kit's (both dates null); Settings.dates.test.tsx:54 and Settings.datePages.test.tsx set both dates. AGENTS.md (Where things are, shared test helpers) says to import a fixture from a `__tests__/*Kit` file rather than copy it, as DW-313 did for other files. Present before story 17.18, whose review found it: that story's new file would have been the seventh copy, so it added `PARTNER` and `LINKED` to settingsPageKit.tsx:18-32 and imports them; the sibling files were left alone
+status: open
+
+### DW-679: The already-deleted anniversary browser test fails on a working app if the app re-reads anniversaries on its own between the partner's delete and the Delete tap.
+origin: spec-deferred e355fe2c48e2
+location: tests/e2e/settings/anniversary-pages.spec.ts:227
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: tests/e2e/settings/anniversary-pages.spec.ts, "[P1] a delete of an anniversary the partner already deleted is done, and it leaves the list". Before the admin client deletes the row the test asks the store for one more read and waits for it, which covers every read the app had started by then (the queue in src/services/accountDataQueue.ts sends them in call order). It cannot cover a read the app starts afterwards: src/hooks/useDatesChangedListener.ts re-reads on a Realtime re-join (a SUBSCRIBED after the channel's first join, line 65) and on a return to the front (line 52). Such a read answered after the delete replaces the whole list (`mirrorAnniversaries`, datesSlice.ts), the open page leaves for the Dates list (AnniversaryPages.tsx:116-118), and the tap on `settings-anniversary-delete` finds no button. UNVERIFIED as a failure: read from the code, never seen in a run (the spec passed on each of its runs in story 17.18). The window is the two admin calls and one tap, well under a
+status: open
+
+### DW-680: events-write-failures.spec.ts:276 asserts that no settings-date-error box shows, but that box belongs to the event page, which is already gone, so the check cannot fail.
+origin: spec-deferred 082bee251e2a
+location: tests/e2e/settings/events-write-failures.spec.ts:276
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-date-page-tests-cover-no-length-limit-a-real-date-and-a-date-plan.md`
+severity: low
+reason: tests/e2e/settings/events-write-failures.spec.ts, "[P1] a delete of an event deleted elsewhere is done, and it leaves the list". Line 275 waits for the URL `/settings/dates`; line 276 then asserts `settings-date-error` has count 0. That test id is the Error box of the event's own page (`DatePage` in src/components/Settings/DatePages.tsx:78, which EventPages renders); the Dates list's box is `settings-dates-error` (DatesPage.tsx:232). Once the URL check has passed the event page is unmounted, so the box cannot be there, and "no error is shown" rests on the URL check alone. Present before story 17.18; its review found the same line in the anniversary test the story modelled on this one, where it was replaced. Fix, as applied there: `await expect(page.getByRole('alert')).toHaveCount(0)` after the Dates heading is visible (every Settings Error box is an `ErrorBox` with `role="alert"`). Not changed in story 17.18, which adds tests and rewrites none of the existing ones.
+status: open
+
+### DW-681: Store tests that end right after a successful picture send do not wait for the send's unawaited love-notes copy write, which AGENTS.md's pitfall on fire-and-forget work forbids.
+origin: spec-deferred 311e571c4abc
+location: tests/unit/stores/notesSlice.reply.test.ts:216
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-love-notes-tests-run-the-real-picture-checks-and-read-the-di-plan.md`
+severity: low
+reason: A successful picture `sendNote` starts `void saveNotesCopy(userId, requestedInSession)` (`src/stores/slices/notesSlice.ts:1932`) and returns without waiting for it; `saveNotesCopy` logs `[NotesSlice] Failed to save the love-notes copy:` when the write fails (643). AGENTS.md, Known pitfalls: a test that starts fire-and-forget work a store action logs from waits for it to finish before it ends, because a line logged after a Vitest file ends is reported as an unhandled `EnvironmentTeardownError` and the run exits 1 with every test green. `tests/unit/stores/notesSlice.reply.test.ts` "stores the day, shows the box on the optimistic and the confirmed note, and clears the bar" (216-240) awaits the send, asserts and ends with no wait on the copy; its `afterEach` only signs the stores out. Story 17.19's review found the same in its own new test and fixed it there with `vi.waitFor(async () => expect(await copyIds()).toEqual(['server-1']))`. Pre-existing: story 17.19 does not touch
+status: open
+
+### DW-682: The photo upload action refuses at 94.95 percent of 1 GB and warns at 79.95, a twentieth of a point before the 95 and 80 the trace states and the service's own level uses.
+origin: spec-deferred 05d4acfb7409
+location: src/stores/slices/photosSlice.ts:340
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-photo-upload-tests-run-the-real-check-the-limits-and-a-whole-plan.md`
+severity: low
+reason: `checkStorageQuota` judges its level on the unrounded percent (`src/services/photoService.ts:154-160`) and returns the percent rounded to one decimal (line 167). The store action compares that rounded figure: `quota.percent >= 95` refuses (`src/stores/slices/photosSlice.ts:340`) and `quota.percent >= 80` warns (line 351). Worked out with the service's own arithmetic on 2026-12-04: 1,019,517,862 bytes of own photos is 94.95000001 percent, which rounds to 95, so the action refuses with "Storage nearly full (95%) - delete photos to continue" while the service answers `approaching`; 1,019,517,861 bytes rounds to 94.9 and uploads. 858,456,589 bytes is 79.95000007 percent, rounds to 80 and raises "Storage 80% full - consider deleting old photos" while the service answers `none`. The refusal therefore starts about 537 KB before 95 percent of 1 GB. The trace's PHOTO-04 states "The refusal starts at exactly 95%, measured against 1 GB"
+status: open
+
+### DW-683: The start-up screen does not wait for the bell's saved lines, so the bell's dot is on the first frame after a reload only by a device read finishing about 2 ms earlier.
+origin: spec-deferred 565f55b4abd3
+location: src/stores/slices/settingsSlice.ts:157
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-dock-bell-and-offline-strip-tests-measure-and-read-what-show-plan.md`
+severity: low
+reason: `initializeApp` clears the start-up screen after awaiting the saved copies of eight things (`src/stores/slices/settingsSlice.ts:157-166`: notes, partner, own profile, daily day, streak, past questions, photos, events). The bell's saved lines are not among them: they are read by `loadBellLines` step 1 (`src/stores/slices/notificationsSlice.ts:654-661`), which the local-copy refresher and `useBellListener` start on their own and nothing awaits. AGENTS.md's first-frame rule (Maintained by hand, last item) says every screen shows the data saved on the device on its first frame, and the bell's dot is in the header of every screen but Settings and Past questions. Measured once on 2026-12-04 on the local stack with a temporary probe in story 17.22's new browser test (a store subscription added by an init script, removed before the commit), on the reload with the bell's read aborted: the saved line reached the store at 474.6 ms and the start-up screen cleared at 476.7 ms, 2.1 ms later; the
+status: open
+
+### DW-684: In the iPhone app a switch of accounts with no log out unregisters the device from Apple, so SHELL-25's "without unregistering" cannot be shown there and stays open.
+origin: spec-deferred 35f651763089
+location: src/stores/slices/authSlice.ts:422
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: Seen on 2026-12-04 at `083c4982` on the iPhone 18 Pro Max simulator (iOS 27.2), the shell built from the working tree against the local stack. With Casey signed in, every sign-in of Casey's was ended on the local server (a password sign-in there, then `POST /auth/v1/logout?scope=global`). Pressing Photos, "Seeded photo 1", Delete photo and Delete then showed the login form (`sim dump`: an Email field, a Password field, "Sign in"), and Casey still had the same number of photos on the server, so the delete was never sent. `sim signin other` then signed Harper in from that login form. After it `push_devices` (read as `user_id` only) held Casey's row still and a second, new row for Harper; the table's token is unique and `register_push_device` moves a row whose token another account registers (`supabase/migrations/20261031000000_push_devices.sql`), so the device had a new token, which is what an unregister from Apple followed by a new registration gives. Cause, from the code:
+status: open
+
+### DW-685: `sim badge` prints `badge: none` and exits 0 whenever an app is in front, whatever the icon's badge is, so a check that reads it without pressing Home first passes on a badge that is still there.
+origin: spec-deferred 6ce06c9abed4
+location: scripts/sim-driver/RunnerUITests/Notify.swift:444
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: Seen 2026-12-04 on the iPhone 18 Pro Max simulator (iOS 27.2): with the shell in front and badge 3 on its icon, `sim badge` printed `badge: none`; after `sim background` it printed `badge: 3 new items`. The step reads the Home Screen icon's value (`scripts/sim-driver/RunnerUITests/Notify.swift:444-449`) and reports `none` when it finds no value, which is also what an icon that is not on screen gives. The command was like this before story 17.23; that story's `check-sign-out.zsh` presses Home before every badge read (`look_badge`) and the README now says so, but `sim badge` itself and its `sim help` text are unchanged, so another caller still gets a wrong `none` with no error. Found by the story's review. A fix is the driver's: press Home in `cmd_badge` (which then needs a Device Hub window, as `center` does), or fail when the icon is not on screen instead of printing `none`; either needs a simulator run to prove.
+status: open
+
+### DW-686: `check-pushed-streak.zsh --only` accepts a pattern such as `'c*'`, after which no case runs and the script prints that every case passed and exits 0.
+origin: spec-deferred 566eac72a462
+location: scripts/sim-driver/check-pushed-streak.zsh:82
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: `scripts/sim-driver/check-pushed-streak.zsh:82` checks the argument with `(( ${CASES[(I)$only]} ))`, and zsh's `(I)` subscript matches a pattern, while `wants` (line 374) compares the argument to each case name exactly. So `--only 'c*'` passes the check, every `wants` is false, and the last line says "every case passed (only c*)". Story 17.23's new script copied the line and its review found it; there it is fixed with `(Ie)` (an exact match). The same one-letter fix applies here; it was left alone because that script is not part of story 17.23. Not run: read from the code, and the same line behaved so in `check-sign-out.zsh` before its fix (`--only 's*'` was accepted).
+status: open
+
+### DW-687: `check-sign-out.zsh`'s step "unregistered from Apple" assumes a simulator gets a new push token after an unregister; if Apple ever hands back the same one, the step fails on a working app.
+origin: spec-deferred e8a236da50b7
+location: scripts/sim-driver/check-sign-out.zsh
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: UNVERIFIED as a failure: it has not happened. The step (`unreachable: unregistered from Apple`, `scripts/sim-driver/check-sign-out.zsh`) passes when the local server holds 2 push rows for Casey after a sign-out with the server unreachable and a new sign-in, which is true only when the device registers under a token different from the one its old row holds. On 2026-12-04, on the iPhone 18 Pro Max simulator (iOS 27.2, Xcode 27.2), the token was new in every run with the app unchanged (3 runs: 2 full, 1 of the case alone) and the same in every run with `PushNotifications.unregister()` taken out (3 runs). Apple does not promise a new token after `unregisterForRemoteNotifications`, so another iOS or Xcode release could keep it, and the step would then fail with the app correct. What would settle it: the step's result on the next Xcode or simulator runtime; if a kept token is seen with the unregister in place, the step needs another signal for the unregister. (declared severity: low (unverified))
+status: open
+
+### DW-688: The first `sim center` after a simulator boot once printed its JSON line and exited 1 with nothing on stderr; the cause is not known.
+origin: spec-deferred b272281438ee
+location: scripts/sim-driver/sim
+source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-a-simulator-check-proves-the-iphone-app-s-sign-out-clears-re-plan.md`
+severity: low
+reason: UNVERIFIED cause. Seen once by story 17.23's builder on 2026-12-04, right after `xcrun simctl boot` of the iPhone 18 Pro Max (iOS 27.2): `sim center` printed its JSON line and exited 1 with no message; `ax state` had said `orientation: unknown` just after the boot and `portrait` from then on, and every later `sim center` in the story's runs exited 0, by the builder's report and the main session's four runs. A guess, not checked: `center`'s restore (`center_restore` in `scripts/sim-driver/sim`) compares the orientation with the one recorded at the start, and `unknown` at the start can never be restored, which turns exit 0 into 1; but that path prints a "could not restore" line, and none was seen. `check-sign-out.zsh` retries its Notification Center reads within their limit, so one such exit does not fail a step. What would settle it: boot a simulator, run `sim center` at once and read `ax state` before and after. (declared severity: low (unverified))
+status: open

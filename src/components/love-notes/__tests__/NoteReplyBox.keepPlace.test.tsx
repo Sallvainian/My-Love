@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppStore } from '../../../stores/useAppStore';
 import type { NoteReplyDay } from '../../../types/models';
-import { formatDateISO } from '../../../utils/dateUtils';
 import { NoteReplyBox } from '../NoteReplyBox';
 import { KeepThreadPlaceContext } from '../threadPlace';
 
@@ -29,16 +28,22 @@ describe('NoteReplyBox keeps the thread place', () => {
     window.history.replaceState(null, '', '/notes');
     useAppStore.setState({ currentView: 'notes' });
   });
-  afterEach(reset);
+  afterEach(() => {
+    vi.useRealTimers();
+    reset();
+  });
 
   it("keeps the place before opening Daily for the device's date", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
     const keep = vi.fn(() => calls.push(`keep@${window.location.pathname}`));
+    // Only `Date` is faked, at noon of the day the box names, so the box reads the same date.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 6, 12));
     render(
       <KeepThreadPlaceContext.Provider value={keep}>
         <NoteReplyBox
-          replyDay={{ ...EARLIER, day: formatDateISO(new Date()) }}
+          replyDay={{ ...EARLIER, day: '2026-11-06' }}
           partnerName="Jessie"
           dayId="day-1"
         />

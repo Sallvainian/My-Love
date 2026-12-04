@@ -214,9 +214,13 @@ describe('savePushPreference', () => {
   it('throws when the write is refused', async () => {
     results.push({ data: null, error: { message: 'denied', code: '42501', details: '', hint: '' } });
 
-    await expect(
-      pushPreferencesService.savePushPreference('USER-A', 'moods', false)
-    ).rejects.toBeInstanceOf(AccountDataError);
+    const refused = pushPreferencesService.savePushPreference('USER-A', 'moods', false);
+
+    await expect(refused).rejects.toBeInstanceOf(AccountDataError);
+    await expect(refused).rejects.toMatchObject({
+      code: 'transport',
+      message: expect.stringMatching(/Permission denied/),
+    });
   });
 
   it('is refused offline before any request', async () => {

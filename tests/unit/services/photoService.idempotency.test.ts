@@ -13,113 +13,23 @@
  * The fake models the real constraint: photos.storage_path is UNIQUE, so a
  * stable path is what makes the retry resolve instead of duplicating. No
  * migration was needed for this fix.
+ *
+ * The backend, its builder and the Storage fake live in
+ * `./fakePhotosBackend.ts`, shared with `./photoService.storageQuota.test.ts`.
  */
-import { create, type StateCreator } from 'zustand';
-import { createPhotosSlice, type PhotosSlice } from '@/stores/slices/photosSlice';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CHECK_VIOLATION_CODE, NOT_NULL_VIOLATION } from '../../support/sqlstate';
+import {
+  USER_ID,
+  backend,
+  photosQuery,
+  photosStorage,
+  photosStore,
+  uploadInput,
+} from './fakePhotosBackend';
 
-interface PhotoRow {
-  id: string;
-  user_id: string;
-  storage_path: string;
-  filename: string;
-  caption: string | null;
-  mime_type: string;
-  file_size: number;
-  width: number;
-  height: number;
-}
-
-const USER_ID = '00000000-0000-4000-8000-0000000000c0';
 // The 1GB free tier: src/services/photoService.ts STORAGE_QUOTA (module-private).
 const STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024;
-
-const backend = {
-  errorCode: '',
-  rows: [] as PhotoRow[],
-  objects: new Map<string, { size: number }>(),
-  seq: 0,
-  /** Fail the next photos write, committing nothing */
-  failNextInsert: false,
-  /** Fail the next plain read, as a dead network would */
-  failNextLookup: false,
-  reset() {
-    this.errorCode = '';
-    this.rows = [];
-    this.objects = new Map();
-    this.seq = 0;
-    this.failNextInsert = false;
-    this.failNextLookup = false;
-  },
-};
-
-function photosQuery() {
-  const filters: Array<{ column: string; value: unknown }> = [];
-  let pending: PhotoRow | null = null;
-  let isInsert = false;
-  let writeRejected = false;
-
-  const api = {
-    upsert(
-      values: Omit<PhotoRow, 'id'>,
-      options?: { ignoreDuplicates?: boolean; onConflict?: string }
-    ) {
-      isInsert = true;
-      if (backend.failNextInsert) {
-        backend.failNextInsert = false;
-        writeRejected = true;
-        return api;
-      }
-      // Dedup on the column the CALLER named. Postgres sends `on_conflict`
-      // verbatim, so a fake that hardcodes the key green-lights a source that
-      // asks the server to dedup on the wrong one.
-      if (!options?.onConflict) throw new Error('upsert without onConflict');
-      const conflictColumns = options.onConflict.split(',').map((c) => c.trim());
-      const clash = backend.rows.find((r) =>
-        conflictColumns.every(
-          (col) =>
-            (r as unknown as Record<string, unknown>)[col] ===
-            (values as unknown as Record<string, unknown>)[col]
-        )
-      );
-      if (clash) {
-        if (!options?.ignoreDuplicates) throw new Error('expected ignoreDuplicates');
-        pending = null; // ON CONFLICT DO NOTHING
-      } else {
-        pending = { ...values, id: `photo-${++backend.seq}` };
-        backend.rows.push(pending);
-      }
-      return api;
-    },
-    select: () => api,
-    eq(column: string, value: unknown) {
-      filters.push({ column, value });
-      return api;
-    },
-    async maybeSingle() {
-      if (writeRejected) return { data: null, error: { code: backend.errorCode, message: 'insert rejected raw constraint', details: '', hint: '' } };
-      if (isInsert) return { data: pending, error: null };
-
-      if (backend.failNextLookup) {
-        backend.failNextLookup = false;
-        return { data: null, error: { message: 'network error' } };
-      }
-      const match = backend.rows.find((r) =>
-        filters.every((f) => (r as unknown as Record<string, unknown>)[f.column] === f.value)
-      );
-      return { data: match ?? null, error: null };
-    },
-    async single() {
-      const match = backend.rows.find((r) =>
-        filters.every((f) => (r as unknown as Record<string, unknown>)[f.column] === f.value)
-      );
-      if (!match) return { data: null, error: { code: 'PGRST116', message: 'No rows found' } };
-      return { data: match, error: null };
-    },
-  };
-  return api;
-}
 
 vi.mock('@/api/supabaseClient', () => ({
   supabase: {
@@ -128,40 +38,11 @@ vi.mock('@/api/supabaseClient', () => ({
       if (table !== 'photos') throw new Error(`unmodelled table ${table}`);
       return photosQuery();
     },
-    storage: {
-      from: () => ({
-        async upload(path: string, file: Blob, options?: { upsert?: boolean }) {
-          if (backend.objects.has(path) && !options?.upsert) {
-            return { error: { message: 'The resource already exists', statusCode: '409' } };
-          }
-          backend.objects.set(path, { size: file.size });
-          return { error: null };
-        },
-        async remove(paths: string[]) {
-          paths.forEach((p) => backend.objects.delete(p));
-          return { error: null };
-        },
-        async list() {
-          return { data: [], error: null };
-        },
-      }),
-    },
+    storage: { from: () => photosStorage() },
   },
 }));
 
 import { photoService } from '@/services/photoService';
-import type { PhotoUploadInput } from '@/services/photoService';
-
-function uploadInput(overrides: Partial<PhotoUploadInput> = {}): PhotoUploadInput {
-  return {
-    file: new Blob(['x'.repeat(1024)], { type: 'image/jpeg' }),
-    filename: 'sunset.jpg',
-    mimeType: 'image/jpeg',
-    width: 800,
-    height: 600,
-    ...overrides,
-  };
-}
 
 describe('photoService upload idempotency', () => {
   beforeEach(() => {
@@ -182,9 +63,7 @@ describe('photoService upload idempotency', () => {
 
   /** A photos store for USER_ID whose next row insert fails with `code`. */
   function storeWithFailingInsert(code: string) {
-    type Store = PhotosSlice & { userId: string; error: string | null };
-    const store = create<Store>()(createPhotosSlice as unknown as StateCreator<Store>);
-    store.setState({ userId: USER_ID });
+    const store = photosStore();
     backend.errorCode = code;
     backend.failNextInsert = true;
     return store;

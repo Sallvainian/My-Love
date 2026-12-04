@@ -33,6 +33,7 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { clockBeforeMidnight, CROSSING_LEAD_MINUTES } from '../../support/helpers/events';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
@@ -125,7 +126,16 @@ test.describe('Notification bell: the pinned Daily line', () => {
     await closeBell(page);
 
     await log.step('AND: a reload keeps them');
+    // Armed before the reload: the saved day draws the dot and the line at once,
+    // so they are checked only once the store holds the reloaded page's own answer.
+    // Daily re-reads the day on every channel join, so the read is the loaded
+    // document's own, never one the page being left started.
+    const reloadRead = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
     await page.reload();
+    expect((await reloadRead).status).toBe(200);
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().dailyDayAnswers ?? 0))
+      .toBeGreaterThan(0);
     await expect(bellDot(page)).toBeVisible();
     await openBell(page);
     await expect(pinnedLine(page)).toBeVisible();
@@ -309,12 +319,9 @@ test.describe('Notification bell: the pinned Daily line', () => {
     await dismissWelcomeSplash(page);
     await signIn(page, account);
 
-    const dayRead = observeOn({
-      page,
-      method: 'POST',
-      url: DAILY_DAY_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
-    });
+    // The loaded document's own read: sign-in's day reads are still starting, and
+    // one the reload cut off would fail a plain observer with no response.
+    const dayRead = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
     await page.reload();
     const answer = await dayRead;
     expect(answer.responseJson).toEqual({ status: 'unlinked' });

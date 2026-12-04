@@ -4,14 +4,20 @@
 -- Story 6.4 of architecture-daily-question (epic R5). Pinned here, over the
 -- rows whose id starts with `da11e000-` (the seed; the three coach rows E2E
 -- inserted before story 6.10 and any other stack data are not counted):
---   * the pool holds at least 500 questions, all coach rows (user_a null);
+--   * the pool holds at least 500 questions, all coach rows (user_a null), and
+--     exactly 520 of them (POOL-012; trace item DAILY-02);
 --   * the option rules: trimmed, 1-40 characters, differ ignoring case, printable
 --     ASCII only, no trailing `?`;
 --   * no question repeats as an unordered pair ignoring case;
 --   * with only the seed (and no test rows) a linked pair's get_daily_day answers
 --     {status: ok} with a seeded question, never P0002;
 --   * a draw over exactly the seeded pool uses every question once in cycle 1
---     before cycle 2 opens with a seeded question.
+--     before cycle 2 opens with a seeded question;
+--   * the draw is random: it follows the seeded generator, so one seed draws the
+--     same questions again and another seed draws others, which a fixed order
+--     cannot do (POOL-013, POOL-014; trace item DAILY-02);
+--   * the pick that opens a new cycle, once every question is used, is random
+--     in the same way (POOL-015, POOL-016).
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files run.
 -- ============================================
@@ -21,7 +27,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(11);
+select plan(16);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -71,6 +77,12 @@ select cmp_ok(
   '>=',
   500,
   'POOL-001: the seed holds at least 500 questions'
+);
+
+select is(
+  (select count(*)::int from public.daily_questions where id::text like 'da11e000-%'),
+  520,
+  'POOL-012: the seed holds exactly 520 questions'
 );
 
 select is(
@@ -192,6 +204,99 @@ select is(
      and cd.day = date '2031-01-01' + current_setting('tests.n')::integer),
   '2/true',
   'POOL-011: day N + 1 opens cycle 2 with a seeded question'
+);
+
+-- ============================================
+-- The draw is random
+-- ============================================
+-- random() follows setseed, so the pair's first five days are drawn three times
+-- from an empty history: twice under one seed and once under another. Nothing
+-- here is compared against chance. One worker and one cached plan keep the
+-- order rows reach random() in the same for every draw.
+set local max_parallel_workers_per_gather = 0;
+set local plan_cache_mode = force_generic_plan;
+
+-- The pair's days are deleted, the generator is seeded, and five days are
+-- drawn: the questions, in the order drawn.
+create or replace function pg_temp.first_five(p_seed double precision) returns uuid[]
+language plpgsql as $$
+declare
+  v_a uuid := (select a_id from t_ids);
+  v_b uuid := (select b_id from t_ids);
+  i integer;
+begin
+  delete from public.couple_days where user_a = v_a and user_b = v_b;
+  perform setseed(p_seed);
+  for i in 0..4 loop
+    perform public.assign_couple_day(v_a, v_b, date '2032-01-01' + i);
+  end loop;
+  return (select array_agg(cd.question_id order by cd.day)
+            from public.couple_days cd where cd.user_a = v_a and cd.user_b = v_b);
+end $$;
+
+create temporary table t_draws as select pg_temp.first_five(0.1) as first_draw;
+alter table t_draws add column same_seed uuid[], add column other_seed uuid[];
+update t_draws set same_seed = pg_temp.first_five(0.1);
+update t_draws set other_seed = pg_temp.first_five(0.9);
+
+-- Fails when the draw stops following setseed, which is what keeps POOL-014 free of chance.
+select is(
+  (select same_seed from t_draws),
+  (select first_draw from t_draws),
+  'POOL-013: the same seed draws the same five questions again, so the draw follows the random generator'
+);
+
+select isnt(
+  (select other_seed from t_draws),
+  (select first_draw from t_draws),
+  'POOL-014: another seed draws other questions, so the order is not fixed'
+);
+
+-- The pick that opens a new cycle is a second query in assign_couple_day. The
+-- pair's first cycle is filled, one day for every question in the pool, so the
+-- next day can only be drawn by that query.
+delete from public.couple_days
+ where user_a = (select a_id from t_ids) and user_b = (select b_id from t_ids);
+insert into public.couple_days (user_a, user_b, day, question_id, cycle, writer)
+select t.a_id, t.b_id, date '2033-01-01' + (row_number() over (order by q.id))::integer, q.id, 1, t.a_id
+from public.daily_questions q, t_ids t
+where q.user_a is null;
+
+-- The day after the full cycle is deleted if it was drawn before, the generator
+-- is seeded, and the day is drawn: its cycle and its question.
+create or replace function pg_temp.cycle_opener(p_seed double precision) returns text
+language plpgsql as $$
+declare
+  v_a uuid := (select a_id from t_ids);
+  v_b uuid := (select b_id from t_ids);
+  v_row public.couple_days;
+begin
+  delete from public.couple_days where user_a = v_a and user_b = v_b and day = date '2035-01-01';
+  perform setseed(p_seed);
+  v_row := public.assign_couple_day(v_a, v_b, date '2035-01-01');
+  return 'cycle ' || v_row.cycle || ': ' || v_row.question_id;
+end $$;
+
+create temporary table t_openers (draw_no integer primary key, seed double precision, draw text);
+insert into t_openers values (1, 0.1, pg_temp.cycle_opener(0.1));
+insert into t_openers values (2, 0.1, pg_temp.cycle_opener(0.1));
+insert into t_openers values (3, 0.3, pg_temp.cycle_opener(0.3));
+insert into t_openers values (4, 0.5, pg_temp.cycle_opener(0.5));
+insert into t_openers values (5, 0.7, pg_temp.cycle_opener(0.7));
+insert into t_openers values (6, 0.9, pg_temp.cycle_opener(0.9));
+
+-- Fails when the pick stops following setseed, which is what keeps POOL-016 free of chance.
+select is(
+  (select draw from t_openers where draw_no = 2),
+  (select draw from t_openers where draw_no = 1),
+  'POOL-015: with the cycle full, the same seed opens the next cycle with the same question again'
+);
+
+select cmp_ok(
+  (select count(distinct draw)::integer from t_openers where draw like 'cycle 2: %'),
+  '>',
+  1,
+  'POOL-016: and five seeds do not all open cycle 2 with one question, so that pick is not a fixed order'
 );
 
 select * from finish();

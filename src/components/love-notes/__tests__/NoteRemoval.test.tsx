@@ -161,6 +161,35 @@ describe('remove confirmation dialog', () => {
     expect(dialog).toHaveTextContent(/cannot undo/i);
   });
 
+  it('is titled "Remove this message?"', () => {
+    render(
+      <NoteRemoveConfirmation
+        note={committed}
+        onClose={vi.fn()}
+        onConfirmRemove={vi.fn()}
+        fallbackFocusRef={inertFallback}
+      />
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
+      /^Remove this message\?$/
+    );
+  });
+
+  it('labels the confirming button "Remove for me"', () => {
+    render(
+      <NoteRemoveConfirmation
+        note={committed}
+        onClose={vi.fn()}
+        onConfirmRemove={vi.fn()}
+        fallbackFocusRef={inertFallback}
+      />
+    );
+
+    expect(screen.getByTestId('note-remove-confirm')).toHaveTextContent(/^Remove for me$/);
+  });
+
   it('says a failed note failed to send, not that the partner keeps a copy', () => {
     render(
       <NoteRemoveConfirmation

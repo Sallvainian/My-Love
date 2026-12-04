@@ -7,7 +7,8 @@
  * reload on the page stays on it. `Delete anniversary` asks first: Cancel keeps
  * the anniversary, Delete removes it and lands on the Dates list. An
  * anniversary the partner owns is listed too, and is edited and deleted the
- * same way, staying recorded under the partner.
+ * same way, staying recorded under the partner. A delete of an anniversary the
+ * partner already deleted counts as done: the Dates list, with no error.
  *
  * Seeds its own rows through the admin client and deletes only those by id, so
  * the pair's other rows are left alone. Bottom-dock form on a phone viewport,
@@ -17,6 +18,7 @@
 import { test, expect } from '../../support/merged-fixtures';
 import { dayMonth } from '../../support/helpers/dates-list-format';
 import { isoDateDaysFromNow, localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
+import { ANNIVERSARIES_WRITE } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -220,5 +222,69 @@ test.describe("Settings > Dates > an anniversary's page", () => {
     await expect(page).toHaveURL(/\/settings\/dates$/);
     await expect(page.getByTestId(`settings-dates-anniversary-${id}`)).toHaveCount(0);
     expect(await row()).toBeUndefined();
+  });
+
+  test('[P1] a delete of an anniversary the partner already deleted is done, and it leaves the list', async ({
+    page,
+    supabaseAdmin,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // GIVEN: an anniversary the partner made, open on its own page
+    const { partnerId } = await resolveOwnPair(supabaseAdmin);
+    const label = `Anniv gone ${testInfo.workerIndex}-${Date.now()}`;
+    const { data: theirs, error } = await supabaseAdmin
+      .from('anniversaries')
+      .insert({ user_id: partnerId, event_date: '2021-09-09', label })
+      .select('id')
+      .single();
+    expect(error).toBeNull();
+    const id = theirs!.id;
+    seededIds.push(id);
+    await openSettingsFromHome(page, interceptNetworkCall);
+    await page.getByTestId('settings-dates-row').click();
+    await page.getByTestId(`settings-dates-anniversary-${id}`).click();
+    await expect(page).toHaveURL(new RegExp(`/settings/dates/anniversary/${id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: label })).toBeVisible();
+
+    // AND: every anniversaries read the app has started is answered. Sign-in and
+    // the Dates list each start more than one (four in all on the dev server),
+    // and the store sends them one at a time, in the order asked
+    // (`serializeAccountDataWrite`), so one can still be waiting its turn while
+    // none is in flight. Answered after the partner's delete, it would take the
+    // anniversary out of the store and close this page before Delete is tapped.
+    // A read asked for now is sent after all of them, and resolves `true` only
+    // once the server's rows are in the store.
+    const readsAnswered = await page.evaluate(() =>
+      window.__APP_STORE__!.getState().loadAnniversariesFromServer()
+    );
+    expect(readsAnswered).toBe(true);
+
+    // AND: the partner deletes it; this phone hears nothing, so the page stays open
+    const { error: deleteError } = await supabaseAdmin.from('anniversaries').delete().eq('id', id);
+    expect(deleteError).toBeNull();
+    const { data: left, error: readError } = await supabaseAdmin
+      .from('anniversaries')
+      .select('id')
+      .eq('id', id);
+    expect(readError).toBeNull();
+    expect(left).toEqual([]);
+    await expect(page.getByTestId('settings-anniversary-page')).toBeVisible();
+
+    // WHEN: Delete anniversary is tapped and Delete confirmed
+    const deleteResponse = interceptNetworkCall({ method: 'DELETE', url: ANNIVERSARIES_WRITE });
+    await page.getByTestId('settings-anniversary-delete').click();
+    await expect(page.getByRole('dialog', { name: 'Delete this anniversary?' })).toBeVisible();
+    await page.getByTestId('settings-anniversary-delete-confirmation-confirm').click();
+
+    // THEN: the server answers the delete of a row that is not there with success
+    const { status } = await deleteResponse;
+    expect(status).toBeGreaterThanOrEqual(200);
+    expect(status).toBeLessThan(300);
+
+    // AND: the app is on the Dates list, with no Error box of any kind and without the anniversary
+    await expect(page).toHaveURL(/\/settings\/dates$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByTestId(`settings-dates-anniversary-${id}`)).toHaveCount(0);
   });
 });

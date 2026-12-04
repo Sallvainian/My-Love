@@ -4,7 +4,7 @@
  * request, an error or a bad shape throws); and the `daily_pick` announcement
  * (AD-11): who it goes to, and that it carries a day id and nothing else.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { setOnline } from '../../../tests/unit/stores/navigatorFixtures';
 import {
   DAY_ID,
@@ -34,7 +34,7 @@ vi.mock('../ephemeralBroadcast', () => ({
   sendEphemeralBroadcast: (...args: unknown[]) => sendEphemeralBroadcast(...args),
 }));
 
-import { AccountDataError } from '../../services/accountDataError';
+import { AccountDataError, REQUEST_TIMEOUT_MS } from '../../services/accountDataError';
 import {
   DAY_CHANGED_MESSAGE,
   NUDGE_FAILED_MESSAGE,
@@ -56,8 +56,18 @@ import {
 
 const ZONE = 'America/New_York';
 
+let timeout: MockInstance<typeof AbortSignal.timeout>;
+
+/** The one request carried the very signal `AbortSignal.timeout` gave for `REQUEST_TIMEOUT_MS`. */
+function expectBounded() {
+  expect(timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+  expect(abortSignal).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+  expect(abortSignal.mock.calls[0][0]).toBe(timeout.mock.results[0].value);
+}
+
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  timeout = vi.spyOn(AbortSignal, 'timeout');
   setOnline(true);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-05T15:45:00.000Z'));
@@ -94,7 +104,7 @@ describe('fetchDailyDay', () => {
 
     await fetchDailyDay();
 
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('returns an ok answer with its snapshot', async () => {
@@ -113,7 +123,9 @@ describe('fetchDailyDay', () => {
   it('throws on an RPC error instead of answering unlinked', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'boom', code: 'XX000', details: '', hint: '' } });
 
-    await expect(fetchDailyDay()).rejects.toBeInstanceOf(AccountDataError);
+    const call = fetchDailyDay();
+    await expect(call).rejects.toBeInstanceOf(AccountDataError);
+    await expect(call).rejects.toMatchObject({ name: 'AccountDataError', code: 'transport' });
   });
 
   it.each([
@@ -146,7 +158,7 @@ describe('fetchCoupleStreak', () => {
     await fetchCoupleStreak();
 
     expect(rpc).toHaveBeenCalledWith('get_couple_streak');
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('returns an ok answer with its streak', async () => {
@@ -165,7 +177,9 @@ describe('fetchCoupleStreak', () => {
   it('throws on a PostgREST error instead of answering unlinked', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'boom', code: 'XX000', details: '', hint: '' } });
 
-    await expect(fetchCoupleStreak()).rejects.toBeInstanceOf(AccountDataError);
+    const call = fetchCoupleStreak();
+    await expect(call).rejects.toBeInstanceOf(AccountDataError);
+    await expect(call).rejects.toMatchObject({ name: 'AccountDataError', code: 'transport' });
   });
 
   it.each([
@@ -241,7 +255,7 @@ describe('fetchDailyHistory', () => {
     await fetchDailyHistory();
 
     expect(rpc).toHaveBeenCalledWith('get_daily_history');
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('sends before only when given', async () => {
@@ -308,7 +322,7 @@ describe('fetchDailyDayById', () => {
 
     await fetchDailyDayById(DAY_ID);
 
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('returns the parsed snapshot', async () => {
@@ -459,7 +473,7 @@ describe('sendDailyNudge', () => {
 
     await sendDailyNudge(DAY_ID, 'prompt');
 
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('refuses offline before any request, with the nudge sentence', async () => {
@@ -695,7 +709,7 @@ describe('submitDailyPick', () => {
 
     await submitDailyPick(DAY_ID, 'this');
 
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('sends the offset in force at the pick instant, not at send time', async () => {
@@ -851,7 +865,7 @@ describe('submitWrittenQuestion', () => {
 
     await submitWrittenQuestion(DAY_ID, 'a', 'b');
 
-    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expectBounded();
   });
 
   it('throws on an answer that is not a snapshot', async () => {

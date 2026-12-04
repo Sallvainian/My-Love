@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import type { LoveNote } from '../../../src/types/models';
-import { getPartnerId } from '../../../src/api/supabaseClient';
+import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { enqueueNote, listQueuedNotes } from '../../../src/services/noteQueue';
 import {
   IMAGE_NOTE_NEEDS_CONNECTION,
@@ -129,7 +129,7 @@ describe('notesSlice offline send queue', () => {
     /** Ten sends `ageMs` ago; the default, just inside the minute, is the limit. */
     const atLimit = (ageMs = 59_999) =>
       Array.from({ length: 10 }, () => NOW.getTime() - ageMs);
-    const RATE_LIMIT = 'Rate limit exceeded: Maximum 10 messages per minute';
+    const RATE_LIMIT = "You're sending notes too quickly. Wait a minute and try again.";
 
     beforeEach(() => {
       vi.setSystemTime(NOW);
@@ -237,12 +237,29 @@ describe('notesSlice offline send queue', () => {
       expect(server.upserts).toBe(0);
     });
 
-    it('Retry of a note no longer in the thread resolves and shows the error', async () => {
+    it('Retry of a note no longer in the thread resolves and says it is no longer loaded', async () => {
       const store = createTestStore();
 
       await expect(store.getState().retryFailedMessage('temp-gone')).resolves.toBeUndefined();
 
-      expect(store.getState().notesError).toBe('Message not found');
+      expect(store.getState().notesError).toBe('That message is no longer loaded');
+    });
+
+    it('Retry of a queued note with nobody signed in resolves and shows the sign-in sentence', async () => {
+      const store = createTestStore();
+      const tempId = await failedQueuedNote(store);
+      store.setState({ userId: null });
+
+      await expect(store.getState().retryFailedMessage(tempId)).resolves.toBeUndefined();
+
+      expect(store.getState().notesError).toBe(
+        'Your sign-in has ended. Sign in again to send notes.'
+      );
+      // Its row is untouched: still marked failed, for its owner's next Retry.
+      expect(await listQueuedNotes(A)).toEqual([
+        expect.objectContaining({ id: tempId, failed: true }),
+      ]);
+      expect(server.upserts).toBe(0);
     });
 
     it('offline at the limit, Retry of a queued note queues it again and is not counted', async () => {
@@ -268,9 +285,9 @@ describe('notesSlice offline send queue', () => {
         notes: [failedNote('temp-pic', 'pic')],
         notesError: null,
       });
-      vi.mocked(getPartnerId).mockImplementationOnce(async () => {
+      vi.mocked(lookupPartnerId).mockImplementationOnce(async () => {
         store.setState({ authSessionVersion: 2 });
-        return null;
+        return { status: 'unlinked' };
       });
 
       await expect(store.getState().retryFailedMessage('temp-pic')).resolves.toBeUndefined();

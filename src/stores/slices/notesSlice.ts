@@ -68,10 +68,21 @@
  * - A note with a picture keeps the direct send path and needs a connection;
  *   offline it is refused before anything is shown or uploaded. A confirmed
  *   send or resend of any note is broadcast to the partner.
+ * - A send that fails before its note is in the thread (nobody signed in, no
+ *   partner, a partner lookup that failed, a picture the check refuses) puts
+ *   the reason in `notesError` and rejects with `NoteRefusedError`, so the
+ *   composer keeps the words and picture. A picture send and a picture
+ *   retry read the partner with `lookupPartnerId`, as a text send does: only
+ *   a conclusive `unlinked` answer says "Partner not configured".
  * - The 10-per-minute limit applies to online sends and resends only. The
  *   offline refusals come before it, and a note queued offline is neither
  *   checked nor counted. `retryFailedMessage` never throws; its errors show
  *   as `notesError`.
+ * - `notesError` only ever holds a sentence written for a person: one of the
+ *   named sentences below, or a picture check's own message. A thread load, a
+ *   send and a Retry choose it through `bannerSentence`; an error's own text
+ *   (the browser's, the sign-in library's, the database's) goes to the
+ *   console log only.
  * - Note images are cached separately, per account and storage path, by
  *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
  *   memory by `services/heldImages.ts`. A note's saved picture is held before
@@ -110,10 +121,14 @@
  */
 
 import type { StateSnapshot } from 'react-virtuoso';
-import { isPostgrestError } from '../../api/errorHandlers';
+import {
+  CONNECTION_FAILED_MESSAGE,
+  isPostgrestError,
+  isTransportFailure,
+} from '../../api/errorHandlers';
 import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { moodSyncService } from '../../api/moodSyncService';
-import { getPartnerId, lookupPartnerId, supabase } from '../../api/supabaseClient';
+import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { NOTES_CONFIG } from '../../config/images';
@@ -239,6 +254,32 @@ export const NOTE_REFUSED_MESSAGE = "Something went wrong and this note couldn't
 const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
 
 /**
+ * The banner for a send or a Retry that failed for a reason with no sentence
+ * of its own. Not `NOTE_REFUSED_MESSAGE`: that one says the database refused
+ * the note for good, and the next send that lands clears it.
+ */
+const NOTE_SEND_FAILED_MESSAGE = "Couldn't send your note. Try again.";
+
+/** The same for a thread load: opening Love Notes, or loading older notes. */
+const NOTES_LOAD_FAILED_MESSAGE = "Couldn't load your notes. Try again.";
+
+/**
+ * The banner for a send or a Retry while the store holds no signed-in account.
+ * Never for a request the server could not be reached for, or one it answered
+ * with an expired token: neither says the sign-in has ended.
+ */
+const SIGNED_OUT_SEND_MESSAGE = 'Your sign-in has ended. Sign in again to send notes.';
+
+/** The same for a thread load. */
+const SIGNED_OUT_LOAD_MESSAGE = 'Your sign-in has ended. Sign in again to see your notes.';
+
+/** The banner for a Retry over the limit of notes a minute. */
+const NOTE_RATE_LIMIT_MESSAGE = "You're sending notes too quickly. Wait a minute and try again.";
+
+/** A Retry or a removal names a note the thread no longer holds. */
+const NOTE_NOT_LOADED_MESSAGE = 'That message is no longer loaded';
+
+/**
  * Thrown out of `sendNote` rather than shown as `notesError`: the composer
  * catches it, keeps what was typed and shows its own error.
  */
@@ -253,6 +294,22 @@ export class NoteRefusedError extends NoteNotAcceptedError {}
 
 /** The note was refused up front because the device is offline. */
 export class NoteRefusedOfflineError extends NoteRefusedError {}
+
+/**
+ * An error whose message is one of the banner's fixed sentences, written for a
+ * person. Anything else caught in a thread load, a send or a Retry is shown
+ * as that action's own sentence (see `bannerSentence`), never as the error's
+ * own text, which goes to the console log only. `cause` holds the technical
+ * reason, for the log.
+ */
+class NotesBannerError extends Error {}
+
+/** Thrown by `checkRateLimit`: as many notes in the last minute as the limit allows. */
+class NoteRateLimitError extends NotesBannerError {
+  constructor() {
+    super(NOTE_RATE_LIMIT_MESSAGE);
+  }
+}
 
 /** What one drain pass ended on (see `drainOnce`). */
 type DrainPassOutcome = 'done' | 'transient' | 'stale';
@@ -271,15 +328,33 @@ function knownOffline(): boolean {
 }
 
 /**
- * The message for a partner lookup that failed. One that found the device
- * offline says so in the screen's own sentence rather than its bare reason.
+ * The error for a partner lookup that failed, on a thread load, a send or a
+ * Retry. One that found the device offline says so in the screen's own
+ * sentence, one that got no answer from the server in the app's sentence for
+ * that, and any other in `generic`, the action's own sentence. The lookup's
+ * reason is never shown: it is the error's `cause`, for the log.
  */
 function lookupFailure(
   lookup: Extract<PartnerLookup, { status: 'error' }>,
   offlineText: string,
-  fallback: string
-): string {
-  return lookup.offline ? offlineText : lookup.reason || fallback;
+  generic: string
+): NotesBannerError {
+  let sentence = generic;
+  if (lookup.offline) sentence = offlineText;
+  else if (lookup.unreachable) sentence = CONNECTION_FAILED_MESSAGE;
+  return new NotesBannerError(sentence, { cause: lookup.reason });
+}
+
+/**
+ * What the banner says for a failure caught in a thread load, a send or a
+ * Retry: the error's sentence when it was written for a person, the app's
+ * connection sentence for a request that got no answer from the server, and
+ * otherwise `generic`, the action's own sentence. Never an error's own text.
+ */
+function bannerSentence(error: unknown, generic: string): string {
+  if (error instanceof NotesBannerError) return error.message;
+  if (isPostgrestError(error) && isTransportFailure(error)) return CONNECTION_FAILED_MESSAGE;
+  return generic;
 }
 
 /**
@@ -1237,7 +1312,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         if (!userId) {
           conclusiveError = true;
-          throw new Error('User not authenticated');
+          throw new NotesBannerError(SIGNED_OUT_LOAD_MESSAGE);
         }
 
         // The server read goes out at once, alongside the copy read below, so
@@ -1246,18 +1321,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const serverRequest = (async () => {
           // Known offline: no request goes out. The saved thread still shows,
           // and the reason shows only over an empty thread (keepThreadClear).
-          if (startedOffline) throw new Error(NOTES_LOAD_NEEDS_CONNECTION);
+          if (startedOffline) throw new NotesBannerError(NOTES_LOAD_NEEDS_CONNECTION);
           // lookupPartnerId keeps "unlinked" apart from "the read failed":
           // offline the lookup fails, and that must keep the saved thread.
           const lookup = await lookupPartnerId();
           if (lookup.status === 'unlinked') {
             conclusiveError = true;
-            throw new Error(PARTNER_NOT_CONFIGURED);
+            throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
           }
           if (lookup.status === 'error') {
-            throw new Error(
-              lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, 'Failed to fetch notes')
-            );
+            throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
           }
           const partnerId = lookup.partnerId;
 
@@ -1382,7 +1455,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         logger.debug('[NotesSlice] Fetched notes:', notesInChatOrder.length);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to fetch notes';
+        const errorMessage = bannerSentence(error, NOTES_LOAD_FAILED_MESSAGE);
         console.error('[NotesSlice] Error fetching notes:', error);
         if (!ownsRequest()) {
           set({ notesIsLoading: false });
@@ -1433,7 +1506,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         if (!userId) {
           conclusiveError = true;
-          throw new Error('User not authenticated');
+          throw new NotesBannerError(SIGNED_OUT_LOAD_MESSAGE);
         }
 
         // Same split as fetchNotes: offline the lookup fails, which is a failed
@@ -1441,12 +1514,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const lookup = await lookupPartnerId();
         if (lookup.status === 'unlinked') {
           conclusiveError = true;
-          throw new Error(PARTNER_NOT_CONFIGURED);
+          throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
         }
         if (lookup.status === 'error') {
-          throw new Error(
-            lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, 'Failed to fetch older notes')
-          );
+          throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
         }
         const partnerId = lookup.partnerId;
 
@@ -1543,7 +1614,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         logger.debug('[NotesSlice] Fetched older notes:', olderNotes.length);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to fetch older notes';
+        const errorMessage = bannerSentence(error, NOTES_LOAD_FAILED_MESSAGE);
         console.error('[NotesSlice] Error fetching older notes:', error);
         if (!ownsRequest()) {
           set({ notesIsLoading: false });
@@ -1632,7 +1703,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       );
 
       if (recentTimestamps.length >= RATE_LIMIT_MAX_MESSAGES) {
-        throw new Error('Rate limit exceeded: Maximum 10 messages per minute');
+        throw new NoteRateLimitError();
       }
 
       return { recentTimestamps, now };
@@ -1647,10 +1718,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       const { userId, authSessionVersion: requestedInSession } = get();
       const ownsRequest = () =>
         get().userId === userId && get().authSessionVersion === requestedInSession;
+      // Set as the note enters the thread. A failure before that is a refusal:
+      // the composer keeps the words and picture (see the catch).
+      let inThread = false;
 
       try {
         if (!userId) {
-          throw new Error('User not authenticated');
+          throw new NotesBannerError(SIGNED_OUT_SEND_MESSAGE);
         }
 
         // Offline refusals come before the rate limit, so the reason shown is
@@ -1682,11 +1756,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           let toUserId = get().partner?.id ?? null;
           if (!toUserId) {
             const lookup = await lookupPartnerId();
-            if (lookup.status === 'unlinked') throw new Error(PARTNER_NOT_CONFIGURED);
+            if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
             if (lookup.status === 'error') {
-              throw new Error(
-                lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, 'Failed to send note')
-              );
+              throw lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
             }
             toUserId = lookup.partnerId;
             if (!ownsRequest()) return;
@@ -1716,6 +1788,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // The row stays queued for its owner, who sends it on signing back in.
           if (!ownsRequest()) return;
 
+          inThread = true;
           set((state) => ({
             notes: [
               ...state.notes,
@@ -1754,10 +1827,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const replyDay = draft ? replyDayFromDraft(draft) : null;
         const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
 
-        const partnerId = await getPartnerId();
-        if (!partnerId) {
-          throw new Error('Partner not configured');
+        // lookupPartnerId keeps "no partner" apart from "the read failed": only
+        // a conclusive answer says the partner is not configured.
+        const lookup = await lookupPartnerId();
+        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
+        if (lookup.status === 'error') {
+          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
         }
+        const partnerId = lookup.partnerId;
 
         // The session that composed this note has ended: sending now would post
         // a note the signed-in session never showed as sending. Re-checked after
@@ -1770,7 +1847,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Text notes returned above, so from here on the note carries a picture.
         const validation = imageCompressionService.validateImageFile(imageFile);
         if (!validation.valid) {
-          throw new Error(validation.error || 'Invalid image file');
+          throw new NotesBannerError(validation.error || 'Invalid image file');
         }
         // Create preview URL for optimistic display
         const imagePreviewUrl = URL.createObjectURL(imageFile);
@@ -1792,6 +1869,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Optimistic update - add note immediately. Sent: the bar is done,
         // unless the person already replaced it.
+        inThread = true;
         set((state) => ({
           notes: [...state.notes, optimisticNote],
           ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
@@ -1939,11 +2017,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // their open app to read it (best effort, never throws).
         void moodSyncService.announceNotificationsChanged(partnerId);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to send note';
+        const errorMessage = bannerSentence(error, NOTE_SEND_FAILED_MESSAGE);
         console.error('[NotesSlice] Error sending note:', error);
 
         // If it's a rate limit error, throw it up
-        if (errorMessage.includes('Rate limit')) {
+        if (error instanceof NoteRateLimitError) {
           throw error;
         }
         // Not accepted (a failed enqueue, an offline picture, a picture note
@@ -1954,6 +2032,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         if (!ownsRequest()) return;
         set({ notesError: errorMessage });
+        // Nothing reached the thread (nobody signed in, no partner, a failed
+        // partner lookup, a refused picture): the banner has the reason, and
+        // the composer keeps the words and picture. A note already in the
+        // thread is never also kept in the box, which would send it twice.
+        if (!inThread) throw new NoteRefusedError(errorMessage, { cause: error });
       }
     },
 
@@ -1974,7 +2057,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Find the failed message
         const failedNote = notes.find((note) => note.tempId === tempId);
         if (!failedNote) {
-          throw new Error('Message not found');
+          throw new NotesBannerError(NOTE_NOT_LOADED_MESSAGE);
         }
 
         // A note that is not queued carries a picture, and it needs a
@@ -1993,7 +2076,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // A queued note goes back through the drain under the same key, to the
         // recipient fixed when it was composed.
         if (failedNote.queued) {
-          if (!capturedUserId) throw new Error('User not authenticated');
+          if (!capturedUserId) throw new NotesBannerError(SIGNED_OUT_SEND_MESSAGE);
           const found = await setQueuedNoteFailed(tempId, false);
           if (!found) {
             // Its row is gone (removed elsewhere): queue it again as composed.
@@ -2029,11 +2112,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
 
-        // Get partner ID
-        const partnerId = await getPartnerId();
-        if (!partnerId) {
-          throw new Error('Partner not configured');
+        // Get partner ID. As in sendNote, a lookup that failed is not "no
+        // partner". A throw here leaves the note failed, with Retry.
+        const lookup = await lookupPartnerId();
+        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
+        if (lookup.status === 'error') {
+          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
         }
+        const partnerId = lookup.partnerId;
 
         if (!ownsRequest()) return;
 
@@ -2053,7 +2139,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Get user ID for retry
         const userId = get().userId;
         if (!userId) {
-          throw new Error('User not authenticated');
+          throw new NotesBannerError(SIGNED_OUT_SEND_MESSAGE);
         }
 
         // Handle image upload if cached blob exists (no re-compression needed)
@@ -2168,7 +2254,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
         void moodSyncService.announceNotificationsChanged(partnerId);
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Failed to retry message';
+        const errorMessage = bannerSentence(error, NOTE_SEND_FAILED_MESSAGE);
         console.error('[NotesSlice] Error retrying message:', error);
 
         // Shown, not thrown: the Retry button has no catch. The rate-limit
@@ -2207,7 +2293,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       if (!target) {
         // Reachable whenever the loaded window is replaced while the dialog is
         // open, which the refill below can itself do.
-        throw new Error('That message is no longer loaded');
+        throw new Error(NOTE_NOT_LOADED_MESSAGE);
       }
 
       // An optimistic note's id IS its tempId (see sendNote), so there is no
@@ -2364,7 +2450,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       const failedNote = notes.find((n) => n.tempId === tempId);
 
       if (!failedNote) {
-        throw new Error('That message is no longer loaded');
+        throw new Error(NOTE_NOT_LOADED_MESSAGE);
       }
       if (!failedNote.error || failedNote.sending || retriesInFlight.has(tempId)) {
         throw new Error('That message is sending again');

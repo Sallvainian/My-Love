@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
-import { getPartnerId } from '../../../src/api/supabaseClient';
+import { lookupPartnerId } from '../../../src/api/supabaseClient';
 import { AccountDataError } from '../../../src/services/accountDataError';
 import { readLocalCopy, writeLocalCopy } from '../../../src/services/localCopy';
 import { listQueuedNotes } from '../../../src/services/noteQueue';
@@ -197,7 +197,10 @@ describe('notesSlice reply to a daily question', () => {
       server.lookup = { status: 'unlinked' };
       store.getState().startNoteReply(DRAFT);
 
-      await store.getState().sendNote('nobody to send to');
+      // Thrown, so the composer keeps the typed text.
+      await expect(store.getState().sendNote('nobody to send to')).rejects.toBeInstanceOf(
+        NoteRefusedError
+      );
 
       expect(store.getState().noteReplyDraft).toEqual(DRAFT);
     });
@@ -392,9 +395,9 @@ describe('notesSlice reply to a daily question', () => {
     it('a reply started before the partner lookup settles survives a send that succeeds', async () => {
       const store = createTestStore();
       const hold = deferred();
-      vi.mocked(getPartnerId).mockImplementationOnce(async () => {
+      vi.mocked(lookupPartnerId).mockImplementationOnce(async () => {
         await hold.promise;
-        return PARTNER;
+        return { status: 'linked', partnerId: PARTNER };
       });
       store.getState().startNoteReply(DRAFT);
 

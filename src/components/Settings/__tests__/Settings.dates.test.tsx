@@ -141,6 +141,10 @@ const targetOf = (id: string) => rowAt(id).getAttribute('data-settings-target');
 describe('Settings > Dates', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Only `Date` is faked, so Testing Library's waits keep their real timers. Every
+    // `daysFromToday()` fixture and the page's own "today" count from this one moment.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 3, 12, 0));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     backend.fetchOwnProfile.mockResolvedValue({ displayName: 'Casey', birthday: null });
     loadEvents.mockResolvedValue({ status: 'success' });
@@ -170,6 +174,7 @@ describe('Settings > Dates', () => {
     cleanup();
     window.removeEventListener('popstate', onPopState);
     vi.restoreAllMocks();
+    vi.useRealTimers();
     window.history.replaceState(null, '', '/');
     useAppStore.setState({
       userId: null,
@@ -309,7 +314,7 @@ describe('Settings > Dates', () => {
         'settings-dates-event-e-ring',
         'settings-dates-event-e-far',
       ]);
-      expect(rows[0]).toHaveAccessibleName(`Dinner, ${formatListDate(daysFromToday(3))}`);
+      expect(rows[0]).toHaveAccessibleName('Dinner, Fri 6 Nov');
       expect(targetOf('event-e-soon')).toBe('dates/event/e-soon');
       expect(targetOf('event-e-far')).toBe('dates/event/e-far');
     });

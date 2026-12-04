@@ -14,6 +14,7 @@ import { signedOutState } from '../../../stores/slices/authSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import type { NoteReplyDraft } from '../../../types/models';
 import { MessageInput } from '../MessageInput';
+import { jpegFile, sendButton, textbox } from './loveNotesTestKit';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
 
@@ -52,11 +53,6 @@ const REPLY_DRAFT: NoteReplyDraft = {
   myChoice: 'this',
   partnerChoice: 'that',
 };
-
-const jpegFile = () => new File(['test'], 'photo.jpg', { type: 'image/jpeg' });
-
-const textbox = () => screen.getByRole('textbox', { name: /love note message input/i });
-const sendButton = () => screen.getByRole('button', { name: /send message/i });
 
 /** Leave Love Notes and come back: the composer unmounts and mounts anew. */
 function leaveAndReturn(unmount: () => void) {

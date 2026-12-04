@@ -14,6 +14,8 @@
 --   * a repeat record_daily_pick for a stored pick inserts nothing and queues
 --     nothing more.
 --   * with no push_sender_settings row a pick lands and nothing is queued.
+--   * a second pick whose push call raises is still recorded, both picks are
+--     stored and nothing is queued (DAILY-PICK-016 to 019; trace item SHELL-23).
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files run.
 -- ============================================
@@ -23,7 +25,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(15);
+select plan(19);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -130,6 +132,56 @@ select is(
      on convert_from(q.body, 'UTF8')::jsonb->>'id' = p.id::text where p.day_id = pg_temp.day()),
   (select calls from t_snap),
   'DAILY-PICK-010: and queues no further call'
+);
+
+-- ============================================
+-- The push call raises: the answer is still saved
+-- ============================================
+-- An empty sender URL makes net.http_post raise, as PUSH-DB-030 in
+-- 35_push_devices.sql does for a note. DAILY-PICK-011 below cannot show this:
+-- with no settings row no call is made at all.
+select tests.create_test_user('pickpush49-e@example.com') as id \gset e_
+select tests.create_test_user('pickpush49-f@example.com') as id \gset f_
+insert into t_users values ('e', :'e_id'), ('f', :'f_id');
+update public.users set partner_id = pg_temp.u('f') where id = pg_temp.u('e');
+update public.users set partner_id = pg_temp.u('e') where id = pg_temp.u('f');
+create or replace function pg_temp.day3() returns uuid language sql as $$
+  select (public.assign_couple_day(least(pg_temp.u('e'), pg_temp.u('f')), greatest(pg_temp.u('e'), pg_temp.u('f')),
+          (now() at time zone 'UTC')::date)).id
+$$;
+
+update public.push_sender_settings set sender_url = '';
+
+-- The call notify_push makes, made directly: it raises.
+select throws_like(
+  $$select net.http_post(
+      url := (select s.sender_url from public.push_sender_settings s),
+      body := jsonb_build_object('kind', 'daily_both_answered', 'id', gen_random_uuid()),
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-push-secret', 'daily-picks-test-secret'),
+      timeout_milliseconds := 2000)$$,
+  'invalid URL ""%',
+  'DAILY-PICK-016: with an empty sender URL the push call itself raises'
+);
+
+select public.record_daily_pick(pg_temp.u('e'), pg_temp.day3(), 'this', now(), 'UTC', 0, now());
+select lives_ok(
+  $$select public.record_daily_pick(pg_temp.u('f'), pg_temp.day3(), 'that', now(), 'UTC', 0, now())$$,
+  'DAILY-PICK-017: a second pick is recorded when its push call raises'
+);
+
+update public.push_sender_settings set sender_url = 'http://sender.test/send-push';
+
+select is(
+  (select count(*)::text || ' picks, ' || count(*) filter (where p.is_second)::text || ' second'
+     from public.daily_picks p where p.day_id = pg_temp.day3()),
+  '2 picks, 1 second',
+  'DAILY-PICK-018: and both picks are stored, the second as the one that makes the call'
+);
+select is(
+  (select count(*)::int from net.http_request_queue q join public.daily_picks p
+     on convert_from(q.body, 'UTF8')::jsonb->>'id' = p.id::text where p.day_id = pg_temp.day3()),
+  0,
+  'DAILY-PICK-019: with no call queued for them'
 );
 
 -- ============================================

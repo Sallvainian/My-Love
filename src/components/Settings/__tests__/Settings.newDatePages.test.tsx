@@ -620,6 +620,34 @@ describe('Settings > Dates > adding a date', () => {
       );
     });
 
+    it('takes a 300-character name and a 600-character note whole, with no length limit', async () => {
+      const user = userEvent.setup();
+      await openForm(user, 'anniversary');
+      // Digits in order, so a cut or a changed stretch anywhere fails the equality.
+      const name = Array.from({ length: 300 }, (_, i) => i % 10).join('');
+      const note = Array.from({ length: 600 }, (_, i) => (i + 3) % 10).join('');
+
+      // Pasted, not set with `fill`: user-event's input path cuts the text at a
+      // `maxlength`, as a browser does, and `fireEvent.change` would bypass one.
+      await user.click(field('anniversary', 'name'));
+      await user.paste(name);
+      await user.click(field('anniversary', 'note'));
+      await user.paste(note);
+      fill('anniversary', { date: '2022-04-04' });
+
+      expect(field('anniversary', 'name').value).toBe(name);
+      expect(field('anniversary', 'note').value).toBe(note);
+      expect(addButton()).toBeEnabled();
+      await user.click(addButton());
+
+      expect(await heading('Dates')).toBeInTheDocument();
+      expect(addAnniversary).toHaveBeenCalledTimes(1);
+      expect(addAnniversary).toHaveBeenCalledWith(
+        { label: name, date: '2022-04-04', description: note },
+        expect.any(String)
+      );
+    });
+
     it('sends one write for a double tap', async () => {
       const user = userEvent.setup();
       const write = deferred<void>();

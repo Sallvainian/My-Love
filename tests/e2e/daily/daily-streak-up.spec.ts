@@ -40,7 +40,7 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { displayNameOf } from '../../support/helpers/display-name';
-import { isoDateDaysFromNow } from '../../support/helpers/events';
+import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
@@ -117,8 +117,10 @@ const test = base.extend<{ setup: PairSetup }>({
       partnerAuthToken,
       cleanup,
     },
-    use
+    use,
+    testInfo
   ) => {
+    await waitClearOfDailyTurns(testInfo);
     // Side effect: writes the partner identity's storage-state file.
     expect(partnerAuthToken).not.toBe('');
 

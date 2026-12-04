@@ -47,6 +47,7 @@ import {
   uniqueMoodTime,
 } from '../support/helpers/push-requests';
 import { test, expect } from '../support/merged-fixtures';
+import { INSUFFICIENT_PRIVILEGE } from '../support/sqlstate';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -518,8 +519,11 @@ test.describe('Badge', () => {
     const forge = await partner
       .from('love_notes_read_markers')
       .upsert({ user_id: partnerId, last_opened_at: '2000-01-01T00:00:00Z' }, { onConflict: 'user_id' });
-    expect(forge.error).not.toBeNull();
+    // Refused for lack of permission, by its code: an error of any other kind would mean the
+    // write never reached the grant this line is about.
+    expect(forge.error?.code).toBe(INSUFFICIENT_PRIVILEGE);
     const count = await partner.rpc('unread_love_note_count', { p_user_id: partnerId });
-    expect(count.error).not.toBeNull();
+    // The same code, never "function not found": a renamed function or parameter fails this line.
+    expect(count.error?.code).toBe(INSUFFICIENT_PRIVILEGE);
   });
 });

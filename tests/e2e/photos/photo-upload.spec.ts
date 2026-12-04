@@ -4,29 +4,18 @@
  * Critical path: Users must be able to upload photos.
  * Covers upload modal and file selection.
  *
- * Test IDs: 4.4-E2E-001, 4.4-E2E-002
+ * Test IDs: 4.4-E2E-001, 4.4-E2E-002, DW-206-E2E-001, 17.9-E2E-001
  */
-import type { Page } from '@playwright/test';
-import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
+import { writeFile } from 'node:fs/promises';
 import { test, expect } from '../../support/merged-fixtures';
-import { PHOTOS_LIST_READ } from '../../support/helpers/reads';
+import { solidPngFile } from '../../support/helpers/love-notes';
+import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
+import { openGallery } from '../../support/helpers/photos';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 /** A point in the viewport's top-left corner, outside the centred upload modal. */
 const OUTSIDE_TAP = { x: 4, y: 4 };
-
-/**
- * Open the gallery and return once its list has loaded. The loading skeleton
- * also carries `photo-gallery`, so only the grid or the empty state counts.
- */
-async function openGallery(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const listRead = interceptNetworkCall({ method: 'GET', url: PHOTOS_LIST_READ });
-  await page.goto('/photos');
-  expect((await listRead).status).toBe(200);
-  await expect(
-    page.getByTestId('photo-gallery-grid').or(page.getByTestId('photo-gallery-empty-state'))
-  ).toBeVisible();
-}
 
 test.describe('Photo Upload', () => {
   test('[P0] 4.4-E2E-001 should open upload modal when upload button clicked', async ({
@@ -135,5 +124,133 @@ test.describe('Photo Upload', () => {
     await page.mouse.click(OUTSIDE_TAP.x, OUTSIDE_TAP.y);
 
     await expect(modal).toBeHidden();
+  });
+
+  test('[P1] 17.9-E2E-001 a chosen picture shows no Tags field, and the dialog fits beside the side column', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // GIVEN: a phone-sized screen with the iPhone Duo's side column on the right
+    await emulateSideColumn(page);
+    await page.setViewportSize(PHONE_VIEWPORT);
+    await openGallery(page, interceptNetworkCall);
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+
+    // WHEN: a tall picture is chosen (600x800 takes the preview to its 300 px cap,
+    // the tallest the dialog gets)
+    await page
+      .getByTestId('photo-gallery-upload-fab')
+      .or(page.getByTestId('photo-gallery-empty-upload-button'))
+      .click();
+    const modal = page.getByTestId('photo-upload-modal');
+    await expect(modal).toBeVisible();
+    await page
+      .getByTestId('photo-upload-file-input')
+      .setInputFiles(solidPngFile(600, 800, [214, 120, 140]));
+
+    // The dialog has settled: the preview is decoded, the open animation is over
+    // (the overlay scales in from 0.9) and the fonts that size Upload are in.
+    const preview = page.getByTestId('photo-upload-preview-image');
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveJSProperty('complete', true);
+    await expect(preview).toHaveJSProperty('naturalWidth', 600);
+    await expect(page.getByTestId('photo-upload-overlay')).toHaveCSS('transform', 'none');
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+
+    // The panel scrolls when its content is taller than the screen, so Upload is
+    // measured where the reader meets it: scrolled into view.
+    const upload = page.getByTestId('photo-upload-submit-button');
+    await upload.scrollIntoViewIfNeeded();
+    await expect(upload).toBeVisible();
+
+    const size = await page.evaluate(() => {
+      const panelElement = document.querySelector<HTMLElement>(
+        '[data-testid="photo-upload-modal"]'
+      )!;
+      const uploadElement = document.querySelector<HTMLElement>(
+        '[data-testid="photo-upload-submit-button"]'
+      )!;
+      // Upload's width when nothing squeezes or stretches it: a hidden copy laid
+      // out on its own, removed before the page can paint it.
+      const copy = uploadElement.cloneNode(true) as HTMLElement;
+      copy.removeAttribute('data-testid');
+      copy.style.position = 'absolute';
+      copy.style.visibility = 'hidden';
+      copy.style.width = 'max-content';
+      document.body.appendChild(copy);
+      const intrinsicWidth = copy.getBoundingClientRect().width;
+      copy.remove();
+      const box = (element: Element) => {
+        const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+        return { top, left, right, bottom, width, height };
+      };
+      // What that width is made of, apart from the font the word is drawn in.
+      const style = getComputedStyle(uploadElement);
+      const icon = box(uploadElement.querySelector('svg')!);
+      return {
+        viewWidth: window.innerWidth,
+        viewHeight: window.innerHeight,
+        panel: box(panelElement),
+        panelContentHeight: panelElement.scrollHeight,
+        panelVisibleHeight: panelElement.clientHeight,
+        upload: {
+          ...box(uploadElement),
+          intrinsicWidth,
+          paddingLeft: style.paddingLeft,
+          paddingRight: style.paddingRight,
+          gap: style.columnGap,
+          iconWidth: icon.width,
+          iconHeight: icon.height,
+          label: uploadElement.textContent,
+        },
+      };
+    });
+    const sizePath = testInfo.outputPath('upload-size.json');
+    await writeFile(sizePath, JSON.stringify(size, null, 2));
+    await testInfo.attach('upload-size.json', { path: sizePath, contentType: 'application/json' });
+
+    // THEN: the panel is inside the screen and clear of the side column
+    expect(size.viewWidth, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.width);
+    expect(size.viewHeight, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.height);
+    expect(size.panel.left).toBeGreaterThanOrEqual(0);
+    expect(size.panel.top).toBeGreaterThanOrEqual(0);
+    expect(size.panel.bottom).toBeLessThanOrEqual(size.viewHeight);
+    expect(size.panel.right, 'the panel ends left of the side column').toBeLessThanOrEqual(
+      size.viewWidth - SIDE_COLUMN
+    );
+
+    // AND: Upload is a 48 px button exactly as wide as its own content, neither
+    // squeezed by the action row nor stretched, and inside the panel
+    expect(
+      Math.abs(size.upload.height - 48),
+      `Upload height ${size.upload.height}`
+    ).toBeLessThan(0.5);
+    expect(
+      Math.abs(size.upload.width - size.upload.intrinsicWidth),
+      `Upload width ${size.upload.width}, its content's ${size.upload.intrinsicWidth}`
+    ).toBeLessThan(0.5);
+    // That content is 24 px of padding each side, a 20 px icon, an 8 px gap and
+    // the word: with the font, all that sets the width. A copy of the button
+    // changes with it, so these are pinned on their own.
+    expect(size.upload.paddingLeft).toBe('24px');
+    expect(size.upload.paddingRight).toBe('24px');
+    expect(size.upload.gap).toBe('8px');
+    expect(size.upload.iconWidth).toBe(20);
+    expect(size.upload.iconHeight).toBe(20);
+    expect(size.upload.label).toBe('Upload');
+    expect(size.upload.left).toBeGreaterThanOrEqual(size.panel.left);
+    expect(size.upload.top).toBeGreaterThanOrEqual(size.panel.top);
+    expect(size.upload.right).toBeLessThanOrEqual(size.panel.right);
+    expect(size.upload.bottom).toBeLessThanOrEqual(size.panel.bottom);
+
+    await page.screenshot({ path: testInfo.outputPath('upload-dialog-390.png') });
+
+    // AND: no Tags field. Checked last, so a run against a dialog that still has
+    // one measures and pictures it before failing here.
+    await expect(modal.getByLabel(/tags/i)).toHaveCount(0);
+    await expect(modal.getByTestId('photo-upload-tags-input')).toHaveCount(0);
+    await expect(modal.getByText(/comma-separated/i)).toHaveCount(0);
   });
 });
