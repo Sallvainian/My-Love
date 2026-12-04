@@ -335,4 +335,37 @@ describe('PhotoGallery load error', () => {
       '12 photos · shared with Riley'
     );
   });
+
+  // Trace PHOTO-02: the card's own words. The read fails with other words
+  // ("Network down"), so the heading is the card's and not the read's message:
+  // `fakePhotoStore` falls back to the very sentence the heading uses.
+  it('heads the error card "Failed to load photos"', async () => {
+    listPhotos.mockRejectedValueOnce(new Error('Network down'));
+    await renderGallery();
+
+    const errorState = screen.getByTestId('photo-gallery-error-state');
+    const heading = within(errorState).getByRole('heading', { level: 2 });
+    expect(heading.textContent).toBe('Failed to load photos');
+    expect(within(errorState).getByRole('alert').textContent).toBe('Network down');
+  });
+
+  it('offers a "Try Again" button, which reads the list again and shows it', async () => {
+    const user = userEvent.setup();
+    listPhotos.mockRejectedValueOnce(new Error('Network down'));
+    await renderGallery();
+
+    const errorState = screen.getByTestId('photo-gallery-error-state');
+    expect(listPhotos).toHaveBeenCalledTimes(1);
+    const retry = within(errorState).getByRole('button', { name: 'Try Again' });
+    expect(retry.textContent).toBe('Try Again');
+
+    await user.click(retry);
+    await act(async () => {});
+
+    // The second read was asked for once and its 12 photos show, before the
+    // error state is checked gone.
+    expect(listPhotos).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(12);
+    expect(screen.queryByTestId('photo-gallery-error-state')).toBeNull();
+  });
 });

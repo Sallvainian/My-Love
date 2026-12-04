@@ -238,6 +238,20 @@ describe('PhotoGallery: revealing the list', () => {
     expect(screen.getByTestId('photo-gallery-end-message')).toBeTruthy();
   });
 
+  // Trace PHOTO-01: the words of the end marker, which the test above only finds.
+  it('ends the album with "You\'ve reached the end of your memories"', async () => {
+    listPhotos.mockResolvedValue(page(45));
+    await renderGallery();
+    await scrollToTrigger();
+    await scrollToTrigger();
+
+    // Scrolled past the last tile: all 45 are revealed.
+    expect(screen.getAllByTestId('photo-grid-item')).toHaveLength(45);
+    expect(screen.getByTestId('photo-gallery-end-message').textContent).toBe(
+      "You've reached the end of your memories"
+    );
+  });
+
   it('holds the next page before it reveals it, one reveal at a time', async () => {
     listPhotos.mockResolvedValue(page(65));
     await renderGallery();

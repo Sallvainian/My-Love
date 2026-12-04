@@ -394,6 +394,56 @@ describe('PhotoViewer failed delete', () => {
   });
 });
 
+describe('PhotoViewer bin (trace PHOTO-07)', () => {
+  const partnerPhoto: PhotoWithUrls = createPhotoWithUrls(
+    {
+      id: 'photo-partner',
+      user_id: 'partner',
+      storage_path: 'partner/photo-partner.jpg',
+      caption: 'their photo',
+      mime_type: 'image/jpeg',
+      created_at: '2026-09-01T11:00:00.000Z',
+    },
+    false
+  );
+
+  it("shows no bin on a partner's photo", async () => {
+    const user = userEvent.setup();
+    render(
+      <PhotoViewer
+        photos={[photo, partnerPhoto]}
+        selectedPhotoId="photo-partner"
+        onClose={vi.fn()}
+      />
+    );
+
+    // The viewer is open on the partner's photo before the bin is checked absent.
+    expect(screen.getByAltText('their photo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close viewer' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete photo' })).toBeNull();
+
+    // The same query finds the bin one step back, on the person's own photo.
+    await user.click(screen.getByRole('button', { name: 'Previous photo' }));
+    expect(screen.getByAltText('a photo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete photo' })).toBeInTheDocument();
+  });
+
+  it('warns in "Delete Photo?" that the delete is permanent', async () => {
+    const user = userEvent.setup();
+    render(<PhotoViewer photos={[photo]} selectedPhotoId="photo-1" onClose={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Delete photo' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Photo?' });
+    // Matched whole: a reworded warning is not found.
+    expect(
+      within(dialog).getByText(
+        'This photo will be permanently deleted. This action cannot be undone.'
+      )
+    ).toBeInTheDocument();
+  });
+});
+
 describe('PhotoViewer offline delete (ticket 11)', () => {
   it('refuses before any request: the dialog stays open with the offline reason', async () => {
     deletePhotoMock.mockResolvedValue(true);
