@@ -8,12 +8,18 @@
  * the page does not scroll. The kit colours are `--kit-*` variables that switch
  * under `prefers-color-scheme`, so `emulateMedia` alone flips them. The
  * composer's picture preview is measured too: its box fits the picture, with
- * the remove button on the picture (DW-669).
+ * the remove button on the picture, and while the note sends the spinner and
+ * its word are drawn whole, however narrow the picture (DW-669).
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import type { Locator, Page } from '@playwright/test';
-import { attachPicture, deleteSentNote, solidPngFile } from '../../support/helpers/love-notes';
+import {
+  attachPicture,
+  deleteSentNote,
+  solidPngFile,
+  UPLOAD_FUNCTION,
+} from '../../support/helpers/love-notes';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
 
 type Scheme = 'light' | 'dark';
@@ -333,4 +339,112 @@ test.describe('Love Notes on the style kit', () => {
       expect(size.remove.bottom).toBeLessThanOrEqual(size.picture.bottom);
     });
   }
+
+  test('[P1] DW-669 should draw the sending spinner and its word whole on a tall picture', async ({
+    page,
+  }, testInfo) => {
+    const tall = PREVIEW_PICTURES[1];
+    expect(tall.shape, 'premise: the narrow picture').toBe('tall');
+
+    // GIVEN: the picture's upload gets no answer until the test drops it, so
+    // the composer stays in its sending state while it is measured
+    let dropUpload: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      dropUpload = resolve;
+    });
+    let uploads = 0;
+    // playwright-utils deviation: the upload must be held while the sending state is measured and then dropped; interceptNetworkCall can neither hold a request nor abort one.
+    await page.route(UPLOAD_FUNCTION, async (route) => {
+      uploads += 1;
+      await held;
+      // The page may be gone when the gate opens at teardown
+      await route.abort('failed').catch(() => {});
+    });
+    await openNotes(page, 'light');
+    await attachPicture(page, tall.file);
+    const preview = page.getByTestId('image-preview');
+    const picture = preview.getByAltText('Selected image preview');
+    await expect(picture).toHaveJSProperty('complete', true);
+    await expect(picture).not.toHaveJSProperty('naturalWidth', 0);
+    await expect(preview).toHaveCSS('transform', 'none');
+
+    // WHEN: the picture is sent and its upload is out
+    await page.getByLabel(/send message/i).click();
+    await expect(preview.getByRole('status')).toHaveText('Compressing...');
+    await expect.poll(() => uploads, 'the upload is out, and held').toBeGreaterThan(0);
+
+    const size = await preview.evaluate((root) => {
+      const box = (element: Element) => {
+        const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+        return { top, left, right, bottom, width, height };
+      };
+      const frame = root.querySelector('img')!.parentElement!;
+      const word = Array.from(root.querySelectorAll('span, [role="status"]')).find(
+        (element) => element.children.length === 0 && element.textContent === 'Compressing...'
+      )!;
+      // Every box around the word that cuts off what runs outside it
+      const clippedBy: ReturnType<typeof box>[] = [];
+      for (let parent = word.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+          clippedBy.push(box(parent));
+        }
+      }
+      return {
+        viewWidth: window.innerWidth,
+        frame: box(frame),
+        // The spinner turns, so its drawn box changes size; its centre and
+        // its laid-out width do not
+        spinner: (() => {
+          const icon = root.querySelector('svg.animate-spin')!;
+          const drawn = box(icon);
+          return {
+            centreX: drawn.left + drawn.width / 2,
+            centreY: drawn.top + drawn.height / 2,
+            width: parseFloat(getComputedStyle(icon).width),
+          };
+        })(),
+        word: box(word),
+        clippedBy,
+      };
+    });
+    await page.screenshot({ path: testInfo.outputPath('preview-tall-sending-390.png') });
+    // The word's colour follows the theme: the same state in dark, for the eye
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: testInfo.outputPath('preview-tall-sending-390-dark.png') });
+
+    // THEN: the box is still the tall picture's, 50px wide plus its border
+    expect(
+      Math.abs(size.frame.width - (tall.width + 2 * PREVIEW_BORDER_PX)),
+      `box width ${size.frame.width}`
+    ).toBeLessThan(0.5);
+
+    // AND: the spinner lies inside the box, at its full 16px
+    expect(size.spinner.width, 'the spinner is 16px').toBe(16);
+    const radius = size.spinner.width / 2;
+    expect(size.spinner.centreX - radius).toBeGreaterThanOrEqual(size.frame.left);
+    expect(size.spinner.centreY - radius).toBeGreaterThanOrEqual(size.frame.top);
+    expect(size.spinner.centreX + radius).toBeLessThanOrEqual(size.frame.right);
+    expect(size.spinner.centreY + radius).toBeLessThanOrEqual(size.frame.bottom);
+
+    // AND: the word is inside the screen and inside every box that would cut it off
+    expect(size.word.width).toBeGreaterThan(0);
+    expect(size.word.left).toBeGreaterThanOrEqual(0);
+    expect(size.word.right).toBeLessThanOrEqual(size.viewWidth);
+    for (const clip of size.clippedBy) {
+      expect(size.word.left, 'the word starts inside the box').toBeGreaterThanOrEqual(
+        clip.left - 0.5
+      );
+      expect(size.word.right, 'the word ends inside the box').toBeLessThanOrEqual(
+        clip.right + 0.5
+      );
+      expect(size.word.top).toBeGreaterThanOrEqual(clip.top - 0.5);
+      expect(size.word.bottom).toBeLessThanOrEqual(clip.bottom + 0.5);
+    }
+
+    // The upload is dropped: the note fails in the thread, and nothing reached
+    // the server, so there is nothing to delete
+    dropUpload();
+    await expect(page.getByLabel('Retry sending message')).toBeVisible();
+  });
 });
