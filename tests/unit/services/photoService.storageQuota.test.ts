@@ -9,10 +9,16 @@
  * over that service, so the 1 GB figure, "own photos only" and the 80 and 95
  * percent lines are each decided by the app's code.
  *
- * Each limit sits in two places: the action reads the percent before the
- * upload, and the service names the level (`approaching`, `critical`) that the
- * upload itself and the action's second read go by. The service's own answers
- * pin its two lines; the action's are pinned by an upload on each side of them.
+ * Each limit is decided once, by the level the service names (`approaching`,
+ * `critical`): the action reads it before the upload, and the upload itself and
+ * the action's second read go by it too. The service's own answers pin its two
+ * lines; the action's are pinned by an upload on each side of them.
+ *
+ * The service works its level out from the exact percent and answers the
+ * percent rounded to one decimal, for the messages. From 94.95 and from 79.95
+ * the rounded figure already reads 95 and 80 while the level is still the one
+ * below, so an upload at each of those two byte counts pins that the action
+ * goes by the level (DW-682).
  *
  * No whole percent of 1 GB is a whole number of bytes, so `bytesAt` gives the
  * smallest byte count at or above a percent. An upload here adds 1,024 bytes,
@@ -159,11 +165,55 @@ describe('uploadPhoto at the 95 percent line', () => {
     expect(stored()).toEqual({ ownRows: 2, files: 0 });
     expect(store.getState().photos).toEqual([]);
   });
+
+  it('uploads at 94.95 percent, where the rounded figure already reads 95 (DW-682)', async () => {
+    expect(bytesAt(94.95)).toBe(1_019_517_862);
+    fillOwnStorageTo(94.95);
+    // Premise: the service still names this `approaching`, beside a percent of 95.
+    await expect(photoService.checkStorageQuota()).resolves.toEqual({
+      used: 1_019_517_862,
+      quota: 1_073_741_824,
+      percent: 95,
+      warning: 'approaching',
+    });
+    expect(stored()).toEqual({ ownRows: 2, files: 0 });
+    const store = photosStore();
+
+    await expect(store.getState().uploadPhoto(uploadInput())).resolves.toEqual({ success: true });
+
+    expect(store.getState().error).toBeNull();
+    expect(stored()).toEqual({ ownRows: 3, files: 1 });
+    expect(backend.objects.get(`${USER_ID}/quota-key.jpeg`)).toEqual({ size: 1024 });
+    // Under the line it is warned about, with the same rounded figure.
+    expect(store.getState().storageWarning).toBe(
+      'Storage 95% full - consider deleting old photos'
+    );
+  });
 });
 
 describe('uploadPhoto at the 80 percent line', () => {
   it('raises no warning at 79 percent', async () => {
     fillOwnStorageTo(79);
+    const store = photosStore();
+
+    await expect(store.getState().uploadPhoto(uploadInput())).resolves.toEqual({ success: true });
+
+    // The upload finished (its row and file are stored) before the warning is
+    // checked absent.
+    expect(stored()).toEqual({ ownRows: 3, files: 1 });
+    expect(store.getState().storageWarning).toBeNull();
+  });
+
+  it('raises no warning at 79.95 percent, where the rounded figure already reads 80 (DW-682)', async () => {
+    expect(bytesAt(79.95)).toBe(858_456_589);
+    fillOwnStorageTo(79.95);
+    // Premise: the service still names this `none`, beside a percent of 80.
+    await expect(photoService.checkStorageQuota()).resolves.toEqual({
+      used: 858_456_589,
+      quota: 1_073_741_824,
+      percent: 80,
+      warning: 'none',
+    });
     const store = photosStore();
 
     await expect(store.getState().uploadPhoto(uploadInput())).resolves.toEqual({ success: true });
