@@ -56,6 +56,7 @@ import { DAILY_DAY_BY_ID_READ, DAILY_DAY_READ, DAILY_PICK_SEND } from '../../sup
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
   MOOD_SUBSCRIBED_LOG,
+  NOTES_SUBSCRIBED_LOG,
   type ReadTracker,
   trackReads,
 } from '../../support/helpers/request-tracker';
@@ -69,9 +70,6 @@ const isRefreshResponse = (response: Response) =>
 
 /** `sessionService.ts`: the app gave up waiting and uses the stored session. */
 const STORED_SESSION_WARNING = 'INITIAL_SESSION carried no session; using the stored one';
-
-/** `useRealtimeMessages` reporting a join, as the sibling realtime specs read it. */
-const NOTES_SUBSCRIBED_LOG = /\[useRealtimeMessages\].*SUBSCRIBED/;
 
 /** From load to the renewal: ~25 s of init retries, the 60 s cooldown, a 30 s tick. */
 const RENEWAL_TIMEOUT_MS = 240_000;

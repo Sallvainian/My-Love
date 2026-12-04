@@ -36,6 +36,7 @@ import {
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
 import { BELL_LINES_KIND, savedByLoadedDocument } from '../../support/helpers/local-copy';
+import { PNG_BYTES } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
@@ -46,12 +47,6 @@ import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { deleteRowById } from '../../support/helpers/teardown';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-/** A 2x2 opaque PNG, so the gallery can decode the seeded photos. */
-const PNG_BYTES = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP479AARAwQCgAy7gb9EreIQQAAAABJRU5ErkJggg==',
-  'base64'
-);
 
 const bellDot = (page: Page) => page.getByTestId('nav-notifications-dot');
 const bell = (page: Page) => page.getByTestId('nav-notifications');
