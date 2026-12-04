@@ -33,6 +33,22 @@ describe('jpegSize', () => {
     expect(jpegSize(bytes)).toEqual({ width: 2048, height: 1365 });
   });
 
+  it('skips the fill bytes a JPEG may put before a marker', () => {
+    // Any marker may follow extra FF bytes. A reader that took the byte after
+    // the first FF as the marker would read FF as one, and the two bytes after
+    // it as a segment's length.
+    const bytes = Uint8Array.from([
+      ...START_OF_IMAGE,
+      0xff,
+      0xff,
+      ...segment(0xe0, [0, 0]),
+      0xff,
+      ...segment(0xc0, frame(2048, 1365)),
+    ]);
+
+    expect(jpegSize(bytes)).toEqual({ width: 2048, height: 1365 });
+  });
+
   it('throws on bytes that are not a JPEG, naming how they start', () => {
     const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 

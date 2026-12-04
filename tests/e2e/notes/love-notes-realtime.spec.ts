@@ -37,16 +37,7 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-
-/**
- * The receiving page's own hook reporting its join.
- *
- * Matches `logger.info('[useRealtimeMessages] Subscription status:', status, …)`
- * — Playwright joins a console call's arguments with spaces, so the tag and the
- * status land in one `msg.text()`. Deliberately loose between the two: the
- * message between them is the hook's wording, not this test's premise.
- */
-const SUBSCRIBED_LOG = /\[useRealtimeMessages\].*SUBSCRIBED/;
+import { NOTES_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 
 /**
  * The base of `httpSend`'s REST endpoint, as far as the path is shared by every
@@ -195,7 +186,7 @@ test.describe('Love notes realtime delivery', () => {
       // after would race the join and could miss it entirely, which would read
       // as "the partner never subscribed" on a perfectly healthy run.
       const subscribed = partnerPage.waitForEvent('console', {
-        predicate: (message) => SUBSCRIBED_LOG.test(message.text()),
+        predicate: (message) => NOTES_SUBSCRIBED_LOG.test(message.text()),
         timeout: 30_000,
       });
       await partnerPage.goto('/notes');

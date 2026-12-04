@@ -74,8 +74,9 @@ export async function storedObject(
   bucket: string,
   path: string
 ): Promise<{ size: number; mimetype: string } | null> {
+  // A path with no folder is a file at the bucket's top level, listed as ''.
   const slash = path.lastIndexOf('/');
-  const folder = path.slice(0, slash);
+  const folder = slash < 0 ? '' : path.slice(0, slash);
   const name = path.slice(slash + 1);
   const { data, error } = await supabaseAdmin.storage.from(bucket).list(folder, { search: name });
   if (error) throw new Error(`Failed to list ${bucket}/${folder}`, { cause: error });
