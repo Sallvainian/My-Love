@@ -13,13 +13,14 @@
  *
  * ## API
  *
- * - `heldImageUrl(userId, path)` — the held URL, or `null`. Synchronous, so a
- *   row can start with it.
+ * - `heldImageUrl(userId, path)` — the held URL once its picture has loaded,
+ *   else `null`. Synchronous, so a row can start with it.
  * - `holdImage(userId, path, blob)` — hold `blob`; one URL per key, so a second
  *   call answers the first one's. `loaded` settles once the image has loaded or
  *   failed, and never rejects.
  * - `unheldImagePaths(userId, paths)` — the paths of `paths` not held yet,
- *   without repeats. Synchronous, so a caller can skip an `await` when none.
+ *   without repeats; a picture still loading counts as held, so nothing reads
+ *   it a second time. Synchronous, so a caller can skip an `await` when none.
  * - `holdSavedImages(userId, paths, isCurrent)` — read the image cache for the
  *   unheld `paths` and hold what it has, waiting for the loads under one
  *   timeout. `isCurrent(path)` says whether the caller's session is still the
@@ -35,6 +36,11 @@
  *   signed-in `userId`'s. `holdSavedImages` re-checks `isCurrent(path)` after
  *   its cache read and before every hold, so a read that settles after a
  *   sign-out, or for a photo that has left the list, holds nothing.
+ * - LOADED. A picture is held from the moment its blob is read, but its URL is
+ *   answered only once its `Image` has loaded. A row or a tile that mounts
+ *   while it loads (a batch that passed `HOLD_TIMEOUT_MS`, or a hold nothing
+ *   waited on) would otherwise start on an empty picture with no loading box
+ *   and no fade; it takes its own path instead, as for a picture not held.
  * - OWNERSHIP. This module owns every URL it makes (see `imageCache.ts`'s
  *   rule): a row never revokes one. They are revoked by `releaseImages` and
  *   `releaseAllImages`, and when the warm-up load of a blob fails.
@@ -52,6 +58,8 @@ interface HeldImage {
   url: string;
   /** Kept so the browser keeps the loaded resource alive for rows that mount later. */
   image: HTMLImageElement | null;
+  /** Whether the picture has loaded: only then is `url` answered to a row. */
+  ready: boolean;
   loaded: Promise<void>;
 }
 
@@ -59,9 +67,13 @@ const held = new Map<string, HeldImage>();
 
 const keyOf = (userId: string, path: string) => `${userId}\u0000${path}`;
 
-/** The URL of the picture held for `userId` at `path`, or `null`. */
+/**
+ * The URL of the picture held for `userId` at `path`, or `null` when none is
+ * held or the held one has not finished loading.
+ */
 export function heldImageUrl(userId: string, path: string): string | null {
-  return held.get(keyOf(userId, path))?.url ?? null;
+  const entry = held.get(keyOf(userId, path));
+  return entry?.ready ? entry.url : null;
 }
 
 function forget(key: string, entry: HeldImage): void {
@@ -72,7 +84,8 @@ function forget(key: string, entry: HeldImage): void {
 
 /**
  * Hold `blob` as the picture at `path` for `userId`: one blob URL per key, kept
- * with a loading `Image`. A blob that fails to load is dropped and revoked, and
+ * with a loading `Image`. Its URL is answered by `heldImageUrl` once that
+ * `Image` has loaded. A blob that fails to load is dropped and revoked, and
  * its `loaded` still settles.
  */
 export function holdImage(
@@ -85,12 +98,17 @@ export function holdImage(
   if (existing) return { url: existing.url, loaded: existing.loaded };
 
   const url = URL.createObjectURL(blob);
-  const entry: HeldImage = { url, image: null, loaded: Promise.resolve() };
+  // With no `Image` there is no load to wait for, so the entry is ready as made.
+  const entry: HeldImage = { url, image: null, ready: true, loaded: Promise.resolve() };
   if (typeof Image !== 'undefined') {
     const image = new Image();
     entry.image = image;
+    entry.ready = false;
     entry.loaded = new Promise<void>((resolve) => {
-      image.onload = () => resolve();
+      image.onload = () => {
+        entry.ready = true;
+        resolve();
+      };
       image.onerror = () => {
         logger.debug('[heldImages] A cached picture failed to load; dropping it', path);
         forget(key, entry);
@@ -103,7 +121,10 @@ export function holdImage(
   return { url, loaded: entry.loaded };
 }
 
-/** The paths in `paths` that are not held for `userId`, once each; blanks left out. */
+/**
+ * The paths in `paths` that are not held for `userId`, once each; blanks left
+ * out. A picture still loading is held, whatever `heldImageUrl` answers.
+ */
 export function unheldImagePaths(
   userId: string,
   paths: ReadonlyArray<string | null | undefined>
