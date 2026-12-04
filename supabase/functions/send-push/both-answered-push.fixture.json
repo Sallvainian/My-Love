@@ -1,0 +1,89 @@
+{
+  "aps": {
+    "alert": {
+      "title": "You both answered today's question",
+      "body": "Click to see what your partner answered!"
+    },
+    "thread-id": "partner-activity",
+    "sound": "default",
+    "badge": 0,
+    "mutable-content": 1
+  },
+  "kind": "daily_both_answered",
+  "streak": {
+    "user_id": "recipient",
+    "partner_id": "sender",
+    "answer": {
+      "status": "ok",
+      "streak": {
+        "held": 4,
+        "run": 2,
+        "today_state": "orange",
+        "milestones": 0,
+        "same": 3,
+        "done": 4,
+        "missed": 1,
+        "week": [
+          {
+            "day": "2027-01-09",
+            "state": "open"
+          },
+          {
+            "day": "2027-01-10",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-11",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-12",
+            "state": "missed"
+          },
+          {
+            "day": "2027-01-13",
+            "state": "open"
+          },
+          {
+            "day": "2027-01-14",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-15",
+            "state": "done"
+          }
+        ],
+        "calendar_week": [
+          {
+            "day": "2027-01-10",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-11",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-12",
+            "state": "missed"
+          },
+          {
+            "day": "2027-01-13",
+            "state": "open"
+          },
+          {
+            "day": "2027-01-14",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-15",
+            "state": "done"
+          },
+          {
+            "day": "2027-01-16",
+            "state": "upcoming"
+          }
+        ]
+      }
+    }
+  }
+}

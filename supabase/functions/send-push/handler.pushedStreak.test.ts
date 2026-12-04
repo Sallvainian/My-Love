@@ -2,11 +2,18 @@
  * Story 16.5: the couple's streak the both-answered push carries for the iOS shell. The fake
  * database and fixtures are `handlerTestKit.ts`'s, shared with `handler.test.ts`, which holds the
  * exact both-answered payload and the "same whatever the streak" check.
+ *
+ * `both-answered-push.fixture.json` is that push as the handler builds it for the kit's rows. The
+ * shell's own check (`scripts/pushed-streak/test.zsh`, run on a Mac, not by CI) feeds the same
+ * file to the Swift code that keeps the streak, so the field names the shell reads are tied to
+ * the ones the sender writes: the test here fails when the sender's push differs from the file,
+ * and the shell's check fails when the file is one the Swift code keeps no streak from.
  */
 
 import { assertEquals, assertFalse } from 'jsr:@std/assert@1';
 
 import type { ApnsClient } from './apns.ts';
+import bothAnsweredPush from './both-answered-push.fixture.json' with { type: 'json' };
 import { handleSendPush, STREAK_READ_TIMEOUT_MS, type PushRequestRow } from './handler.ts';
 import {
   BOTH_POST,
@@ -227,6 +234,18 @@ Deno.test('a recipient with no registered device gets no push, and no streak is 
   // The devices were read, and found empty, before the streak could be.
   assertEquals(listed, ['recipient']);
   assertEquals(streakReads, []);
+});
+
+Deno.test("the both-answered push the handler builds is the committed example the shell's check reads", async () => {
+  const { claimed } = await postDaily(BOTH_POST, { dailyPick: secondPick });
+  // As JSON, which is how it reaches Apple and the shell.
+  assertEquals(
+    JSON.parse(JSON.stringify(claimed[0].payload)),
+    bothAnsweredPush,
+    'The both-answered push changed. Make both-answered-push.fixture.json the new push, then run ' +
+      '`zsh scripts/pushed-streak/test.zsh` on a Mac (CI does not): the shell keeps the streak by ' +
+      'the names in ios/App/Shared/PushedStreakStore.swift.'
+  );
 });
 
 Deno.test('what is sent to Apple is what is recorded: the streak and mutable-content included', async () => {
