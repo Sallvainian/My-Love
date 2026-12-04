@@ -77,7 +77,7 @@ function deferred<T>() {
 /** Chainable, thenable PostgREST builder; every terminal resolves to `result`. */
 function builder(result: Promise<{ data: unknown; error: unknown }>) {
   const b: Record<string, unknown> = {};
-  for (const method of ['select', 'or', 'order', 'limit', 'lt', 'eq', 'upsert']) {
+  for (const method of ['select', 'or', 'order', 'limit', 'lt', 'eq', 'upsert', 'abortSignal']) {
     b[method] = () => b;
   }
   b.maybeSingle = () => result;

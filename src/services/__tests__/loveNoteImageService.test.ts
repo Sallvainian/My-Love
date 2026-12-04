@@ -12,6 +12,7 @@ import {
   deleteLoveNoteImage,
   downloadLoveNoteImage,
   getSignedImageUrl,
+  UPLOAD_TIMEOUT_MS,
   uploadCompressedBlob,
   uploadLoveNoteImage,
 } from '../loveNoteImageService';
@@ -336,6 +337,52 @@ describe('loveNoteImageService', () => {
       const mockBlob = new Blob(['data'], { type: 'image/jpeg' });
 
       await expect(uploadCompressedBlob(mockBlob, 'user-123')).rejects.toThrow('Network error');
+    });
+
+    it('gives the upload a time limit of two minutes', async () => {
+      const { supabase } = await import('../../api/supabaseClient');
+      vi.mocked(supabase.auth.getSession).mockResolvedValue(createSessionResponse('token'));
+      const timeout = vi.spyOn(AbortSignal, 'timeout');
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ success: true, storagePath: 'user-123/a.jpg' }),
+      });
+
+      await uploadCompressedBlob(new Blob(['data'], { type: 'image/jpeg' }), 'user-123');
+
+      expect(UPLOAD_TIMEOUT_MS).toBe(120_000);
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(120_000);
+      expect(mockFetch).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('/functions/v1/upload-love-note-image'),
+        expect.objectContaining({ signal: timeout.mock.results[0].value })
+      );
+    });
+
+    it('rejects when an upload that gets no answer runs out of time', async () => {
+      const { supabase } = await import('../../api/supabaseClient');
+      vi.mocked(supabase.auth.getSession).mockResolvedValue(createSessionResponse('token'));
+      const limit = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+      // A stalled socket: the request never answers, and ends only when its
+      // signal aborts, rejecting with the signal's reason as `fetch` does
+      mockFetch.mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+          })
+      );
+
+      const upload = uploadCompressedBlob(new Blob(['data'], { type: 'image/jpeg' }), 'user-123');
+      const settled = upload.then(
+        () => 'uploaded',
+        (error: unknown) => error
+      );
+      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+
+      const timedOut = new DOMException('signal timed out', 'TimeoutError');
+      limit.abort(timedOut);
+
+      await expect(settled).resolves.toBe(timedOut);
     });
   });
 

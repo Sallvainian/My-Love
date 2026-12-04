@@ -135,7 +135,11 @@ import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { IMAGE_UPLOAD_LIMITS, NOTES_CONFIG } from '../../config/images';
-import { AccountDataError, offlineMessage } from '../../services/accountDataError';
+import {
+  AccountDataError,
+  offlineMessage,
+  requestTimeout,
+} from '../../services/accountDataError';
 import { holdSavedImages, releaseImages, unheldImagePaths } from '../../services/heldImages';
 import { deleteCachedImages } from '../../services/imageCache';
 import { imageCompressionService } from '../../services/imageCompressionService';
@@ -609,7 +613,8 @@ async function discardOrphanedImage(storagePath: string | null): Promise<void> {
  * A lookup that fails counts as "keep". The insert most likely failed because
  * the network did, which is exactly when this check fails too, and the
  * asymmetry matters: an orphaned object costs storage quota, a wrong delete
- * costs the picture.
+ * costs the picture. The lookup is bounded (`requestTimeout()`), so one that
+ * gets no answer ends as a failed lookup and the send it follows settles.
  */
 async function discardUnreferencedImage(
   storagePath: string | null,
@@ -623,6 +628,7 @@ async function discardUnreferencedImage(
     .select('image_url')
     .eq('from_user_id', fromUserId)
     .eq('idempotency_key', idempotencyKey)
+    .abortSignal(requestTimeout())
     .maybeSingle();
 
   if (error) {
@@ -656,6 +662,14 @@ async function discardUnreferencedImage(
  *
  * A conflict returns no row, so the stored one is read back; otherwise the
  * caller would leave its optimistic note stuck in the sending state.
+ *
+ * Both requests are bounded (`requestTimeout()`, as every account-data request
+ * is): one a stalled socket leaves pending would otherwise never settle, which
+ * kept a picture note "sending" with the composer locked, and held the queue's
+ * drain, and every note behind it, until the app restarted. A request that
+ * runs out of time answers as a fetch that failed does (an error with an empty
+ * code), so each caller takes its "may land next time" path, and the key above
+ * covers a save that had committed before the limit.
  */
 async function insertNoteOnce(payload: {
   from_user_id: string;
@@ -675,6 +689,7 @@ async function insertNoteOnce(payload: {
       ignoreDuplicates: true,
     })
     .select()
+    .abortSignal(requestTimeout())
     .maybeSingle();
 
   if (error) return { data: null, error };
@@ -685,6 +700,7 @@ async function insertNoteOnce(payload: {
     .select()
     .eq('from_user_id', payload.from_user_id)
     .eq('idempotency_key', payload.idempotency_key)
+    .abortSignal(requestTimeout())
     .single();
 
   return { data: (existing.data as LoveNote) ?? null, error: existing.error };
