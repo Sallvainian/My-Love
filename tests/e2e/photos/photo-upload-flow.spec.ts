@@ -55,11 +55,12 @@ import {
   tile,
   uploadedPhotos,
 } from '../../support/helpers/photos';
+import { PHOTOS_PATH } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** The row write's path, as the page sends it. */
-const ROW_WRITE = '/rest/v1/photos';
+const ROW_WRITE = PHOTOS_PATH;
 
 test.beforeEach(async ({ page }) => {
   await dismissWelcomeSplash(page);

@@ -51,9 +51,11 @@ import {
   LOVE_NOTES_PATH,
   LOVE_NOTES_READ,
   PARTNER_ID_READS,
+  USERS_PATH,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { trackReads, type ReadTracker } from '../../support/helpers/request-tracker';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import {
@@ -76,7 +78,7 @@ const PICTURE = solidPngFile(160, 120, [219, 39, 119]);
 /** The thumbnail is the picture at its own size, so this is what "kept" looks like. */
 const THUMBNAIL_MIN = { width: 100, height: 80 };
 
-test.use({ viewport: { width: 390, height: 844 } });
+test.use({ viewport: PHONE_VIEWPORT });
 
 const sendButton = (page: Page) => page.getByLabel('Send message', { exact: true });
 const thumbnail = (page: Page) => page.getByAltText('Selected image preview');
@@ -163,7 +165,7 @@ function countLookupsGivenUp(page: Page): () => number {
  * begun by then has to give up first. Call it before the page loads.
  */
 async function openWithNoPartnerLoaded(page: Page) {
-  const usersReads = trackReads(page, '/rest/v1/users');
+  const usersReads = trackReads(page, USERS_PATH);
   const partnerReads = await routePartnerReads(page);
   const lookupsGivenUp = countLookupsGivenUp(page);
 
@@ -428,7 +430,7 @@ test.describe('Love Notes: a send from an account with no partner', () => {
     const account = await createThrowaway(supabaseAdmin, cleanup, 'refused');
     const text = `E2E-REFUSED-UNLINKED-${Date.now()}`;
     const sends = watchSends(page);
-    const usersReads = trackReads(page, '/rest/v1/users');
+    const usersReads = trackReads(page, USERS_PATH);
 
     // GIVEN: the account, which has no partner, on Love Notes with the thread
     // load's own banner closed.

@@ -56,6 +56,16 @@ export function isOlderNotesRead(url: string): boolean {
  * path rather than its whole URL (`trackReads`). */
 export const LOVE_NOTES_PATH = '/rest/v1/love_notes';
 
+/** The path of the `users` table, for the same kind of counter. */
+export const USERS_PATH = '/rest/v1/users';
+
+/** The path of the `photos` table: a photo's row write and row delete, for a
+ * listener that compares a request's path. */
+export const PHOTOS_PATH = '/rest/v1/photos';
+
+/** The path a photo's stored file is deleted at: Storage's `photos` bucket. */
+export const PHOTO_FILES_PATH = '/storage/v1/object/photos';
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
 export const LOVE_NOTE_SEND = `**${LOVE_NOTES_PATH}?*`;
