@@ -868,9 +868,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * Which load last raised `notesIsLoading`. A load that drops its own answer
-   * clears the flag only while it still holds it, so it never hides the
-   * spinner of a load started after it. Per slice instance.
+   * Which load last raised `notesIsLoading`. An older page lowers the flag
+   * only while it still holds it, whether its page lands, is dropped or its
+   * read fails, so it never hides the spinner of a load started after it (a
+   * refresh on reconnect, a removal's refill). Per slice instance.
    */
   let notesLoadTicket = 0;
   // The last banner a failed load raised, so a later offline load can tell it
@@ -1553,9 +1554,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Answers that are not a failed read: the error stands whatever is shown.
       let conclusiveError = false;
 
+      // This page owns the loading flag until another load raises it: see
+      // `notesLoadTicket`.
+      const loadTicket = ++notesLoadTicket;
+      const holdsFlag = () => notesLoadTicket === loadTicket;
+
       try {
         set({ notesIsLoading: true });
-        const loadTicket = ++notesLoadTicket;
         // Taken with `notes` above, before any await: the page joins onto them.
         const threadGen = notesThreadGen;
         const placeGen = notesPlaceGen;
@@ -1650,15 +1655,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // 10 rows of the top and the device is online; otherwise the next
         // scroll to the top asks.
         if (notesThreadGen !== threadGen || notesPlaceGen !== placeGen) {
-          if (notesLoadTicket === loadTicket) set({ notesIsLoading: false });
+          if (holdsFlag()) set({ notesIsLoading: false });
           return;
         }
 
         // Re-read rather than reusing the pre-await capture, so a note that
         // arrived over realtime while the page was in flight is not dropped.
+        // The flag stays up for a refresh that started while this page was out.
         set({
           notes: [...olderNotes, ...get().notes],
-          notesIsLoading: false,
+          ...(holdsFlag() && { notesIsLoading: false }),
           notesHasMore: (data?.length || 0) === limit,
         });
         if (olderNotes.length > 0) notesThreadGen += 1;
@@ -1681,8 +1687,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           lastLoadError = errorMessage;
           sendBanner = null;
         }
+        // As on success: the flag is lowered only while this page still holds it.
         set({
-          notesIsLoading: false,
+          ...(holdsFlag() && { notesIsLoading: false }),
           notesError: keepThreadClear ? null : errorMessage,
         });
       }
