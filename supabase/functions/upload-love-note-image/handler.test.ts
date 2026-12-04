@@ -611,6 +611,44 @@ Deno.test('format and content', async (t) => {
     assertEquals(client.uploadCalls[0].contentType, 'image/png');
   });
 
+  // NOTES-14: the other three formats `detectMimeType` accepts. JPEG is the one
+  // the app really sends. Each header is matched by its own branch only, so a
+  // format the handler stops recognising fails its own step with a 415.
+  for (const { format, header, mimeType } of [
+    { format: 'JPEG', header: [0xff, 0xd8, 0xff, 0xe0], mimeType: 'image/jpeg' },
+    {
+      format: 'WebP',
+      // "RIFF", four bytes of length, "WEBP".
+      header: [0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50],
+      mimeType: 'image/webp',
+    },
+    // "GIF89a".
+    { format: 'GIF', header: [0x47, 0x49, 0x46, 0x38, 0x39, 0x61], mimeType: 'image/gif' },
+  ]) {
+    await t.step(`a body whose contents are a ${format} is stored once as ${mimeType}`, async () => {
+      const client = fakeClient();
+      const bytes = new Uint8Array(new ArrayBuffer(2048));
+      bytes.set(header);
+      const { stream } = countedStream(chunked(bytes, 512));
+
+      const response = await handleUpload(
+        uploadRequest({ body: stream, contentLength: String(bytes.byteLength) }),
+        client.deps
+      );
+
+      assertEquals(response.status, 200);
+      const body = await response.json();
+      assertEquals(body.success, true);
+      assertEquals(body.mimeType, mimeType);
+      assertEquals(body.size, bytes.byteLength);
+      assertEquals(client.uploadCalls.length, 1);
+      assertEquals(client.uploadCalls[0].contentType, mimeType);
+      assertEquals(client.uploadCalls[0].size, bytes.byteLength);
+      assertEquals(client.uploadCalls[0].bucket, CONFIG.BUCKET_NAME);
+      assertEquals(client.uploadCalls[0].path, body.storagePath);
+    });
+  }
+
   await t.step('a successful upload reports the remaining rate-limit allowance in its body and header', async () => {
     const { response } = await uploadPng();
 

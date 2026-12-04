@@ -25,7 +25,8 @@ import { deleteRowById } from './teardown';
 /** The photo list read and Storage, as `page.route` globs. */
 export const PHOTOS_REST = '**/rest/v1/photos*';
 export const STORAGE = '**/storage/v1/object/**';
-const BUCKET = 'photos';
+/** The Storage bucket album photos are kept in. */
+export const PHOTOS_BUCKET = 'photos';
 
 export interface SeededPhoto {
   id: string;
@@ -58,11 +59,11 @@ export async function seedPhotos(
     const owner = i === 0 ? partnerId : userId;
     const path = `${owner}/e2e-offline-${label}-${stamp}-${i}.png`;
     cleanup.defer(`remove photo object ${i}`, async () => {
-      const { error } = await supabaseAdmin.storage.from(BUCKET).remove([path]);
+      const { error } = await supabaseAdmin.storage.from(PHOTOS_BUCKET).remove([path]);
       if (error) throw error;
     });
     const upload = await supabaseAdmin.storage
-      .from(BUCKET)
+      .from(PHOTOS_BUCKET)
       .upload(path, PNG_BYTES, { contentType: 'image/png', upsert: true });
     expect(upload.error).toBeNull();
     const caption = `E2E offline ${label} ${stamp} #${i}`;
