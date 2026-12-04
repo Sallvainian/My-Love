@@ -4,7 +4,6 @@
  * only the API module and `motion/react` mocked: one test per row of the
  * stories' matrices.
  */
-import { createElement, forwardRef, type ComponentType, type ReactNode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import 'fake-indexeddb/auto';
@@ -40,38 +39,9 @@ vi.mock('../../../api/dailyQuestionApi', async (importOriginal) => ({
   announceDailyPick: vi.fn(async () => {}),
 }));
 
-const MOTION_PROPS = new Set(['initial', 'animate', 'exit', 'transition']);
-
-// Every `m.<tag>` renders the plain tag marked `data-motion`, so a test can see
-// whether a motion component was used at all.
-vi.mock('motion/react', () => {
-  const byTag = new Map<string, ComponentType>();
-  const motionFor = (tag: string) => {
-    let component = byTag.get(tag);
-    if (!component) {
-      component = forwardRef<HTMLElement, Record<string, unknown>>(function Motion(
-        { children, ...props },
-        ref
-      ) {
-        const rest = Object.fromEntries(
-          Object.entries(props).filter(([key]) => !MOTION_PROPS.has(key))
-        );
-        return createElement(
-          tag,
-          { ...rest, 'data-motion': 'true', ref },
-          children as ReactNode
-        );
-      }) as unknown as ComponentType;
-      byTag.set(tag, component);
-    }
-    return component;
-  };
-  return {
-    m: new Proxy({}, { get: (_target, tag: string) => motionFor(tag) }),
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    useReducedMotion: () => motion.reduce,
-  };
-});
+// The shared stand-in: every `m.<tag>` renders the plain tag marked `data-motion`, so a
+// test can see whether a motion component was used at all.
+vi.mock('motion/react', async () => (await import('./motionMockKit')).motionMock(motion));
 
 import * as dailyCelebrated from '../../../services/dailyCelebrated';
 import { DAILY_CELEBRATED_KIND, readCelebrated } from '../../../services/dailyCelebrated';

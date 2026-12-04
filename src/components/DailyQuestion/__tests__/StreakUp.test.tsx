@@ -3,48 +3,18 @@
  * slot. When it plays, and the milestone screen after it, are in
  * DailyQuestion.celebration.test.tsx.
  *
- * `motion/react` is mocked so each `m.<tag>` renders the plain tag and keeps
- * where it starts and where it ends readable, as JSON in `data-initial` and
- * `data-animate`: the tests read the direction of a movement, never a timer.
+ * `motion/react` is mocked with the shared stand-in (motionMockKit.tsx): each
+ * `m.<tag>` renders the plain tag and keeps where it starts and where it ends
+ * readable, as JSON in `data-initial` and `data-animate`: the tests read the
+ * direction of a movement, never a timer.
  */
-import { createElement, forwardRef, type ComponentType, type ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { doneTodayStreak } from '../../../../tests/unit/stores/dailyQuestionFixture';
 
 const motion = vi.hoisted(() => ({ reduce: false }));
 
-vi.mock('motion/react', () => {
-  const dropped = new Set(['exit', 'transition']);
-  const byTag = new Map<string, ComponentType>();
-  const motionFor = (tag: string) => {
-    let component = byTag.get(tag);
-    if (!component) {
-      component = forwardRef<HTMLElement, Record<string, unknown>>(function Motion(
-        { children, initial, animate, ...props },
-        ref
-      ) {
-        const rest = Object.fromEntries(Object.entries(props).filter(([key]) => !dropped.has(key)));
-        return createElement(
-          tag,
-          {
-            ...rest,
-            'data-initial': JSON.stringify(initial),
-            'data-animate': JSON.stringify(animate),
-            ref,
-          },
-          children as ReactNode
-        );
-      }) as unknown as ComponentType;
-      byTag.set(tag, component);
-    }
-    return component;
-  };
-  return {
-    m: new Proxy({}, { get: (_target, tag: string) => motionFor(tag) }),
-    useReducedMotion: () => motion.reduce,
-  };
-});
+vi.mock('motion/react', async () => (await import('./motionMockKit')).motionMock(motion));
 
 import { StreakUp } from '../StreakUp';
 
