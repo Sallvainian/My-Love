@@ -1601,9 +1601,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // A note confirmed since this read was sent, while the thread did not
         // show it: no thread held it to keep, so its confirmed row is added,
         // unless the page holds it, a later read has brought it to the thread
-        // or it was removed since. It goes after the page and before the notes
-        // kept from the thread: the queue sends in the order written, so it
-        // was written before any note still sending.
+        // or it was removed since.
         const confirmedUnshown = [...arrivedSince.values()].filter(
           (row): row is LoveNote =>
             row !== null &&
@@ -1622,7 +1620,19 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        const notes = [...olderKept, ...notesInChatOrder, ...confirmedUnshown, ...keptAfterPage];
+        // Each added row takes its place among the notes kept from the thread:
+        // after the confirmed ones the server stored before it (both carry the
+        // server's time, so they compare), and ahead of any note still sending,
+        // since the queue sends in the order written.
+        const keptWithUnshown = [...keptAfterPage];
+        for (const row of confirmedUnshown) {
+          const storedAt = Date.parse(row.created_at);
+          const next = keptWithUnshown.findIndex(
+            (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
+          );
+          keptWithUnshown.splice(next === -1 ? keptWithUnshown.length : next, 0, row);
+        }
+        const notes = [...olderKept, ...notesInChatOrder, ...keptWithUnshown];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });

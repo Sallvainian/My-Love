@@ -16,6 +16,7 @@
  * sent before it releases the hold: the answer the server wrote then.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { LoveNote } from '../../../src/types/models';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: { from: (table: string) => fakeFrom(table) },
@@ -135,9 +136,15 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     }
   );
 
-  it('comes before a note still sending', async () => {
+  it.each([
+    ['', null],
+    // The note still sending carries the device's time, here hours behind the
+    // time the server stored the queued note at.
+    [", whatever the device's clock says", '2026-09-24T08:00:00.000Z'],
+  ])('comes before a note still sending%s', async (_name, deviceTime) => {
     const { store, showSaved, land } = await confirmedWhileUnshown();
     await showSaved();
+    if (deviceTime) vi.spyOn(Date, 'now').mockReturnValue(Date.parse(deviceTime));
     const reply = deferred();
     server.insertHold = reply.promise;
     await store.getState().sendNote('typed now');
@@ -157,6 +164,24 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     await store.getState().drainQueuedNotes();
     expect(stateIds(store)).toEqual(['1', 'server-1', 'server-2']);
     expect(savedIds()).toEqual(['1', 'server-1', 'server-2']);
+  });
+
+  it('takes its place by when the server stored it among notes the partner sent meanwhile', async () => {
+    const { store, showSaved, land } = await confirmedWhileUnshown();
+    await showSaved();
+    // The server stored the queued note at 12:00:01. The partner wrote one
+    // note half a second before that and one a second after; both arrive
+    // while the read is out.
+    const before = row('before', { created_at: '2026-09-24T12:00:00.500000+00:00' });
+    const after = row('after', { created_at: '2026-09-24T12:00:02.000000+00:00' });
+    store.getState().addNote(before as LoveNote);
+    store.getState().addNote(after as LoveNote);
+    expect(stateIds(store)).toEqual(['1', 'before', 'after']);
+
+    await land();
+
+    expect(stateIds(store)).toEqual(['1', 'before', 'server-1', 'after']);
+    expect(savedIds()).toEqual(['1', 'before', 'server-1', 'after']);
   });
 
   it('shows once when the answer holds it', async () => {
