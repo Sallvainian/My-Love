@@ -3,9 +3,10 @@
  * in memory, one blob URL per account and storage path.
  *
  * `Image` is stubbed, because no test environment loads a blob: each stub
- * reports to `images`, and a test says when (and whether) it loads.
+ * is recorded in `FakeImage.all`, and a test says when (and whether) it loads.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeImage, loadImages, stubImage } from '../../../tests/unit/services/heldImagesFixture';
 import {
   HOLD_TIMEOUT_MS,
   heldImageUrl,
@@ -26,17 +27,6 @@ const B = 'USER-B';
 const P1 = 'folder/one.jpg';
 const P2 = 'folder/two.jpg';
 
-/** The stubbed `Image`s made so far, in order. */
-class FakeImage {
-  static all: FakeImage[] = [];
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  src = '';
-  constructor() {
-    FakeImage.all.push(this);
-  }
-}
-
 /** Whether the promise has settled, without waiting on it. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
   let done = false;
@@ -55,8 +45,7 @@ describe('heldImages', () => {
 
   beforeEach(() => {
     made = 0;
-    FakeImage.all = [];
-    vi.stubGlobal('Image', FakeImage);
+    stubImage();
     createObjectURL = vi.fn(() => `blob:held/${++made}`);
     revokeObjectURL = vi.fn();
     URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
@@ -84,16 +73,20 @@ describe('heldImages', () => {
       expect(createObjectURL).toHaveBeenCalledTimes(1);
       expect(FakeImage.all).toHaveLength(1);
       expect(FakeImage.all[0].src).toBe(first.url);
+      loadImages();
       expect(heldImageUrl(A, P1)).toBe(first.url);
     });
 
     it("keeps the accounts' pictures apart", () => {
       const mine = holdImage(A, P1, new Blob(['x']));
+      loadImages();
 
       expect(heldImageUrl(B, P1)).toBeNull();
       const theirs = holdImage(B, P1, new Blob(['x']));
+      loadImages();
       expect(theirs.url).not.toBe(mine.url);
       expect(heldImageUrl(A, P1)).toBe(mine.url);
+      expect(heldImageUrl(B, P1)).toBe(theirs.url);
     });
 
     it('settles `loaded` when the picture loads', async () => {
@@ -117,10 +110,35 @@ describe('heldImages', () => {
     });
   });
 
+  describe('heldImageUrl', () => {
+    it('answers only once the picture has loaded (DW-632)', () => {
+      const { url } = holdImage(A, P1, new Blob(['x']));
+
+      // Read, but still loading: a row or a tile that starts now takes its own path
+      expect(heldImageUrl(A, P1)).toBeNull();
+
+      FakeImage.all[0].onload?.();
+
+      expect(heldImageUrl(A, P1)).toBe(url);
+    });
+
+    it('answers one account and path at a time: a loaded picture beside a loading one', () => {
+      const one = holdImage(A, P1, new Blob(['x']));
+      holdImage(A, P2, new Blob(['y']));
+
+      FakeImage.all[0].onload?.();
+
+      expect(heldImageUrl(A, P1)).toBe(one.url);
+      expect(heldImageUrl(A, P2)).toBeNull();
+    });
+  });
+
   describe('release', () => {
     it('revokes and forgets the listed pictures only', () => {
       const one = holdImage(A, P1, new Blob(['x']));
       const two = holdImage(A, P2, new Blob(['y']));
+      loadImages();
+      expect(heldImageUrl(A, P1)).toBe(one.url);
 
       releaseImages(A, [P1, 'folder/never-held.jpg']);
 
@@ -133,6 +151,7 @@ describe('heldImages', () => {
     it("releases only the named account's picture", () => {
       holdImage(A, P1, new Blob(['x']));
       const theirs = holdImage(B, P1, new Blob(['y']));
+      loadImages();
 
       releaseImages(A, [P1]);
 
@@ -142,6 +161,9 @@ describe('heldImages', () => {
     it('releaseAllImages revokes and forgets every account’s pictures', () => {
       const one = holdImage(A, P1, new Blob(['x']));
       const two = holdImage(B, P2, new Blob(['y']));
+      loadImages();
+      expect(heldImageUrl(A, P1)).toBe(one.url);
+      expect(heldImageUrl(B, P2)).toBe(two.url);
 
       releaseAllImages();
 
@@ -170,12 +192,19 @@ describe('heldImages', () => {
       expect(unheldImagePaths(A, [P1, P2, P2, null, undefined, ''])).toEqual([P2]);
       expect(unheldImagePaths(B, [P1])).toEqual([P1]);
     });
+
+    it('counts a picture still loading as held, so it is not read a second time', () => {
+      holdImage(A, P1, new Blob(['x']));
+      expect(heldImageUrl(A, P1)).toBeNull();
+      expect(unheldImagePaths(A, [P1])).toEqual([]);
+
+      FakeImage.all[0].onload?.();
+
+      expect(unheldImagePaths(A, [P1])).toEqual([]);
+    });
   });
 
   describe('holdSavedImages', () => {
-    /** Load every picture stubbed so far, as the browser does once it has the blob. */
-    const loadAll = () => FakeImage.all.forEach((image) => image.onload?.());
-
     it('reads the cache for the unheld paths, holds what it has, waits for the load', async () => {
       holdImage(A, P1, new Blob(['already']));
       FakeImage.all[0].onload?.();
@@ -184,10 +213,13 @@ describe('heldImages', () => {
       );
 
       const done = holdSavedImages(A, [P1, P2, 'folder/not-cached.jpg'], () => true);
-      await vi.waitFor(() => expect(heldImageUrl(A, P2)).not.toBeNull());
+      // P2's picture is made (the second, after P1's) and the batch waits for its load
+      await vi.waitFor(() => expect(FakeImage.all).toHaveLength(2));
       expect(await settled(done)).toBe(false);
-      loadAll();
+      loadImages();
       await done;
+
+      expect(heldImageUrl(A, P2)).not.toBeNull();
 
       // The held path is skipped synchronously: no read for it
       expect(mockReadCachedImage).not.toHaveBeenCalledWith(A, P1);
@@ -222,11 +254,12 @@ describe('heldImages', () => {
       };
 
       const done = holdSavedImages(A, [P1, P2], isCurrent);
-      await vi.waitFor(() => expect(heldImageUrl(A, P2)).not.toBeNull());
-      FakeImage.all.forEach((image) => image.onload?.());
+      await vi.waitFor(() => expect(FakeImage.all).toHaveLength(1));
+      loadImages();
       await done;
 
       expect(asked.sort()).toEqual([P1, P2]);
+      expect(heldImageUrl(A, P2)).not.toBeNull();
       expect(heldImageUrl(A, P1)).toBeNull();
       expect(FakeImage.all).toHaveLength(1);
     });
@@ -242,7 +275,7 @@ describe('heldImages', () => {
 
       const done = holdSavedImages(A, [P1, P2], isCurrent);
       await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
-      loadAll();
+      loadImages();
       await done;
 
       expect(FakeImage.all).toHaveLength(1);
@@ -276,7 +309,11 @@ describe('heldImages', () => {
       await vi.advanceTimersByTimeAsync(1);
 
       await expect(done).resolves.toBeUndefined();
-      // The picture is still held: it may load later, and a row can use it then
+      // The picture is still held, so nothing reads it again, but no row starts
+      // on it while it loads: it may load later, and a row can use it then
+      expect(unheldImagePaths(A, [P1])).toEqual([]);
+      expect(heldImageUrl(A, P1)).toBeNull();
+      loadImages();
       expect(heldImageUrl(A, P1)).not.toBeNull();
     });
 

@@ -4,8 +4,9 @@
  * placeholder and no cache read. A tile whose image is not held keeps today's
  * path (the hook's states, the fade after a load).
  *
- * Real `heldImages`; the hook and the store are fakes. `Image` is the jsdom
- * one, which never loads a blob, so a held entry stays held.
+ * Real `heldImages`; the hook and the store are fakes. `Image` is a stand-in
+ * a test loads (`heldImagesFixture.ts`), since no test environment loads a
+ * blob and a held image is answered only once it has loaded (DW-632).
  */
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +31,11 @@ vi.mock('../../../stores/useAppStore', () => ({
 }));
 
 import { createPhotoWithUrls } from '../../../../tests/support/factories/photos';
+import {
+  holdLoadedImage,
+  loadImages,
+  stubImage,
+} from '../../../../tests/unit/services/heldImagesFixture';
 import { holdImage, releaseAllImages, releaseImages } from '../../../services/heldImages';
 import { PhotoGridItem } from '../PhotoGridItem';
 
@@ -83,18 +89,20 @@ beforeEach(() => {
   imageFor.mockReset();
   imageFor.mockReturnValue({ status: 'loading', url: null });
   releaseAllImages();
+  stubImage();
 });
 
 afterEach(() => {
   cleanup();
   releaseAllImages();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   window.IntersectionObserver = originalObserver;
 });
 
 describe('PhotoGridItem with a held image', () => {
   it('draws the held URL on its first render at full opacity, with no placeholder', () => {
-    const { url } = holdImage('USER-A', PATH, new Blob(['x']));
+    const { url } = holdLoadedImage('USER-A', PATH, new Blob(['x']));
     const tile = renderTile();
     const image = within(tile).getByTestId('photo-grid-item-image');
 
@@ -107,7 +115,7 @@ describe('PhotoGridItem with a held image', () => {
   });
 
   it('turns the hook off, so nothing is read from the cache or downloaded', () => {
-    holdImage('USER-A', PATH, new Blob(['x']));
+    holdLoadedImage('USER-A', PATH, new Blob(['x']));
 
     renderTile();
 
@@ -119,7 +127,7 @@ describe('PhotoGridItem with a held image', () => {
   });
 
   it('shows the held image even while the hook would say unavailable or error', () => {
-    holdImage('USER-A', PATH, new Blob(['x']));
+    holdLoadedImage('USER-A', PATH, new Blob(['x']));
     imageFor.mockReturnValue({ status: 'unavailable', url: null });
 
     const tile = renderTile();
@@ -129,7 +137,7 @@ describe('PhotoGridItem with a held image', () => {
   });
 
   it("never reads another account's held image", () => {
-    holdImage('USER-B', PATH, new Blob(['x']));
+    holdLoadedImage('USER-B', PATH, new Blob(['x']));
 
     const tile = renderTile();
 
@@ -139,7 +147,7 @@ describe('PhotoGridItem with a held image', () => {
   });
 
   it('reads no held image when signed out', () => {
-    holdImage('USER-A', PATH, new Blob(['x']));
+    holdLoadedImage('USER-A', PATH, new Blob(['x']));
     session.userId = null;
 
     const tile = renderTile();
@@ -148,7 +156,7 @@ describe('PhotoGridItem with a held image', () => {
   });
 
   it('goes back to the hook once its held image is released', () => {
-    holdImage('USER-A', PATH, new Blob(['x']));
+    holdLoadedImage('USER-A', PATH, new Blob(['x']));
     const { rerender } = render(tileElement());
     const image = screen.getByTestId('photo-grid-item-image');
     expect(image).toHaveAttribute('src', 'blob:held/1');
@@ -187,10 +195,36 @@ describe('PhotoGridItem without a held image', () => {
   });
 
   it('is not switched to an image held after it mounted', () => {
-    const tile = renderTile();
-    holdImage('USER-A', PATH, new Blob(['x']));
+    const { rerender } = render(tileElement());
+    const tile = screen.getByTestId('photo-grid-item');
+    holdLoadedImage('USER-A', PATH, new Blob(['x']));
+    rerender(tileElement());
 
     expect(within(tile).getByTestId('photo-grid-item-image')).not.toHaveAttribute('src');
+  });
+
+  it('keeps today’s path when its held image is still loading as it mounts (DW-632)', () => {
+    holdImage('USER-A', PATH, new Blob(['x']));
+
+    const { rerender } = render(tileElement());
+    const tile = screen.getByTestId('photo-grid-item');
+    const image = within(tile).getByTestId('photo-grid-item-image');
+
+    // Not an empty card at full opacity: the loading box, the hook on, the fade to come
+    expect(image).not.toHaveAttribute('src');
+    expect(image).toHaveStyle({ opacity: '0' });
+    expect(image).toHaveAttribute('loading', 'lazy');
+    expect(image).not.toHaveAttribute('decoding');
+    expect(within(tile).getByTestId('photo-grid-item-loading')).toBeInTheDocument();
+    expect(imageFor).toHaveBeenLastCalledWith(PATH, { enabled: true });
+
+    // And the held image finishing its load does not switch the tile to it
+    loadImages();
+    rerender(tileElement());
+
+    expect(image).not.toHaveAttribute('src');
+    expect(image).toHaveStyle({ opacity: '0' });
+    expect(imageFor).toHaveBeenLastCalledWith(PATH, { enabled: true });
   });
 
   it('shows the not-saved placeholder when the hook says so', () => {
