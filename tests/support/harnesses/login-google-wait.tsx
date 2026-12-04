@@ -16,12 +16,6 @@ import { supabase } from '../../../src/api/supabaseClient';
 import { LoginScreen } from '../../../src/components/LoginScreen/LoginScreen';
 import '../../../src/index.css';
 
-declare global {
-  interface Window {
-    __loginGoogleWaitError?: string;
-  }
-}
-
 function mount(): void {
   const container = document.getElementById('root');
   if (!container) throw new Error('Harness has no root element');
@@ -37,8 +31,4 @@ function mount(): void {
   draw(false);
 }
 
-try {
-  mount();
-} catch (error: unknown) {
-  window.__loginGoogleWaitError = error instanceof Error ? error.message : String(error);
-}
+mount();
