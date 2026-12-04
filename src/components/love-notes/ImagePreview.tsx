@@ -83,16 +83,16 @@ function ImagePreviewComponent({ file, onRemove, isCompressing = false }: ImageP
       data-testid="image-preview"
     >
       {/* Image thumbnail. `w-fit`: the box is the picture's size, also under a
-          size line wider than a narrow picture. `min-w-8`: a picture drawn
-          narrower than the remove button (24px, 4px from the edge) sits in the
-          middle of a box that still holds the button, which the box would
-          otherwise cut off. */}
-      <div className="relative w-fit min-w-8 overflow-hidden rounded-[14px] border border-line bg-card2">
+          size line wider than a narrow picture. `min-h-8 min-w-8`: a picture
+          drawn narrower or flatter than the remove button (24px, 4px from the
+          edge) sits in the middle of a box that still holds the button, which
+          the box would otherwise cut off. */}
+      <div className="relative flex min-h-8 w-fit min-w-8 items-center justify-center overflow-hidden rounded-[14px] border border-line bg-card2">
         {previewUrl && (
           <img
             src={previewUrl}
             alt="Selected image preview"
-            className="mx-auto max-h-37.5 max-w-50 object-cover"
+            className="max-h-37.5 max-w-50 object-cover"
           />
         )}
 

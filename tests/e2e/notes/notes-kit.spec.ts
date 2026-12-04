@@ -8,9 +8,10 @@
  * the page does not scroll. The kit colours are `--kit-*` variables that switch
  * under `prefers-color-scheme`, so `emulateMedia` alone flips them. The
  * composer's picture preview is measured too: its box fits the picture, with
- * the remove button on the picture, or is the least width that holds the
- * button whole around a picture narrower than it, and while the note sends the
- * spinner and its word are drawn whole, however narrow the picture (DW-669).
+ * the remove button on the picture, or is the least width or height that
+ * holds the button whole around a picture narrower or flatter than it, and
+ * while the note sends the spinner and its word are drawn whole, however
+ * narrow or flat the picture (DW-669).
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -77,19 +78,44 @@ const THIN_PICTURE = {
   height: 150,
 } as const;
 
+/** Drawn flatter than the remove button: a wide panorama's shape. */
+const FLAT_PICTURE = {
+  shape: 'flat',
+  file: solidPngFile(2000, 100, [214, 120, 140]),
+  width: 200,
+  height: 10,
+} as const;
+
 /** The preview box's border, `border` in ImagePreview.tsx, on each side. */
 const PREVIEW_BORDER_PX = 1;
 
-/** The least width of the preview box, `min-w-8` in ImagePreview.tsx. */
+/** The least width and height of the preview box, `min-h-8 min-w-8` in ImagePreview.tsx. */
 const PREVIEW_MIN_BOX_PX = 32;
 
 /** The remove button: a 16px X with 4px around it, 4px from the box's top and right. */
 const REMOVE_BUTTON_PX = 24;
 
+/** The pictures smaller than the remove button one way, with the size of each one's box. */
+const SMALL_PICTURES = [
+  {
+    ...THIN_PICTURE,
+    than: 'narrower than',
+    boxWidth: PREVIEW_MIN_BOX_PX,
+    boxHeight: THIN_PICTURE.height + 2 * PREVIEW_BORDER_PX,
+  },
+  {
+    ...FLAT_PICTURE,
+    than: 'flatter than',
+    boxWidth: FLAT_PICTURE.width + 2 * PREVIEW_BORDER_PX,
+    boxHeight: PREVIEW_MIN_BOX_PX,
+  },
+] as const;
+
 /** The pictures the sending state is measured on, with the width of each one's box. */
 const SENDING_PICTURES = [
   { ...TALL_PICTURE, boxWidth: TALL_PICTURE.width + 2 * PREVIEW_BORDER_PX },
   { ...THIN_PICTURE, boxWidth: PREVIEW_MIN_BOX_PX },
+  { ...FLAT_PICTURE, boxWidth: FLAT_PICTURE.width + 2 * PREVIEW_BORDER_PX },
 ] as const;
 
 /** Text on the `fill` pink: white in both themes. */
@@ -374,62 +400,78 @@ test.describe('Love Notes on the style kit', () => {
     });
   }
 
-  test('[P1] DW-669 should keep the remove button whole on a picture narrower than the button', async ({
-    page,
-  }, testInfo) => {
-    const { file, width, height } = THIN_PICTURE;
-    await openNotes(page, 'light');
+  for (const { shape, file, width, height, than, boxWidth, boxHeight } of SMALL_PICTURES) {
+    test(`[P1] DW-669 should keep the remove button whole on a picture ${than} the button`, async ({
+      page,
+    }, testInfo) => {
+      await openNotes(page, 'light');
 
-    // WHEN: a picture drawn 10px wide is attached, and its preview has settled
-    const size = await attachAndMeasurePreview(page, file);
-    const preview = page.getByTestId('image-preview');
-    await page.screenshot({ path: testInfo.outputPath('preview-thin-390.png') });
-    // The box's grey shows beside the picture, and follows the theme: the same
-    // state in dark, for the eye
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.screenshot({ path: testInfo.outputPath('preview-thin-390-dark.png') });
+      // WHEN: a picture drawn 10px wide, or 10px high, is attached, and its
+      // preview has settled
+      const size = await attachAndMeasurePreview(page, file);
+      const preview = page.getByTestId('image-preview');
+      await page.screenshot({ path: testInfo.outputPath(`preview-${shape}-390.png`) });
+      // The box's grey shows beside the picture, and follows the theme: the same
+      // state in dark, for the eye
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.screenshot({ path: testInfo.outputPath(`preview-${shape}-390-dark.png`) });
 
-    // THEN: the picture is drawn at its capped size, narrower than the button
-    expect(
-      Math.abs(size.picture.width - width),
-      `picture width ${size.picture.width}`
-    ).toBeLessThan(0.5);
-    expect(
-      Math.abs(size.picture.height - height),
-      `picture height ${size.picture.height}`
-    ).toBeLessThan(0.5);
-    expect(size.remove.width, 'the remove button is 24px wide').toBe(REMOVE_BUTTON_PX);
-    expect(size.remove.height, 'the remove button is 24px high').toBe(REMOVE_BUTTON_PX);
-    expect(size.picture.width, 'premise: the picture is narrower than the button').toBeLessThan(
-      size.remove.width
-    );
+      // THEN: the picture is drawn at its capped size, smaller than the button one way
+      expect(
+        Math.abs(size.picture.width - width),
+        `picture width ${size.picture.width}`
+      ).toBeLessThan(0.5);
+      expect(
+        Math.abs(size.picture.height - height),
+        `picture height ${size.picture.height}`
+      ).toBeLessThan(0.5);
+      expect(size.remove.width, 'the remove button is 24px wide').toBe(REMOVE_BUTTON_PX);
+      expect(size.remove.height, 'the remove button is 24px high').toBe(REMOVE_BUTTON_PX);
+      expect(
+        Math.min(size.picture.width, size.picture.height),
+        `premise: the picture is ${than} the button`
+      ).toBeLessThan(REMOVE_BUTTON_PX);
 
-    // AND: the box is its least width, no wider, and the picture's height plus its border
-    expect(
-      Math.abs(size.frame.width - PREVIEW_MIN_BOX_PX),
-      `box width ${size.frame.width} around a ${width}px picture`
-    ).toBeLessThan(0.5);
-    expect(
-      Math.abs(size.frame.height - (height + 2 * PREVIEW_BORDER_PX)),
-      `box height ${size.frame.height} around a ${height}px picture`
-    ).toBeLessThan(0.5);
+      // AND: the box is its least size that way, no larger, and the picture
+      // plus its border the other way
+      expect(
+        Math.abs(size.frame.width - boxWidth),
+        `box width ${size.frame.width} around a ${width}px picture`
+      ).toBeLessThan(0.5);
+      expect(
+        Math.abs(size.frame.height - boxHeight),
+        `box height ${size.frame.height} around a ${height}px picture`
+      ).toBeLessThan(0.5);
 
-    // AND: the picture is in the middle of the box
-    expect(
-      Math.abs(size.picture.left - size.frame.left - (size.frame.right - size.picture.right)),
-      `the picture's left gap ${size.picture.left - size.frame.left} and right gap ${size.frame.right - size.picture.right}`
-    ).toBeLessThan(0.5);
+      // AND: the picture is in the middle of the box, both ways
+      const gaps = {
+        left: size.picture.left - size.frame.left,
+        right: size.frame.right - size.picture.right,
+        top: size.picture.top - size.frame.top,
+        bottom: size.frame.bottom - size.picture.bottom,
+      };
+      expect(
+        Math.abs(gaps.left - gaps.right),
+        `the picture's left gap ${gaps.left} and right gap ${gaps.right}`
+      ).toBeLessThan(0.5);
+      expect(
+        Math.abs(gaps.top - gaps.bottom),
+        `the picture's top gap ${gaps.top} and bottom gap ${gaps.bottom}`
+      ).toBeLessThan(0.5);
 
-    // AND: the remove button lies inside the box's border, which cuts off
-    // whatever runs outside it
-    await expect(preview.getByRole('button', { name: 'Remove selected image' })).toBeVisible();
-    expect(size.remove.left, 'the button starts inside the box').toBeGreaterThanOrEqual(
-      size.frame.left + PREVIEW_BORDER_PX
-    );
-    expect(size.remove.top).toBeGreaterThanOrEqual(size.frame.top + PREVIEW_BORDER_PX);
-    expect(size.remove.right).toBeLessThanOrEqual(size.frame.right - PREVIEW_BORDER_PX);
-    expect(size.remove.bottom).toBeLessThanOrEqual(size.frame.bottom - PREVIEW_BORDER_PX);
-  });
+      // AND: the remove button lies inside the box's border, which cuts off
+      // whatever runs outside it
+      await expect(preview.getByRole('button', { name: 'Remove selected image' })).toBeVisible();
+      expect(size.remove.left, 'the button starts inside the box').toBeGreaterThanOrEqual(
+        size.frame.left + PREVIEW_BORDER_PX
+      );
+      expect(size.remove.top).toBeGreaterThanOrEqual(size.frame.top + PREVIEW_BORDER_PX);
+      expect(size.remove.right).toBeLessThanOrEqual(size.frame.right - PREVIEW_BORDER_PX);
+      expect(size.remove.bottom, 'the button ends inside the box').toBeLessThanOrEqual(
+        size.frame.bottom - PREVIEW_BORDER_PX
+      );
+    });
+  }
 
   for (const { shape, file, boxWidth } of SENDING_PICTURES) {
     test(`[P1] DW-669 should draw the sending spinner and its word whole on a ${shape} picture`, async ({
@@ -505,7 +547,8 @@ test.describe('Love Notes on the style kit', () => {
       });
 
       // THEN: the box is still the picture's: its width plus the border for
-      // the tall one (52px), the least width for the thin one (32px)
+      // the tall one (52px) and the flat one (202px), the least width for the
+      // thin one (32px)
       expect(Math.abs(size.frame.width - boxWidth), `box width ${size.frame.width}`).toBeLessThan(
         0.5
       );
