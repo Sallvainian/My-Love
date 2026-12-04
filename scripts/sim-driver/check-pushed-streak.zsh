@@ -74,12 +74,14 @@ usage() {
   exit 2
 }
 
+# --only must be a case's name exactly: (Ie) compares the string, where (I)
+# alone would take it as a pattern and let "c*" through to run no case at all.
 device= shots= only=
 while (( $# )); do
   case $1 in
     --device) device=${2:-}; [[ -n $device ]] || usage; shift 2 ;;
     --shots) shots=${2:-}; [[ -n $shots ]] || usage; shift 2 ;;
-    --only) only=${2:-}; (( ${CASES[(I)$only]} )) || usage; shift 2 ;;
+    --only) only=${2:-}; (( ${CASES[(Ie)$only]} )) || usage; shift 2 ;;
     *) usage ;;
   esac
 done

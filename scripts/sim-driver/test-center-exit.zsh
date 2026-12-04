@@ -39,7 +39,17 @@ case $1 in
     else
       print "iPhone Duo"; print "pose: $(<$DEV/pose)"
     fi
-    print "orientation: $(<$DEV/orient)" ;;
+    # A simulator that has just booted says "orientation: unknown": with
+    # STAYS_UNKNOWN to every read, else to as many reads as $DEV/unknown holds.
+    left=$(<$DEV/unknown)
+    if (( ${STAYS_UNKNOWN:-0} )); then
+      print "orientation: unknown"
+    elif (( left > 0 )); then
+      print -rn -- $(( left - 1 )) >$DEV/unknown
+      print "orientation: unknown"
+    else
+      print "orientation: $(<$DEV/orient)"
+    fi ;;
   controls)
     print Home
     [[ $(<$DEV/pose) == none ]] && print "Rotate Left" || print "Rotate Right" ;;
@@ -76,12 +86,18 @@ chmod +x $TMP/bin/*
 # "could not restore" once. START_POSE none is a phone with no fold whose
 # Device Hub has only Rotate Left (the iPhone 17): ax state shows "pose: n/a",
 # and ax pose and ax rotate (Rotate Right) fail there.
+# UNKNOWN_READS=N is a simulator that has just booted: the first N reads of
+# ax state say "orientation: unknown", then START_ORIENT. center must wait
+# for the known one, and then turn and bring back nothing a START_ORIENT of
+# portrait does not need. STAYS_UNKNOWN=1 says unknown to every read: center
+# must exit 5 saying so, with nothing unfolded, turned or read.
 check() {
   local name=$1 pose=$2 orient=$3 want=$4 dev=$TMP/$1
   shift 4
   mkdir -p $dev/work/logs
   print -rn -- $pose >$dev/pose
   print -rn -- $orient >$dev/orient
+  print -rn -- ${${${(M)@:#UNKNOWN_READS=*}#*=}:-0} >$dev/unknown
   : >$dev/calls
   local code=0
   (
@@ -111,7 +127,13 @@ check() {
   local end="$(<$dev/pose) $(<$dev/orient)" folds=$(grep -c '^pose closed' $dev/calls)
   local -a why
   (( code == want )) || why+="exit $code, wanted $want"
-  if [[ $pose == none ]]; then
+  local stays=${#${(M)@:#STAYS_UNKNOWN=1}}
+  if (( stays )); then
+    [[ ! -s $dev/calls ]] ||
+      why+="acted while the orientation was unknown: ${(j:, :)${(f)"$(<$dev/calls)"}}"
+    grep -q 'still says orientation unknown' $dev/err ||
+      why+="did not say the orientation stayed unknown"
+  elif [[ $pose == none ]]; then
     ! grep -q '^pose' $dev/calls || why+="posed a phone with no fold"
     ! grep -q '^rotate right' $dev/calls || why+="pressed Rotate Right on a phone with only Rotate Left"
   else
@@ -122,6 +144,13 @@ check() {
   # wrong; whatever did not fail must still be back where it started.
   [[ -n ${(M)@:#FOLD_FAILS=1} || $(<$dev/pose) == $pose ]] || why+="ended $end, started $pose $orient"
   [[ -n ${(M)@:#TURN_BACK_FAILS=1} || $(<$dev/orient) == $orient ]] || why+="ended $end, started $pose $orient"
+  if [[ -n ${(M)@:#UNKNOWN_READS=*} ]]; then
+    (( $(<$dev/unknown) == 0 )) || why+="went on with $(<$dev/unknown) unknown reads still to come"
+    if [[ $orient == portrait ]]; then
+      ! grep -q '^rotate' $dev/calls || why+="turned a device that started in portrait"
+      ! grep -q '^xcrun' $dev/calls || why+="brought an app back after a portrait start"
+    fi
+  fi
   (( folds <= 1 + ${#${(M)@:#FOLD_FAILS=1}} )) || why+="folded back $folds times"
   (( $(grep -c '^pkill' $dev/calls) <= 1 )) || why+="restore ran more than once"
   if (( restore_fails )); then
@@ -160,4 +189,10 @@ check phone-read-fails           none landscapeRight  1 READ_FAILS=1
 check phone-landscape-left  none landscapeLeft  0
 check phone-landscape-right none landscapeRight 0
 check phone-sigint          none landscapeRight 130 SIGNAL=INT
+# A simulator that has just booted says "orientation: unknown" at first.
+check unknown-then-portrait       closed portrait      0 UNKNOWN_READS=4
+check unknown-then-landscape      closed landscapeLeft 0 UNKNOWN_READS=4
+check phone-unknown-then-portrait none portrait        0 UNKNOWN_READS=4
+check unknown-stays               closed portrait      5 STAYS_UNKNOWN=1
+check phone-unknown-stays         none portrait        5 STAYS_UNKNOWN=1
 exit $failed
