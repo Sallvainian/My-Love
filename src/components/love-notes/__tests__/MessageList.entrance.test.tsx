@@ -250,6 +250,22 @@ describe('MessageList entrance animation', () => {
     expect(mountsSince(before)).toEqual(['my note:true']);
   });
 
+  it('shows the first note of a thread that was empty at once, and fades in the next', async () => {
+    const { rerender } = render(list([], { hasMore: false }));
+    await settle();
+    expect(mountsSince(0)).toEqual([]);
+
+    // My first note: the thread appears with it, as it does with saved notes
+    rerender(list([sending], { hasMore: false }));
+    await settle();
+    expect(mountsSince(0)).toEqual(['my note:false']);
+
+    // The partner's answer arrives in the thread now on screen
+    rerender(list([sending, ...notesBetween(1, 1)], { hasMore: false }));
+    await settle();
+    expect(mountsSince(0)).toEqual(['my note:false', 'note 1:true']);
+  });
+
   it('fades in a partner note that arrives above an unsent note of mine', async () => {
     const unsent = { ...sending, sending: false, error: true };
     showOnly('note 99', 'note 100', 'my note');

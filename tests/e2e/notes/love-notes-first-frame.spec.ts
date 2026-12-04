@@ -24,6 +24,10 @@
  * 5. Opened the same six ways: scrolling up through the loaded notes and an
  *    older page, then down again, fades no note in (criterion 6). With the
  *    reads aborted, the saved notes are scrolled offline first.
+ * 6. DW-625: a note the opening's refresh brings while the list is still being
+ *    placed shows once and never dims; and a thread that was empty shows its
+ *    first notes at once, with no fade under the stand-in (the first load with
+ *    nothing saved on the device, and the first note sent in an empty thread).
  *
  * One fixture: today and three days ago seeded with both picks (cleared before
  * and after) and a thread of 60 notes, so the newest page (50) is notes 10-59
@@ -37,7 +41,7 @@
 import { randomUUID } from 'node:crypto';
 import type { APIResponse, Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
-import { abortReads } from '../../support/helpers/abort-reads';
+import { abortReads, holdReads } from '../../support/helpers/abort-reads';
 import {
   expectNotesShownAtOnce,
   type Frame,
@@ -491,6 +495,97 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
       "the arrived note's row plays its entrance, in view or still under the stand-in"
     ).toBe(true);
     expect(otherNotesMoving(recorded, [arrived]), 'no other note fades in').toEqual([]);
+  });
+
+  test('[P1] DW-625 the first notes of a thread with nothing saved show at once, with no fade under the stand-in', async ({
+    page,
+    fixture,
+  }) => {
+    // GIVEN: nothing saved on this device and the thread's reads still out, so
+    // Love Notes opens on its spinner with an empty thread
+    const reads = await holdReads(page, LOVE_NOTES_READ);
+    await page.goto('/notes');
+    await expect(page.getByTestId('love-notes-view')).toBeVisible();
+    await expect.poll(reads.count, 'premise: the thread read is out').toBeGreaterThan(0);
+    expect(
+      await savedLocalCopy<SavedNote[]>(page, 'love-notes'),
+      'premise: no thread is saved on the device'
+    ).toBeNull();
+
+    // WHEN: the server answers with the thread's newest page
+    await startFrames(page);
+    await letFramesPass(page, 2);
+    reads.release();
+    await openingSettled(page, fixture.newest);
+    const recorded = await stopFrames(page);
+
+    expect(
+      recorded[0].spinner && recorded[0].notes.length === 0,
+      'premise: the thread was empty, on its spinner, before the answer'
+    ).toBe(true);
+    expect(
+      recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
+      'premise: the stand-in drew the notes while the list was being placed'
+    ).toBe(true);
+
+    // THEN: no note plays an entrance, in view or under the stand-in, and the
+    // newest note is in every frame from its first, once, never less visible
+    expect(otherNotesMoving(recorded), 'no note fades or rises').toEqual([]);
+    const { first, faults, last } = drawnOnceNeverDimming(recorded, fixture.newest);
+    expect(first, 'the newest note shows').toBeGreaterThanOrEqual(0);
+    expect(faults, 'the newest note is never less visible than in the frame before').toEqual([]);
+    expect(last, 'the newest note ends fully visible').toBe(1);
+  });
+
+  test('[P1] DW-625 the first note sent in an empty thread shows at once and never dims', async ({
+    page,
+    fixture,
+  }) => {
+    // GIVEN: an empty thread. Every read of the thread is answered with the
+    // notes this test sends and no other, as the server answers for a couple
+    // who have sent none before.
+    const sent = `${fixture.stamp} first note`;
+    // playwright-utils deviation: the route answers every read of the thread
+    // with the server's own rows, filtered; interceptNetworkCall answers one
+    // match with a fixed body.
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      const response = await route.fetch();
+      const rows = (await response.json()) as { content: string }[];
+      return route.fulfill({ response, json: rows.filter((row) => row.content === sent) });
+    });
+    await page.goto('/notes');
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'No messages to show' }),
+      'premise: the thread is empty'
+    ).toBeVisible();
+
+    // WHEN: the reader sends the thread's first note
+    await startFrames(page);
+    const posted = page.waitForResponse(
+      (response) =>
+        response.url().includes('/rest/v1/love_notes') && response.request().method() === 'POST'
+    );
+    await page.getByLabel('Love note message input').fill(sent);
+    await page.getByLabel('Send message').click();
+    expect((await posted).ok()).toBe(true);
+    await expect(noteText(page, sent)).toBeVisible();
+    await letFramesPass(page, 30);
+    const recorded = await stopFrames(page);
+
+    expect(
+      recorded.some((frame) =>
+        frame.notes.some((note) => note.standIn && note.drawn && note.text.includes(sent))
+      ),
+      'premise: the stand-in drew the note while the list was being placed'
+    ).toBe(true);
+
+    // THEN: the note is in every frame from its first, once, fully visible, and
+    // its row plays no entrance under the stand-in
+    const { first, faults, last } = drawnOnceNeverDimming(recorded, sent);
+    expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
+    expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
+    expect(last, 'the note ends fully visible').toBe(1);
+    expect(playedEntrance(recorded, sent), 'the note shows at once, with no fade').toBe(false);
   });
 
   for (const way of WAYS) {

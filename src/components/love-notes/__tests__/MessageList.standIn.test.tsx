@@ -212,6 +212,36 @@ describe('MessageList stand-in while Virtuoso places its list', () => {
     }
   );
 
+  it.each([
+    ['its spinner, the first read still out with nothing saved', true],
+    ['its empty state, no note sent yet', false],
+  ])(
+    'draws the first notes of a thread that was empty at once, in the stand-in and in the list under it (from %s)',
+    async (_start, isLoading) => {
+      virtuoso.listStyle = { visibility: 'hidden' };
+      const { container, getByTestId, rerender } = render(
+        <MessageList {...props} isLoading={isLoading} notes={[]} />
+      );
+      await act(async () => {});
+      expect(container.querySelector('[data-testid="virtualized-list"]')).toBeNull();
+
+      // The thread's first notes arrive, and Virtuoso starts placing its list
+      const first = notes.slice(0, 3);
+      rerender(list(false, first));
+      await act(async () => {});
+
+      // The stand-in draws them, and the rows under it play no entrance: a row
+      // fading there was less visible than the stand-in's when the list took over
+      expect(standIn(container)).not.toBeNull();
+      expect(entrancesOf(getByTestId('stand-in-rows'))).toEqual(
+        first.map((note) => [note.id, 'false'])
+      );
+      expect(entrancesOf(container.querySelector('[data-testid="virtuoso-stand-in"]')!)).toEqual(
+        first.map((note) => [note.id, 'false'])
+      );
+    }
+  );
+
   it('still draws a thread that is new as a whole, so the stand-in is never empty', async () => {
     virtuoso.listStyle = { visibility: 'hidden' };
     const { getByTestId, rerender } = render(list());
