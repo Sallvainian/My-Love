@@ -200,7 +200,9 @@ test.describe('Partner history page', () => {
       }
     );
 
-    await log.step('A new start on Home lays the 35 saved days on the list; the history read is held');
+    await log.step(
+      'A new start on Home lays the 35 saved days on the list; the history read is held'
+    );
     const firstPage = await holdReads(page, DAILY_HISTORY_READ);
     await page.goto('/');
     await homeShown(page);
@@ -209,7 +211,9 @@ test.describe('Partner history page', () => {
       'premise: start-up laid every saved day on the list'
     ).toBe(DAYS);
 
-    await log.step(`Past questions is opened at day ${OLDER_DAYS_AGO}, as a reply's question box opens it`);
+    await log.step(
+      `Past questions is opened at day ${OLDER_DAYS_AGO}, as a reply's question box opens it`
+    );
     await page.evaluate(
       (scrollToDay) =>
         window.__APP_STORE__?.getState().openPartnerPage('history', { scrollToDay }),
@@ -241,7 +245,9 @@ test.describe('Partner history page', () => {
       if (!(route.request().postData() ?? '').includes('"before"')) return route.fallback();
     });
 
-    await log.step("The server's first page answers: all 35 rows stay and the row is still in view");
+    await log.step(
+      "The server's first page answers: all 35 rows stay and the row is still in view"
+    );
     firstPage.release();
     await recurseUntil(
       () => page.evaluate(() => window.__APP_STORE__?.getState().dailyHistoryLoading ?? null),
