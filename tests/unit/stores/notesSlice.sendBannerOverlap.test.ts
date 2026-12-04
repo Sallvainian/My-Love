@@ -254,6 +254,30 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
       expectConfirmed(store, 'pic');
       expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
     });
+
+    it('a picture note sent later leaves the reason a text note sent before it was refused with', async () => {
+      const store = createTestStore();
+      uploadAnswers();
+      const refusal = deferred();
+      const reply = deferred();
+      server.outcomes = [{ reject: '23514', hold: refusal.promise }, { hold: reply.promise }];
+      await store.getState().sendNote('words alone');
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+      const sendingPicture = store.getState().sendNote('look at this', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(2));
+
+      // The database refuses the text note while the picture note is still sending.
+      refusal.resolve();
+      await vi.waitFor(() => expect(store.getState().notesError).toBe(NOTE_REFUSED));
+      expect(noteOf(store, 'words alone')).toMatchObject({ error: true, sending: false });
+
+      reply.resolve();
+      await sendingPicture;
+
+      expectConfirmed(store, 'look at this');
+      // The text note still shows Retry: its reason stays.
+      expect(store.getState().notesError).toBe(NOTE_REFUSED);
+    });
   });
 
   describe('a note tapped after the banner went up takes it down', () => {
