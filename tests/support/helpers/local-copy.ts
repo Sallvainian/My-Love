@@ -6,6 +6,14 @@
  * Import by this deep path: `tests/support/helpers` has no barrel.
  */
 import type { Page } from '@playwright/test';
+import type { CoupleStreak } from '../../../src/api/validation/dailyQuestionSchemas';
+
+declare global {
+  interface Window {
+    /** How many reads of each saved kind {@link slowLocalCopyRead} has slowed in this document. */
+    __slowedCopyReads?: Record<string, number>;
+  }
+}
 
 /** `notificationsSlice`'s local-copy kind for the bell's lines (`BELL_LINES_COPY_KIND`). */
 export const BELL_LINES_KIND = 'bell-lines';
@@ -89,16 +97,70 @@ export async function savedLocalCopy<T>(
  * loaded document does pass: its scripts run only once it is parsed. For a read
  * whose slice has no loading flag to wait on; call it after the `reload` or
  * `goto` has returned. `false` while there is no row or no signed-in account.
+ *
+ * Not for a page whose clock is faked (`page.clock`): the faked `performance`
+ * holds no navigation timing, so the answer would be `false` for ever and a
+ * poll on it would only time out. It throws there instead.
  */
 export async function savedByLoadedDocument(page: Page, kind: string): Promise<boolean> {
   const parsedAt = await page.evaluate(() => {
+    // A faked clock swaps `Date` for a script's own, which is not native code.
+    if (!/\[native code\]/.test(Function.prototype.toString.call(Date.now))) return 'faked';
     const [navigation] = performance.getEntriesByType('navigation');
     const parsed = (navigation as PerformanceNavigationTiming | undefined)?.domInteractive ?? 0;
     return parsed > 0 ? Date.now() - (performance.now() - parsed) : null;
   });
+  if (parsedAt === 'faked') {
+    throw new Error(
+      `savedByLoadedDocument: the page's clock is faked (page.clock), so when its document was parsed cannot be read; wait for the saved "${kind}" another way`
+    );
+  }
   if (parsedAt === null) return false;
   const savedAt = (await savedCopyRow<unknown>(page, kind))?.savedAt;
   return savedAt !== undefined && savedAt > parsedAt;
+}
+
+/**
+ * Every later document of `page` answers a read of the saved `kind` copy
+ * `delayMs` late. The read takes a few milliseconds otherwise, so this is what
+ * keeps a screen waiting on the device long enough for a frame to catch it, and
+ * what shows whether start-up waits for that read. The app reads a copy through
+ * `idb`, which listens for the request's `success` event; that listener is what
+ * runs late. {@link slowedCopyReads} counts the reads slowed, so a spec can show
+ * the delay was in play.
+ */
+export async function slowLocalCopyRead(page: Page, kind: string, delayMs: number): Promise<void> {
+  await page.addInitScript(
+    ({ copyKind, ms }) => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (query: IDBValidKey | IDBKeyRange) {
+        const request = get.call(this, query);
+        if (this.name === 'local-copies' && Array.isArray(query) && query[1] === copyKind) {
+          const slowed = (window.__slowedCopyReads ??= {});
+          slowed[copyKind] = (slowed[copyKind] ?? 0) + 1;
+          const listen = request.addEventListener.bind(request);
+          request.addEventListener = ((type: string, listener: EventListener, options?: unknown) =>
+            listen(
+              type,
+              type === 'success'
+                ? (event: Event) => setTimeout(() => listener(event), ms)
+                : listener,
+              options as AddEventListenerOptions
+            )) as typeof request.addEventListener;
+        }
+        return request;
+      };
+    },
+    { copyKind: kind, ms: delayMs }
+  );
+}
+
+/**
+ * How many reads of the saved `kind` copy {@link slowLocalCopyRead} has slowed in
+ * the document `page` shows.
+ */
+export async function slowedCopyReads(page: Page, kind: string): Promise<number> {
+  return page.evaluate((copyKind) => window.__slowedCopyReads?.[copyKind] ?? 0, kind);
 }
 
 /**
@@ -181,6 +243,9 @@ export interface SavedDailyDay {
   state: string;
   partner_id?: string | null;
 }
+
+/** The `daily-streak` copy: the server's streak and the partner it was read with. */
+export type SavedStreak = CoupleStreak & { partner_id?: string | null };
 
 /** The signed-in account's saved `daily-days` entries, or `[]` when there is no copy. */
 export async function savedDailyDays(page: Page): Promise<SavedDailyDay[]> {

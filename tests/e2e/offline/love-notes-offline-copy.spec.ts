@@ -26,7 +26,7 @@ import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { imageCached } from '../../support/helpers/indexed-db';
-import { uploadPicture } from '../../support/helpers/love-notes';
+import { noteBubble, uploadPicture } from '../../support/helpers/love-notes';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -57,10 +57,6 @@ async function seedPartnerNote(
     .single();
   expect(error).toBeNull();
   return data!.id;
-}
-
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
 }
 
 test.beforeEach(async ({ page }) => {

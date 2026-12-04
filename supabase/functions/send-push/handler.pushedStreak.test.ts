@@ -2,12 +2,19 @@
  * Story 16.5: the couple's streak the both-answered push carries for the iOS shell. The fake
  * database and fixtures are `handlerTestKit.ts`'s, shared with `handler.test.ts`, which holds the
  * exact both-answered payload and the "same whatever the streak" check.
+ *
+ * `both-answered-push.fixture.json` is that push as the handler builds it for the kit's rows. The
+ * shell's own check (`scripts/pushed-streak/test.zsh`, run on a Mac, not by CI) feeds the same
+ * file to the Swift code that keeps the streak, so the field names the shell reads are tied to
+ * the ones the sender writes: the test here fails when the sender's push differs from the file,
+ * and the shell's check fails when the file is one the Swift code keeps no streak from.
  */
 
 import { assertEquals, assertFalse } from 'jsr:@std/assert@1';
 
 import type { ApnsClient } from './apns.ts';
-import { handleSendPush, type PushRequestRow } from './handler.ts';
+import bothAnsweredPush from './both-answered-push.fixture.json' with { type: 'json' };
+import { handleSendPush, STREAK_READ_TIMEOUT_MS, type PushRequestRow } from './handler.ts';
 import {
   BOTH_POST,
   EVENING_POST,
@@ -18,6 +25,7 @@ import {
   dailyNudge,
   eveningSelf,
   fakeDb,
+  fakeTimers,
   postDaily,
   request,
   secondPick,
@@ -140,6 +148,104 @@ Deno.test('a failed streak read still sends to the device, without the streak', 
   assertEquals(answer, { ...ZEROS, sent: 1 });
   assertEquals(sent, [WITHOUT_STREAK]);
   assertEquals(errors, [['[send-push] streak read failed; the push goes without one:', 'timeout']]);
+});
+
+Deno.test('a streak read that stalls is given up after STREAK_READ_TIMEOUT_MS: the push is sent without the streak, and logs', async () => {
+  assertEquals(STREAK_READ_TIMEOUT_MS, 3000);
+  const sent: unknown[] = [];
+  const apns: ApnsClient = {
+    send: (_token, _environment, payload) => {
+      sent.push(payload);
+      return Promise.resolve({ ok: true, status: 200, reason: null, timestamp: null });
+    },
+  };
+  const claimed: PushRequestRow[] = [];
+  const streakReads: string[] = [];
+  let answer: unknown;
+  const timers = fakeTimers();
+  try {
+    const errors = await withErrorsCaught(async () => {
+      const limit = timers.nextStarted();
+      const posting = handleSendPush(request(BOTH_POST), {
+        db: fakeDb({
+          dailyPick: secondPick,
+          devices: [{ token: 'tok-a', environment: 'sandbox', updated_at: '2100-01-01T00:00:00.000Z' }],
+          claimed,
+          streakReads,
+          // A read that never answers and never fails.
+          streak: new Promise(() => {}),
+        }),
+        apns,
+        now: () => NOW,
+      });
+      // The handler waits on the read, with the limit running: nothing has gone out yet.
+      const timer = await limit;
+      assertEquals(timer.ms, STREAK_READ_TIMEOUT_MS);
+      assertEquals(streakReads.length, 1);
+      assertEquals(claimed, []);
+      assertEquals(sent, []);
+      // The limit runs out, on no real clock.
+      timer.fire();
+      answer = await (await posting).json();
+    });
+    assertEquals(answer, { ...ZEROS, sent: 1 });
+    assertEquals(sent, [WITHOUT_STREAK]);
+    assertEquals(claimed[0].payload, WITHOUT_STREAK);
+    assertEquals(errors, [
+      ['[send-push] streak read failed; the push goes without one:', 'no answer within 3000 ms'],
+    ]);
+    assertEquals(timers.started.length, 1);
+  } finally {
+    timers.restore();
+  }
+});
+
+Deno.test('the limit on the streak read is cleared as soon as the read answers or fails', async () => {
+  for (const [what, streak, carried] of [
+    ['an answer', KIT_STREAK, true],
+    ['a failure', new Error('db down'), false],
+  ] as const) {
+    const timers = fakeTimers();
+    try {
+      await withErrorsCaught(async () => {
+        const { answer, claimed } = await postDaily(BOTH_POST, { dailyPick: secondPick, streak });
+        assertEquals(answer, { ...ZEROS, recorded: 1 }, what);
+        assertEquals('streak' in claimed[0].payload, carried, what);
+      });
+      assertEquals(
+        timers.started.map((timer) => timer.ms),
+        [STREAK_READ_TIMEOUT_MS],
+        what
+      );
+      assertEquals(timers.cleared, [timers.started[0].id], what);
+    } finally {
+      timers.restore();
+    }
+  }
+});
+
+Deno.test('a recipient with no registered device gets no push, and no streak is read', async () => {
+  const streakReads: string[] = [];
+  const listed: string[] = [];
+  const { status, answer, claimed } = await postDaily(BOTH_POST, { dailyPick: secondPick, streakReads, listed }, []);
+  assertEquals(status, 200);
+  assertEquals(answer, ZEROS);
+  assertEquals(claimed.length, 0);
+  // The devices were read, and found empty, before the streak could be.
+  assertEquals(listed, ['recipient']);
+  assertEquals(streakReads, []);
+});
+
+Deno.test("the both-answered push the handler builds is the committed example the shell's check reads", async () => {
+  const { claimed } = await postDaily(BOTH_POST, { dailyPick: secondPick });
+  // As JSON, which is how it reaches Apple and the shell.
+  assertEquals(
+    JSON.parse(JSON.stringify(claimed[0].payload)),
+    bothAnsweredPush,
+    'The both-answered push changed. Make both-answered-push.fixture.json the new push, then run ' +
+      '`zsh scripts/pushed-streak/test.zsh` on a Mac (CI does not): the shell keeps the streak by ' +
+      'the names in ios/App/Shared/PushedStreakStore.swift.'
+  );
 });
 
 Deno.test('what is sent to Apple is what is recorded: the streak and mutable-content included', async () => {

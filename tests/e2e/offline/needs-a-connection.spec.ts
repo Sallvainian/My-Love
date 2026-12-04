@@ -50,6 +50,13 @@ import { createPhotoInsert } from '../../support/factories/photos';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
+import {
+  attachPicture,
+  noteBubble,
+  PNG_BYTES,
+  PNG_FILE,
+  UPLOAD_FUNCTION,
+} from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import {
   CUSTOM_MESSAGE_SAVE,
@@ -65,18 +72,12 @@ import {
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
 import type { TypedSupabaseClient } from '../../support/factories';
+import { COMPOSER_MESSAGE } from '../../support/love-note-sentences';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
 
 const offline = (sentence: string) => `You are offline. ${sentence}`;
-
-/** A 2x2 opaque PNG: valid for the upload validators and decodable. */
-const PNG_BYTES = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP479AARAwQCgAy7gb9EreIQQAAAABJRU5ErkJggg==',
-  'base64'
-);
-const PNG_FILE = { name: 'offline.png', mimeType: 'image/png', buffer: PNG_BYTES };
 
 const SUPABASE_PATHS = ['/rest/v1', '/storage/v1', '/auth/v1', '/functions/v1'];
 
@@ -409,12 +410,6 @@ test.describe('Partner requests offline', () => {
 // Love notes
 // ---------------------------------------------------------------------------
 
-const UPLOAD_FUNCTION = '**/functions/v1/upload-love-note-image';
-
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
-}
-
 /** The page banner's alert, which holds `notesError`. */
 function notesBanner(page: Page, text: string) {
   return page.getByRole('alert').filter({ hasText: text });
@@ -444,11 +439,6 @@ async function openNotesWithPartner(
     }
   );
   return thread;
-}
-
-async function attachPicture(page: Page) {
-  await page.getByTestId('message-input-file').setInputFiles(PNG_FILE);
-  await expect(page.getByAltText('Selected image preview')).toBeVisible();
 }
 
 /** This worker's notes carrying `stamp`, from either side. */
@@ -485,9 +475,7 @@ test.describe('Love notes offline', () => {
       watch.stop();
       expect(watch.requests).toEqual([]);
       expect(watch.partnerLookups).toEqual([]);
-      await expect(
-        page.getByRole('alert').filter({ hasText: 'Failed to send. Try again.' })
-      ).toHaveCount(0);
+      await expect(page.getByRole('alert').filter({ hasText: COMPOSER_MESSAGE })).toHaveCount(0);
       await expect(input).toHaveValue(text);
       await expect(page.getByAltText('Selected image preview')).toBeVisible();
       await expect(noteBubble(page, text)).toHaveCount(0);

@@ -10,6 +10,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { expect } from '../merged-fixtures';
 import { navigateTo } from './navigation';
+import { observeReadAfterNavigation } from './read-after-navigation';
 import { UPCOMING_EVENTS_READ } from './reads';
 import { recurseUntil } from './recurse';
 
@@ -77,14 +78,15 @@ export async function openDatesList(
 }
 
 /**
- * Reload on /settings/dates and return once the reload's own events read has
- * answered successfully, with the Dates list on screen.
+ * Reload on /settings/dates and return once the reloaded page's own events read
+ * has answered successfully, with the Dates list on screen. A read the page
+ * being left sends is cut off by the reload and is not taken.
  */
-export async function reloadDatesList(
-  page: Page,
-  interceptNetworkCall: InterceptNetworkCallFn
-): Promise<void> {
-  const datesRead = interceptNetworkCall({ method: 'GET', url: UPCOMING_EVENTS_READ });
+export async function reloadDatesList(page: Page): Promise<void> {
+  const datesRead = observeReadAfterNavigation(page, {
+    method: 'GET',
+    url: UPCOMING_EVENTS_READ,
+  });
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
   expect((await datesRead).status).toBe(200);

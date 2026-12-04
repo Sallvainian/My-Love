@@ -9,6 +9,7 @@ import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { NOTIFICATION_LINES_READ, PARTNER_ID_READS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { test, expect } from '../../support/merged-fixtures';
 import { createAuthBootstrapSession } from '../../support/factories/auth-bootstrap-notification-order';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -61,6 +62,42 @@ test.describe('Login Flow', () => {
 
     // THEN: Error message is displayed
     await expect(page.getByTestId('login-error')).toBeVisible();
+  });
+
+  // DW-675: the screen's own sentence, not the browser's minimum-length bubble,
+  // whose wording differs in every browser. A picture of the red box is saved
+  // under the test's output folder, for the review to open.
+  test('[P1] should show its own message for a typed password under 6 characters and send nothing', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(PHONE_VIEWPORT);
+    // Counted from before the page loads, so no sign-in request can be missed.
+    const tokenRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/auth/v1/token')) tokenRequests.push(request.method());
+    });
+
+    // GIVEN: User is on login screen
+    await page.goto('/');
+    await expect(page.getByTestId('login-screen')).toBeVisible();
+
+    // WHEN: User types a 5-character password key by key, as a person does (a
+    // browser applies a field's minimum length only to a person's own edit)
+    await page.getByRole('textbox', { name: 'Email' }).fill('person@example.com');
+    await page.getByTestId('password-input').pressSequentially('12345');
+    await expect(page.getByTestId('password-input')).toHaveValue('12345');
+    await page.getByTestId('submit-button').click();
+
+    // THEN: The red box shows the screen's sentence
+    const error = page.getByTestId('login-error');
+    await expect(error).toBeVisible();
+    await expect(error).toHaveText('Password must be at least 6 characters');
+    await page.screenshot({ path: testInfo.outputPath('short-password-message.png') });
+
+    // AND: Nothing was sent, checked only now that the click has been answered
+    expect(tokenRequests).toEqual([]);
+    await expect(page.getByTestId('submit-button')).toHaveText('Sign in');
+    await expect(page.getByTestId('submit-button')).toBeEnabled();
   });
 
   test('[P0] should redirect to home after successful login', async ({

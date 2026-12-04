@@ -7,8 +7,8 @@
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
 import type { TypedSupabaseClient } from '../factories';
-import { TEST_USER_PASSWORD } from '../test-credentials';
 import { createOutsiderClient, deleteOutsider } from './rls-security';
+import { fillSignInForm } from './signed-in-store';
 
 export type Throwaway = Awaited<ReturnType<typeof createOutsiderClient>> & {
   email: string;
@@ -45,8 +45,7 @@ export async function createThrowaway(
 export async function signIn(page: Page, account: Throwaway): Promise<void> {
   await page.goto('/');
   await expect(page.getByTestId('login-screen')).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill(account.email);
-  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(page, account.email);
   await page.getByTestId('submit-button').click();
   await expect(page.getByTestId('app-container')).toBeVisible();
 }

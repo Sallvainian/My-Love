@@ -4,7 +4,11 @@
 # extension keeps, what the app's take hands over and to which account, and
 # what sign-out's clear leaves. Compiles it with main.swift into a temp
 # directory and runs it on the Mac against temp folders: no simulator, no Xcode
-# project build. CI does not run it. Exits 0 when every check passes.
+# project build. One case feeds it the sender's own both-answered push,
+# supabase/functions/send-push/both-answered-push.fixture.json, which the
+# sender's test (handler.pushedStreak.test.ts, run by CI) holds equal to what
+# the sender builds. CI does not run this script. Exits 0 when every check
+# passes.
 
 set -eu
 
@@ -17,4 +21,5 @@ xcrun swiftc -o "$work/pushed-streak-test" \
   "$repo/ios/App/Shared/PushedStreakStore.swift" \
   "$here/main.swift"
 
-"$work/pushed-streak-test" "$work/containers"
+"$work/pushed-streak-test" "$work/containers" \
+  "$repo/supabase/functions/send-push/both-answered-push.fixture.json"

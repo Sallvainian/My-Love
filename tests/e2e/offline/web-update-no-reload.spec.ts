@@ -27,6 +27,7 @@ import { promisify } from 'node:util';
 import type { BrowserContext, Page } from '@playwright/test';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { test, expect } from '../../support/merged-fixtures';
+import { composerInput } from '../../support/helpers/love-notes';
 import { goOffline } from '../../support/helpers/offline';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
@@ -200,23 +201,21 @@ async function openOnA(context: BrowserContext): Promise<Page> {
   return page;
 }
 
-const composer = (page: Page) => page.getByLabel('Love note message input');
-
 async function openLoveNotes(page: Page): Promise<void> {
   await page.getByTestId('nav-notes').click();
-  await expect(composer(page)).toBeVisible();
+  await expect(composerInput(page)).toBeVisible();
 }
 
 /** Types an unsent note and marks the window, so a reload shows as a lost marker. */
 async function typeNote(page: Page, text: string): Promise<void> {
-  await composer(page).fill(text);
+  await composerInput(page).fill(text);
   await page.evaluate(() => {
     (window as unknown as { __marker: string }).__marker = 'same-window';
   });
 }
 
 async function expectKept(page: Page, text: string): Promise<void> {
-  await expect(composer(page)).toHaveValue(text);
+  await expect(composerInput(page)).toHaveValue(text);
   expect(await page.evaluate(() => (window as unknown as { __marker?: string }).__marker)).toBe(
     'same-window'
   );

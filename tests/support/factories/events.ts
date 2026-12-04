@@ -227,3 +227,26 @@ export async function clearPairEvents(
     throw new Error(`clearPairEvents: failed to clear the worker pair's events: ${error.message}`);
   }
 }
+
+/**
+ * Remove every anniversary owned by either half of this worker's pair.
+ *
+ * Home's Upcoming grid lists anniversaries with the events, under one cap, so a
+ * spec that asserts the grid's exact cards clears both: the specs that seed an
+ * anniversary delete it at teardown, which a run stopped mid-test never reaches.
+ */
+export async function clearPairAnniversaries(
+  supabaseAdmin: TypedSupabaseClient,
+  pair: WorkerPairIds
+): Promise<void> {
+  const { error } = await supabaseAdmin
+    .from('anniversaries')
+    .delete()
+    .in('user_id', [pair.userId, pair.partnerId]);
+
+  if (error) {
+    throw new Error(
+      `clearPairAnniversaries: failed to clear the worker pair's anniversaries: ${error.message}`
+    );
+  }
+}

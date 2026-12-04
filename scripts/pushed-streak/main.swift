@@ -2,10 +2,15 @@ import Foundation
 
 // Checks the shell's pushed-streak store (ios/App/Shared/PushedStreakStore.swift)
 // against every Extension, take and clear row of story 16.5's matrix. Each case
-// gets its own empty container folder under the path given as the one argument.
+// gets its own empty container folder under the path given as the first
+// argument. The second argument is the sender's own both-answered push,
+// supabase/functions/send-push/both-answered-push.fixture.json, which the
+// sender's test holds equal to what the sender builds: the store must keep its
+// streak, so a field the sender renames fails here until the store follows.
 // Run through test.zsh; exits non-zero on a failure.
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let senderPushFile = URL(fileURLWithPath: CommandLine.arguments[2])
 let files = FileManager.default
 
 var failures = 0
@@ -168,6 +173,33 @@ do {
     let newer = streakObject(for: casey, held: 5)
     c.store.save(userInfo: push(streak: newer))
     check("save, twice: the newer streak is kept", c.streak?.isEqual(to: newer) == true)
+}
+
+// ---- The sender's own push ----------------------------------------------------
+
+do {
+    // The push exactly as send-push builds it, read from the file its test pins. The
+    // account is the one that push is for in the sender's test rows.
+    let recipient = "recipient"
+    let senderPush = (try? Data(contentsOf: senderPushFile))
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    check("the sender's push: the file is a JSON object", senderPush != nil, senderPushFile.path)
+    let sent = senderPush?["streak"] as? [String: Any]
+    check("the sender's push: it carries a streak object", sent != nil)
+    check("the sender's push: its streak holds an answer", sent?["answer"] is [String: Any])
+
+    let c = Container()
+    _ = c.store.take(userId: recipient)
+    c.store.save(userInfo: senderPush ?? [:])
+    check("save, the sender's push: streak.json is kept", c.hasStreak)
+    check(
+        "save, the sender's push: streak.json is the push's streak",
+        sent != nil && c.streak?.isEqual(to: sent!) == true,
+        "\(String(describing: c.streak))"
+    )
+    let taken = c.store.take(userId: recipient)
+    check("take, the sender's push: the pushed object", sent != nil && same(taken, sent!), "\(String(describing: taken))")
+    check("take, the sender's push: streak.json deleted", !c.hasStreak)
 }
 
 // ---- take ---------------------------------------------------------------------

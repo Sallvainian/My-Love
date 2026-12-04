@@ -20,6 +20,7 @@ import {
   UPCOMING_EVENTS_READ,
 } from '../../support/helpers/reads';
 import { homeEventsSettled } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 const KIT_CARD = {
   light: 'rgb(255, 255, 255)', // #ffffff
@@ -77,7 +78,7 @@ async function openHome(
   interceptNetworkCall: InterceptNetworkCallFn,
   colorScheme: 'light' | 'dark'
 ) {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   const homeReads = [
     UPCOMING_EVENTS_READ,

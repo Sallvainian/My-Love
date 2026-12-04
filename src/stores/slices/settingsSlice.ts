@@ -20,8 +20,10 @@
  *   and awaits showSavedNotes (Notes), showSavedPartner (Partner),
  *   showSavedOwnProfile (Profile), showSavedDailyDay (Daily), showSavedStreak
  *   (Partner's streak), showSavedDailyHistory (Partner's past questions),
- *   showSavedPhotos (Photos) and showSavedEvents (Home's empty events line)
- *   before it clears the start-up screen
+ *   showSavedPhotos (Photos), showSavedEvents (Home's empty events line),
+ *   showSavedAnniversaries (Dates: the anniversaries in Home's Upcoming list)
+ *   and showSavedBellLines (Notifications: the bell's dot) before it clears the
+ *   start-up screen
  *
  * Persistence:
  * - settings: Persisted to LocalStorage
@@ -150,8 +152,10 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
         // the saved photo list (its first page's images held), so a reload onto
         // Photos opens on the grid and not the skeleton, and whether the saved
         // events hold no upcoming event, so a reload onto Home shows "No upcoming events yet"
-        // on its first frame. All
-        // are device reads; none waits on the network.
+        // on its first frame, and the saved anniversaries, which share that
+        // list, so the line never shows ahead of a saved anniversary's card, and
+        // the bell's saved lines, so the header's dot is on the first frame of
+        // every screen. All are device reads; none waits on the network.
         const [copy] =
           requestedBy && stillCurrent()
             ? await Promise.all([
@@ -164,6 +168,8 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
                 get().showSavedDailyHistory(),
                 get().showSavedPhotos(),
                 get().showSavedEvents(),
+                get().showSavedAnniversaries(),
+                get().showSavedBellLines(),
               ])
             : [null];
 

@@ -30,9 +30,8 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 /** A row the app read as an array of at most one (`maybeSingle`), or `undefined` for none. */
 const firstRow = <T>(json: unknown): T | undefined => (Array.isArray(json) ? json[0] : json) as T | undefined;
@@ -70,11 +69,15 @@ test.describe('Settings > Dates', () => {
     cleanup,
   }) => {
     // GIVEN: a linked account with a start date, a wedding date and both birthdays stored, in
-    // fixed past years so the list writes each couple date with its year
+    // fixed past years so the list writes each couple date with its year. The start date is an
+    // instant, which the list shows as a date on the browser's clock: noon on 15 June on the
+    // host's clock, which is the browser's, so the date reads 15 June in every time zone (noon
+    // UTC is already 16 June at UTC+12 and later)
+    const relationshipStart = new Date(2019, 5, 15, 12).toISOString();
     const { partnerId } = await seedPairDates(supabaseAdmin, cleanup, {
       ownBirthday: '1994-04-04',
       partnerBirthday: '1996-11-23',
-      relationshipStart: '2019-06-15T12:00:00Z',
+      relationshipStart,
       weddingDate: '2021-09-18',
     });
     // GIVEN: one upcoming and one past event of its own
@@ -101,7 +104,7 @@ test.describe('Settings > Dates', () => {
     // written with
     expect(partner?.birthday).toBe('1996-11-23');
     expect(own?.birthday).toBe('1994-04-04');
-    expect(Date.parse(couple?.relationship_start ?? '')).toBe(Date.parse('2019-06-15T12:00:00Z'));
+    expect(Date.parse(couple?.relationship_start ?? '')).toBe(Date.parse(relationshipStart));
     expect(couple?.wedding_date).toBe('2021-09-18');
 
     // WHEN: the Dates row is tapped

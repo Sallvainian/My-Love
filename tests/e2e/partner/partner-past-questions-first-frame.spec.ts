@@ -35,6 +35,7 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
+  firstCountedFrame,
   installFirstFrames,
   letFramesPass,
   startFrames,
@@ -111,16 +112,8 @@ function faultOf(frame: Frame, way: Way): string | null {
 
 /** Every frame from the action on shows the previous screen or the saved days. */
 function expectSavedDaysAtOnce(recording: Recording, way: Way) {
-  const { frames, actionAt } = recording;
-  const reload = way.startsWith('reload');
-  let first: number;
-  if (reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else {
-    expect(actionAt, 'premise: the action was recorded').not.toBeNull();
-    first = frames.findIndex((frame) => frame.t > actionAt!);
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const { frames } = recording;
+  const first = firstCountedFrame(recording, way.startsWith('reload'));
   const faults: string[] = [];
   frames.forEach((frame, index) => {
     if (index < first) return;

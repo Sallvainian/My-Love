@@ -54,12 +54,14 @@ import {
   attachPicture,
   deleteNoteAndObject,
   fakeUpload,
+  noteBubble,
   notesAtPath,
   UPLOAD_FUNCTION,
 } from '../../support/helpers/love-notes';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
@@ -223,11 +225,6 @@ const test = base.extend<{ setup: ReplySetup }>({
   },
 });
 
-/** The note on `page` whose text carries `content`. */
-function noteOn(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
-}
-
 /** Tap Reply on the reveal and land in Love Notes with the bar showing. */
 async function startReply(page: Page): Promise<void> {
   await page.getByTestId('daily-reply').click();
@@ -245,7 +242,7 @@ async function compose(page: Page, content: string): Promise<void> {
 
 /** The box on `note`: date line present, the question and both chips as read from that side. */
 async function expectBox(
-  note: ReturnType<typeof noteOn>,
+  note: ReturnType<typeof noteBubble>,
   { question, mine, theirs, theirName }: { question: string; mine: string; theirs: string; theirName: string }
 ): Promise<void> {
   await expect(note.getByTestId('note-reply-box')).toBeVisible();
@@ -280,12 +277,7 @@ async function openNotesJoined(page: Page): Promise<void> {
  * the reload.
  */
 async function reloadThread(page: Page): Promise<void> {
-  const read = observeOn({
-    page,
-    method: 'GET',
-    url: LOVE_NOTES_READ,
-    timeout: SECOND_CONTEXT_READ_TIMEOUT,
-  });
+  const read = observeReadAfterNavigation(page, { method: 'GET', url: LOVE_NOTES_READ });
   await page.reload();
   expect((await read).status).toBe(200);
   await expect
@@ -348,18 +340,18 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await startReply(own);
     await own.getByTestId('note-reply-stop').click();
     await compose(own, plain);
-    await expect(noteOn(own, plain)).toBeVisible();
-    await expect(noteOn(partner, plain)).toBeVisible();
-    await expect(noteOn(own, plain).getByTestId('note-reply-box')).toHaveCount(0);
-    await expect(noteOn(partner, plain).getByTestId('note-reply-box')).toHaveCount(0);
+    await expect(noteBubble(own, plain)).toBeVisible();
+    await expect(noteBubble(partner, plain)).toBeVisible();
+    await expect(noteBubble(own, plain).getByTestId('note-reply-box')).toHaveCount(0);
+    await expect(noteBubble(partner, plain).getByTestId('note-reply-box')).toHaveCount(0);
 
     await log.step('A reply shows the box to the sender at once and the partner live');
     await navigateTo(own, 'daily');
     await startReply(own);
     await compose(own, first);
     await expect(own.getByTestId('note-reply-bar')).toHaveCount(0);
-    await expectBox(noteOn(own, first), ownSide);
-    await expectBox(noteOn(partner, first), partnerSide);
+    await expectBox(noteBubble(own, first), ownSide);
+    await expectBox(noteBubble(partner, first), partnerSide);
     await recurseUntil(
       () => storedNotes(supabaseAdmin, stamp),
       (rows) => {
@@ -374,9 +366,9 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await navigateTo(own, 'daily');
     await startReply(own);
     await compose(own, second);
-    await expectBox(noteOn(own, second), ownSide);
-    await expectBox(noteOn(partner, second), partnerSide);
-    await expectBox(noteOn(own, first), ownSide);
+    await expectBox(noteBubble(own, second), ownSide);
+    await expectBox(noteBubble(partner, second), partnerSide);
+    await expectBox(noteBubble(own, first), ownSide);
 
     await log.step('After a reload both still see the boxes, from their own side');
     await reloadThread(own);
@@ -385,9 +377,9 @@ test.describe('Love Notes: a text reply from the reveal', () => {
       [own, ownSide],
       [partner, partnerSide],
     ] as const) {
-      await expectBox(noteOn(page, first), side);
-      await expectBox(noteOn(page, second), side);
-      await expect(noteOn(page, plain).getByTestId('note-reply-box')).toHaveCount(0);
+      await expectBox(noteBubble(page, first), side);
+      await expectBox(noteBubble(page, second), side);
+      await expect(noteBubble(page, plain).getByTestId('note-reply-box')).toHaveCount(0);
     }
   });
 
@@ -404,9 +396,9 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await log.step('One reply is stored and both threads have loaded it');
     await startReply(own);
     await compose(own, sent);
-    await expectBox(noteOn(own, sent), ownSide);
+    await expectBox(noteBubble(own, sent), ownSide);
     await openNotesJoined(partner);
-    await expectBox(noteOn(partner, sent), partnerSide);
+    await expectBox(noteBubble(partner, sent), partnerSide);
 
     await log.step("The partner's box, read from their side, is saved and shows after a reload with no server answer");
     await recurseUntil(
@@ -430,7 +422,7 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await expect(partner.getByTestId('love-notes-view')).toBeVisible();
     await recurseUntil(async () => partnerAbortedReads, (v) => { expect(v).toBeGreaterThan(0); });
     await goOffline(partner, true);
-    await expectBox(noteOn(partner, sent), partnerSide);
+    await expectBox(noteBubble(partner, sent), partnerSide);
     await partner.unroute('**/rest/v1/love_notes*');
     await partner.unroute('**/rest/v1/rpc/get_daily_day_by_id*');
     await goOffline(partner, false);
@@ -441,15 +433,15 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await goOffline(own, true);
     await navigateTo(own, 'home');
     await navigateTo(own, 'notes');
-    await expectBox(noteOn(own, sent), ownSide);
+    await expectBox(noteBubble(own, sent), ownSide);
 
     await log.step('A reply written offline shows waiting to send, with its box');
     await navigateTo(own, 'daily');
     await expect(own.getByTestId('daily-reveal')).toBeVisible();
     await startReply(own);
     await compose(own, queued);
-    await expect(noteOn(own, queued)).toContainText('Waiting to send');
-    await expectBox(noteOn(own, queued), ownSide);
+    await expect(noteBubble(own, queued)).toContainText('Waiting to send');
+    await expectBox(noteBubble(own, queued), ownSide);
     expect(await storedNotes(supabaseAdmin, stamp)).toEqual([{ content: sent, couple_day_id: dayId }]);
 
     await log.step('A reload that gets no server answer keeps both boxes, from the saved copy and the queue');
@@ -466,9 +458,9 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await expect(own.getByTestId('love-notes-view')).toBeVisible();
     await recurseUntil(async () => abortedCalls, (v) => { expect(v).toBeGreaterThan(0); });
     await goOffline(own, true);
-    await expectBox(noteOn(own, sent), ownSide);
-    await expect(noteOn(own, queued)).toContainText('Waiting to send');
-    await expectBox(noteOn(own, queued), ownSide);
+    await expectBox(noteBubble(own, sent), ownSide);
+    await expect(noteBubble(own, queued)).toContainText('Waiting to send');
+    await expectBox(noteBubble(own, queued), ownSide);
     expect(await storedNotes(supabaseAdmin, stamp)).toEqual([{ content: sent, couple_day_id: dayId }]);
     await own.unroute('**/rest/v1/love_notes*');
 
@@ -484,9 +476,9 @@ test.describe('Love Notes: a text reply from the reveal', () => {
       },
       { timeout: 15_000 }
     );
-    await expect(noteOn(own, queued)).not.toContainText('Waiting to send');
-    await expectBox(noteOn(own, queued), ownSide);
-    await expectBox(noteOn(partner, queued), partnerSide);
+    await expect(noteBubble(own, queued)).not.toContainText('Waiting to send');
+    await expectBox(noteBubble(own, queued), ownSide);
+    await expectBox(noteBubble(partner, queued), partnerSide);
   });
 });
 
@@ -554,22 +546,22 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
     await startReply(own);
     await sendPicture(own, text);
     await expect(own.getByTestId('note-reply-bar')).toHaveCount(0);
-    await expectBox(noteOn(own, text), ownSide);
-    await expect(noteOn(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    await expectBox(noteBubble(own, text), ownSide);
+    await expect(noteBubble(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
 
     await log.step('It arrives live in the partner thread with the box from their side');
-    await expectBox(noteOn(partner, text), partnerSide);
-    await expect(noteOn(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    await expectBox(noteBubble(partner, text), partnerSide);
+    await expect(noteBubble(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
     expect(await notesAtPath(supabaseAdmin, path)).toEqual([
       expect.objectContaining({ content: text, couple_day_id: dayId }),
     ]);
 
     await log.step('The next note has no box');
     await compose(own, next);
-    await expect(noteOn(own, next)).toBeVisible();
-    await expect(noteOn(own, next).getByTestId('note-reply-box')).toHaveCount(0);
-    await expect(noteOn(partner, next)).toBeVisible();
-    await expect(noteOn(partner, next).getByTestId('note-reply-box')).toHaveCount(0);
+    await expect(noteBubble(own, next)).toBeVisible();
+    await expect(noteBubble(own, next).getByTestId('note-reply-box')).toHaveCount(0);
+    await expect(noteBubble(partner, next)).toBeVisible();
+    await expect(noteBubble(partner, next).getByTestId('note-reply-box')).toHaveCount(0);
 
     await log.step('After a reload both still see the picture and the box');
     await reloadThread(own);
@@ -578,10 +570,10 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
       [own, ownSide],
       [partner, partnerSide],
     ] as const) {
-      await expectBox(noteOn(page, text), side);
-      await expect(noteOn(page, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
-      await expect(noteOn(page, next)).toBeVisible();
-      await expect(noteOn(page, next).getByTestId('note-reply-box')).toHaveCount(0);
+      await expectBox(noteBubble(page, text), side);
+      await expect(noteBubble(page, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+      await expect(noteBubble(page, next)).toBeVisible();
+      await expect(noteBubble(page, next).getByTestId('note-reply-box')).toHaveCount(0);
     }
   });
 
@@ -638,7 +630,7 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
       await expect(own.getByTestId('note-reply-bar')).toBeVisible();
       await expect(own.getByLabel('Love note message input')).toHaveValue(text);
       await expect(own.getByAltText('Selected image preview')).toBeVisible();
-      await expect(noteOn(own, text)).toHaveCount(0);
+      await expect(noteBubble(own, text)).toHaveCount(0);
     } finally {
       await goOffline(own, false);
     }
@@ -666,11 +658,11 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
     await sendPicture(own, text);
 
     await log.step('The note is failed with Retry, still showing its box');
-    const failed = noteOn(own, text);
+    const failed = noteBubble(own, text);
     await expect(failed.getByLabel('Retry sending message')).toBeVisible();
     await expectBox(failed, ownSide);
     expect(await notesAtPath(supabaseAdmin, path)).toEqual([]);
-    await expect(noteOn(partner, text)).toHaveCount(0);
+    await expect(noteBubble(partner, text)).toHaveCount(0);
 
     await log.step('With the upload answered, Retry sends it with the day');
     await own.unroute(UPLOAD_FUNCTION, abortUpload);
@@ -682,9 +674,9 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
       }
     );
     await expect(failed.getByLabel('Retry sending message')).toHaveCount(0);
-    await expectBox(noteOn(own, text), ownSide);
-    await expect(noteOn(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
-    await expectBox(noteOn(partner, text), partnerSide);
-    await expect(noteOn(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    await expectBox(noteBubble(own, text), ownSide);
+    await expect(noteBubble(own, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
+    await expectBox(noteBubble(partner, text), partnerSide);
+    await expect(noteBubble(partner, text).getByRole('img', { name: PICTURE_ALT })).toBeVisible();
   });
 });

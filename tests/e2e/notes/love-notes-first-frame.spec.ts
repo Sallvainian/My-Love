@@ -35,11 +35,12 @@
  * which `interceptNetworkCall` cannot hold in place before a reload.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { APIResponse, Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { abortReads } from '../../support/helpers/abort-reads';
 import {
   expectNotesShownAtOnce,
+  type Frame,
   letFramesPass,
   otherNotesMoving,
   playedEntrance,
@@ -63,7 +64,7 @@ import {
 import { frames, threadScroller } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { isOlderNotesRead, LOVE_NOTES_READ } from '../../support/helpers/reads';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 base.use({ trace: 'off', video: 'off' });
@@ -102,6 +103,73 @@ async function saveThread(page: Page, fixture: Fixture) {
       return has(fixture.newest) && has(fixture.today, true) && has(fixture.earlier, true);
     })
     .toBe(true);
+}
+
+/** What the frame hold saw as the note reached the thread (`installFrameHold`). */
+interface HeldFrames {
+  /** The thread holds the note, and the frames run again */
+  arrived: boolean;
+  /** The stand-in was in the page at that moment */
+  standInUp: boolean;
+}
+
+declare global {
+  interface Window {
+    /** Hold every animation frame from now until the thread holds a note reading `content` */
+    __holdFramesUntilNote?: (content: string) => void;
+    __heldFrames?: HeldFrames;
+  }
+}
+
+/**
+ * Lets a test hold the page's animation frames until a note reaches the
+ * thread. Call before the page's first navigation.
+ *
+ * The stand-in is up from Love Notes' first commit until react-virtuoso shows
+ * its list, and Virtuoso gets there only through four animation frames, one
+ * requested from the other (react-virtuoso 4.18.24 `dist/index.mjs`, `Je(4, ...)`
+ * at 1267 and `Je` at 1221). With every frame held from before the dock tap,
+ * the stand-in cannot give way, however slow the machine or the note's read.
+ * The moment the store holds the note the frames run again, all four still to
+ * come, so the note is in the thread while the stand-in is drawn by
+ * construction. A frame asked for meanwhile is kept, in order, and can be
+ * cancelled as usual.
+ */
+async function installFrameHold(page: Page) {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    // Held callbacks by the id handed out for them (negative, so never a real
+    // one), and the real id each got once the frames ran again
+    let held: Map<number, FrameRequestCallback> | null = null;
+    const released = new Map<number, number>();
+    let nextId = -1;
+    window.requestAnimationFrame = (callback) => {
+      if (!held) return request(callback);
+      held.set(nextId, callback);
+      return nextId--;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (id >= 0) cancel(id);
+      else if (held?.delete(id) !== true && released.has(id)) cancel(released.get(id)!);
+    };
+    window.__holdFramesUntilNote = (content) => {
+      const store = window.__APP_STORE__;
+      if (!store) throw new Error('the app store is not on the page');
+      const report = { arrived: false, standInUp: false };
+      window.__heldFrames = report;
+      const queued = new Map<number, FrameRequestCallback>();
+      held = queued;
+      const unsubscribe = store.subscribe((state) => {
+        if (!state.notes.some((note) => note.content === content)) return;
+        unsubscribe();
+        report.standInUp = document.querySelector('[data-thread-stand-in]') !== null;
+        report.arrived = true;
+        held = null;
+        for (const [id, callback] of queued) released.set(id, request(callback));
+      });
+    };
+  });
 }
 
 /** The six ways into Love Notes, as the [P0] tests above take them. */
@@ -314,6 +382,94 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
     await expect(noteText(page, fixture.newest)).toBeVisible();
     await expect(page.getByTestId('notes-error-banner')).toHaveCount(0);
+  });
+
+  test('[P1] DW-625 a note that arrives while the opening list is still being placed fades in once and never dims', async ({
+    page,
+    supabaseAdmin,
+    fixture,
+  }) => {
+    // GIVEN: the partner's note is on the server, and every read of the newest
+    // page is answered without it, as the server answered before it was sent,
+    // until `arrives`. The answer with it is kept, and answers the read Love
+    // Notes makes as it opens (the stand-in is up before that read is made).
+    await installFrameHold(page);
+    const arrived = `${fixture.stamp} arrived as it opened`;
+    const { error } = await supabaseAdmin.from('love_notes').insert({
+      from_user_id: fixture.partnerId,
+      to_user_id: fixture.userId,
+      content: arrived,
+      idempotency_key: randomUUID(),
+    });
+    expect(error).toBeNull();
+    let arrives = false;
+    let kept: { response: APIResponse; rows: { content: string }[] } | null = null;
+    // playwright-utils deviation: the route answers every newest-page read, the
+    // last one from an answer kept earlier; interceptNetworkCall answers one
+    // match with a fixed body.
+    await page.route(LOVE_NOTES_READ, async (route) => {
+      if (isOlderNotesRead(route.request().url())) return route.continue();
+      if (arrives && kept) return route.fulfill({ response: kept.response, json: kept.rows });
+      const response = await route.fetch();
+      const rows = (await response.json()) as { content: string }[];
+      kept = { response, rows };
+      return route.fulfill({ response, json: rows.filter((row) => row.content !== arrived) });
+    });
+    await saveThread(page, fixture);
+    expect(
+      (kept as { rows: { content: string }[] } | null)?.rows.some((row) => row.content === arrived),
+      'premise: the server holds the note, and the thread was saved without it'
+    ).toBe(true);
+    await expect(noteText(page, arrived)).toHaveCount(0);
+    await navigateTo(page, 'home');
+    await homeShown(page);
+
+    // WHEN: Love Notes opens from the dock and its refresh brings the note. The
+    // animation frames are held from before the tap until the thread holds the
+    // note, so Virtuoso cannot show its list first (`installFrameHold`).
+    arrives = true;
+    await startFrames(page);
+    await page.evaluate((content) => window.__holdFramesUntilNote?.(content), arrived);
+    await navigateTo(page, 'notes');
+    await expect
+      .poll(() => page.evaluate(() => window.__heldFrames), {
+        message: 'premise: the note arrived while the stand-in was drawn',
+      })
+      .toEqual({ arrived: true, standInUp: true });
+    await openingSettled(page, arrived);
+    const recorded = await stopFrames(page);
+
+    // No frame was recorded between the tap and the note, so a frame with the
+    // stand-in in it is one drawn after the note arrived
+    const copiesOf = (frame: Frame) => frame.notes.filter((note) => note.text.includes(arrived));
+    expect(
+      recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
+      'premise: the stand-in was still drawn after the note arrived'
+    ).toBe(true);
+
+    // THEN: from the first frame the note shows in, it is in every frame, once,
+    // and never less visible than in the frame before
+    const shown = recorded.map((frame) => copiesOf(frame).filter((note) => note.drawn));
+    const first = shown.findIndex((copies) => copies.length > 0);
+    expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
+    const faults: string[] = [];
+    let before = 0;
+    shown.slice(first).forEach((copies, offset) => {
+      const frame = recorded[first + offset];
+      const at = `frame ${first + offset} (${Math.round(frame.t - recorded[0].t)} ms)`;
+      if (copies.length !== 1) {
+        faults.push(`${at}: the note is drawn ${copies.length} times`);
+        return;
+      }
+      if (copies[0].opacity < before) {
+        faults.push(`${at}: the note dims from opacity ${before} to ${copies[0].opacity}`);
+      }
+      before = copies[0].opacity;
+    });
+    expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
+    expect(before, 'the note ends fully visible').toBe(1);
+    expect(playedEntrance(recorded, arrived), 'the arrived note fades in').toBe(true);
+    expect(otherNotesMoving(recorded, [arrived]), 'no other note fades in').toEqual([]);
   });
 
   for (const way of WAYS) {

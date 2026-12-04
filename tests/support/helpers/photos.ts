@@ -26,6 +26,7 @@ import { goOffline, startUpCodeLoaded } from './offline';
 import { PNG_BYTES } from './love-notes';
 import { PHOTOS_LIST_READ } from './reads';
 import { recurseUntil } from './recurse';
+import { listFolderNames } from './storage-list';
 import { deleteRowById } from './teardown';
 
 /** The photo list read and Storage, as `page.route` globs. */
@@ -211,10 +212,11 @@ export interface UploadedPhotoRow {
 /**
  * What the server holds of the worker user's uploads: that user's photo rows
  * whose caption is `caption`, oldest first, and the path of every file in that
- * user's folder of the photos bucket. A spec that uploads through the app
- * never learns the row's id or the file's name, so a caption no other photo
- * has is the handle, and a file is the upload's when the folder did not hold
- * it before.
+ * user's folder of the photos bucket, read to its end however many files
+ * failed runs have left in it (`listFolderNames`). A spec that uploads through
+ * the app never learns the row's id or the file's name, so a caption no other
+ * photo has is the handle, and a file is the upload's when the folder did not
+ * hold it before.
  */
 export async function uploadedPhotos(
   supabaseAdmin: TypedSupabaseClient,
@@ -228,11 +230,10 @@ export async function uploadedPhotos(
     .eq('caption', caption)
     .order('created_at', { ascending: true });
   if (rows.error) throw rows.error;
-  const listed = await supabaseAdmin.storage.from(PHOTOS_BUCKET).list(userId, { limit: 1000 });
-  if (listed.error) throw listed.error;
+  const names = await listFolderNames(supabaseAdmin.storage.from(PHOTOS_BUCKET), userId);
   return {
     rows: rows.data,
-    files: listed.data.map((file) => `${userId}/${file.name}`).sort(),
+    files: names.map((name) => `${userId}/${name}`).sort(),
   };
 }
 

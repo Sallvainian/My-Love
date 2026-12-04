@@ -128,12 +128,20 @@ describe('ImagePreview', () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
-  it('shows Compressing... over the picture while it compresses', () => {
+  it('shows Compressing... on the size line under the picture while it compresses', () => {
     const mockFile = imageFile();
 
     render(<ImagePreview file={mockFile} onRemove={vi.fn()} isCompressing={true} />);
 
     expect(screen.getByRole('status')).toHaveTextContent('Compressing...');
+    // Beside the sizes, outside the picture's box, which cuts off what does
+    // not fit a narrow picture
+    expect(screen.getByRole('status').parentElement).toBe(
+      screen.getByTestId('image-preview-original-size').parentElement
+    );
+    expect(
+      screen.getByRole('button', { name: /remove selected image/i }).parentElement
+    ).not.toContainElement(screen.getByRole('status'));
   });
 
   it('shows no compressing overlay once compression is done', () => {

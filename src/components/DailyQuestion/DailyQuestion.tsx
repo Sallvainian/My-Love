@@ -25,7 +25,10 @@
  *
  * The couple's streak shows above the card from the slice's `coupleStreak`
  * (`get_couple_streak`; nothing is counted here, only the sentence chosen): a
- * header with the snapshot's date and, when the streak is `ok`, a chip (held,
+ * header with the snapshot's date under a title that says which day it is on the
+ * device's date ("Today's question"; "Yesterday's question" for the date before
+ * it; no title for an older day, DW-653: a day stays on screen past midnight
+ * while its re-read fails) and, when the streak is `ok`, a chip (held,
  * with an outline `Flame`, or a filled `Flame` when blue; "{run} in a row" under it), the week
  * strip shared with the Partner card, and, while `today_state` is blue, a cold
  * banner that says how many dates were missed. Once only the own pick is in
@@ -45,7 +48,10 @@
  * moment later, the streak's read answers done and the partner's `daily_pick`
  * broadcast is missed. The orange chip then stands beside "Your pick" until
  * the day is read again (the page back in front, a Realtime re-join, Daily
- * opened again). The day's own answer ends it.
+ * opened again). The day's own answer ends it. The same rule turns the day
+ * card's partner line for a day with no own pick on it (the own pick was made on
+ * another device): it reads "{partner} has picked", not "hasn't picked yet",
+ * above the two options and Send, which stay (DW-654).
  *
  * The streak's +1 (R4): for each `ok` streak shown, saved or fresh, the view
  * claims a celebration (`claimStreakCelebration`, the device-state
@@ -151,7 +157,7 @@ import { parseEventDate } from '../../services/eventsService';
 import { noteReplyDraftFromSnapshot } from '../../services/noteReply';
 import type { QueuedDailyPick } from '../../stores/slices/dailyDaySlice';
 import { useAppStore } from '../../stores/useAppStore';
-import { formatDateISO } from '../../utils/dateUtils';
+import { calendarDaysBetween, formatDateISO } from '../../utils/dateUtils';
 import { CARD, FAILURE_BOX, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../shared/kitClasses';
 import { StreakRow } from '../shared/StreakWeek';
 import { Milestone } from './Milestone';
@@ -186,6 +192,21 @@ function longDate(day: string): string {
     : '';
 }
 
+/**
+ * The header's title for the day on screen, by the device's date (DW-653):
+ * "Today's question", "Yesterday's question" for the date before it, and none
+ * for an older day, which shows its date alone. A day stays on screen past
+ * midnight while its re-read fails or the device is offline, and is then no
+ * longer today's. A day dated after the device's date keeps "Today's question",
+ * as it always had.
+ */
+function dayTitle(day: string): string | null {
+  const date = parseEventDate(day);
+  const daysAgo = date ? calendarDaysBetween(new Date(), date) : 0;
+  if (daysAgo <= 0) return "Today's question";
+  return daysAgo === 1 ? "Yesterday's question" : null;
+}
+
 function StreakHeader({
   day,
   streak,
@@ -194,10 +215,17 @@ function StreakHeader({
   /** The streak when `get_couple_streak` answered `ok`, else null. */
   streak: CoupleStreak | null;
 }) {
+  // Worked out at each render: the midnight re-reads of the day and the streak
+  // re-render this view, whether or not they answer.
+  const title = dayTitle(day);
   return (
     <div className="flex items-start justify-between gap-3 px-1" data-testid="daily-header">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="text-sm font-semibold text-accent">Today&apos;s question</p>
+        {title !== null && (
+          <p className="text-sm font-semibold text-accent" data-testid="daily-title">
+            {title}
+          </p>
+        )}
         <p className="text-[13px] leading-[1.4] text-muted" data-testid="daily-date">
           {longDate(day)}
         </p>
@@ -363,6 +391,7 @@ function DayCard({
   snapshot,
   queued,
   partnerName,
+  partnerAnswered,
   onSendStart,
   onDayChanged,
   onPickSent,
@@ -372,6 +401,12 @@ function DayCard({
   queued: QueuedDailyPick | null;
   /** The partner's name, or "Your partner" (for the start of a sentence). */
   partnerName: string;
+  /**
+   * The streak on screen marks this day's date as done while the day is short
+   * of both answers (`streakSaysDayDone`): the partner has picked, whatever the
+   * day's own state says.
+   */
+  partnerAnswered: boolean;
   /** A Send began: the parent clears its day-changed notice. */
   onSendStart: () => void;
   /** The pick was refused because the date changed; the parent shows the notice. */
@@ -425,9 +460,12 @@ function DayCard({
   // The server's pick wins; a pending queued pick stands in for the own pick.
   const waitingToSend = hasPendingPick(state, queued) ? queued : null;
   const refused = (state === 'none' || state === 'partner') && queued?.failed ? queued : null;
+  // The streak can say so before the day does (`partnerAnswered`, DW-654).
   const partnerStatus = (
     <p className="text-[13px] leading-[1.4] text-muted" data-testid="daily-partner-status">
-      {state === 'partner' ? `${partnerName} has picked` : `${partnerName} hasn't picked yet`}
+      {state === 'partner' || partnerAnswered
+        ? `${partnerName} has picked`
+        : `${partnerName} hasn't picked yet`}
     </p>
   );
 
@@ -881,8 +919,10 @@ export function DailyQuestion() {
     void claimAndShow();
   }, [shownStreak, sessionKey, claimStreakCelebration, claimStreakMilestone]);
 
-  // The partner's pick shows without a reload (AD-11).
-  useDailyPickListener(dropNudgeOffer);
+  // The partner's pick ends the nudge offer. The re-reads that show their pick
+  // without a reload (AD-11) are made once, by `App`'s mount of this hook; a
+  // second full mount here read the same day twice (DW-600).
+  useDailyPickListener(dropNudgeOffer, { callbackOnly: true });
 
   return (
     <div
@@ -937,6 +977,7 @@ export function DailyQuestion() {
               snapshot={dailyDay.snapshot}
               queued={queuedPicks.find((row) => row.day_id === dailyDay.snapshot.day_id) ?? null}
               partnerName={partnerName}
+              partnerAnswered={partnerAnsweredUnseen}
               onSendStart={clearDayChanged}
               onDayChanged={raiseDayChanged}
               onPickSent={offerNudge}

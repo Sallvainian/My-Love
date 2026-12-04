@@ -147,7 +147,8 @@ export function fakeDb(options: {
   legacyReads?: string[];
   /**
    * What `couple_streak` answers (`getCoupleStreak`); defaults to `KIT_STREAK`. An Error makes
-   * the read fail. Only a both-answered push reads it.
+   * the read fail, and a promise is the read itself, so one that never settles is a read that
+   * stalls. Only a both-answered push reads it.
    */
   streak?: unknown;
   /** Every `getCoupleStreak` call, as `getCoupleStreak <user_a> <user_b> <viewer> <at>`. */
@@ -263,6 +264,44 @@ export function fakeDb(options: {
       return Promise.resolve(options.localDate ?? '2027-01-15');
     },
   });
+}
+
+/** A timer `fakeTimers` recorded instead of starting: its id, its delay and `fire()` to run it now. */
+export interface FakeTimer {
+  id: number;
+  ms: number;
+  fire: () => void;
+}
+
+/**
+ * Replaces `setTimeout` and `clearTimeout` until `restore()`, so no timer runs on the real
+ * clock and no test waits for one: `started` lists every timer set, `cleared` the id of every
+ * one cleared, and `nextStarted()` resolves with the next timer set, which is how a test waits
+ * for the code to reach its timer. A timer runs only when the test calls its `fire()`.
+ */
+export function fakeTimers() {
+  const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  const started: FakeTimer[] = [];
+  const cleared: number[] = [];
+  const waiting: ((timer: FakeTimer) => void)[] = [];
+  globalThis.setTimeout = ((callback: () => void, ms = 0) => {
+    const timer: FakeTimer = { id: started.length + 1, ms, fire: () => callback() };
+    started.push(timer);
+    for (const resolve of waiting.splice(0)) resolve(timer);
+    return timer.id;
+  }) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = ((id?: number) => {
+    if (id !== undefined) cleared.push(id);
+  }) as unknown as typeof clearTimeout;
+  return {
+    started,
+    cleared,
+    nextStarted: () => new Promise<FakeTimer>((resolve) => waiting.push(resolve)),
+    restore: () => {
+      globalThis.setTimeout = real.setTimeout;
+      globalThis.clearTimeout = real.clearTimeout;
+    },
+  };
 }
 
 export function request(body: unknown, headers: Record<string, string> = { 'x-push-secret': SECRET }): Request {

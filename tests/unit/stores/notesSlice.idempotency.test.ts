@@ -14,7 +14,7 @@
  * ON CONFLICT DO NOTHING, so "how many rows exist afterwards" is an observable
  * outcome rather than an assertion about call shapes.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { create, type StateCreator } from 'zustand';
 import { CHECK_VIOLATION_CODE, NOT_NULL_VIOLATION } from '../../support/sqlstate';
 
@@ -110,6 +110,9 @@ function fakeFrom(table: string) {
       filters.push({ column, value });
       return api;
     },
+    abortSignal() {
+      return api;
+    },
     async maybeSingle() {
       if (writeRejected) {
         await backend.waitForWrite;
@@ -178,6 +181,7 @@ import {
   NoteRefusedError,
   type NotesSlice,
 } from '../../../src/stores/slices/notesSlice';
+import { copyWritesEnded } from './notesSliceQueueFixture';
 
 const mockedLookupPartnerId = vi.mocked(lookupPartnerId);
 const mockedUploadCompressedBlob = vi.mocked(uploadCompressedBlob);
@@ -226,6 +230,11 @@ describe('notesSlice send idempotency', () => {
     backend.reset();
     vi.clearAllMocks();
     await clearNoteQueue();
+  });
+
+  afterEach(async () => {
+    // A send or a drain may have left the thread's copy save running.
+    await copyWritesEnded();
   });
 
   const friendly = NOTE_REFUSED_MESSAGE;

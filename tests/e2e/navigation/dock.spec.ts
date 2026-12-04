@@ -17,9 +17,7 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { navigateTo } from '../../support/helpers/navigation';
 import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
 import { createPhotoInsert } from '../../support/factories/photos';
-
-/** The phone-width viewport the layout checks below run at, as the kit specs do. */
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 const DOCK_DESTINATIONS = ['home', 'daily', 'notes', 'photos', 'partner'] as const;
 /** The dock's accessible names, in DOM order. */

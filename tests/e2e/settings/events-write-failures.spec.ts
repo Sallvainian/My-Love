@@ -272,8 +272,11 @@ test.describe('An event deleted elsewhere while its page is open', () => {
       await page.getByTestId('settings-event-delete').click();
       await page.getByTestId('settings-event-delete-confirmation-confirm').click();
 
+      // The event page is gone by now, and its own Error box with it, so the check
+      // is for an Error box of any kind on the page that is on screen: the Dates list.
       await expect(page).toHaveURL(/\/settings\/dates$/);
-      await expect(page.getByTestId('settings-date-error')).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(rowFor(page, DELETE_LABEL)).toHaveCount(0);
     }
   );

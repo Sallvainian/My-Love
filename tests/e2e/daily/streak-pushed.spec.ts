@@ -48,24 +48,23 @@ import {
 } from '../../support/helpers/fake-shell';
 import {
   firstCountedFrame,
+  frameFaults,
+  frameFaultsFrom,
   installFirstFrames,
   letFramesPass,
   startFrames,
   startFramesOnNextLoad,
   stopRecording,
 } from '../../support/helpers/first-frames';
-import { savedLocalCopy } from '../../support/helpers/local-copy';
+import { savedLocalCopy, type SavedStreak } from '../../support/helpers/local-copy';
 import { dockShown, navigateTo } from '../../support/helpers/navigation';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { userSignedOutInStore } from '../../support/helpers/signed-in-store';
+import { answerLogOut, logOutFromSettings } from '../../support/helpers/signed-in-store';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 test.use({ viewport: PHONE_VIEWPORT });
-
-/** The `daily-streak` copy: the server's streak and the partner it was read with. */
-type SavedStreak = CoupleStreak & { partner_id?: string | null };
 
 /** How many `take` calls the fake plugin has had. */
 async function takeCount(page: Page): Promise<number> {
@@ -200,10 +199,9 @@ test.describe('A streak pushed into the iOS shell', () => {
     await page.screenshot({ path: testInfo.outputPath('pushed-first-frame.png') });
     const recording = await stopRecording(page);
     const first = firstCountedFrame(recording, true);
-    const notOrange = recording.frames
-      .slice(first)
-      .map((frame, index) => ({ index: first + index, flame: frame.dockFlame }))
-      .filter((frame) => frame.flame !== 'orange');
+    const notOrange = frameFaults(recording, true, (frame) =>
+      frame.dockFlame === 'orange' ? null : `the dock fire is ${frame.dockFlame ?? 'plain'}`
+    );
     expect(notOrange, 'every frame from the first with the dock has the orange fire').toEqual([]);
     expect(recording.frames.length - first, 'frames with the dock were recorded').toBeGreaterThan(
       30
@@ -263,10 +261,9 @@ test.describe('A streak pushed into the iOS shell', () => {
 
     const turned = recording.frames.findIndex((frame) => frame.dockFlame === 'orange');
     expect(turned, 'a frame has the orange fire').toBeGreaterThanOrEqual(0);
-    const lost = recording.frames
-      .slice(turned)
-      .map((frame, index) => ({ index: turned + index, flame: frame.dockFlame }))
-      .filter((frame) => frame.flame !== 'orange');
+    const lost = frameFaultsFrom(recording, turned, (frame) =>
+      frame.dockFlame === 'orange' ? null : `the dock fire is ${frame.dockFlame ?? 'plain'}`
+    );
     expect(lost, 'no frame after the fire turned orange loses it').toEqual([]);
     expect(recording.frames.length - turned, 'orange frames were recorded').toBeGreaterThan(30);
     expect(await savedLocalCopy<SavedStreak>(page, 'daily-streak')).toEqual({
@@ -318,10 +315,9 @@ test.describe('A streak pushed into the iOS shell', () => {
     await letFramesPass(page, 60);
     const recording = await stopRecording(page);
     const first = firstCountedFrame(recording, true);
-    const orange = recording.frames
-      .slice(first)
-      .map((frame, index) => ({ index: first + index, flame: frame.dockFlame }))
-      .filter((frame) => frame.flame !== null);
+    const orange = frameFaults(recording, true, (frame) =>
+      frame.dockFlame === null ? null : `the dock fire is ${frame.dockFlame}`
+    );
     expect(orange, 'no frame has a coloured fire').toEqual([]);
     expect(recording.frames.length - first, 'frames with the dock were recorded').toBeGreaterThan(
       30
@@ -342,11 +338,7 @@ test.describe('A streak pushed into the iOS shell', () => {
       { supabaseAdmin, interceptNetworkCall, cleanup },
       testInfo
     );
-    const signOutCall = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOutCall = answerLogOut(interceptNetworkCall);
     await navigateTo(page, 'settings');
     await expect(page.getByTestId('settings-view')).toBeVisible();
 
@@ -360,9 +352,7 @@ test.describe('A streak pushed into the iOS shell', () => {
     expect(await waitingPushedStreak(page)).toEqual(waiting);
     const callsBefore = (await fakeShellCalls(page)).length;
 
-    await page.getByTestId('settings-sign-out').click();
-    await signOutCall;
-    await userSignedOutInStore(page);
+    await logOutFromSettings(page, signOutCall);
 
     const calls = await recurseUntil(
       async () => (await fakeShellCalls(page)).slice(callsBefore),

@@ -19,6 +19,16 @@ import { imageCompressionService } from './imageCompressionService';
 /** Edge Function URL for image upload with server-side validation */
 const UPLOAD_FUNCTION_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/upload-love-note-image`;
 
+/**
+ * How long one upload of a note's picture may take before it is abandoned.
+ * Longer than the 30 s other requests get (`REQUEST_TIMEOUT_MS`), because an
+ * upload sends the whole picture, up to 5 MB, and a weak connection can
+ * honestly need longer. Without a limit, an upload a stalled socket left
+ * pending never settled: the note stayed "sending" and the composer locked
+ * until the app restarted.
+ */
+export const UPLOAD_TIMEOUT_MS = 120_000;
+
 const {
   BUCKET_NAME,
   SIGNED_URL_EXPIRY_SECONDS: SIGNED_URL_EXPIRY,
@@ -187,6 +197,7 @@ export async function uploadLoveNoteImage(file: File, _userId: string): Promise<
  * @param blob - Already compressed image blob
  * @param _userId - Current user's ID (unused - Edge Function gets from JWT)
  * @returns Storage path for database record
+ * @throws Error if the upload fails, or gets no answer within `UPLOAD_TIMEOUT_MS`
  */
 export async function uploadCompressedBlob(blob: Blob, _userId: string): Promise<UploadResult> {
   // Get current session for auth header
@@ -205,6 +216,7 @@ export async function uploadCompressedBlob(blob: Blob, _userId: string): Promise
       'Content-Type': 'application/octet-stream',
     },
     body: blob,
+    signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
   });
 
   const result: EdgeFunctionResponse = await response.json();

@@ -21,6 +21,9 @@
  * - `fetchNotes` applies the saved copy first — before the partner lookup, and
  *   only into an empty list, until this session has a server answer or a
  *   confirmed change — then replaces state and copy with the server's list. A
+ *   confirmed note that reached the thread after the read was sent (a send
+ *   confirmed, the partner's broadcast) and that the answer does not hold
+ *   stays: the answer was written before the note existed (`readsOut`). A
  *   failed read changes nothing; an empty answer is saved as `[]`. A failed
  *   read (in `fetchNotes` or `fetchOlderNotes`) leaves `notesError` null
  *   whenever any notes are on screen — from the copy or from an earlier
@@ -71,9 +74,12 @@
  * - A send that fails before its note is in the thread (nobody signed in, no
  *   partner, a partner lookup that failed, a picture the check refuses) puts
  *   the reason in `notesError` and rejects with `NoteRefusedError`, so the
- *   composer keeps the words and picture. A picture send and a picture
- *   retry read the partner with `lookupPartnerId`, as a text send does: only
- *   a conclusive `unlinked` answer says "Partner not configured".
+ *   composer keeps the words and picture. A picture still over the upload
+ *   function's size limit after the shrink (a failed shrink keeps the
+ *   original) is refused the same way, and its note leaves the thread. A
+ *   picture send and a picture retry read the partner with `lookupPartnerId`,
+ *   as a text send does: only a conclusive `unlinked` answer says "Partner
+ *   not configured".
  * - The 10-per-minute limit applies to online sends and resends only. The
  *   offline refusals come before it, and a note queued offline is neither
  *   checked nor counted. `retryFailedMessage` never throws; its errors show
@@ -83,13 +89,19 @@
  *   send and a Retry choose it through `bannerSentence`; an error's own text
  *   (the browser's, the sign-in library's, the database's) goes to the
  *   console log only.
+ * - A banner a send or a Retry raised goes when a later note is confirmed sent
+ *   (a queued text note, a picture note or a Retry). A banner a thread load
+ *   raised stays: a note that sends does not say the thread loaded. In one
+ *   pass of the queue, a note the database refused keeps its banner while the
+ *   notes after it send.
  * - Note images are cached separately, per account and storage path, by
  *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
  *   memory by `services/heldImages.ts`. A note's saved picture is held before
  *   the note enters the thread (`applySavedNotes`, a server page, an older
  *   page), so its row draws the picture at its final size in its first frame.
  *   A confirmed `removeNote` deletes that note's cached image and releases the
- *   held one; sign-out releases them all (`discardAccountState`).
+ *   held one, and no page holds it again (`holdPicturesOf`); sign-out releases
+ *   them all (`discardAccountState`).
  * - A reply to a daily question: the reveal on Daily starts a draft
  *   (`noteReplyDraft`, `startNoteReply`) that Love Notes shows as a bar above
  *   the composer until a note is sent (text or picture), X stops it, or the
@@ -131,8 +143,12 @@ import { moodSyncService } from '../../api/moodSyncService';
 import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
-import { NOTES_CONFIG } from '../../config/images';
-import { AccountDataError, offlineMessage } from '../../services/accountDataError';
+import { IMAGE_UPLOAD_LIMITS, NOTES_CONFIG } from '../../config/images';
+import {
+  AccountDataError,
+  offlineMessage,
+  requestTimeout,
+} from '../../services/accountDataError';
 import { holdSavedImages, releaseImages, unheldImagePaths } from '../../services/heldImages';
 import { deleteCachedImages } from '../../services/imageCache';
 import { imageCompressionService } from '../../services/imageCompressionService';
@@ -250,13 +266,19 @@ const NOTES_SEND_NEEDS_CONNECTION = offlineMessage('Love notes', 'send');
  */
 export const NOTE_REFUSED_MESSAGE = "Something went wrong and this note couldn't be sent.";
 
+/**
+ * The banner for a note whose picture is over the size the upload function
+ * stores. Only an original kept because the shrink failed can be that large.
+ */
+const NOTE_PICTURE_TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
+
 /** The refusal for removing a note while the device is offline. */
 const NOTES_REMOVE_NEEDS_CONNECTION = offlineMessage('Love notes', 'remove');
 
 /**
  * The banner for a send or a Retry that failed for a reason with no sentence
  * of its own. Not `NOTE_REFUSED_MESSAGE`: that one says the database refused
- * the note for good, and the next send that lands clears it.
+ * the note for good.
  */
 const NOTE_SEND_FAILED_MESSAGE = "Couldn't send your note. Try again.";
 
@@ -343,6 +365,29 @@ function lookupFailure(
   if (lookup.offline) sentence = offlineText;
   else if (lookup.unreachable) sentence = CONNECTION_FAILED_MESSAGE;
   return new NotesBannerError(sentence, { cause: lookup.reason });
+}
+
+/**
+ * The partner a thread load, a send or a Retry is for, read with
+ * `lookupPartnerId`, which keeps "no partner" apart from "the read failed".
+ * Throws the banner's error for either: "Partner not configured" only for a
+ * conclusive `unlinked` answer (`onUnlinked` is called first, for a caller
+ * that treats that answer apart), and `lookupFailure` with the action's two
+ * sentences for a read that failed. The session re-check after it stays with
+ * the caller, which returns on a session that ended.
+ */
+async function requirePartnerId(
+  offlineText: string,
+  generic: string,
+  onUnlinked?: () => void
+): Promise<string> {
+  const lookup = await lookupPartnerId();
+  if (lookup.status === 'unlinked') {
+    onUnlinked?.();
+    throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
+  }
+  if (lookup.status === 'error') throw lookupFailure(lookup, offlineText, generic);
+  return lookup.partnerId;
 }
 
 /**
@@ -600,7 +645,8 @@ async function discardOrphanedImage(storagePath: string | null): Promise<void> {
  * A lookup that fails counts as "keep". The insert most likely failed because
  * the network did, which is exactly when this check fails too, and the
  * asymmetry matters: an orphaned object costs storage quota, a wrong delete
- * costs the picture.
+ * costs the picture. The lookup is bounded (`requestTimeout()`), so one that
+ * gets no answer ends as a failed lookup and the send it follows settles.
  */
 async function discardUnreferencedImage(
   storagePath: string | null,
@@ -614,6 +660,7 @@ async function discardUnreferencedImage(
     .select('image_url')
     .eq('from_user_id', fromUserId)
     .eq('idempotency_key', idempotencyKey)
+    .abortSignal(requestTimeout())
     .maybeSingle();
 
   if (error) {
@@ -647,6 +694,14 @@ async function discardUnreferencedImage(
  *
  * A conflict returns no row, so the stored one is read back; otherwise the
  * caller would leave its optimistic note stuck in the sending state.
+ *
+ * Both requests are bounded (`requestTimeout()`, as every account-data request
+ * is): one a stalled socket leaves pending would otherwise never settle, which
+ * kept a picture note "sending" with the composer locked, and held the queue's
+ * drain, and every note behind it, until the app restarted. A request that
+ * runs out of time answers as a fetch that failed does (an error with an empty
+ * code), so each caller takes its "may land next time" path, and the key above
+ * covers a save that had committed before the limit.
  */
 async function insertNoteOnce(payload: {
   from_user_id: string;
@@ -666,6 +721,7 @@ async function insertNoteOnce(payload: {
       ignoreDuplicates: true,
     })
     .select()
+    .abortSignal(requestTimeout())
     .maybeSingle();
 
   if (error) return { data: null, error };
@@ -676,6 +732,7 @@ async function insertNoteOnce(payload: {
     .select()
     .eq('from_user_id', payload.from_user_id)
     .eq('idempotency_key', payload.idempotency_key)
+    .abortSignal(requestTimeout())
     .single();
 
   return { data: (existing.data as LoveNote) ?? null, error: existing.error };
@@ -749,26 +806,38 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * Read the question box of every note that names a day and has none yet, one
-   * read per distinct day, then put the answers on those notes and save the
-   * copy. A failed read leaves its notes as they are for the next load; a
-   * session that ended meanwhile writes nothing. Never throws.
+   * The answers for the days `notes` name, for notes with no box yet: one read
+   * per distinct day. Answers that are not `undefined` only (a failed read
+   * leaves its notes plain). Empty, and no read made, when the notes name no
+   * day or the device is known offline. Never throws.
    */
-  const resolveReplyDays = async (userId: string, authSessionVersion: number) => {
-    if (!ownsSession(userId, authSessionVersion) || knownOffline()) return;
+  const readReplyDaysOf = async (notes: LoveNote[], userId: string, authSessionVersion: number) => {
+    const answers = new Map<string, NoteReplyDay | null>();
+    if (knownOffline()) return answers;
     const dayIds = [
       ...new Set(
-        get()
-          .notes.filter((note) => note.couple_day_id && note.replyDay === undefined)
+        notes
+          .filter((note) => note.couple_day_id && note.replyDay === undefined)
           .map((note) => note.couple_day_id as string)
       ),
     ];
-    if (dayIds.length === 0) return;
-    const answers = await Promise.all(
+    const read = await Promise.all(
       dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
     );
+    for (const [dayId, answer] of read) if (answer !== undefined) answers.set(dayId, answer);
+    return answers;
+  };
+
+  /**
+   * Read the question box of every note in the thread that names a day and has
+   * none yet (`readReplyDaysOf`), then put the answers on those notes and save
+   * the copy. A failed read leaves its notes as they are for the next load; a
+   * session that ended meanwhile writes nothing. Never throws.
+   */
+  const resolveReplyDays = async (userId: string, authSessionVersion: number) => {
     if (!ownsSession(userId, authSessionVersion)) return;
-    const resolved = new Map(answers.filter(([, answer]) => answer !== undefined));
+    const resolved = await readReplyDaysOf(get().notes, userId, authSessionVersion);
+    if (!ownsSession(userId, authSessionVersion)) return;
     if (resolved.size === 0) return;
     let changedConfirmed = false;
     set((state) => ({
@@ -783,61 +852,68 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * The answers for the days an older page's notes name, for notes with no box
-   * yet: one read per distinct day. Answers that are not `undefined` only (a
-   * failed read leaves its notes plain). Empty, and no read made, when the page
-   * names no day or the device is known offline. Never throws.
-   */
-  const readPageReplyDays = async (
-    page: LoveNote[],
-    userId: string,
-    authSessionVersion: number
-  ) => {
-    const answers = new Map<string, NoteReplyDay | null>();
-    if (knownOffline()) return answers;
-    const dayIds = [
-      ...new Set(
-        page
-          .filter((note) => note.couple_day_id && note.replyDay === undefined)
-          .map((note) => note.couple_day_id as string)
-      ),
-    ];
-    const read = await Promise.all(
-      dayIds.map(async (dayId) => [dayId, await readReplyDay(userId, authSessionVersion, dayId)] as const)
-    );
-    for (const [dayId, answer] of read) if (answer !== undefined) answers.set(dayId, answer);
-    return answers;
-  };
-
-  /**
    * Hold the saved pictures of `notes` (`heldImages.ts`) before those notes
    * enter the thread, so their rows draw the picture at its final size in
    * their first frame. Null when every picture is held already or there is
    * none, so a caller skips the await. Bounded by the hold's own timeout;
    * never rejects.
+   *
+   * The picture of a note being removed, or removed in this session
+   * (`notesPendingRemoval` lists both), is left out, and refused again right
+   * before each hold: a page read sent before the removal committed still
+   * carries the note, and its cache read may have begun before `removeNote`
+   * released the picture and deleted it. Held then, it would stay in memory,
+   * unshown, until sign-out.
    */
   const holdPicturesOf = (
     notes: LoveNote[],
     userId: string,
     authSessionVersion: number
   ): Promise<void> | null => {
+    const wanted = (path: string) => {
+      const removed = get().notesPendingRemoval;
+      return notes.some((note) => note.image_url === path && !removed.includes(note.id));
+    };
     const unheld = unheldImagePaths(
       userId,
       notes.map((note) => note.image_url)
-    );
+    ).filter(wanted);
     if (unheld.length === 0) return null;
-    return holdSavedImages(userId, unheld, () => ownsSession(userId, authSessionVersion));
+    return holdSavedImages(
+      userId,
+      unheld,
+      (path) => ownsSession(userId, authSessionVersion) && wanted(path)
+    );
   };
 
   /**
-   * Which load last raised `notesIsLoading`. A load that drops its own answer
-   * clears the flag only while it still holds it, so it never hides the
-   * spinner of a load started after it. Per slice instance.
+   * Which load last raised `notesIsLoading`. An older page lowers the flag
+   * only while it still holds it, whether its page lands, is dropped or its
+   * read fails, so it never hides the spinner of a load started after it (a
+   * refresh on reconnect, a removal's refill). Per slice instance.
    */
   let notesLoadTicket = 0;
   // The last banner a failed load raised, so a later offline load can tell it
   // apart from a send's banner and clear it rather than keep it over notes.
   let lastLoadError: string | null = null;
+
+  /**
+   * The sentence a send or a Retry last put in the banner; null once a failed
+   * load has put its own there or Dismiss has closed it. A note confirmed sent
+   * clears the banner only while it still reads this sentence, so a load's
+   * banner stays, even one that reads the same. Per slice instance.
+   */
+  let sendBanner: string | null = null;
+  /** Show `sentence` as the reason a send or a Retry failed. */
+  const raiseSendBanner = (sentence: string) => {
+    sendBanner = sentence;
+    set({ notesError: sentence });
+  };
+  /** A note is confirmed sent: the reason an earlier send or Retry failed goes. */
+  const clearSendBanner = () => {
+    if (sendBanner !== null && get().notesError === sendBanner) set({ notesError: null });
+    sendBanner = null;
+  };
 
   /**
    * Retries in flight, by tempId. A retry keeps its note marked failed until
@@ -951,6 +1027,33 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * One set per `fetchNotes` read that is out: the ids of the confirmed notes
+   * that reached the thread since it was sent (a send or resend confirmed, the
+   * partner's broadcast). The server may have written the read's answer before
+   * such a note existed, so an answer without it says nothing about it: the
+   * note stays when the answer lands. A set is dropped when its read settles,
+   * so a note that arrived before a read was sent is never kept by it. Per
+   * slice instance.
+   */
+  const readsOut = new Set<Set<string>>();
+  /** A confirmed note has reached the thread: tell every read that is out. */
+  const noteArrived = (noteId: string) => {
+    for (const arrivedSince of readsOut) arrivedSince.add(noteId);
+  };
+
+  /**
+   * Swap the note composed as `tempId` for its confirmed row
+   * (`confirmOptimisticNote`), with `also` in the same write.
+   */
+  const confirmInThread = (tempId: string, confirmed: LoveNote, also?: Partial<NotesSlice>) => {
+    noteArrived(confirmed.id);
+    set((state) => ({
+      notes: confirmOptimisticNote(state.notes, tempId, confirmed),
+      ...also,
+    }));
+  };
+
+  /**
    * No drain is sending from this tab (offline, a pass just ended, or another
    * context holds the queue): every queued note on screen is waiting, not
    * sending.
@@ -1019,7 +1122,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           .maybeSingle();
         if (error || !data) continue;
         if (!ownsSession(userId, authSessionVersion)) return;
-        set((state) => ({ notes: confirmOptimisticNote(state.notes, tempId, data as LoveNote) }));
+        confirmInThread(tempId, data as LoveNote);
         void saveNotesCopy(userId, authSessionVersion);
         logger.debug('[NotesSlice] Queued note was sent by another tab:', (data as LoveNote).id);
       } catch (error) {
@@ -1084,10 +1187,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Only a note the thread showed goes into the copy: a drain before
           // the thread is loaded must not write [] over the saved copy.
           const wasShown = get().notes.some((note) => note.tempId === next.id);
-          if (!raisedCheckBanner && get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
-          set((state) => ({ notes: confirmOptimisticNote(state.notes, next.id, data) }));
+          if (!raisedCheckBanner) clearSendBanner();
+          confirmInThread(next.id, data);
           if (wasShown) void saveNotesCopy(userId, authSessionVersion);
         }
         logger.debug('[NotesSlice] Queued note sent:', data.id);
@@ -1117,7 +1218,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
         if (!owns()) return 'stale';
         if (isPostgrestError(error) && error.code === '23514') {
-          set({ notesError: NOTE_REFUSED_MESSAGE });
+          raiseSendBanner(NOTE_REFUSED_MESSAGE);
           raisedCheckBanner = true;
         }
         patchNote(next.id, { sending: false, error: true });
@@ -1305,6 +1406,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const staleLoad = current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError;
         return startedOffline && !staleLoad ? current : null;
       };
+      // Opened before the read goes out: see `readsOut`.
+      const arrivedSince = new Set<string>();
+      readsOut.add(arrivedSince);
 
       try {
         set({ notesIsLoading: true, notesError: keptError() });
@@ -1322,17 +1426,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Known offline: no request goes out. The saved thread still shows,
           // and the reason shows only over an empty thread (keepThreadClear).
           if (startedOffline) throw new NotesBannerError(NOTES_LOAD_NEEDS_CONNECTION);
-          // lookupPartnerId keeps "unlinked" apart from "the read failed":
-          // offline the lookup fails, and that must keep the saved thread.
-          const lookup = await lookupPartnerId();
-          if (lookup.status === 'unlinked') {
-            conclusiveError = true;
-            throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-          }
-          if (lookup.status === 'error') {
-            throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
-          }
-          const partnerId = lookup.partnerId;
+          // The lookup keeps "unlinked" apart from "the read failed": offline
+          // the lookup fails, and that must keep the saved thread.
+          const partnerId = await requirePartnerId(
+            NOTES_LOAD_NEEDS_CONNECTION,
+            NOTES_LOAD_FAILED_MESSAGE,
+            () => {
+              conclusiveError = true;
+            }
+          );
 
           logger.debug('[NotesSlice] Fetching notes for conversation:', { userId, partnerId, limit });
 
@@ -1424,9 +1526,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // toISOString ('...Z') and a server row '+00:00', which do not collate.
         // A short page is the whole thread; a full page that overlaps nothing
         // means more than a page arrived, so the thread is replaced.
+        const pageIds = new Set(rows.map((note) => note.id));
         let olderKept: LoveNote[] = [];
         if (options?.keepOlder && rows.length === limit) {
-          const pageIds = new Set(rows.map((note) => note.id));
           const firstOverlap = current.findIndex((note) => pageIds.has(note.id));
           if (firstOverlap > 0) {
             olderKept = current
@@ -1434,8 +1536,23 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               .filter((note) => isConfirmedNote(note) && !pendingRemoval.includes(note.id));
           }
         }
+
+        // A confirmed note that reached the thread after this read was sent
+        // and that the page does not hold: the server wrote its answer before
+        // the note existed, so the note stays (see `readsOut`). It has no
+        // tempId, so nothing above keeps it. Kept with the unconfirmed notes,
+        // after the page, in the order the thread shows them.
+        const newerThanAnswer = (note: LoveNote) =>
+          !note.tempId &&
+          arrivedSince.has(note.id) &&
+          !pageIds.has(note.id) &&
+          !pendingRemoval.includes(note.id);
+        const keptAfterPage = current.filter(
+          (note) =>
+            !olderKept.includes(note) && (unconfirmed.includes(note) || newerThanAnswer(note))
+        );
         revokePreviewUrlsFromNotes(
-          current.filter((note) => !unconfirmed.includes(note) && !olderKept.includes(note))
+          current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
         );
 
         // With older rows kept, the page says nothing about what lies below
@@ -1445,7 +1562,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        const notes = [...olderKept, ...notesInChatOrder, ...unconfirmed];
+        const notes = [...olderKept, ...notesInChatOrder, ...keptAfterPage];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
         set({ notes, notesIsLoading: false, notesHasMore: hasMore });
@@ -1466,11 +1583,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // thread, an unlinked account or a signed-out call still shows the error.
         // Offline, a banner already showing stays (see keptError).
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
-        if (!keepThreadClear) lastLoadError = errorMessage;
+        if (!keepThreadClear) {
+          lastLoadError = errorMessage;
+          // The banner is the load's now, whatever a send had put there.
+          sendBanner = null;
+        }
         set({
           notesIsLoading: false,
           notesError: keepThreadClear ? keptError() : errorMessage,
         });
+      } finally {
+        readsOut.delete(arrivedSince);
       }
     },
 
@@ -1497,9 +1620,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Answers that are not a failed read: the error stands whatever is shown.
       let conclusiveError = false;
 
+      // This page owns the loading flag until another load raises it: see
+      // `notesLoadTicket`.
+      const loadTicket = ++notesLoadTicket;
+      const holdsFlag = () => notesLoadTicket === loadTicket;
+
       try {
         set({ notesIsLoading: true });
-        const loadTicket = ++notesLoadTicket;
         // Taken with `notes` above, before any await: the page joins onto them.
         const threadGen = notesThreadGen;
         const placeGen = notesPlaceGen;
@@ -1511,15 +1638,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Same split as fetchNotes: offline the lookup fails, which is a failed
         // read, not an unlinked account.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') {
-          conclusiveError = true;
-          throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        }
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, NOTES_LOAD_NEEDS_CONNECTION, NOTES_LOAD_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        const partnerId = await requirePartnerId(
+          NOTES_LOAD_NEEDS_CONNECTION,
+          NOTES_LOAD_FAILED_MESSAGE,
+          () => {
+            conclusiveError = true;
+          }
+        );
 
         // Get the oldest message timestamp for pagination
         const oldestNote = notes[0];
@@ -1559,7 +1684,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // and its box fills on a later load. Never throws.
         // The page's saved pictures are held in parallel, for the same reason.
         const [replyDays] = await Promise.all([
-          readPageReplyDays(fetchedPage, userId, requestedInSession),
+          readReplyDaysOf(fetchedPage, userId, requestedInSession),
           holdPicturesOf(fetchedPage, userId, requestedInSession),
         ]);
 
@@ -1596,15 +1721,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // 10 rows of the top and the device is online; otherwise the next
         // scroll to the top asks.
         if (notesThreadGen !== threadGen || notesPlaceGen !== placeGen) {
-          if (notesLoadTicket === loadTicket) set({ notesIsLoading: false });
+          if (holdsFlag()) set({ notesIsLoading: false });
           return;
         }
 
         // Re-read rather than reusing the pre-await capture, so a note that
         // arrived over realtime while the page was in flight is not dropped.
+        // The flag stays up for a refresh that started while this page was out.
         set({
           notes: [...olderNotes, ...get().notes],
-          notesIsLoading: false,
+          ...(holdsFlag() && { notesIsLoading: false }),
           notesHasMore: (data?.length || 0) === limit,
         });
         if (olderNotes.length > 0) notesThreadGen += 1;
@@ -1623,9 +1749,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Same rule as fetchNotes: a failed read raises no banner over notes
         // already on screen.
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
-        if (!keepThreadClear) lastLoadError = errorMessage;
+        if (!keepThreadClear) {
+          lastLoadError = errorMessage;
+          sendBanner = null;
+        }
+        // As on success: the flag is lowered only while this page still holds it.
         set({
-          notesIsLoading: false,
+          ...(holdsFlag() && { notesIsLoading: false }),
           notesError: keepThreadClear ? null : errorMessage,
         });
       }
@@ -1652,6 +1782,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           notes: [...state.notes, note],
         };
       });
+      if (added) noteArrived(note.id);
 
       // Rewrite the copy from the whole confirmed thread (an optimistic note is
       // filtered out there). Session guard as in every other copy write.
@@ -1681,6 +1812,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
      * Set error state
      */
     setNotesError: (error) => {
+      sendBanner = null;
       set({ notesError: error });
     },
 
@@ -1688,6 +1820,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
      * Clear error state
      */
     clearNotesError: () => {
+      sendBanner = null;
       set({ notesError: null });
     },
 
@@ -1721,6 +1854,17 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Set as the note enters the thread. A failure before that is a refusal:
       // the composer keeps the words and picture (see the catch).
       let inThread = false;
+      // The reply bar's day goes with this note, text or picture: to the queue
+      // row or the insert, and to the note shown. Read once, here, before the
+      // first await, so what is sent is what was showing when Send was tapped,
+      // whatever the bar does while the partner is looked up.
+      const draft = get().noteReplyDraft;
+      const reply = draft
+        ? { couple_day_id: draft.dayId, replyDay: replyDayFromDraft(draft) }
+        : null;
+      // Sent: the bar is done, unless the person already closed or replaced it.
+      const barDone = (shown: NoteReplyDraft | null) =>
+        draft && shown === draft ? { noteReplyDraft: null } : null;
 
       try {
         if (!userId) {
@@ -1734,12 +1878,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (offline && imageFile) {
           // A picture needs a connection: refused before anything is shown or
           // uploaded.
-          set({ notesError: IMAGE_NOTE_NEEDS_CONNECTION });
+          raiseSendBanner(IMAGE_NOTE_NEEDS_CONNECTION);
           throw new NoteRefusedOfflineError(IMAGE_NOTE_NEEDS_CONNECTION);
         }
         if (offline && !get().partner?.id) {
           // Offline the partner lookup can only fail: refused before it goes out.
-          set({ notesError: NOTES_SEND_NEEDS_CONNECTION });
+          raiseSendBanner(NOTES_SEND_NEEDS_CONNECTION);
           throw new NoteRefusedOfflineError(NOTES_SEND_NEEDS_CONNECTION);
         }
 
@@ -1755,21 +1899,15 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // conclusive `linked` answer will do.
           let toUserId = get().partner?.id ?? null;
           if (!toUserId) {
-            const lookup = await lookupPartnerId();
-            if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-            if (lookup.status === 'error') {
-              throw lookupFailure(lookup, NOTES_SEND_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-            }
-            toUserId = lookup.partnerId;
+            toUserId = await requirePartnerId(
+              NOTES_SEND_NEEDS_CONNECTION,
+              NOTE_SEND_FAILED_MESSAGE
+            );
             if (!ownsRequest()) return;
           }
 
           const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
           const createdAt = nextQueuedAt();
-          // The reply bar's day goes with this text note, to the queue row and
-          // the note shown. A picture note takes it below, on its own path.
-          const draft = get().noteReplyDraft;
-          const replyDay = draft ? replyDayFromDraft(draft) : null;
           try {
             await enqueueNote({
               id: tempId,
@@ -1778,7 +1916,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
               content,
               createdAt,
               failed: false,
-              ...(draft && replyDay ? { coupleDayId: draft.dayId, replyDay } : null),
+              ...(reply && { coupleDayId: reply.couple_day_id, replyDay: reply.replyDay }),
             });
           } catch (queueError) {
             console.error('[NotesSlice] Failed to queue note:', queueError);
@@ -1802,11 +1940,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
                 // Online it looks as it always has; offline it is waiting.
                 sending: !knownOffline(),
                 queued: true,
-                ...(draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null),
+                ...reply,
               },
             ],
-            // Sent: the bar is done, unless the person already replaced it.
-            ...(draft && state.noteReplyDraft === draft && { noteReplyDraft: null }),
+            ...barDone(state.noteReplyDraft),
             ...(rateLimit && {
               sentMessageTimestamps: [...rateLimit.recentTimestamps, rateLimit.now],
             }),
@@ -1821,20 +1958,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // checked; the fallback only narrows the type.
         const { recentTimestamps, now } = rateLimit ?? get().checkRateLimit();
 
-        // The reply bar's day goes with this picture note too. Read once, before
-        // the first await, so what is sent is what was showing when Send was tapped.
-        const draft = get().noteReplyDraft;
-        const replyDay = draft ? replyDayFromDraft(draft) : null;
-        const reply = draft && replyDay ? { couple_day_id: draft.dayId, replyDay } : null;
-
-        // lookupPartnerId keeps "no partner" apart from "the read failed": only
-        // a conclusive answer says the partner is not configured.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        // The lookup keeps "no partner" apart from "the read failed": only a
+        // conclusive answer says the partner is not configured.
+        const partnerId = await requirePartnerId(
+          IMAGE_NOTE_NEEDS_CONNECTION,
+          NOTE_SEND_FAILED_MESSAGE
+        );
 
         // The session that composed this note has ended: sending now would post
         // a note the signed-in session never showed as sending. Re-checked after
@@ -1867,12 +1996,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ...reply,
         };
 
-        // Optimistic update - add note immediately. Sent: the bar is done,
-        // unless the person already replaced it.
+        // Optimistic update - add note immediately
         inThread = true;
         set((state) => ({
           notes: [...state.notes, optimisticNote],
-          ...(reply && state.noteReplyDraft === draft && { noteReplyDraft: null }),
+          ...barDone(state.noteReplyDraft),
           sentMessageTimestamps: [...recentTimestamps, now],
         }));
 
@@ -1893,6 +2021,22 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // Stop before uploading: signedOutState() dropped the optimistic note.
           if (!ownsRequest()) return;
 
+          // Over the upload function's limit, which only an original kept
+          // because the shrink failed can be. The function would refuse it, and
+          // a Retry re-sends the same blob, so it would be refused every time:
+          // the note leaves the thread and goes back to the composer with the
+          // reason in the banner, as a note the database refused does.
+          if (imageBlob.size > IMAGE_UPLOAD_LIMITS.NOTE_IMAGE_MAX_BYTES) {
+            URL.revokeObjectURL(imagePreviewUrl);
+            sendBanner = NOTE_PICTURE_TOO_LARGE;
+            set((state) => ({
+              notes: state.notes.filter((note) => note.tempId !== tempId),
+              notesError: NOTE_PICTURE_TOO_LARGE,
+              ...(draft && !state.noteReplyDraft && { noteReplyDraft: draft }),
+            }));
+            throw new NoteRefusedError(NOTE_PICTURE_TOO_LARGE);
+          }
+
           // Cache the compressed blob for retry flows
           set((state) => ({
             notes: state.notes.map((note) =>
@@ -1906,6 +2050,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
           logger.debug('[NotesSlice] Image uploaded:', storagePath);
         } catch (imageError) {
+          // The picture was refused above and the note is back in the composer
+          if (imageError instanceof NoteRefusedError) throw imageError;
           console.error('[NotesSlice] Image upload failed:', imageError);
           if (!ownsRequest()) return;
           // Mark message as failed with image error
@@ -1949,6 +2095,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           // banner.
           if (isPostgrestError(error) && isServerRejection(error)) {
             URL.revokeObjectURL(imagePreviewUrl);
+            sendBanner = NOTE_REFUSED_MESSAGE;
             set((state) => ({
               notes: state.notes.filter((note) => note.tempId !== tempId),
               notesError: NOTE_REFUSED_MESSAGE,
@@ -1982,13 +2129,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // session check guards only the store write; the broadcast below still
         // goes out, because the partner is owed a note the database now holds.
         if (ownsRequest()) {
-          if (get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
+          clearSendBanner();
 
-          set((state) => ({
-            notes: confirmOptimisticNote(state.notes, tempId, data),
-          }));
+          confirmInThread(tempId, data);
           // Not awaited: the partner broadcast below must not wait on IndexedDB.
           void saveNotesCopy(userId, requestedInSession);
         }
@@ -2031,7 +2174,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         }
 
         if (!ownsRequest()) return;
-        set({ notesError: errorMessage });
+        raiseSendBanner(errorMessage);
         // Nothing reached the thread (nobody signed in, no partner, a failed
         // partner lookup, a refused picture): the banner has the reason, and
         // the composer keeps the words and picture. A note already in the
@@ -2065,7 +2208,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // change, so it stays failed and the reason shown is the connection.
         const offline = knownOffline();
         if (offline && !failedNote.queued) {
-          set({ notesError: IMAGE_NOTE_NEEDS_CONNECTION });
+          raiseSendBanner(IMAGE_NOTE_NEEDS_CONNECTION);
           return;
         }
 
@@ -2114,12 +2257,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
 
         // Get partner ID. As in sendNote, a lookup that failed is not "no
         // partner". A throw here leaves the note failed, with Retry.
-        const lookup = await lookupPartnerId();
-        if (lookup.status === 'unlinked') throw new NotesBannerError(PARTNER_NOT_CONFIGURED);
-        if (lookup.status === 'error') {
-          throw lookupFailure(lookup, IMAGE_NOTE_NEEDS_CONNECTION, NOTE_SEND_FAILED_MESSAGE);
-        }
-        const partnerId = lookup.partnerId;
+        const partnerId = await requirePartnerId(
+          IMAGE_NOTE_NEEDS_CONNECTION,
+          NOTE_SEND_FAILED_MESSAGE
+        );
 
         if (!ownsRequest()) return;
 
@@ -2189,7 +2330,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           await discardUnreferencedImage(storagePath, userId, tempId);
           if (!ownsRequest()) return;
           if (isPostgrestError(error) && error.code === '23514') {
-            set({ notesError: NOTE_REFUSED_MESSAGE });
+            raiseSendBanner(NOTE_REFUSED_MESSAGE);
           }
 
           // Mark as failed again
@@ -2230,14 +2371,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // The note is committed whatever happened to the session meanwhile:
         // the session check guards only the store write, as in sendNote.
         if (ownsRequest()) {
-          if (get().notesError === NOTE_REFUSED_MESSAGE) {
-            set({ notesError: null });
-          }
+          clearSendBanner();
 
-          set((state) => ({
-            notes: confirmOptimisticNote(state.notes, tempId, data),
+          confirmInThread(tempId, data, {
             sentMessageTimestamps: [...recentTimestamps, now],
-          }));
+          });
           await saveNotesCopy(userId, requestedInSession);
         }
 
@@ -2260,7 +2398,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Shown, not thrown: the Retry button has no catch. The rate-limit
         // error lands here too. A session that has ended gets no banner.
         if (!ownsRequest()) return;
-        set({ notesError: errorMessage });
+        raiseSendBanner(errorMessage);
       } finally {
         const remaining = (retriesInFlight.get(tempId) ?? 1) - 1;
         if (remaining > 0) retriesInFlight.set(tempId, remaining);

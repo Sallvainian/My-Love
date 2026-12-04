@@ -10,10 +10,12 @@
  * `daily-streak` copy as the server answer it is (`saveStreakAnswer`), tagged
  * with the push's `partner_id`, so the next `readSavedStreak` shows it before
  * the server's own read answers. Nothing is worked out here: the streak is
- * stored as given. The one check made on it is its date (the last day of its
- * `week`, as the server dated it) against the saved copy's: Apple can deliver
- * a push late, after the app saved a later date's answer, and such a streak is
- * dropped rather than put back over the newer copy.
+ * stored as given. The one check made on it is whether the saved copy is the
+ * newer answer: Apple can deliver a push late, after the app saved a later
+ * answer, and such a streak is dropped rather than put back over the newer
+ * copy. A copy dated later (the last day of its `week`, as the server dated
+ * it) is newer; on the same date, so is a copy saved with the push's partner
+ * that counts more done days (`done`, which never goes down for a pair).
  *
  * `take({ userId })` is also how the shell learns who is signed in, so it is
  * called at every saved-streak read (`dailyStreakSlice`'s saved-streak step),
@@ -58,15 +60,29 @@ export const PUSHED_STREAK_WRONG_SHAPE =
 const streakDate = (streak: CoupleStreak): string => streak.week[streak.week.length - 1].day;
 
 /**
- * True when the saved copy is dated after `pushed`: the push arrived late and
- * the app already holds a later date's answer. No saved copy, or one that
- * cannot be read, is not newer.
+ * True when the saved copy is a newer answer than `pushed`: the push arrived
+ * late and the app already holds what the server said after it. A copy dated
+ * after the push is newer. On the same date the two are told apart by `done`,
+ * the pair's count of done days, which only grows: a copy saved with the
+ * push's partner (`partnerId`) that counts more is newer, as when a late second
+ * pick on yesterday's question pushes "today not done" and both then answer
+ * today's before the push is taken (DW-645). No saved copy, or one that cannot
+ * be read, is not newer.
  */
-async function savedCopyIsNewer(userId: string, pushed: CoupleStreak): Promise<boolean> {
-  const saved = CoupleStreakSchema.safeParse(
-    await readLocalCopy<unknown>(userId, DAILY_STREAK_COPY_KIND)
-  );
-  return saved.success && streakDate(saved.data) > streakDate(pushed);
+async function savedCopyIsNewer(
+  userId: string,
+  pushed: CoupleStreak,
+  partnerId: string
+): Promise<boolean> {
+  const copy = await readLocalCopy<unknown>(userId, DAILY_STREAK_COPY_KIND);
+  const saved = CoupleStreakSchema.safeParse(copy);
+  if (!saved.success) return false;
+  const savedDate = streakDate(saved.data);
+  const pushedDate = streakDate(pushed);
+  if (savedDate !== pushedDate) return savedDate > pushedDate;
+  // The schema drops the tag, so it is read from the stored value.
+  const savedWith = (copy as { partner_id?: unknown }).partner_id;
+  return savedWith === partnerId && saved.data.done > pushed.done;
 }
 
 function hasPlugin(): boolean {
@@ -103,7 +119,7 @@ async function takeAndSave(userId: string, isCurrent: () => boolean): Promise<bo
   // here, since a push can race a sign-out.
   if (pushedFor !== userId) return false;
   try {
-    if (await savedCopyIsNewer(userId, answer.streak)) return false;
+    if (await savedCopyIsNewer(userId, answer.streak, partnerId)) return false;
     if (!isCurrent()) return false;
     await saveStreakAnswer(userId, answer, { status: 'linked', partnerId }, isCurrent);
     return true;
@@ -118,9 +134,10 @@ async function takeAndSave(userId: string, isCurrent: () => boolean): Promise<bo
  * copy. Resolves `true` only when it wrote the copy and `isCurrent()` still
  * holds, so the caller knows the saved streak is newer than the one it shows;
  * `false` when nothing waited, it was for another account, in the wrong shape
- * (logged once, `PUSHED_STREAK_WRONG_SHAPE`), dated before the saved copy, the
- * session changed, the plugin or the storage failed (logged), or there is no
- * plugin. Callers that overlap for one account share one take, and the copy is
+ * (logged once, `PUSHED_STREAK_WRONG_SHAPE`), dated before the saved copy, or
+ * dated the same as a copy saved with the same partner that counts more done
+ * days, the session changed, the plugin or the storage failed (logged), or
+ * there is no plugin. Callers that overlap for one account share one take, and the copy is
  * written under the first caller's `isCurrent`. Never throws.
  */
 export async function mergePushedStreak(

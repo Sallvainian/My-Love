@@ -41,6 +41,7 @@ import { displayNameOf } from '../../support/helpers/display-name';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
@@ -69,19 +70,17 @@ interface PairSetup {
   partnerName: string;
 }
 
-/** `page` opens Daily and the device has seeded `daily-celebrated` at `held` and `milestones`. */
+/**
+ * `page` opens Daily, the loaded page's own read of the day answers, and the
+ * device has seeded `daily-celebrated` at `held` and `milestones`.
+ */
 async function openDailySeeded(
   page: Page,
   held: number,
   milestones: number,
   method: 'goto' | 'reload' = 'goto'
 ) {
-  const read = observeOn({
-    page,
-    method: 'POST',
-    url: DAILY_DAY_READ,
-    timeout: SECOND_CONTEXT_READ_TIMEOUT,
-  });
+  const read = observeReadAfterNavigation(page, { method: 'POST', url: DAILY_DAY_READ });
   if (method === 'goto') await page.goto('/daily');
   else await page.reload();
   expect((await read).status).toBe(200);

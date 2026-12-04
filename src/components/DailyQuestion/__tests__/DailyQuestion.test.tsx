@@ -25,9 +25,14 @@ import {
 vi.mock('../../../api/supabaseClient', async () =>
   (await import('../../../../tests/unit/stores/dailyQuestionViewMocks')).supabaseClientMock(),
 );
-vi.mock('../../../hooks/useDailyPickListener', async () =>
-  (await import('../../../../tests/unit/stores/dailyQuestionViewMocks')).dailyPickListenerMock(),
-);
+// Its own factory, not the shared `dailyPickListenerMock`: this one hands the
+// arguments on, so the first test can check which form of the hook Daily mounts.
+vi.mock('../../../hooks/useDailyPickListener', async () => {
+  const mocks = await import('../../../../tests/unit/stores/dailyQuestionViewMocks');
+  return {
+    useDailyPickListener: (...args: unknown[]) => mocks.useDailyPickListener(...args),
+  };
+});
 vi.mock('../../../api/dailyQuestionApi', async (importOriginal) =>
   (await import('../../../../tests/unit/stores/dailyQuestionViewMocks')).dailyQuestionApiMock(
     await importOriginal<typeof import('../../../api/dailyQuestionApi')>(),
@@ -67,13 +72,16 @@ function pickLabel(testId: string): Element | null {
 }
 
 describe('DailyQuestion', () => {
-  it('mounts the listener that shows the partner\'s pick without a reload', async () => {
+  it("mounts the partner-pick listener in its callback-only form: App's mount does the re-reads (DW-600)", async () => {
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
 
     render(<DailyQuestion />);
     await screen.findByTestId('daily-question');
 
     expect(useDailyPickListener).toHaveBeenCalled();
+    for (const call of useDailyPickListener.mock.calls) {
+      expect(call).toEqual([expect.any(Function), { callbackOnly: true }]);
+    }
   });
 
   it('no picks: shows the question as plain text, two options, a disabled "Send my pick" and the partner status', async () => {

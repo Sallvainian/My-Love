@@ -25,6 +25,11 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } {
       throw new Error(`jpegSize: no segment marker at byte ${offset}`);
     }
     const marker = jpeg[offset + 1];
+    // Any marker may follow fill bytes, extra FFs: this FF is one, so step past it.
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
     // A start-of-frame marker is C0 to CF, except C4 (Huffman tables), C8
     // (reserved) and CC (arithmetic conditioning), which share the range.
     const startOfFrame =

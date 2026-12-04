@@ -375,17 +375,27 @@ export function MessageList({
   if (notes.length === 0 && restoreState !== null) setRestoreState(null);
 
   // Tapping a reply's question box keeps the list's place, as Virtuoso gives
-  // it, for the Back that returns here
+  // it, for the Back that returns here. One place is kept a pixel off: Virtuoso
+  // gives the position less the header's height, so a reader exactly the
+  // header's height down (the first note touching the top of the view) is 0,
+  // and its restore turns the snapshot into the initial place `{ index: 0,
+  // align: 'start', offset: 0 }`, which it reads as no place at all and so
+  // opens at the very top, the header's height too high (react-virtuoso
+  // 4.18.24 `dist/index.mjs`: `getState` at 2119, `ir` at 2137, the check
+  // `$e` at 1232). 1 is not that place, and a pixel is not seen.
   const keepNoteThreadPlace = useAppStore((state) => state.keepNoteThreadPlace);
   const keepThreadPlace = useCallback(() => {
-    listRef.current?.getState(keepNoteThreadPlace);
+    listRef.current?.getState((snapshot) =>
+      keepNoteThreadPlace(snapshot.scrollTop === 0 ? { ...snapshot, scrollTop: 1 } : snapshot)
+    );
   }, [keepNoteThreadPlace]);
 
   // Calculate whether to show "Beginning of conversation"
   const showBeginning = !hasMore && notes.length > 0;
 
-  // Offline, an older page cannot load and nothing is asked for; back online,
-  // the next report of the visible range asks again.
+  // Offline, an older page cannot load and nothing is asked for. Back online,
+  // one ask is made with no scroll (the effect below `askForOlderNotes`), and
+  // after it the next report of the visible range asks as before.
   const { isOnline } = useNetworkStatus();
   // The first note the last older page was asked from. Asked again from the
   // same note, not loading and with more to come, that request came back
@@ -439,6 +449,24 @@ export function MessageList({
     if (!sawLoad.current || !rangeSeen.current) return;
     askWhenLoaded.current = false;
     askForOlderNotes();
+  });
+
+  // Back online, the ask a scroll would make: the top the reader reached
+  // offline is reported again only by a scroll, so without this no older page
+  // loads until one. Made once, under the usual conditions, at once or when a
+  // load in flight (the reconnect's refresh) settles. Runs after every render.
+  // The flag stops no ask a scroll makes, and with no range reported yet the
+  // first report asks instead.
+  const wasOnline = useRef(isOnline);
+  const askBackOnline = useRef(false);
+  useEffect(() => {
+    if (isOnline !== wasOnline.current) {
+      wasOnline.current = isOnline;
+      askBackOnline.current = isOnline;
+    }
+    if (!askBackOnline.current || isLoading) return;
+    askBackOnline.current = false;
+    if (rangeSeen.current) askForOlderNotes();
   });
 
   const onAtBottomChange = (atBottom: boolean) => {
@@ -509,6 +537,15 @@ export function MessageList({
     onPlacing,
   };
   const standInContext: ThreadContext = { ...context, enteringKeys: NO_KEYS, drawOnly: true };
+  // The stand-in draws the notes the thread opened with. A note that arrives
+  // while it is up (the opening's refresh can answer that fast) is left to
+  // Virtuoso's list, where its row is already playing its entrance out of
+  // sight: drawn here too, the note showed fully and then, as the list took
+  // over mid-fade, dimmed. Left out, it first shows in the list, fading up
+  // from wherever its entrance has reached. A thread that is new as a whole is
+  // still drawn, so the stand-in is never empty.
+  const openedWith = notes.filter((note) => !thread.keys.has(rowKeyOf(note)));
+  const standInNotes = openedWith.length > 0 ? openedWith : notes;
 
   return (
     <KeepThreadPlaceContext.Provider value={keepThreadPlace}>
@@ -533,7 +570,7 @@ export function MessageList({
 
         {placing && (
           <ThreadStandIn
-            notes={notes}
+            notes={standInNotes}
             place={restoreState}
             header={<ThreadHeader context={standInContext} />}
             headerHeight={HEADER_HEIGHT}

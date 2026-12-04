@@ -204,8 +204,17 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          unfolded (a folded Duo, or a phone with no pose)
                          comes back only when the shell, the host, Settings
                          or Safari was in front. It ends on the Home Screen,
-                         except that such a start gets that app back.
-  badge [--host]         The app icon's badge ("3 new items"), or none.
+                         except that such a start gets that app back. Just
+                         after a boot ax state can say "orientation:
+                         unknown": center waits up to 10 s for a known one
+                         and, when none comes, exits 5 with nothing moved.
+  badge [--host]         The app icon's badge ("3 new items"), or none. It is
+                         read from the icon on the Home Screen, so press
+                         Home first (sim background): with the app, the
+                         shell, the host, Settings or Safari in front it
+                         reads nothing and exits 5 naming that app. Another
+                         app in front is not caught. It takes two runner
+                         steps: which app is in front, then the icon.
   pending [BUNDLE|--host]
                          The app's scheduled (pending) local notifications as
                          one JSON line, sorted by identifier: an array of
@@ -1165,7 +1174,18 @@ cmd_center() {
   (( $#REST == 0 )) || die 2 "center takes only --host"
   require_window
   ensure_runner
-  CENTER_POSE=$(state_value pose) CENTER_ORIENT=$(state_value orientation)
+  # Just after a boot ax state says "orientation: unknown" for a moment
+  # (reported 2026-12-04 on the iPhone 18 Pro Max). The restore can never
+  # turn back to unknown: it makes four turns, reports a failed restore and
+  # turns a good read's exit 0 into 1. So a known orientation is waited for,
+  # up to 10 s, before anything is recorded or moved.
+  local waited=0
+  until CENTER_ORIENT=$(state_value orientation); [[ $CENTER_ORIENT != unknown ]]; do
+    (( ++waited <= 10 )) ||
+      die 5 "center: ax state still says orientation unknown after 10 s (a simulator that is still starting?); nothing was moved or read"
+    sleep 1
+  done
+  CENTER_POSE=$(state_value pose)
   # ax state says "pose: n/a" for a phone with no fold (the iPhone 17); it
   # has no pose to unfold or put back.
   [[ $CENTER_POSE == n/a ]] && CENTER_POSE=
@@ -1221,9 +1241,25 @@ cmd_center() {
   done
 }
 
+# The badge is the value of the app's icon on the Home Screen. An icon that
+# is not on screen has no value, which the runner's badge step prints as
+# "badge: none" whatever the badge is (seen 2026-12-04 with the shell in
+# front and badge 3). So the runner's front step goes first, and with an app
+# it knows in front (the target, the shell, the host, Settings or Safari)
+# nothing is read: a check gets exit 5, never a "none" it could pass on. An
+# app front does not know is not caught. test-badge-front.zsh checks this
+# with the steps stubbed; run it after changing badge.
 cmd_badge() {
   target_args "$@"
   (( $#REST == 0 )) || die 2 "badge takes only --host"
+  local front_out front
+  # A front step that failed has already said why on stderr (finish_step).
+  front_out=$(notify front) ||
+    die 1 "badge: could not tell which app is in front, so the icon was not read"
+  front=$(print -r -- $front_out | sed -n 's/^front: //p')
+  [[ -n $front ]] || die 1 "badge: the front step printed no front line, so the icon was not read"
+  [[ $front == none ]] ||
+    die 5 "badge: $front is in front, so the app's icon is not on screen and its badge cannot be read: press Home first (sim background)"
   notify badge
 }
 

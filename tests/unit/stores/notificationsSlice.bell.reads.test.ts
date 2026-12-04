@@ -159,6 +159,20 @@ describe('markBellKindRead, online', () => {
     expect(fetchNotificationLines).not.toHaveBeenCalled();
   });
 
+  it('re-reads once when the server marked nothing but the kind still shows unread', async () => {
+    // Another device marked first: 0 is the server's answer, and its lines say read.
+    useAppStore.setState({ bellLines: [UNREAD], bellLinesLoaded: true });
+    markNotificationsRead.mockResolvedValue(0);
+    fetchNotificationLines.mockResolvedValue([READ]);
+
+    await state().markBellKindRead('love_note');
+
+    expect(markNotificationsRead).toHaveBeenCalledTimes(1);
+    expect(fetchNotificationLines).toHaveBeenCalledTimes(1);
+    expect(state().bellLines).toEqual([READ]);
+    expect(await savedLines()).toEqual([READ]);
+  });
+
   it('re-reads when the server marked something the screen did not show', async () => {
     markNotificationsRead.mockResolvedValue(1);
     fetchNotificationLines.mockResolvedValue([READ]);
@@ -271,6 +285,50 @@ describe('an offline visit', () => {
     expect(state().bellLines[0]).toMatchObject({ isRead: true, readAt: visitedAt, count: 3 });
     expect(state().bellLines[1]).toEqual(READ);
     expect(await savedLines()).toEqual([UNREAD, READ]);
+  });
+
+  it('leaves a line newer than the visit unread, at once and at a later load from the saved copy', async () => {
+    // The server dated the newer line after the moment the device gives the
+    // visit (a device clock behind the server's, or a read that landed while
+    // the visit waited its turn).
+    const visitedAt = '2026-11-29T10:00:00.000Z';
+    const older = line({
+      key: 'item-n1',
+      kind: 'daily_nudge',
+      count: 1,
+      latestAt: '2026-11-29T09:00:00.000Z',
+    });
+    const newer = line({
+      key: 'item-n2',
+      kind: 'daily_nudge',
+      count: 1,
+      latestAt: '2026-11-29T10:02:00.000Z',
+    });
+    useAppStore.setState({ bellLines: [newer, older], bellLinesLoaded: true });
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [newer, older]);
+    // Only the clock is faked: IndexedDB and the store need the real timers.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(visitedAt));
+      setOnline(false);
+      await state().markBellKindRead('daily_nudge');
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(await savedPending()).toEqual({ daily_nudge: kept(visitedAt) });
+    const shown = [
+      newer,
+      { ...older, key: `visit:${visitedAt}:item-n1`, isRead: true, readAt: visitedAt },
+    ];
+    expect(state().bellLines).toEqual(shown);
+
+    // A restart with no connection: the saved copy, with the kept visit applied.
+    useAppStore.setState({ bellLines: [], bellLinesLoaded: false });
+    await state().loadBellLines();
+
+    expect(state().bellLines).toEqual(shown);
+    expect(await savedLines()).toEqual([newer, older]);
   });
 
   it('is not saved for the outgoing account when it signs out while the visit is kept', async () => {

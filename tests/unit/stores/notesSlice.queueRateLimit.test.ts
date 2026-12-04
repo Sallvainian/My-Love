@@ -21,6 +21,7 @@ import {
   A,
   clearStores,
   contents,
+  copyWritesEnded,
   createTestStore,
   fakeFrom,
   PARTNER,
@@ -111,11 +112,13 @@ describe('notesSlice offline send queue', () => {
     sendEphemeralBroadcast.mockResolvedValue(undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     // A transient failure leaves a retry timer; it must not drain the next
     // test's queue.
     signOutLiveStores();
     vi.useRealTimers();
+    // A send or a drain may have left the thread's copy save running.
+    await copyWritesEnded();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });

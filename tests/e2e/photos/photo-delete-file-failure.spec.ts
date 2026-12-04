@@ -34,13 +34,13 @@ import {
   type SeededPhoto,
 } from '../../support/helpers/photos';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { PHOTOS_LIST_READ } from '../../support/helpers/reads';
+import { PHOTO_FILES_PATH, PHOTOS_LIST_READ, PHOTOS_PATH } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** The paths of the two requests one photo delete sends, in the order it sends them. */
-const FILE_DELETE = '/storage/v1/object/photos';
-const ROW_DELETE = '/rest/v1/photos';
+const FILE_DELETE = PHOTO_FILES_PATH;
+const ROW_DELETE = PHOTOS_PATH;
 
 const test = base.extend<{ album: SeededPhoto[] }>({
   album: async ({ page, supabaseAdmin, cleanup }, use) => {

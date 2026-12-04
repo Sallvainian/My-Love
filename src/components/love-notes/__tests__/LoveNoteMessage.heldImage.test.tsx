@@ -6,11 +6,21 @@
  * box, no cache read. A picture the row fetches itself shows through a URL of
  * the row's own, revoked on unmount, and is also held for the rows that mount
  * later. Sign-out releases every held picture.
+ *
+ * `Image` is a stand-in a test loads (`heldImagesFixture.ts`): a held picture
+ * is answered only once it has loaded (DW-632), and no test environment loads
+ * a blob.
  */
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FakeImage,
+  holdLoadedImage,
+  loadImages,
+  stubImage,
+} from '../../../../tests/unit/services/heldImagesFixture';
 import { heldImageUrl, holdImage, releaseAllImages } from '../../../services/heldImages';
 import type { LoveNote } from '../../../types/models';
 import { LoveNoteMessage } from '../LoveNoteMessage';
@@ -78,6 +88,7 @@ describe('LoveNoteMessage held pictures', () => {
     vi.clearAllMocks();
     // The held pictures are module state: a test never inherits the last one's
     releaseAllImages();
+    stubImage();
     storeState.userId = USER;
     storeState.authSessionVersion = 1;
     createObjectURL = vi.fn(() => 'blob:http://localhost/cached-image');
@@ -95,6 +106,7 @@ describe('LoveNoteMessage held pictures', () => {
 
   afterEach(() => {
     releaseAllImages();
+    vi.unstubAllGlobals();
     URL.createObjectURL = originalCreate;
     URL.revokeObjectURL = originalRevoke;
   });
@@ -110,7 +122,10 @@ describe('LoveNoteMessage held pictures', () => {
     const { unmount } = render(
       <LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />
     );
-    await waitFor(() => expect(heldImageUrl(USER, PATH)).not.toBeNull());
+    // The row holds the blob, and the held picture then loads
+    await waitFor(() => expect(FakeImage.all).toHaveLength(1));
+    loadImages();
+    expect(heldImageUrl(USER, PATH)).not.toBeNull();
     expect(screen.getByRole('img', { name: /image from partner/i })).toHaveAttribute(
       'src',
       'blob:http://localhost/row-image'
@@ -130,7 +145,9 @@ describe('LoveNoteMessage held pictures', () => {
     mockReadCachedImage.mockResolvedValue(new Blob(['cached']));
 
     render(<LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />);
-    await waitFor(() => expect(heldImageUrl(USER, PATH)).not.toBeNull());
+    await waitFor(() => expect(FakeImage.all).toHaveLength(1));
+    loadImages();
+    expect(heldImageUrl(USER, PATH)).not.toBeNull();
 
     releaseAllImages();
 
@@ -139,7 +156,7 @@ describe('LoveNoteMessage held pictures', () => {
   });
 
   it('starts a held picture on its first render: no loading box, no read', async () => {
-    holdImage(USER, PATH, new Blob(['cached']));
+    holdLoadedImage(USER, PATH, new Blob(['cached']));
 
     render(<LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />);
 
@@ -177,8 +194,34 @@ describe('LoveNoteMessage held pictures', () => {
     expect(screen.queryByTestId('love-note-image-loading')).not.toBeInTheDocument();
   });
 
+  it('starts a held picture that is still loading on the loading box (DW-632)', async () => {
+    holdImage(USER, PATH, new Blob(['cached']));
+    const read = deferred<Blob | null>();
+    mockReadCachedImage.mockReturnValue(read.promise);
+    createObjectURL.mockReturnValue('blob:http://localhost/row-image');
+
+    render(<LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />);
+
+    // On the first render: the box and no picture, as for one that is not held
+    expect(screen.getByTestId('love-note-image-loading')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /image from partner/i })).not.toBeInTheDocument();
+    expect(mockReadCachedImage).toHaveBeenCalledWith(USER, PATH);
+
+    // The row then shows the blob through its own URL, on its usual path
+    await act(async () => {
+      read.resolve(new Blob(['cached']));
+      await read.promise;
+    });
+    const picture = await screen.findByRole('img', { name: /image from partner/i });
+    expect(picture).toHaveAttribute('src', 'blob:http://localhost/row-image');
+    expect(picture).toHaveAttribute('loading', 'lazy');
+    expect(screen.queryByTestId('love-note-image-loading')).not.toBeInTheDocument();
+    // One held picture still: the row's read did not hold it a second time
+    expect(FakeImage.all).toHaveLength(1);
+  });
+
   it("never starts on another account's held picture", async () => {
-    holdImage('someone-else', PATH, new Blob(['theirs']));
+    holdLoadedImage('someone-else', PATH, new Blob(['theirs']));
     const read = deferred<Blob | null>();
     mockReadCachedImage.mockReturnValue(read.promise);
 
@@ -204,6 +247,7 @@ describe('LoveNoteMessage held pictures', () => {
     );
 
     expect(await screen.findByRole('img', { name: /image from partner/i })).toBeInTheDocument();
+    loadImages();
     expect(heldImageUrl(USER, PATH)).toBe('blob:http://localhost/held-image');
     unmount();
 

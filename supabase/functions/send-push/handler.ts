@@ -76,11 +76,13 @@
  * `get_couple_streak` gives the recipient; and `aps['mutable-content']: 1`,
  * which has iOS start the shell's notification service extension to keep it.
  * The shell then opens on the done day instead of waiting for its own streak
- * read. The read runs with the name, devices and badge reads. It is never
- * allowed to lose the push: a read that fails, or answers anything but an
- * object, is logged and the push goes out without either key, exactly as it
- * did before. The alert, thread, sound, badge and kind are the same with or
- * without it.
+ * read. The read starts once the recipient's devices are listed, beside the
+ * name and badge reads, and only when a device is registered: with none there
+ * is no push to carry it. It is never allowed to lose or hold the push: a read
+ * that fails, answers anything but an object, or has not answered within
+ * `STREAK_READ_TIMEOUT_MS` is logged and the push goes out without either
+ * key, exactly as it did before. The alert, thread, sound, badge and kind are
+ * the same with or without it.
  *
  * ## The receiver's switches
  *
@@ -569,10 +571,17 @@ async function resolveSource(db: PushDb, kind: PushKind, id: string): Promise<Pu
 }
 
 /**
+ * How long a both-answered push waits for its streak. A `couple_streak` read that has not
+ * answered by then is given up, and the push goes out without the streak.
+ */
+export const STREAK_READ_TIMEOUT_MS = 3000;
+
+/**
  * The streak a both-answered push carries for `recipientId`, whose partner `partnerId` picked
- * second: `couple_streak` for the pair as the recipient sees it at `at`. Null when the read fails
- * or answers anything but an object; both are logged, and the push then goes out without it.
- * Never throws: the streak must not cost the recipient the push.
+ * second: `couple_streak` for the pair as the recipient sees it at `at`. Null when the read
+ * fails, answers anything but an object, or has not answered within `STREAK_READ_TIMEOUT_MS`;
+ * each is logged, and the push then goes out without it. The timer is cleared as soon as the
+ * read settles. Never throws: the streak must not cost the recipient the push, or hold it.
  */
 async function readPushedStreak(
   db: PushDb,
@@ -581,8 +590,17 @@ async function readPushedStreak(
   partnerId: string,
   at: number
 ): Promise<PushedStreak | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const streak = await db.getCoupleStreak(pair.userA, pair.userB, recipientId, new Date(at).toISOString());
+    const streak = await Promise.race([
+      db.getCoupleStreak(pair.userA, pair.userB, recipientId, new Date(at).toISOString()),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`no answer within ${STREAK_READ_TIMEOUT_MS} ms`)),
+          STREAK_READ_TIMEOUT_MS
+        );
+      }),
+    ]);
     if (typeof streak !== 'object' || streak === null || Array.isArray(streak)) {
       console.error('[send-push] couple_streak answered no streak object; the push goes without one');
       return null;
@@ -598,6 +616,8 @@ async function readPushedStreak(
       error instanceof Error ? error.message : error
     );
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -664,12 +684,18 @@ export async function handleSendPush(req: Request, deps: SendPushDeps): Promise<
       return json(200, { sent, recorded, skipped, failed, gone });
     }
 
+    const { streakPair, recipientId, senderId } = source;
+    const devicesRead = deps.db.listDevices(recipientId);
     const [senderName, devices, unread, pushedStreak] = await Promise.all([
-      deps.db.getDisplayName(source.senderId),
-      deps.db.listDevices(source.recipientId),
-      deps.db.countUnreadNotes(source.recipientId),
-      source.streakPair
-        ? readPushedStreak(deps.db, source.streakPair, source.recipientId, source.senderId, now())
+      deps.db.getDisplayName(senderId),
+      devicesRead,
+      deps.db.countUnreadNotes(recipientId),
+      // The streak is read only for a push that can go somewhere: with no device registered
+      // nothing is sent, so nothing is read.
+      streakPair
+        ? devicesRead.then((listed) =>
+            listed.length > 0 ? readPushedStreak(deps.db, streakPair, recipientId, senderId, now()) : null
+          )
         : null,
     ]);
     const payload = withStreak(

@@ -10,6 +10,7 @@
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 
 const KIT_PAGE = {
   light: 'rgb(253, 244, 247)', // #fdf4f7
@@ -38,7 +39,7 @@ type Scheme = 'light' | 'dark';
 
 /** Signed out, at phone width in `colorScheme`, with the Sign in screen up. */
 async function openSignIn(page: Page, colorScheme: Scheme) {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await page.goto('/');
   await expect(page.getByTestId('login-screen')).toBeVisible();

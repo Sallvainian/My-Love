@@ -24,9 +24,9 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../../support/merged-fixtures';
 import { isoDateDaysFromNow, resolveOwnPair, seedEvent } from '../../support/helpers/events';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
-const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 const SCHEMES = ['light', 'dark'] as const;
 type Scheme = (typeof SCHEMES)[number];
 

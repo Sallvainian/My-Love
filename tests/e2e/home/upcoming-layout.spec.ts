@@ -17,12 +17,18 @@
  * whenever the run happens.
  *
  * Accounts: this worker's pooled pair. Its events are cleared before each
- * seed and after each test.
+ * seed and after each test, and its anniversaries before each seed: Home lists
+ * both in the one grid, and an earlier run stopped mid-test can leave either.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
 import type { TypedSupabaseClient } from '../../support/factories';
-import { clearPairEvents, resolveWorkerPairIds, seedEvents } from '../../support/factories/events';
+import {
+  clearPairAnniversaries,
+  clearPairEvents,
+  resolveWorkerPairIds,
+  seedEvents,
+} from '../../support/factories/events';
 import {
   clearOwnPairEvents,
   clockAnchor,
@@ -45,8 +51,8 @@ const LAYOUT_CARDS = /^event-countdown-\w+-layout-e2e$/;
 const HALF_PIXEL = 0.5;
 
 /**
- * Clear the pair's events, then seed `events` in the order given, all owned by
- * the signed-in half of the pair.
+ * Clear the pair's events and anniversaries, then seed `events` in the order
+ * given, all owned by the signed-in half of the pair.
  */
 async function seedLayoutEvents(
   supabaseAdmin: TypedSupabaseClient,
@@ -55,6 +61,7 @@ async function seedLayoutEvents(
 ): Promise<void> {
   const pair = await resolveWorkerPairIds(supabaseAdmin);
   await clearPairEvents(supabaseAdmin, pair);
+  await clearPairAnniversaries(supabaseAdmin, pair);
   await seedEvents(
     supabaseAdmin,
     pair,

@@ -14,8 +14,9 @@
  * copy with `dailyHistoryEnd` set, so the card and the page show them on their
  * first frame; nothing saved writes nothing. `loadDailyHistory` reads the first
  * page and merges it: a full page replaces only the newest
- * rows (loaded rows older than its oldest day stay, `dailyHistoryEnd` as it
- * was, or false when none stay), a short page is the whole list (it replaces all and sets
+ * rows (rows paged in from the server older than its oldest day stay,
+ * `dailyHistoryEnd` as it was, or false when none stay; for a list filled from
+ * the copy see below), a short page is the whole list (it replaces all and sets
  * `dailyHistoryEnd`). `loadMoreDailyHistory` reads the page before the oldest
  * row, appends the rows not yet present and sets `dailyHistoryEnd` when the page
  * is short; it does nothing unless signed in with rows, not at the end and not
@@ -28,13 +29,26 @@
  * page read is merged into the `daily-days` copy (the same map as Daily's days,
  * no cap), and a failed first read with nothing shown fills the list from that
  * copy through the same saved read (the current partner's `both` days, newest
- * first, `dailyHistoryEnd` set); the next successful first page replaces such
- * a list (saved at start-up or after a failure) rather than merging with it,
- * and a failed read never writes the copy. An offline refusal
- * (of the first page or of a "more") with rows already shown appends the saved
- * rows older than the oldest shown, sets `dailyHistoryEnd` and marks the list
- * as filled from the copy, so the next online first page replaces it and the
- * paging resumes; with no older saved row nothing changes.
+ * first, `dailyHistoryEnd` set), and a failed read never writes the copy. An
+ * offline refusal (of the first page or of a "more") with rows already shown
+ * appends the saved rows older than the oldest shown, sets `dailyHistoryEnd`
+ * and marks the list as filled from the copy; with no older saved row nothing
+ * changes.
+ *
+ * A list filled from the copy (saved at start-up, at the start of a read, or
+ * after a failure) and the next successful first page (DW-638, DW-636): a short
+ * page replaces it. A full page keeps the list's rows older than the page's
+ * oldest day below the page, but only when the copy is known to be complete:
+ * the page and those rows together reach the streak's `done` (the server's
+ * count of the pair's done days, the check `fillCopyInBackground` makes), read
+ * from an `ok` streak whose last read did not fail, once no streak read is in
+ * flight. The list then never shrinks under a reader who scrolled past the
+ * 30th row or was taken to an older row by a reply's question box; it stays
+ * marked as filled from the copy with `dailyHistoryEnd` set, as nothing older
+ * is left to page. Rows are kept by date: for every date in the page the
+ * server's row wins. When the copy is not known complete (no streak answer, a
+ * failed streak read, or fewer rows than `done`) the page replaces the whole
+ * list and the paging resumes, so no list with a gap is ever paged from.
  *
  * The copy is filled in the background too: after a full first page lands
  * online, `fillCopyInBackground` pages every older done day into the
@@ -108,8 +122,9 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
   // The newest started `loadDailyHistory`: an older read that lands later writes nothing.
   let historySeq = 0;
   // The shown history was filled from the copy (at start-up, at the start of a
-  // read, or after a failed first read): the next successful first page replaces
-  // it instead of merging with it.
+  // read, or after a failed first read): the next successful first page keeps
+  // its older rows only when they complete the list (`savedRowsCompleting`),
+  // and replaces it otherwise.
   let historyFromCopy = false;
   // Bumped when the shown partner changes: a history read started under an
   // older generation belongs to the old pair and writes nothing.
@@ -141,8 +156,9 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
 
   /**
    * The current partner's saved done days, laid over nothing only while
-   * `isCurrent()`; the list then counts as filled from the copy, so the next
-   * successful first page replaces it. Writes nothing when none are saved.
+   * `isCurrent()`; the list then counts as filled from the copy (see
+   * `savedRowsCompleting` for what the next successful first page does with
+   * it). Writes nothing when none are saved.
    */
   const showSavedHistoryStep = async (userId: string, isCurrent: () => boolean) => {
     // Nothing to lay it on: skip reading the whole copy
@@ -165,6 +181,35 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
         resolve();
       });
     });
+
+  /**
+   * The rows of a list filled from the copy that a full first page (`days`)
+   * keeps below it (DW-638): the shown rows older than the page's oldest day,
+   * and only when the page and they together reach the streak's `done`, the
+   * server's count of the pair's done days, so the merged list has no gap and
+   * nothing older is left to page. The count is read from an `ok` streak whose
+   * last read did not fail (a failed read leaves a streak that may be the saved
+   * one, counted on an earlier day), after a streak read in flight has settled:
+   * every caller starts a streak read just before this one (the Partner view's
+   * mount, `usePartnerStreakListener`) or runs on a Partner view that has (the
+   * bell), and start-up reads the streak too. Empty when there is no such row,
+   * the copy is not known complete, or `isCurrent` stopped holding during the
+   * wait.
+   */
+  const savedRowsCompleting = async (
+    days: DailyDaySnapshot[],
+    isCurrent: () => boolean
+  ): Promise<DailyDaySnapshot[]> => {
+    const oldestDay = days[days.length - 1].day;
+    const below = () => (get().dailyHistory ?? []).filter((row) => row.day < oldestDay);
+    if (below().length === 0) return [];
+    await streakSettled(isCurrent);
+    if (!isCurrent()) return [];
+    const { coupleStreak, coupleStreakError } = get();
+    if (coupleStreak?.status !== 'ok' || coupleStreakError !== null) return [];
+    const kept = below();
+    return days.length + kept.length >= coupleStreak.streak.done ? kept : [];
+  };
 
   /**
    * Page every done day older than `cursor` into the `daily-days` copy and
@@ -244,19 +289,35 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
 
       set({ dailyHistoryLoading: true });
       // The saved days, over nothing only, while the server is asked: an answer that
-      // lands first leaves the list non-null, so the saved read then writes nothing,
-      // and a full page replaces what the saved read put there.
+      // lands first leaves the list non-null, so the saved read then writes nothing.
       void showSavedHistoryStep(requestedBy, isCurrent).catch((error) => {
         console.error('[DailyQuestion] Failed to show the saved past questions:', error);
       });
       try {
         const days = await fetchDailyHistory();
         if (!isCurrent()) return;
-        // A list filled from the copy is stale: this page is the first thing loaded.
-        const loaded = historyFromCopy ? [] : (get().dailyHistory ?? []);
-        historyFromCopy = false;
         const oldest = days[days.length - 1];
-        if (days.length >= DAILY_HISTORY_PAGE_SIZE && oldest) {
+        const fullPage = days.length >= DAILY_HISTORY_PAGE_SIZE && oldest !== undefined;
+        // A full page over a list filled from the copy: the saved rows below it stay
+        // when they complete the list (the check may wait for a streak read).
+        const saved =
+          fullPage && historyFromCopy ? await savedRowsCompleting(days, isCurrent) : [];
+        if (!isCurrent()) return;
+        if (saved.length > 0) {
+          // Still a list from the copy, whole down to its oldest day: nothing to page.
+          set({
+            dailyHistory: [...days, ...saved],
+            dailyHistoryEnd: true,
+            dailyHistoryLoading: false,
+            dailyHistoryError: null,
+            dailyHistoryErrorOffline: false,
+            dailyHistoryErrorMore: false,
+          });
+        } else if (fullPage) {
+          // A list filled from the copy and not known complete is replaced: this
+          // page is the first thing loaded.
+          const loaded = historyFromCopy ? [] : (get().dailyHistory ?? []);
+          historyFromCopy = false;
           // A full first page: rows paged in below it stay, `dailyHistoryEnd` as it
           // was; with none kept (an earlier empty read set it) there is more to page.
           const kept = loaded.filter((row) => row.day < oldest.day);
@@ -270,6 +331,7 @@ export const createDailyHistorySlice: AppStateCreator<DailyHistorySlice> = (set,
           });
         } else {
           // A short page is the whole list.
+          historyFromCopy = false;
           set({
             dailyHistory: days,
             dailyHistoryEnd: true,

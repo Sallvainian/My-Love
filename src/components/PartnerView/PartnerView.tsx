@@ -86,11 +86,15 @@ export function PartnerView() {
   // copy first; offline the read refuses and what is shown (the copy, if any)
   // stays. They are read offline too (not gated), and again when the device
   // comes back online. The history shows the `daily-days` copy first (the
-  // current partner's saved rows, over nothing only), and the server's first
-  // page replaces it; a refused first read with rows shown appends the saved
-  // rows older than the oldest shown, and the next online read replaces that
-  // fill. An online first read of a full page also
-  // pages the older done days into that copy in the background.
+  // current partner's saved rows, over nothing only). The server's first page
+  // then takes the place of the newest rows: the saved rows older than a full
+  // page stay under it when they and the page reach the streak's count of done
+  // days, so the list never shrinks under the reader (DW-638); otherwise the
+  // page replaces the whole list and the paging resumes. A refused first read
+  // with rows shown appends the saved rows older than the oldest shown, and
+  // the next online read treats that fill the same way. An online first read
+  // of a full page also pages the older done days into that copy in the
+  // background.
   const partnerId = partner?.id ?? null;
   useEffect(() => {
     if (partnerId) {

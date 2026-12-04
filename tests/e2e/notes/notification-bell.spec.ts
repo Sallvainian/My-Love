@@ -26,9 +26,18 @@ import { clearPairDays, seedPairDays } from '../../support/factories/daily-quest
 import { abortReads, readsPast } from '../../support/helpers/abort-reads';
 import { resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
+  firstCountedFrame,
+  installFirstFrames,
+  letFramesPass,
+  startFramesOnNextLoad,
+  stopRecording,
+} from '../../support/helpers/first-frames';
+import {
   BELL_LINES_KIND,
   savedByLoadedDocument,
   savedLocalCopy,
+  slowedCopyReads,
+  slowLocalCopyRead,
 } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
@@ -39,11 +48,22 @@ import {
 import { NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
+import { answerLogOut, logOutFromSettings } from '../../support/helpers/signed-in-store';
 
 /** `notificationsSlice`'s local-copy kind for the reads not yet sent. */
 const BELL_PENDING_KIND = 'bell-pending-reads';
 
-const bellDot = (page: Page) => page.getByTestId('nav-notifications-dot');
+const BELL_DOT = 'nav-notifications-dot';
+/**
+ * How late the device answers the saved lines in the first-frame test: long
+ * enough that a start-up screen which did not wait for them would end first
+ * (the read takes a few milliseconds otherwise, DW-683).
+ */
+const SAVED_LINES_DELAY_MS = 300;
+/** Frames recorded after the dot shows, so a dot that goes again is caught. */
+const FRAMES_AFTER_DOT = 30;
+
+const bellDot = (page: Page) => page.getByTestId(BELL_DOT);
 const bell = (page: Page) => page.getByTestId('nav-notifications');
 const lines = (page: Page) => page.getByTestId('notification-line');
 
@@ -395,11 +415,7 @@ test.describe('Notification bell', () => {
     interceptNetworkCall,
   }) => {
     // The server's sign-out is answered here, so the worker's shared session stays valid.
-    const signOut = interceptNetworkCall({
-      url: '**/auth/v1/logout**',
-      method: 'POST',
-      fulfillResponse: { status: 204, body: {} },
-    });
+    const signOut = answerLogOut(interceptNetworkCall);
     await seedPartnerNote(supabaseAdmin, 'sign-out');
     await page.goto('/');
     await expect(bellDot(page)).toBeVisible();
@@ -408,8 +424,7 @@ test.describe('Notification bell', () => {
     expect(owner).toBe(userId);
 
     await navigateTo(page, 'settings');
-    await page.getByTestId('settings-sign-out').click();
-    await signOut;
+    await logOutFromSettings(page, signOut);
     await expect(page.getByTestId('login-screen')).toBeVisible();
 
     await expect
@@ -425,6 +440,7 @@ test.describe('Notification bell', () => {
     page,
     supabaseAdmin,
   }) => {
+    await installFirstFrames(page, { watch: [BELL_DOT] });
     // GIVEN: one unread line, shown on Home and saved on the device.
     await seedPartnerNote(supabaseAdmin, 'saved first');
     await page.goto('/');
@@ -435,16 +451,41 @@ test.describe('Notification bell', () => {
       })
       .toEqual([expect.objectContaining({ isRead: false })]);
 
-    // WHEN: the page reloads and its read of the lines gets no answer.
+    // WHEN: the page reloads, its read of the lines gets no answer, and the device
+    // answers the saved lines late.
     const aborted = await abortReads(page, NOTIFICATION_LINES_READ);
     const atReload = countAtNextDocument(page, aborted);
     const codeLoaded = startUpCodeLoaded(page);
+    await slowLocalCopyRead(page, BELL_LINES_KIND, SAVED_LINES_DELAY_MS);
+    await startFramesOnNextLoad(page);
     await page.reload();
 
     // THEN: the bell carries its dot, from the saved copy alone.
     await expect(bellDot(page)).toBeVisible();
     // The reloaded page's own read was tried and aborted: no answer drew the dot.
     await readsPast(aborted, await atReload);
+
+    // AND: the dot is on every frame from the first one with the dock: the start-up
+    // screen waited for the saved lines (DW-683).
+    await letFramesPass(page, FRAMES_AFTER_DOT);
+    const recording = await stopRecording(page);
+    expect(
+      await slowedCopyReads(page, BELL_LINES_KIND),
+      'premise: the reloaded page read the saved lines, late'
+    ).toBeGreaterThan(0);
+    const first = firstCountedFrame(recording, true);
+    const counted = recording.frames.slice(first);
+    const withoutDot = counted
+      .map((frame, index) => ({ index: first + index, dot: frame.present.includes(BELL_DOT) }))
+      .filter((frame) => !frame.dot)
+      .map((frame) => frame.index);
+    expect(
+      withoutDot,
+      `the bell's dot is on every frame from the first with the dock (${counted.length} counted)`
+    ).toEqual([]);
+    expect(counted.length, 'frames with the dock were recorded').toBeGreaterThanOrEqual(
+      FRAMES_AFTER_DOT
+    );
 
     // AND: the device goes offline, and the dot, the line and its dot are still there.
     await codeLoaded;

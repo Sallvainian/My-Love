@@ -540,6 +540,65 @@ describe('notesSlice love-notes local copy', () => {
       expect(store.getState().notesIsLoading).toBe(false);
     });
 
+    describe('while a refresh started after the page is still out (signed-in start, reconnect)', () => {
+      /** An older page held on the server, then a refresh held behind it. */
+      async function pageThenRefreshInFlight() {
+        server.rows = ['1', '2', '3', '4', '5', '6'].map((id) => row(id));
+        const store = createTestStore();
+        await store.getState().fetchNotes(2);
+        const page = deferred();
+        server.hold = page.promise;
+        const older = store.getState().fetchOlderNotes(2);
+        await readsHeld(1);
+
+        const refresh = deferred();
+        server.hold = refresh.promise;
+        const refreshing = store.getState().fetchNotes(2, { keepOlder: true });
+        await readsHeld(2);
+        expect(store.getState().notesIsLoading).toBe(true);
+        return { store, page, older, refresh, refreshing };
+      }
+
+      it('an older page that lands leaves the loading flag to the refresh', async () => {
+        const { store, page, older, refresh, refreshing } = await pageThenRefreshInFlight();
+
+        page.resolve();
+        await older;
+        // The page is in the thread, and the refresh still owns the spinner.
+        expect(stateIds(store)).toEqual(['3', '4', '5', '6']);
+        expect(store.getState().notesIsLoading).toBe(true);
+
+        refresh.resolve();
+        await refreshing;
+        expect(stateIds(store)).toEqual(['3', '4', '5', '6']);
+        expect(savedIds()).toEqual(['3', '4', '5', '6']);
+        expect(store.getState().notesIsLoading).toBe(false);
+      });
+
+      it('an older page whose read fails leaves the loading flag to the refresh', async () => {
+        const { store, page, older, refresh, refreshing } = await pageThenRefreshInFlight();
+
+        server.readError = { message: 'network error' };
+        page.resolve();
+        await older;
+        // The page's read has failed and been handled, and the refresh still
+        // owns the spinner.
+        expect(console.error).toHaveBeenCalledWith(
+          '[NotesSlice] Error fetching older notes:',
+          server.readError
+        );
+        expect(stateIds(store)).toEqual(['5', '6']);
+        expect(store.getState().notesError).toBeNull();
+        expect(store.getState().notesIsLoading).toBe(true);
+
+        server.readError = null;
+        refresh.resolve();
+        await refreshing;
+        expect(stateIds(store)).toEqual(['5', '6']);
+        expect(store.getState().notesIsLoading).toBe(false);
+      });
+    });
+
     it('offline, an older page on a thread shown from the copy raises no banner and changes nothing', async () => {
       savedCopies.set(key(USER_A), [row('1'), row('2')]);
       goOffline();

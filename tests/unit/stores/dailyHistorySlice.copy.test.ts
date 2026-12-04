@@ -261,7 +261,7 @@ describe('the daily-days copy behind the past questions', () => {
     expect(state().dailyHistory).toBeNull();
   });
 
-  it('back online after a copy fill, a full server page replaces the list and opens the paging', async () => {
+  it('back online after a copy fill not known complete (no streak answer), a full server page replaces the list and opens the paging', async () => {
     withPartner(PARTNER_C);
     await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, {
       c1: savedDone('c1', '2026-08-01', PARTNER_C),
@@ -282,8 +282,174 @@ describe('the daily-days copy behind the past questions', () => {
     expect(state().dailyHistoryError).toBeNull();
   });
 
+  describe('a full first page over a list filled from the copy (DW-638, DW-636)', () => {
+    const FIRST = run(DAILY_HISTORY_PAGE_SIZE); // 2026-10-31 down to 2026-10-02
+    const SAVED_OLDER = daysFrom('2026-10-01', 5, 's'); // down to 2026-09-27
+    const ids = () => state().dailyHistory?.map((row) => row.day_id);
+    const streakOf = (done: number) =>
+      useAppStore.setState({ coupleStreak: { status: 'ok', streak: coupleStreak({ done }) } });
+    /** The copy holds `rows` for the partner, and start-up has laid them on the list. */
+    const startedOnSaved = async (rows: ReturnType<typeof day>[]) => {
+      withPartner(PARTNER_C);
+      await writeLocalCopy(
+        A,
+        DAILY_DAYS_COPY_KIND,
+        Object.fromEntries(rows.map((row) => [row.day_id, { ...row, partner_id: PARTNER_C }]))
+      );
+      await state().showSavedDailyHistory();
+      expect(ids()).toEqual(rows.map((row) => row.day_id));
+      expect(state().dailyHistoryEnd).toBe(true);
+    };
+
+    it("keeps the saved rows older than the page when they and the page reach the streak's done: the list never shrinks", async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      streakOf(35);
+      fetchDailyHistory.mockResolvedValueOnce(FIRST);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual([...FIRST, ...SAVED_OLDER]);
+      expect(state().dailyHistoryEnd).toBe(true);
+      expect(state().dailyHistoryLoading).toBe(false);
+      expect(state().dailyHistoryError).toBeNull();
+      // Complete: the fill asks for no older page, and there is nothing to page.
+      expect(fetchDailyHistory).toHaveBeenCalledTimes(1);
+      await state().loadMoreDailyHistory();
+      expect(fetchDailyHistory).toHaveBeenCalledTimes(1);
+    });
+
+    it("the server's row wins for every date in the page, and a day that became done since the copy was saved counts", async () => {
+      // Saved: 34 days, the newest 29 under ids the server has since replaced.
+      const savedNewest = run(29, 30).map((row) => ({ ...row, day_id: `old-${row.day_id}` }));
+      await startedOnSaved([...savedNewest, ...SAVED_OLDER]);
+      // The server: 35 done days, 2026-10-31 new since the copy was saved.
+      streakOf(35);
+      fetchDailyHistory.mockResolvedValueOnce(FIRST);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual([...FIRST, ...SAVED_OLDER]);
+      expect(state().dailyHistoryEnd).toBe(true);
+    });
+
+    it("replaces the list and opens the paging when the page and the saved rows are short of the streak's done", async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      // The server has 40 done days: 5 are missing from the copy, so the list would have a gap.
+      streakOf(40);
+      // The page after the full one ends the background fill.
+      fetchDailyHistory.mockResolvedValueOnce(FIRST).mockResolvedValueOnce([]);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual(FIRST);
+      expect(state().dailyHistoryEnd).toBe(false);
+      expect(state().dailyHistoryError).toBeNull();
+    });
+
+    it('replaces the list when the streak shown is one whose last read failed', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      // The saved streak, counted on an earlier day, with the read of this session failed.
+      streakOf(35);
+      useAppStore.setState({ coupleStreakError: 'Network error' });
+      fetchDailyHistory.mockResolvedValueOnce(FIRST).mockResolvedValueOnce([]);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual(FIRST);
+      expect(state().dailyHistoryEnd).toBe(false);
+    });
+
+    it('replaces the list when the streak answered unlinked', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      useAppStore.setState({ coupleStreak: { status: 'unlinked' } });
+      fetchDailyHistory.mockResolvedValueOnce(FIRST).mockResolvedValueOnce([]);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual(FIRST);
+      expect(state().dailyHistoryEnd).toBe(false);
+    });
+
+    it('waits for a streak read under way before deciding, with the saved rows still shown', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      // The saved streak is a day behind; the read under way brings the server's count.
+      streakOf(34);
+      useAppStore.setState({ coupleStreakLoading: true });
+      const page = deferred<typeof FIRST>();
+      fetchDailyHistory.mockReturnValueOnce(page.promise);
+
+      const load = state().loadDailyHistory();
+      page.settle(FIRST);
+      // The page has landed and is held: let every step that could write run first.
+      await page.promise;
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
+      expect(state().dailyHistory).toEqual([...FIRST, ...SAVED_OLDER]);
+      expect(state().dailyHistoryLoading).toBe(true);
+
+      // The server's streak: 40 done days, so the copy is short and the page replaces.
+      useAppStore.setState({
+        coupleStreak: { status: 'ok', streak: coupleStreak({ done: 40 }) },
+        coupleStreakLoading: false,
+      });
+      fetchDailyHistory.mockResolvedValueOnce([]);
+      await load;
+
+      expect(state().dailyHistory).toEqual(FIRST);
+      expect(state().dailyHistoryEnd).toBe(false);
+      expect(state().dailyHistoryLoading).toBe(false);
+    });
+
+    it('a short page replaces a list filled from the copy, complete or not', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      streakOf(35);
+      fetchDailyHistory.mockResolvedValueOnce(PAGE);
+
+      await state().loadDailyHistory();
+
+      expect(state().dailyHistory).toEqual(PAGE);
+      expect(state().dailyHistoryEnd).toBe(true);
+    });
+
+    it('the kept list is still one from the copy: the next full page keeps its older rows again, and replaces them once the streak outgrows them', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      streakOf(35);
+      fetchDailyHistory.mockResolvedValueOnce(FIRST);
+      await state().loadDailyHistory();
+      expect(state().dailyHistory).toHaveLength(35);
+
+      fetchDailyHistory.mockResolvedValueOnce(FIRST);
+      await state().loadDailyHistory();
+      expect(state().dailyHistory).toEqual([...FIRST, ...SAVED_OLDER]);
+      expect(state().dailyHistoryEnd).toBe(true);
+
+      streakOf(40);
+      fetchDailyHistory.mockResolvedValueOnce(FIRST).mockResolvedValueOnce([]);
+      await state().loadDailyHistory();
+      expect(state().dailyHistory).toEqual(FIRST);
+      expect(state().dailyHistoryEnd).toBe(false);
+    });
+
+    it('writes nothing when the pair changes while it waits for the streak read', async () => {
+      await startedOnSaved([...FIRST, ...SAVED_OLDER]);
+      streakOf(35);
+      useAppStore.setState({ coupleStreakLoading: true });
+      const page = deferred<typeof FIRST>();
+      fetchDailyHistory.mockReturnValueOnce(page.promise);
+
+      const load = state().loadDailyHistory();
+      page.settle(FIRST);
+      await page.promise;
+      state().resetDailyHistoryForNewPair();
+      useAppStore.setState({ coupleStreakLoading: false });
+      await load;
+
+      expect(state().dailyHistory).toBeNull();
+      expect(fetchDailyHistory).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('an offline refusal with rows already shown', () => {
-    it('appends the saved rows older than the oldest shown, ends the paging, and the next online page replaces the list and resumes it', async () => {
+    it('appends the saved rows older than the oldest shown, ends the paging, and with no streak answer the next online page replaces the list and resumes it', async () => {
       withPartner(PARTNER_C);
       await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, {
         d2: savedDone('d2', '2026-11-05', PARTNER_C),
@@ -303,7 +469,8 @@ describe('the daily-days copy behind the past questions', () => {
       expect(state().dailyHistoryErrorOffline).toBe(true);
       expect(console.error).not.toHaveBeenCalled();
 
-      // Back online: a full first page replaces the filled list and opens the paging.
+      // Back online, the copy not known complete: a full first page replaces the filled list
+      // and opens the paging.
       const fresh = run(DAILY_HISTORY_PAGE_SIZE);
       fetchDailyHistory.mockResolvedValueOnce(fresh).mockResolvedValueOnce([]);
       await state().loadDailyHistory();

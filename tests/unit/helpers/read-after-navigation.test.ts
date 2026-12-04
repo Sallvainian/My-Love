@@ -10,6 +10,11 @@ import {
   ANNIVERSARIES_READ,
   CUSTOM_MESSAGES_READ,
   DAILY_DAY_READ,
+  EVENT_BY_ID_READ,
+  FAVORITES_READ,
+  gateNameRead,
+  PARTNER_RECORD_READ,
+  UPCOMING_EVENTS_READ,
 } from '../../support/helpers/reads';
 
 const ORIGIN = 'http://127.0.0.1:54321';
@@ -247,14 +252,131 @@ describe('observeReadAfterNavigation', () => {
     expect(fake.listeners()).toBe(0);
   });
 
-  it('refuses a glob that pins query parameters, which it would not match on', async () => {
+  // Each glob pins query parameters, since a sibling read of the same table is sent on the
+  // same load (DW-665): the sibling is the read the path alone would have taken.
+  it.each([
+    {
+      name: 'the upcoming events window, not the past one',
+      url: UPCOMING_EVENTS_READ,
+      path: '/rest/v1/events',
+      sibling: '?select=*&event_date=lt.2026-12-04&order=event_date.desc',
+      own: '?select=*&event_date=gte.2026-12-04&order=event_date.asc',
+    },
+    {
+      name: 'one event by id, not the upcoming window',
+      url: EVENT_BY_ID_READ,
+      path: '/rest/v1/events',
+      sibling: '?select=*&event_date=gte.2026-12-04&order=event_date.asc',
+      own: '?select=*&id=eq.7b1f',
+    },
+    {
+      name: "the display-name gate's read of one account, not the partner lookup",
+      url: gateNameRead('user-1'),
+      path: '/rest/v1/users',
+      sibling: '?select=partner_id&id=eq.user-1',
+      own: '?select=display_name&id=eq.user-1',
+    },
+    {
+      name: 'the favorite keys',
+      url: FAVORITES_READ,
+      path: '/rest/v1/message_favorites',
+      sibling: '?select=id',
+      own: '?select=message_key&user_id=eq.user-1',
+    },
+    {
+      name: "the partner's record, not the own profile",
+      url: PARTNER_RECORD_READ,
+      path: '/rest/v1/users',
+      sibling: '?select=display_name%2Cbirthday&id=eq.user-1',
+      own: '?select=id%2Cemail%2Cdisplay_name%2Cbirthday&id=eq.user-2',
+    },
+  ])(
+    'takes only the read whose query string the glob pins: $name',
+    async ({ url, path, sibling, own }) => {
+      const fake = fakePage();
+      const observed = observeReadAfterNavigation(fake.page, { method: 'GET', url });
+      const leftPage = vi.fn(async () => null);
+      const siblingRead = vi.fn(async () => null);
+      fake.send(fakeRequest('GET', path, leftPage, own));
+      fake.navigate();
+      fake.send(fakeRequest('GET', path, siblingRead, sibling));
+      fake.send(fakeRequest('GET', path, answer(200, [{ row: 'own' }]), own));
+
+      await expect(observed).resolves.toEqual({ status: 200, responseJson: [{ row: 'own' }] });
+      expect(leftPage).not.toHaveBeenCalled();
+      expect(siblingRead).not.toHaveBeenCalled();
+      expect(fake.listeners()).toBe(0);
+    }
+  );
+
+  it('matches the path end for a glob that pins query parameters too', async () => {
     const fake = fakePage();
-    await expect(
-      observeReadAfterNavigation(fake.page, {
-        method: 'GET',
-        url: '**/rest/v1/users?select=display_name*',
-      })
-    ).rejects.toThrow('matches a path glob');
+    const observed = observeReadAfterNavigation(fake.page, {
+      method: 'GET',
+      url: UPCOMING_EVENTS_READ,
+    });
+    const otherTable = vi.fn(async () => null);
+    fake.navigate();
+    fake.send(fakeRequest('GET', '/rest/v1/events_archive', otherTable, '?event_date=gte.2026'));
+    fake.send(fakeRequest('GET', '/rest/v1/events', answer(200, []), '?event_date=gte.2026'));
+
+    await expect(observed).resolves.toEqual({ status: 200, responseJson: [] });
+    expect(otherTable).not.toHaveBeenCalled();
+  });
+
+  // The query glob is matched character by character, with no regular expression built
+  // from it, so no character of a glob can be read as anything but itself, * or ?.
+  it.each([
+    {
+      name: 'a dot, a plus and the other characters a regular expression reads specially are themselves',
+      url: '**/rest/v1/events?*event_date=gte.2026+01$a^b|c*',
+      notTaken: ['?event_date=gteX2026+01$a^b|c', '?event_date=gte.202601$a^b|c'],
+      own: '?select=*&event_date=gte.2026+01$a^b|c&order=event_date.asc',
+    },
+    {
+      name: 'a * gives way when the text after it comes up more than once',
+      url: '**/rest/v1/events?*id=eq.*&limit=1',
+      notTaken: ['?select=id&id=eq.7&limit=10'],
+      own: '?select=id&id=eq.7&id=eq.8&limit=1',
+    },
+    {
+      name: 'a ? is one character, never none',
+      url: '**/rest/v1/events?select=i?&limit=1',
+      notTaken: ['?select=i&limit=1', '?select=idx&limit=1'],
+      own: '?select=id&limit=1',
+    },
+    {
+      name: 'neither * nor ? takes a /',
+      url: '**/rest/v1/events*event_date=gte.*',
+      notTaken: ['?event_date=gte.2026/12', '?a/b&event_date=gte.2026'],
+      own: '?event_date=gte.2026-12',
+    },
+  ])('matches the query glob by its characters: $name', async ({ url, notTaken, own }) => {
+    const fake = fakePage();
+    const observed = observeReadAfterNavigation(fake.page, { method: 'GET', url });
+    const others = notTaken.map(() => vi.fn(async () => null));
+    fake.navigate();
+    notTaken.forEach((query, index) => {
+      fake.send(fakeRequest('GET', '/rest/v1/events', others[index], query));
+    });
+    fake.send(fakeRequest('GET', '/rest/v1/events', answer(200, [{ row: 'own' }]), own));
+
+    await expect(observed).resolves.toEqual({ status: 200, responseJson: [{ row: 'own' }] });
+    for (const other of others) expect(other).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a brace list', '**/rest/v1/{users,moods}*'],
+    ['a character class', '**/rest/v1/users?select=[a-z]*'],
+    ['a group', '**/rest/v1/users?or=(id.eq.1)*'],
+    ['a wildcard that could cross into the path', '**/rest/v1/*/users'],
+    ['no leading **', '/rest/v1/users*'],
+  ])('refuses a glob it would not match as the intercept utility does: %s', async (_name, url) => {
+    const fake = fakePage();
+    await expect(observeReadAfterNavigation(fake.page, { method: 'GET', url })).rejects.toThrow(
+      'matches a read glob'
+    );
+    expect(fake.listeners()).toBe(0);
   });
 });
 

@@ -23,6 +23,7 @@ import { navigateTo } from '../../support/helpers/navigation';
 import { EVENTS_PAGE_SIZE, localDateFromIso } from '../../support/helpers/events';
 import { listDate } from '../../support/helpers/dates-list-format';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
   EVENT_BY_ID_READ,
   EVENTS_WRITE,
@@ -214,7 +215,7 @@ test.describe('Dates list events history pagination', () => {
     // Back on the Dates list, then a reload brings only the first page again.
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/settings\/dates$/);
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
     await expect(page.locator(ALL_ROWS)).toHaveCount(firstLoad);
     await expect(page.getByTestId(rowTestId(oldest.id))).toHaveCount(0);
     await loadHistory(page, interceptNetworkCall, seeded.length);
@@ -276,7 +277,7 @@ test.describe('Dates list events history pagination', () => {
     expect(loadsOnReturn).toBe(0);
     await loadHistory(page, interceptNetworkCall, allRows);
 
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
     await expect(page.locator(ALL_ROWS)).toHaveCount(EVENTS_PAGE_SIZE);
     await expect(page.getByTestId(rowTestId(id))).toHaveCount(0);
     await loadHistory(page, interceptNetworkCall, allRows);
@@ -293,7 +294,7 @@ test.describe('Dates list events history pagination', () => {
 
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/settings\/dates$/);
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
     await expect(page.locator(ALL_ROWS)).toHaveCount(EVENTS_PAGE_SIZE);
     await loadHistory(page, interceptNetworkCall, allRows);
     await page.getByTestId(rowTestId(id)).click();
@@ -488,7 +489,7 @@ test.describe('Dates list events history pagination', () => {
       const eventPath = new URL(page.url()).pathname;
       expect(eventPath).toBe(`/settings/dates/event/${oldest.id}`);
 
-      const byId = interceptNetworkCall({ method: 'GET', url: EVENT_BY_ID_READ });
+      const byId = observeReadAfterNavigation(page, { method: 'GET', url: EVENT_BY_ID_READ });
       await page.reload();
       expect((await byId).status).toBe(200);
 

@@ -13,7 +13,8 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 }));
 
 import { useAppStore } from '../../../src/stores/useAppStore';
-import { heldImageUrl, holdImage, releaseAllImages } from '../../../src/services/heldImages';
+import { heldImageUrl, releaseAllImages } from '../../../src/services/heldImages';
+import { holdLoadedImage, stubImage } from '../services/heldImagesFixture';
 
 const USER = 'USER-A-ID';
 
@@ -30,10 +31,13 @@ describe('sign-out releases the held love-note pictures', () => {
     } as unknown as Parameters<typeof useAppStore.setState>[0]);
     revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     create = vi.spyOn(URL, 'createObjectURL');
+    // A held picture is answered only once it has loaded, and none loads here
+    stubImage();
   });
 
   afterEach(() => {
     releaseAllImages();
+    vi.unstubAllGlobals();
     create.mockRestore();
     revoke.mockRestore();
   });
@@ -42,9 +46,10 @@ describe('sign-out releases the held love-note pictures', () => {
     create
       .mockReturnValueOnce('blob:http://localhost/HELD-A')
       .mockReturnValueOnce('blob:http://localhost/HELD-B');
-    holdImage(USER, 'folder/a.jpg', new Blob(['a']));
-    holdImage(USER, 'folder/b.jpg', new Blob(['b']));
+    holdLoadedImage(USER, 'folder/a.jpg', new Blob(['a']));
+    holdLoadedImage(USER, 'folder/b.jpg', new Blob(['b']));
     expect(heldImageUrl(USER, 'folder/a.jpg')).toBe('blob:http://localhost/HELD-A');
+    expect(heldImageUrl(USER, 'folder/b.jpg')).toBe('blob:http://localhost/HELD-B');
 
     useAppStore.getState().clearAuth();
 
@@ -56,7 +61,8 @@ describe('sign-out releases the held love-note pictures', () => {
 
   it('revokes the held pictures on a direct account switch too', () => {
     create.mockReturnValueOnce('blob:http://localhost/HELD-SWITCH');
-    holdImage(USER, 'folder/a.jpg', new Blob(['a']));
+    holdLoadedImage(USER, 'folder/a.jpg', new Blob(['a']));
+    expect(heldImageUrl(USER, 'folder/a.jpg')).toBe('blob:http://localhost/HELD-SWITCH');
 
     useAppStore.getState().setAuthUser('USER-B-ID', 'b@example.com');
 

@@ -385,6 +385,109 @@ describe('loadAnniversariesFromServer answer', () => {
   });
 });
 
+describe('showSavedAnniversaries (awaited by start-up)', () => {
+  const saved = () => [anniversary(2, 'Saved', { serverId: 'ann-s' })];
+
+  it('lays the saved copy on the mirror and asks the server nothing, online too', async () => {
+    await writeLocalCopy(A, ANNIVERSARIES_COPY_KIND, saved());
+
+    await expect(useAppStore.getState().showSavedAnniversaries()).resolves.toBeUndefined();
+
+    expect(anniversaries()).toEqual(saved());
+    expect(server.fetchAnniversaries).not.toHaveBeenCalled();
+  });
+
+  it('leaves the mirror as it is when there is no saved copy', async () => {
+    setAnniversaries([anniversary(7, 'Shown', { serverId: 'ann-7' })]);
+    const read = vi.fn(async () => null);
+    copyRead.hook = read;
+
+    await expect(useAppStore.getState().showSavedAnniversaries()).resolves.toBeUndefined();
+
+    // The read was made, and found nothing.
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(anniversaries()).toEqual([anniversary(7, 'Shown', { serverId: 'ann-7' })]);
+  });
+
+  it('a copy read that lands after a confirmed write does not replace it', async () => {
+    const read = deferred<unknown>();
+    copyRead.hook = () => read.promise;
+
+    const shown = useAppStore.getState().showSavedAnniversaries();
+    server.createAnniversary.mockResolvedValue(serverAnniversary('ann-new', 'Added'));
+    await useAppStore.getState().addAnniversary(anniversaryInput('Added'));
+    read.settle([anniversary(1, 'Old copy', { serverId: 'ann-old' })]);
+    await shown;
+
+    expect(anniversaries().map((a) => a.label)).toEqual(['Added']);
+  });
+
+  it('reads nothing once this session has a server answer', async () => {
+    server.fetchAnniversaries.mockResolvedValue([serverAnniversary('ann-1', 'From server')]);
+    await useAppStore.getState().loadAnniversariesFromServer();
+    const read = vi.fn(async () => [anniversary(1, 'Old copy', { serverId: 'ann-old' })]);
+    copyRead.hook = read;
+
+    await useAppStore.getState().showSavedAnniversaries();
+
+    expect(read).not.toHaveBeenCalled();
+    expect(anniversaries().map((a) => a.label)).toEqual(['From server']);
+  });
+
+  it('writes nothing when another account signed in during the read', async () => {
+    const read = deferred<unknown>();
+    copyRead.hook = () => read.promise;
+
+    const shown = useAppStore.getState().showSavedAnniversaries();
+    useAppStore.setState({ userId: 'USER-C' } as StoreState);
+    setAnniversaries([anniversary(9, 'C only', { date: '2021-01-01' })]);
+    read.settle([anniversary(1, 'A private', { serverId: 'ann-a' })]);
+    await shown;
+
+    expect(anniversaries()).toEqual([anniversary(9, 'C only', { date: '2021-01-01' })]);
+  });
+
+  it('writes nothing into a later session of the SAME account', async () => {
+    const read = deferred<unknown>();
+    copyRead.hook = () => read.promise;
+
+    const shown = useAppStore.getState().showSavedAnniversaries();
+    useAppStore.getState().clearAuth();
+    useAppStore.getState().setAuthUser(A);
+    const before = anniversaries();
+    read.settle([anniversary(1, 'Earlier session', { serverId: 'ann-a' })]);
+    await shown;
+
+    expect(anniversaries()).toEqual(before);
+  });
+
+  it('reads nothing with no signed-in user', async () => {
+    const read = vi.fn(async () => saved());
+    copyRead.hook = read;
+    useAppStore.setState({ userId: null } as StoreState);
+
+    await expect(useAppStore.getState().showSavedAnniversaries()).resolves.toBeUndefined();
+
+    expect(read).not.toHaveBeenCalled();
+    expect(anniversaries()).toEqual([]);
+  });
+
+  it('never throws: a read that fails is logged and the mirror stays', async () => {
+    const failure = new Error('IndexedDB is gone');
+    copyRead.hook = () => Promise.reject(failure);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(useAppStore.getState().showSavedAnniversaries()).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith(
+      '[Settings] Could not read the saved anniversaries:',
+      failure
+    );
+    expect(anniversaries()).toEqual([]);
+    logged.mockRestore();
+  });
+});
+
 describe('anniversaries local copy', () => {
   it('shows the saved copy offline, without asking the server', async () => {
     await writeLocalCopy(A, ANNIVERSARIES_COPY_KIND, [anniversary(2, 'Saved', { serverId: 'ann-s' })]);

@@ -7,7 +7,8 @@
  * - The open Partner page (`partnerPath`): `''` is the Partner view, `'history'`
  *   its Past questions page at `/partner/history`. Not a view of its own: the
  *   view stays `partner`, so the dock keeps Partner lit. `setView` resets it
- *   like `settingsPath`; `openPartnerPage` pushes one entry, `showPartnerPage`
+ *   like `settingsPath`; `openPartnerPage` pushes one entry (for the page
+ *   already open it replaces that page's entry instead), `showPartnerPage`
  *   restores one without touching history
  * - The day the Past questions page should scroll to (`partnerHistoryTarget`),
  *   set by `openPartnerPage` when a reply's question box opens the page and
@@ -217,6 +218,8 @@ export interface NavigationSlice {
   /**
    * Push a Partner page: one history entry, marked as created by the app.
    * `scrollToDay` names the day the page scrolls to; left out, it opens at its top.
+   * For the page already open it takes the scroll target and replaces that
+   * page's entry, adding none.
    */
   openPartnerPage: (path: string, options?: { scrollToDay?: PartnerHistoryTarget }) => void;
   /** Show a Partner page without touching history (popstate, reload, redirects). Clears the scroll target. */
@@ -358,12 +361,36 @@ export const createNavigationSlice: AppStateCreator<NavigationSlice> = (set, get
   },
 
   openPartnerPage: (path: string, options?: { scrollToDay?: PartnerHistoryTarget }) => {
+    const fullPath = withBasePath(path ? `${PARTNER_ROUTE}/${path}` : PARTNER_ROUTE);
+    // Opening the page already open (a bell line tapped over Past questions
+    // while the app header shows) must not stack an identical history entry:
+    // Back would land on the same page once before leaving it.
+    const alreadyOpen =
+      get().currentView === 'partner' &&
+      get().partnerPath === path &&
+      window.location.pathname === fullPath;
     set({
       currentView: 'partner',
       partnerPath: path,
       partnerHistoryTarget: options?.scrollToDay ?? null,
     });
-    const fullPath = withBasePath(path ? `${PARTNER_ROUTE}/${path}` : PARTNER_ROUTE);
+    if (alreadyOpen) {
+      // The entry keeps whether the app created it and its depth, as in `setView`.
+      const inApp = window.history.state?.inApp === true;
+      const depth = historyDepth();
+      window.history.replaceState(
+        {
+          view: 'partner',
+          partnerPath: path,
+          ...(inApp ? { inApp } : {}),
+          ...(depth > 0 ? { depth } : {}),
+        },
+        '',
+        fullPath
+      );
+      logger.info(`[AppStore] Partner page already open: '${path}', URL: ${fullPath}`);
+      return;
+    }
     window.history.pushState(
       { view: 'partner', partnerPath: path, inApp: true, depth: historyDepth() + 1 },
       '',

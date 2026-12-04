@@ -24,6 +24,7 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { readStore, signedInUserId } from '../../support/helpers/indexed-db';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { partnerRecordRead } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import type { TypedSupabaseClient } from '../../support/factories';
@@ -39,10 +40,6 @@ const isNotesRest = (url: URL) => url.pathname.startsWith('/rest/v1/love_notes')
 /** A note's send: the POST upsert into `love_notes`. */
 const isNoteSend = (request: Request) =>
   request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/love_notes';
-
-function noteBubble(page: Page, content: string) {
-  return page.getByTestId('love-note-message').filter({ hasText: content });
-}
 
 /** The signed-in account's queued notes, oldest first. */
 async function queuedRows(page: Page): Promise<{ content: string; createdAt: string }[]> {

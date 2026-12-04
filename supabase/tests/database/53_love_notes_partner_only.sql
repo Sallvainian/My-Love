@@ -1,5 +1,5 @@
 -- ============================================
--- pgTAP: partner-only love notes (LNP2-DB-001 .. 016)
+-- pgTAP: partner-only love notes (LNP2-DB-001 .. 019)
 --
 -- 20261128130000_love_notes_partner_only_insert.sql accepts a love_notes
 -- INSERT only when the caller is the sender AND the recipient is the caller's
@@ -16,7 +16,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(16);
+select plan(19);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -221,6 +221,34 @@ reset role;
 select has_column(
   'public', 'love_notes_visible', 'couple_day_id',
   'LNP2-DB-015: love_notes_visible carries couple_day_id'
+);
+
+-- ============================================
+-- A note outlives the day it names (20261128140000: on delete set null). The
+-- day is deleted as the superuser, as the bot account's day reset deletes one.
+-- ============================================
+select is(
+  (select count(*)::int from public.love_notes
+    where couple_day_id = current_setting('tests.own_day')::uuid),
+  2,
+  'LNP2-DB-017: premise, both stored notes name the couple''s day'
+);
+
+delete from public.couple_days where id = current_setting('tests.own_day')::uuid;
+
+select is(
+  (select count(*)::int from public.couple_days
+    where id = current_setting('tests.own_day')::uuid),
+  0,
+  'LNP2-DB-018: the day the notes named is deleted'
+);
+
+select results_eq(
+  $$select content, couple_day_id from public.love_notes
+    where content like 'about our day%' order by content$$,
+  $$values ('about our day'::text, null::uuid),
+           ('about our day, from the other side'::text, null::uuid)$$,
+  'LNP2-DB-019: both notes are still stored, each as a note that names no day'
 );
 
 select * from finish();

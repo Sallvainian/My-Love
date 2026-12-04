@@ -38,7 +38,7 @@ import {
   SECOND_CONTEXT_READ_TIMEOUT,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { dismissStreakUp, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 type Scheme = 'light' | 'dark';
@@ -169,7 +169,7 @@ async function openStubbedPartner(
     timeout: 15000,
   });
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize(PHONE_VIEWPORT);
   await page.emulateMedia({ colorScheme });
   await page.goto('/partner');
   await Promise.all([partnerLink, partnerProfile, requests, streak, history]);
@@ -359,7 +359,7 @@ test.describe('Partner page streak', () => {
       timeout: 15000,
     });
 
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize(PHONE_VIEWPORT);
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/partner');
     await Promise.all([partnerLink, requests]);

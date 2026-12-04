@@ -4,9 +4,9 @@
  * password, when "Sign in" can be pressed, and the sentence each failed
  * attempt shows.
  *
- * Not here: the under-6-characters password message. The password field's
- * `minLength` stops a typed short password before the screen's own check runs,
- * so a person sees the browser's bubble instead (the story's plan records it).
+ * The under-6-characters password message is the screen's own too (DW-675):
+ * the password field carries no `minLength`, so the browser's bubble never
+ * stops a typed short password before the screen's check runs.
  */
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -96,6 +96,21 @@ describe('LoginScreen messages and controls', () => {
 
     await user.type(email, EMAIL);
     expect(email).toHaveValue(EMAIL);
+    expect(submit).toBeEnabled();
+  });
+
+  it('tells a typed password under 6 characters it is too short and sends nothing', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
+
+    await user.type(screen.getByRole('textbox', { name: 'Email' }), EMAIL);
+    await user.type(screen.getByLabelText('Password'), '12345');
+    await user.click(screen.getByTestId('submit-button'));
+
+    expect(await shownError()).toBe('Password must be at least 6 characters');
+    expect(actions.signIn).not.toHaveBeenCalled();
+    const submit = screen.getByTestId('submit-button');
+    expect(submit).toHaveTextContent('Sign in');
     expect(submit).toBeEnabled();
   });
 

@@ -35,6 +35,7 @@ vi.mock('../../../src/services/localCopy', async (importOriginal) => {
   return {
     ...actual,
     deleteAccountCopies: vi.fn(actual.deleteAccountCopies),
+    readLocalCopy: vi.fn(actual.readLocalCopy),
     readLocalCopyStatus: vi.fn(actual.readLocalCopyStatus),
   };
 });
@@ -58,6 +59,8 @@ import { cancelDateReminders } from '../../../src/services/dateReminders';
 import { deleteAccountImages } from '../../../src/services/imageCache';
 import {
   deleteAccountCopies,
+  readLocalCopy,
+  readLocalCopyStatus,
   refreshLocalCopy,
   writeLocalCopy,
 } from '../../../src/services/localCopy';
@@ -85,6 +88,7 @@ import {
   savedPending,
   kept,
   linkTo,
+  holdNextCopyRead,
   type KeptCopy,
 } from './notificationsBellFixture';
 
@@ -205,6 +209,112 @@ describe('loadBellLines', () => {
     await state().loadBellLines();
 
     expect(fetchNotificationLines).not.toHaveBeenCalled();
+  });
+});
+
+describe('showSavedBellLines (awaited by start-up)', () => {
+  const VISITED_AT = '2026-11-29T10:00:00.000Z';
+
+  it('lays the saved copy on the store, online too, and asks the server nothing', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD, READ]);
+
+    await expect(state().showSavedBellLines()).resolves.toBeUndefined();
+
+    expect(state().bellLines).toEqual([UNREAD, READ]);
+    expect(state().bellLinesLoaded).toBe(true);
+    expect(fetchNotificationLines).not.toHaveBeenCalled();
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+  });
+
+  it('shows a visit kept for later on the saved lines, and sends nothing', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD, READ]);
+    await writeLocalCopy(A, BELL_PENDING_READS_COPY_KIND, { love_note: kept(VISITED_AT) });
+
+    await state().showSavedBellLines();
+
+    expect(state().bellLines).toEqual([
+      { ...UNREAD, key: `visit:${VISITED_AT}:${UNREAD.key}`, isRead: true, readAt: VISITED_AT },
+      READ,
+    ]);
+    expect(state().bellLinesLoaded).toBe(true);
+    expect(markNotificationsRead).not.toHaveBeenCalled();
+    expect(await savedPending()).toEqual({ love_note: kept(VISITED_AT) });
+    expect(await savedLines()).toEqual([UNREAD, READ]);
+  });
+
+  it('leaves lines already loaded as they are', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+    useAppStore.setState({ bellLines: [READ], bellLinesLoaded: true });
+
+    await state().showSavedBellLines();
+
+    expect(state().bellLines).toEqual([READ]);
+  });
+
+  it("keeps a server answer that lands while the device's copy is read", async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+    const copyRead = holdNextCopyRead();
+
+    const shown = state().showSavedBellLines();
+    await vi.waitFor(() => expect(readLocalCopyStatus).toHaveBeenCalledTimes(1));
+    useAppStore.setState({ bellLines: [READ], bellLinesLoaded: true });
+    copyRead.settle();
+    await shown;
+
+    expect(state().bellLines).toEqual([READ]);
+  });
+
+  it('writes nothing when the account changes while the copy is read', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+    const copyRead = holdNextCopyRead();
+
+    const shown = state().showSavedBellLines();
+    await vi.waitFor(() => expect(readLocalCopyStatus).toHaveBeenCalledTimes(1));
+    state().clearAuth();
+    state().setAuthUser(B);
+    copyRead.settle();
+    await shown;
+
+    expect(state().bellLines).toEqual([]);
+    expect(state().bellLinesLoaded).toBe(false);
+  });
+
+  it('leaves the lines not loaded when no copy, or a malformed one, is saved', async () => {
+    await state().showSavedBellLines();
+    expect(state().bellLinesLoaded).toBe(false);
+
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [{ nope: true }]);
+    await state().showSavedBellLines();
+
+    expect(state().bellLines).toEqual([]);
+    expect(state().bellLinesLoaded).toBe(false);
+  });
+
+  it('reads nothing from the device when signed out', async () => {
+    state().clearAuth();
+    await accountDeletesSettled(vi.mocked(deleteAccountCopies));
+    vi.mocked(readLocalCopy).mockClear();
+
+    await expect(state().showSavedBellLines()).resolves.toBeUndefined();
+
+    expect(readLocalCopy).not.toHaveBeenCalled();
+    expect(state().bellLines).toEqual([]);
+    expect(state().bellLinesLoaded).toBe(false);
+  });
+
+  it('never throws when the device read fails, so start-up goes on', async () => {
+    await writeLocalCopy(A, BELL_LINES_COPY_KIND, [UNREAD]);
+    const failure = new Error('the database is closing');
+    vi.mocked(readLocalCopyStatus).mockRejectedValueOnce(failure);
+
+    await expect(state().showSavedBellLines()).resolves.toBeUndefined();
+
+    expect(state().bellLines).toEqual([]);
+    expect(state().bellLinesLoaded).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(
+      '[Notifications] Could not read the saved bell lines:',
+      failure
+    );
   });
 });
 

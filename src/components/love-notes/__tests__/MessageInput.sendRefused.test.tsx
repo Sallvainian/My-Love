@@ -25,6 +25,10 @@ import {
 } from '../../../stores/slices/notesSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import { MessageInput } from '../MessageInput';
+import {
+  COMPOSER_MESSAGE,
+  SERVER_UNREACHABLE,
+} from '../../../../tests/support/love-note-sentences';
 import { jpegFile, sendButton, textbox } from './loveNotesTestKit';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
@@ -90,22 +94,19 @@ vi.mock('../../../services/loveNoteImageService', () => ({
 
 /**
  * What a `users` read that got no answer from the server gives: the browser's
- * own error text as the reason, marked unreachable.
+ * own error text as the reason, marked unreachable. Its banner is
+ * `SERVER_UNREACHABLE`.
  */
 const LOOKUP_FAILED: PartnerLookup = {
   status: 'error',
   reason: 'TypeError: Failed to fetch',
   unreachable: true,
 };
-/** The banner for it (`CONNECTION_FAILED_MESSAGE`). */
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 
 /** The lookup found the device offline: the connection dropped after Send. */
 const LOOKUP_OFFLINE: PartnerLookup = { status: 'error', reason: 'offline', offline: true };
 /** The offline sentence for a text note (`NOTES_SEND_NEEDS_CONNECTION` in the slice). */
 const TEXT_NOTE_NEEDS_CONNECTION = 'You are offline. Love notes need a connection to send.';
-
-const COMPOSER_MESSAGE = 'Failed to send. Try again.';
 
 const thumbnail = () => screen.queryByAltText('Selected image preview');
 

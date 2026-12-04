@@ -130,7 +130,7 @@ test.describe('An event survives the round trip through the server', () => {
     // first after a reload, so the row is read only once the reload's own
     // server read has settled and replaced it — then it can only have come
     // from `eventsService.getEventsPage` and its row→CoupleEvent mapping.
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
 
     const row = rowFor(page, ICON_LABEL);
     await expect(row).toBeVisible();
@@ -192,7 +192,7 @@ test.describe('An event survives the round trip through the server', () => {
     // After the reload the sequence is whatever `getEvents` returned:
     // `.order('event_date').order('created_at')` in Postgres, with no JS
     // comparator in the service (`eventsService.ts:255-268`).
-    await reloadDatesList(page, interceptNetworkCall);
+    await reloadDatesList(page);
     const rows = page.getByTestId('settings-dates-events').locator('[data-testid^="settings-dates-event-"]');
     await expect(rows).toHaveCount(3);
 

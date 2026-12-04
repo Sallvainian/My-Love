@@ -335,9 +335,12 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
         // Clear previous errors
         set({ error: null, storageWarning: null });
 
-        // Check quota BEFORE upload (AC 6.2.10, 6.2.11)
+        // Check quota BEFORE upload (AC 6.2.10, 6.2.11). The service's level
+        // decides, as it does for the upload itself and the read after it:
+        // `percent` is rounded to one decimal for the messages, so comparing
+        // it refused from 94.95 and warned from 79.95.
         const quota = await photoService.checkStorageQuota();
-        if (quota.percent >= 95) {
+        if (quota.warning === 'critical' || quota.warning === 'exceeded') {
           // AC 6.2.11: Reject upload if storage nearly full
           const quotaError = `Storage nearly full (${quota.percent}%) - delete photos to continue`;
           // The rejection is real and is reported to this caller either way; it
@@ -348,7 +351,7 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
           }
           return { success: false, error: quotaError };
         }
-        if (quota.percent >= 80) {
+        if (quota.warning === 'approaching') {
           // AC 6.2.10: Warning if approaching limit
           if (ownsUpload()) {
             set({ storageWarning: `Storage ${quota.percent}% full - consider deleting old photos` });

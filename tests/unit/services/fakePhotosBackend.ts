@@ -11,8 +11,14 @@
  * The fake models the real constraint: photos.storage_path is UNIQUE, so a
  * stable path is what makes a retried upload resolve instead of duplicating.
  *
- * `uploadInput` and `photosStore` are what both files hand the service and run
- * it under: a 1,024-byte JPEG, and the real photos slice signed in as USER_ID.
+ * A delete is modelled too: the builder's `delete()` removes the rows its `eq`s
+ * name, the bucket's `remove()` answers `backend.removeAnswer` once a test sets
+ * one (a failed file delete, a file already gone), and `backend.asked` records
+ * every file and row delete in the order the service asked for them.
+ *
+ * `uploadInput` and `photosStore` are what the upload files hand the service
+ * and run it under: a 1,024-byte JPEG, and the real photos slice signed in as
+ * USER_ID.
  */
 import { create, type StateCreator } from 'zustand';
 import type { PhotoUploadInput } from '@/services/photoService';
@@ -33,6 +39,11 @@ export interface PhotoRow {
   height: number;
 }
 
+/** A delete the service asked the backend for. */
+export type AskedDelete =
+  | { delete: 'file'; bucket: string | undefined; paths: string[] }
+  | { delete: 'row'; filters: Array<{ column: string; value: unknown }> };
+
 export const backend = {
   errorCode: '',
   rows: [] as PhotoRow[],
@@ -42,6 +53,13 @@ export const backend = {
   failNextInsert: false,
   /** Fail the next plain read, as a dead network would */
   failNextLookup: false,
+  /**
+   * What Storage answers a file delete, as supabase-js gives it. Unset, the
+   * delete succeeds. An answer holding an error removes no stored file.
+   */
+  removeAnswer: undefined as { data: unknown; error: unknown } | undefined,
+  /** Every file delete and row delete asked for, in order */
+  asked: [] as AskedDelete[],
   reset() {
     this.errorCode = '';
     this.rows = [];
@@ -49,6 +67,8 @@ export const backend = {
     this.seq = 0;
     this.failNextInsert = false;
     this.failNextLookup = false;
+    this.removeAnswer = undefined;
+    this.asked = [];
   },
 };
 
@@ -99,6 +119,7 @@ export function photosQuery() {
   let columns: string | undefined;
   let pending: PhotoRow | null = null;
   let isInsert = false;
+  let isDelete = false;
   let writeRejected = false;
 
   const matches = (r: PhotoRow) =>
@@ -134,6 +155,11 @@ export function photosQuery() {
         pending = { ...values, id: `photo-${++backend.seq}` };
         backend.rows.push(pending);
       }
+      return api;
+    },
+    /** The row delete (`delete().eq('id', id)`); it runs when awaited, in `then`. */
+    delete() {
+      isDelete = true;
       return api;
     },
     select(selected?: string) {
@@ -173,12 +199,20 @@ export function photosQuery() {
     /**
      * The awaited list read (`select('file_size').eq('user_id', id)`): every
      * row that passes every `eq`, holding only the columns the caller named, as
-     * PostgREST answers it.
+     * PostgREST answers it. After `delete()` it is the awaited row delete
+     * instead: every row that passes every `eq` goes, and no rows come back.
      */
     then(
-      onFulfilled: (value: { data: Partial<PhotoRow>[]; error: null }) => unknown,
+      onFulfilled: (value: { data: Partial<PhotoRow>[] | null; error: null }) => unknown,
       onRejected?: (reason: unknown) => unknown
     ) {
+      if (isDelete) {
+        // The server refuses a delete that names no rows to match.
+        if (filters.length === 0) throw new Error('delete without a filter');
+        backend.asked.push({ delete: 'row', filters: [...filters] });
+        backend.rows = backend.rows.filter((r) => !matches(r));
+        return Promise.resolve({ data: null, error: null }).then(onFulfilled, onRejected);
+      }
       const named = columns && columns !== '*' ? columns.split(',').map((c) => c.trim()) : null;
       const data = backend.rows.filter(matches).map((r): Partial<PhotoRow> => {
         if (!named) return { ...r };
@@ -191,8 +225,11 @@ export function photosQuery() {
   return api;
 }
 
-/** The `photos` bucket: what `supabase.storage.from()` answers. */
-export function photosStorage() {
+/**
+ * The `photos` bucket: what `supabase.storage.from()` answers. `bucket` is the
+ * name the service passed `from()`, recorded with each file delete.
+ */
+export function photosStorage(bucket?: string) {
   return {
     async upload(path: string, file: Blob, options?: { upsert?: boolean }) {
       if (backend.objects.has(path) && !options?.upsert) {
@@ -202,8 +239,11 @@ export function photosStorage() {
       return { error: null };
     },
     async remove(paths: string[]) {
+      backend.asked.push({ delete: 'file', bucket, paths });
+      const answer = backend.removeAnswer;
+      if (answer?.error) return answer;
       paths.forEach((p) => backend.objects.delete(p));
-      return { error: null };
+      return answer ?? { error: null };
     },
     async list() {
       return { data: [], error: null };

@@ -14,6 +14,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useContext, type HTMLAttributes, type ReactNode } from 'react';
+import type { StateSnapshot } from 'react-virtuoso';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
 import { useAppStore } from '../../../stores/useAppStore';
@@ -313,5 +314,35 @@ describe('the question box keeps the thread place', () => {
 
     expect(virtuoso.getState).toHaveBeenCalledTimes(1);
     expect(useAppStore.getState().noteThreadPlace).toBe(SNAPSHOT);
+  });
+
+  // Virtuoso reads a restored position of exactly 0 as no place at all and
+  // opens at the very top, above the first note (DW-626)
+  it('keeps a place Virtuoso gives as position 0 one pixel off, with its measured sizes', async () => {
+    const user = userEvent.setup();
+    const atFirstNote: StateSnapshot = { ranges: SNAPSHOT.ranges, scrollTop: 0 };
+    virtuoso.getState.mockImplementationOnce((callback) => callback(atFirstNote));
+    render(list(NOTES));
+    await act(async () => {});
+
+    await user.click(screen.getAllByTestId('box')[0]);
+
+    expect(virtuoso.getState).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().noteThreadPlace).toEqual({
+      ranges: SNAPSHOT.ranges,
+      scrollTop: 1,
+    });
+  });
+
+  it('keeps a place above the first note, a negative position, as Virtuoso gives it', async () => {
+    const user = userEvent.setup();
+    const inHeader: StateSnapshot = { ranges: SNAPSHOT.ranges, scrollTop: -40 };
+    virtuoso.getState.mockImplementationOnce((callback) => callback(inHeader));
+    render(list(NOTES));
+    await act(async () => {});
+
+    await user.click(screen.getAllByTestId('box')[0]);
+
+    expect(useAppStore.getState().noteThreadPlace).toBe(inHeader);
   });
 });

@@ -38,7 +38,7 @@ import {
   PUSHED_STREAK_WRONG_SHAPE,
 } from '../../../src/services/pushedStreak';
 import { deferred } from '../stores/accountDataFixtures';
-import { coupleStreak, streakWeek } from '../stores/dailyQuestionFixture';
+import { coupleStreak, streakOfDays, streakWeek } from '../stores/dailyQuestionFixture';
 
 const A = 'USER-A';
 const PARTNER = 'PARTNER-X';
@@ -197,6 +197,51 @@ describe('mergePushedStreak', () => {
     expect(plugin.take).toHaveBeenCalledWith({ userId: A });
     expect(await savedCopy()).toEqual(savedLater);
     expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  describe('a push dated the same as the saved copy (DW-645)', () => {
+    // A late second pick on yesterday's question sends a push dated today with today not
+    // done (tests/api/push-daily-picks.spec.ts); the copy was saved after both answered today.
+    const PUSHED_LATE = streakOfDays(['done', 'open']);
+    const SAVED_AFTER = streakOfDays(['done', 'done']);
+
+    it('drops a pushed streak that counts fewer done days than the copy saved with the same partner', async () => {
+      const saved = { ...SAVED_AFTER, partner_id: PARTNER };
+      await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, saved);
+      plugin.take.mockResolvedValue({ pushed: pushedFor(A, PUSHED_LATE) });
+
+      expect(await mergePushedStreak(A, current)).toBe(false);
+
+      expect(plugin.take).toHaveBeenCalledWith({ userId: A });
+      expect(await savedCopy()).toEqual(saved);
+      expect(saved.today_state).toBe('orange');
+      expect(saved.done).toBeGreaterThan(PUSHED_LATE.done);
+      expect(errorLog).not.toHaveBeenCalled();
+    });
+
+    it('replaces a copy that counts the same done days', async () => {
+      await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...SAVED_AFTER, partner_id: PARTNER });
+      // The same two done days, read later: the pair no longer chose alike on one of them.
+      const pushed = pushedFor(A, streakOfDays(['done', 'done'], { same: 1 }));
+      plugin.take.mockResolvedValue({ pushed });
+
+      expect(await mergePushedStreak(A, current)).toBe(true);
+
+      expect(await savedCopy()).toEqual({ ...pushed.answer.streak, partner_id: PARTNER });
+    });
+
+    it.each([
+      ['another partner', { partner_id: 'PARTNER-OLD' }],
+      ['no partner', {}],
+    ])('replaces a copy that counts more done days but was saved with %s', async (_name, tag) => {
+      await writeLocalCopy(A, DAILY_STREAK_COPY_KIND, { ...SAVED_AFTER, ...tag });
+      const pushed = pushedFor(A, PUSHED_LATE);
+      plugin.take.mockResolvedValue({ pushed });
+
+      expect(await mergePushedStreak(A, current)).toBe(true);
+
+      expect(await savedCopy()).toEqual({ ...pushed.answer.streak, partner_id: PARTNER });
+    });
   });
 
   it('answers false and writes nothing when no streak waits', async () => {

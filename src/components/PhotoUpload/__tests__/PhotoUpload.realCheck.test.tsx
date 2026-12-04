@@ -7,13 +7,17 @@
  * not mocked: a GIF, a WebP and JPEGs on both sides of 25 MB go through the
  * real `validateImageFile`, and the preview step's size line, caption cap and
  * countdown, and the storage warning the store holds, are read off the dialog.
+ * The real shrink runs too: with a canvas that gives no drawing context it
+ * answers the chosen file, and Upload refuses that file when it is over the 10
+ * MB the Photos bucket stores, before anything is sent (DW-692).
  *
- * Every expected figure is written out (25 MB as `25 * 1024 * 1024`, the cap
- * as 500), never read from the app's constants, so a changed constant fails.
+ * Every expected figure is written out (25 MB as `25 * 1024 * 1024`, 10 MB as
+ * `10 * 1024 * 1024`, the cap as 500), never read from the app's constants,
+ * so a changed constant fails.
  *
  * The check reads a file's `type` and `size` alone, so the files hold zeros.
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,9 +40,9 @@ vi.mock('motion/react', () => {
 });
 
 /** What the dialog reads from the store; a test sets the warning before it renders. */
-const store = vi.hoisted(() => ({ storageWarning: null as string | null }));
+const store = vi.hoisted(() => ({ storageWarning: null as string | null, uploadPhoto: vi.fn() }));
 vi.mock('../../../stores/useAppStore', () => ({
-  useAppStore: () => ({ uploadPhoto: vi.fn(), storageWarning: store.storageWarning }),
+  useAppStore: () => ({ uploadPhoto: store.uploadPhoto, storageWarning: store.storageWarning }),
 }));
 
 import { PhotoUpload } from '../PhotoUpload';
@@ -47,6 +51,8 @@ const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 const UNSUPPORTED = 'Unsupported file format. Please select a JPEG, PNG, or WebP image.';
 const TOO_LARGE = 'File is too large (25.0 MB). Maximum file size is 25 MB.';
 const STORAGE_WARNING = 'Storage 80% full - consider deleting old photos';
+const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+const TOO_LARGE_TO_UPLOAD = 'This photo is too large to upload. Choose a smaller one.';
 
 beforeEach(() => {
   store.storageWarning = null;
@@ -148,6 +154,80 @@ describe('PhotoUpload: the real picture check', () => {
     expect(caption).toHaveValue('a'.repeat(499) + 'Z');
     expect((caption as HTMLTextAreaElement).value).toHaveLength(500);
     expect(dialog.getByText('0 characters remaining')).toBeInTheDocument();
+  });
+});
+
+describe('PhotoUpload: a picture the shrink left over the size the Photos bucket stores', () => {
+  beforeEach(() => {
+    // The test browser loads no picture: this one reports loaded as soon as it
+    // is given a source, for the dialog's own load and the shrink's.
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        width = 4000;
+        height = 3000;
+        naturalWidth = 4000;
+        naturalHeight = 3000;
+        private source = '';
+        get src() {
+          return this.source;
+        }
+        set src(value: string) {
+          this.source = value;
+          queueMicrotask(() => this.onload?.());
+        }
+      }
+    );
+    // The shrink fails as it does where the canvas gives no drawing context,
+    // and the real service then answers the chosen file.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.uploadPhoto.mockResolvedValue({ success: true });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('refuses one byte over 10 MB with the reason, and sends nothing', async () => {
+    const overLimit = picture('over-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES + 1);
+    expect(overLimit.size).toBe(10_485_761);
+    const { user, dialog } = await choose(overLimit);
+
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+
+    // The error step, with the reason: the signal that Upload has settled.
+    expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LARGE_TO_UPLOAD);
+    expect(dialog.getByRole('alert').textContent).toBe(TOO_LARGE_TO_UPLOAD);
+    expect(dialog.getByRole('alert')).toHaveAttribute('data-testid', 'photo-upload-error');
+    expect(dialog.getByText('Upload failed')).toBeInTheDocument();
+    // The shrink did fail and answer the original
+    expect(console.warn).toHaveBeenCalledWith(
+      '[Compression] Using fallback - returning original file'
+    );
+    expect(store.uploadPhoto).not.toHaveBeenCalled();
+  });
+
+  it('uploads one of exactly 10 MB as it is', async () => {
+    const atLimit = picture('at-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES);
+    expect(atLimit.size).toBe(10_485_760);
+    const { user, dialog } = await choose(atLimit);
+
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+
+    await waitFor(() => expect(store.uploadPhoto).toHaveBeenCalledTimes(1));
+    expect(console.warn).toHaveBeenCalledWith(
+      '[Compression] Using fallback - returning original file'
+    );
+    expect(store.uploadPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ file: atLimit, filename: 'at-bucket.jpg', mimeType: 'image/jpeg' })
+    );
+    expect(await dialog.findByText('Photo uploaded!')).toBeInTheDocument();
+    expect(dialog.queryByRole('alert')).toBeNull();
   });
 });
 

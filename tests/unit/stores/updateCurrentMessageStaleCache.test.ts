@@ -19,8 +19,15 @@
  * pins the resolved message to the pool actually in the store.
  *
  * The second describe is about the pool itself: a draft (a custom message with
- * `active: false`) is in the store's `messages` but is never the day's pick.
+ * `active: false`) is in the store's `messages` but is never the day's pick,
+ * remembered or not.
+ *
+ * The third is the message Home shows today being made a draft while the app is
+ * open (DW-677): the edit form's switch, or a refresh that brings the switch-off
+ * from another device. The server is faked; the bundled rows and the account's
+ * message-data copy are real (fake-indexeddb).
  */
+import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
@@ -28,8 +35,21 @@ vi.mock('../../../src/api/supabaseClient', () => ({
   getPartnerId: vi.fn(),
 }));
 
+vi.mock('../../../src/services/customMessagesApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/services/customMessagesApi')>()),
+  customMessagesApi: (await import('../helpers/fakeAccountDataApis')).fakeCustomMessagesApi,
+}));
+
+vi.mock('../../../src/services/messageFavoritesApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/services/messageFavoritesApi')>()),
+  messageFavoritesApi: (await import('../helpers/fakeAccountDataApis')).fakeMessageFavoritesApi,
+}));
+
+import { writeMessageData } from '../../../src/services/customMessageService';
+import { storageService } from '../../../src/services/storage';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { getDailyMessage } from '../../../src/utils/messageRotation';
+import { fakeCustomMessagesApi } from '../helpers/fakeAccountDataApis';
 
 type Message = ReturnType<typeof useAppStore.getState>['messages'][number];
 
@@ -146,5 +166,118 @@ describe('updateCurrentMessage with a draft custom message', () => {
       expect(remembered, on).toEqual([expected.id]);
       expect(remembered, on).not.toContain(DRAFT_ID);
     }
+  });
+
+  it('replaces a draft remembered for today with another message', () => {
+    // The draft was today's pick while it was still active; switching it off
+    // leaves it in `messages` and its id remembered for today.
+    const DRAFT_ID = 9002;
+    const draft = { ...message(DRAFT_ID, 'DRAFT', true), active: false } as Message;
+    const pool = [message(1, 'ONE'), message(2, 'TWO'), draft, message(3, 'THREE')];
+    const expected = getDailyMessage(
+      pool.filter((m) => m.id !== DRAFT_ID),
+      NOW
+    );
+    vi.setSystemTime(NOW);
+    seed(pool, new Map([[TODAY, DRAFT_ID]]));
+
+    useAppStore.getState().updateCurrentMessage();
+
+    const { currentMessage, messageHistory } = useAppStore.getState();
+    expect(currentMessage?.id).not.toBe(DRAFT_ID);
+    expect(currentMessage).toBe(expected);
+    // The new pick replaces the draft's id, so a reload shows the same message.
+    expect(messageHistory.shownMessages.get(TODAY)).toBe(expected.id);
+  });
+});
+
+describe("today's custom message made a draft while the app is open", () => {
+  // Above every bundled id this file's database hands out.
+  const MINE = 100_000;
+  const SERVER_ID = 'srv-mine';
+  const at = new Date('2026-01-01T00:00:00.000Z');
+  let signIns = 0;
+  let user = '';
+
+  /** What Home must show once MINE is a draft: the pick over everything else. */
+  const pickWithoutMine = () =>
+    getDailyMessage(
+      useAppStore.getState().messages.filter((m) => m.id !== MINE),
+      NOW
+    );
+
+  beforeEach(async () => {
+    vi.setSystemTime(NOW);
+    // A fresh account each time: the copies share one database for the file.
+    user = `user-${++signIns}`;
+    useAppStore.setState({ userId: user });
+    for (const text of [`BUNDLED-ONE-${user}`, `BUNDLED-TWO-${user}`]) {
+      await storageService.addMessage({ text, category: 'reason', isCustom: false, createdAt: at });
+    }
+    await writeMessageData(user, {
+      custom: [
+        {
+          id: MINE,
+          text: 'MINE',
+          category: 'custom',
+          isCustom: true,
+          userId: user,
+          serverId: SERVER_ID,
+          active: true,
+          isFavorite: false,
+          createdAt: at,
+          tags: [],
+        },
+      ],
+      bundledFavoriteIds: [],
+      nextCustomId: MINE + 1,
+    });
+    // MINE is remembered as today's message, and it is active, so Home shows it.
+    seed([], new Map([[TODAY, MINE]]));
+    await useAppStore.getState().loadMessages();
+    expect(useAppStore.getState().currentMessage?.id).toBe(MINE);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useAppStore.setState({ userId: null });
+    seed([], new Map());
+  });
+
+  it('picks another message as soon as the edit form switches it off', async () => {
+    await useAppStore.getState().updateCustomMessage({ id: MINE, active: false });
+
+    const { messages, currentMessage, messageHistory } = useAppStore.getState();
+    // The switch-off landed: MINE is still loaded, now as a draft.
+    expect(messages.find((m) => m.id === MINE)).toMatchObject({ isCustom: true, active: false });
+    const expected = pickWithoutMine();
+    expect(currentMessage?.id).not.toBe(MINE);
+    expect(currentMessage).toBe(expected);
+    expect(messageHistory.shownMessages.get(TODAY)).toBe(expected.id);
+  });
+
+  it('picks another message when a refresh brings the switch-off from another device', async () => {
+    fakeCustomMessagesApi.fetchCustomMessages.mockResolvedValueOnce([
+      {
+        serverId: SERVER_ID,
+        text: 'MINE',
+        category: 'custom',
+        active: false,
+        tags: [],
+        isFavorite: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    ]);
+
+    await useAppStore.getState().loadMessageDataFromServer();
+
+    const { messages, currentMessage, messageHistory } = useAppStore.getState();
+    // The server's row landed: MINE is still loaded, now as a draft.
+    expect(messages.find((m) => m.id === MINE)).toMatchObject({ isCustom: true, active: false });
+    const expected = pickWithoutMine();
+    expect(currentMessage?.id).not.toBe(MINE);
+    expect(currentMessage).toBe(expected);
+    expect(messageHistory.shownMessages.get(TODAY)).toBe(expected.id);
   });
 });

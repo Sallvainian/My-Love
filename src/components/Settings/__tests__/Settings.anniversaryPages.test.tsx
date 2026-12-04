@@ -15,9 +15,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PartnerInfo } from '../../../api/partnerService';
 import type { AnniversaryInput } from '../../../services/anniversariesService';
-import type { CoupleSettings } from '../../../stores/slices/datesSlice';
 import type { Anniversary } from '../../../types';
 
 const capacitor = vi.hoisted(() => ({
@@ -57,23 +55,9 @@ import { deferred, setOnline } from '../../../../tests/unit/stores/accountDataFi
 import { offlineMessage } from '../../../services/accountDataError';
 import { ALL_PUSH_PREFERENCES_ON } from '../../../services/pushPreferencesService';
 import { useAppStore } from '../../../stores/useAppStore';
-import { renderAt } from './settingsPageKit';
+import { LINKED, PARTNER, renderAt } from './settingsPageKit';
 import { yearlyValue } from '../settingsFields';
 import { onPopState } from './settingsStackKit';
-
-const PARTNER: PartnerInfo = {
-  id: 'partner-1',
-  email: 'harper@example.com',
-  displayName: 'Harper',
-  linkedSince: null,
-  birthday: '1991-04-04',
-};
-const LINKED: Extract<CoupleSettings, { status: 'linked' }> = {
-  status: 'linked',
-  partnerId: 'partner-1',
-  relationshipStart: null,
-  weddingDate: null,
-};
 
 const original = {
   loadEvents: useAppStore.getState().loadEvents,

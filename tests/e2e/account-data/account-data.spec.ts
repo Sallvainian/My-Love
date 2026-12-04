@@ -5,6 +5,7 @@ import type { TypedSupabaseClient } from '../../support/factories';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { clockAnchor, resolveOwnPair } from '../../support/helpers/events';
 import { readStore } from '../../support/helpers/indexed-db';
+import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import { FAVORITES_READ, ownMoodHistoryRead } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { test, expect } from '../../support/merged-fixtures';
@@ -165,7 +166,7 @@ test.describe('Account data through the real browser and local services', () => 
   }) => {
     const { favorite } = await favoriteTodayAsA(page, supabaseAdmin, interceptNetworkCall);
 
-    const reloadRead = interceptNetworkCall({ method: 'GET', url: FAVORITES_READ });
+    const reloadRead = observeReadAfterNavigation(page, { method: 'GET', url: FAVORITES_READ });
     await page.reload();
     const reloaded = await reloadRead;
     expect(reloaded.status).toBe(200);

@@ -37,23 +37,14 @@ vi.mock('../../../utils/logger', () => ({
 import { offlineMessage } from '../../../services/accountDataError';
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
-import { daysFromToday, makeEvent as eventRow } from './settingsPageKit';
+import { daysFromToday, LINKED as UNSET, makeEvent as eventRow, PARTNER } from './settingsPageKit';
 import { formatListDate } from '../settingsFields';
 import { onPopState } from './settingsStackKit';
-
-const PARTNER: PartnerInfo = {
-  id: 'partner-1',
-  email: 'harper@example.com',
-  displayName: 'Harper',
-  linkedSince: null,
-  birthday: '1991-04-04',
-};
 
 type LinkedSettings = Extract<CoupleSettings, { status: 'linked' }>;
 
 const LINKED: LinkedSettings = {
-  status: 'linked',
-  partnerId: 'partner-1',
+  ...UNSET,
   relationshipStart: '2022-02-03T12:00:00.000Z',
   weddingDate: '2024-06-15',
 };
