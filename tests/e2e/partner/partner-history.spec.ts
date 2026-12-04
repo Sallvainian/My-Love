@@ -230,9 +230,16 @@ test.describe('Partner history page', () => {
       await page.evaluate(() => window.__APP_STORE__?.getState().dailyHistoryLoading ?? null),
       'premise: the first page has not answered yet'
     ).toBe(true);
-    // Any later history read is held for good: a list cut to the newest 30 would page
-    // the older rows back in under the reader and hide that it had lost them.
-    await holdReads(page, DAILY_HISTORY_READ);
+    // From here every read of an older page (its body names `before`) is held for good:
+    // a list cut to the newest 30 would page the older rows back in under the reader and
+    // hide that it had lost them. A first-page read goes on to the hold above, so it is
+    // answered once that is released: the Partner view asks for the first page a second
+    // time when its Realtime channel joins, at no fixed moment, and a newer first-page
+    // read left unanswered would keep the list loading for good.
+    // playwright-utils deviation: a request held open by its body has no interceptNetworkCall form, and holdReads holds every request to the URL.
+    await page.route(DAILY_HISTORY_READ, (route) => {
+      if (!(route.request().postData() ?? '').includes('"before"')) return route.fallback();
+    });
 
     await log.step("The server's first page answers: all 35 rows stay and the row is still in view");
     firstPage.release();
