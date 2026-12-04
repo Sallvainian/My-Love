@@ -361,7 +361,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 autoComplete="current-password"
                 aria-required="true"
                 aria-invalid={error ? 'true' : 'false'}
-                minLength={6}
               />
             </div>
 
