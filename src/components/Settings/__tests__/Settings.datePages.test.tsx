@@ -57,28 +57,14 @@ import { AccountDataError, offlineMessage } from '../../../services/accountDataE
 import { ALL_PUSH_PREFERENCES_ON } from '../../../services/pushPreferencesService';
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
-import { renderAt } from './settingsPageKit';
+import { LINKED as UNSET, PARTNER, renderAt } from './settingsPageKit';
 import { formatDayMonth, formatListDate } from '../settingsFields';
 import { onPopState } from './settingsStackKit';
-
-const PARTNER: PartnerInfo = {
-  id: 'partner-1',
-  email: 'harper@example.com',
-  displayName: 'Harper',
-  linkedSince: null,
-  birthday: '1991-04-04',
-};
 
 type LinkedSettings = Extract<CoupleSettings, { status: 'linked' }>;
 
 const START = new Date(2022, 1, 3, 12, 0).toISOString();
-const LINKED: LinkedSettings = {
-  status: 'linked',
-  partnerId: 'partner-1',
-  relationshipStart: START,
-  weddingDate: '2024-06-15',
-};
-const UNSET: LinkedSettings = { ...LINKED, relationshipStart: null, weddingDate: null };
+const LINKED: LinkedSettings = { ...UNSET, relationshipStart: START, weddingDate: '2024-06-15' };
 
 const original = {
   loadEvents: useAppStore.getState().loadEvents,

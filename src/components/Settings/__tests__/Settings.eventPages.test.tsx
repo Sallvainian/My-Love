@@ -13,10 +13,8 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PartnerInfo } from '../../../api/partnerService';
 import type { CoupleEvent, EventUpdateInput } from '../../../services/eventsService';
 import type { EventLoadResult, EventWriteResult } from '../../../stores/slices/eventsSlice';
-import type { CoupleSettings } from '../../../stores/slices/datesSlice';
 
 const capacitor = vi.hoisted(() => ({
   isNativePlatform: vi.fn(() => false),
@@ -57,23 +55,9 @@ import { parseEventDate } from '../../../services/eventsService';
 import { ALL_PUSH_PREFERENCES_ON } from '../../../services/pushPreferencesService';
 import { useAppStore } from '../../../stores/useAppStore';
 import { formatDateISO } from '../../../utils/dateUtils';
-import { daysFromToday, makeEvent as eventRow, renderAt } from './settingsPageKit';
+import { daysFromToday, LINKED, makeEvent as eventRow, PARTNER, renderAt } from './settingsPageKit';
 import { formatListDate } from '../settingsFields';
 import { onPopState } from './settingsStackKit';
-
-const PARTNER: PartnerInfo = {
-  id: 'partner-1',
-  email: 'harper@example.com',
-  displayName: 'Harper',
-  linkedSince: null,
-  birthday: '1991-04-04',
-};
-const LINKED: Extract<CoupleSettings, { status: 'linked' }> = {
-  status: 'linked',
-  partnerId: 'partner-1',
-  relationshipStart: null,
-  weddingDate: null,
-};
 
 const original = {
   loadEvents: useAppStore.getState().loadEvents,
@@ -126,6 +110,10 @@ const replacesTo = (spy: { mock: { calls: unknown[][] } }, route: string) =>
 describe('Settings > Dates > an event\'s page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Only `Date` is faked, so Testing Library's waits keep their real timers. Every
+    // `daysFromToday()` fixture and the page's own "today" count from this one moment.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 3, 12, 0));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     capacitor.isNativePlatform.mockReturnValue(false);
     capacitor.isPluginAvailable.mockReturnValue(true);
@@ -305,9 +293,6 @@ describe('Settings > Dates > an event\'s page', () => {
     });
 
     it('counts today as upcoming', async () => {
-      // Only `Date` is faked, so the event's day and the page's "today" are one fixed date.
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date(2026, 8, 25, 12, 0, 0));
       capacitor.isNativePlatform.mockReturnValue(true);
       setEvents([makeEvent({ date: daysFromToday(0) })]);
       renderAt('dates/event/event-1');

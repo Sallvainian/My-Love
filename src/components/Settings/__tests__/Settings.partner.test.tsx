@@ -32,6 +32,7 @@ vi.mock('../../../utils/logger', () => ({
 
 import { useAppStore } from '../../../stores/useAppStore';
 import { Settings } from '../Settings';
+import { PARTNER as KIT_PARTNER } from './settingsPageKit';
 import { onPopState } from './settingsStackKit';
 
 const NOT_LINKED_LEAD = "You aren't linked with a partner yet.";
@@ -39,9 +40,7 @@ const OFFLINE_LINE = "You're offline. Connect to load your partner.";
 const RETRY_LINE = 'Something went wrong. Please try again.';
 
 const PARTNER: PartnerInfo = {
-  id: 'partner-1',
-  email: 'harper@example.com',
-  displayName: 'Harper',
+  ...KIT_PARTNER,
   linkedSince: '2022-02-03T12:00:00Z',
   birthday: null,
 };
