@@ -61,6 +61,11 @@ afterEach(() => {
   useAppStore.setState({ noteReplyDraft: null, navigateNotes: realNavigateNotes });
 });
 
+/** The label a pick card shows over its text: the element just before the test-id one. */
+function pickLabel(testId: string): Element | null {
+  return screen.getByTestId(testId).previousElementSibling;
+}
+
 describe('DailyQuestion', () => {
   it('mounts the listener that shows the partner\'s pick without a reload', async () => {
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
@@ -71,7 +76,7 @@ describe('DailyQuestion', () => {
     expect(useDailyPickListener).toHaveBeenCalled();
   });
 
-  it('no picks: shows the question as plain text, two options, a disabled send and the partner status', async () => {
+  it('no picks: shows the question as plain text, two options, a disabled "Send my pick" and the partner status', async () => {
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
 
     render(<DailyQuestion />);
@@ -82,6 +87,7 @@ describe('DailyQuestion', () => {
     expect(screen.getByTestId('daily-option-this')).toHaveTextContent('Beach day');
     expect(screen.getByTestId('daily-option-that')).toHaveTextContent('Mountain day');
     expect(screen.getByTestId('daily-send-pick')).toBeDisabled();
+    expect(screen.getByTestId('daily-send-pick')).toHaveTextContent(/^Send my pick$/);
     expect(screen.getByTestId('daily-partner-status')).toHaveTextContent(
       "Jessie hasn't picked yet"
     );
@@ -151,20 +157,21 @@ describe('DailyQuestion', () => {
     expect(screen.queryByTestId('daily-send-pick')).toBeNull();
   });
 
-  it('waiting: shows the own pick and its time as h:mm AM/PM', async () => {
+  it('waiting: shows the own pick under "Your pick" and its time as h:mm AM/PM', async () => {
     // 15:45Z is 10:45 AM in the suite's New York zone.
     fetchDailyDay.mockResolvedValue(ok(waitingSnapshot('this', '2026-11-05T15:45:00.000Z')));
 
     render(<DailyQuestion />);
 
     expect(await screen.findByTestId('daily-my-pick')).toHaveTextContent('Beach day');
+    expect(pickLabel('daily-my-pick')).toHaveTextContent(/^Your pick$/);
     expect(screen.getByTestId('daily-my-pick-time')).toHaveTextContent(/^10:45\sAM$/);
     expect(screen.getByTestId('daily-waiting')).toHaveTextContent('Waiting on Jessie');
     expect(screen.queryByTestId('daily-option-this')).toBeNull();
     expect(screen.queryByTestId('daily-partner-status')).toBeNull();
   });
 
-  it('reveal with different picks: both option texts and "Different picks"', async () => {
+  it('reveal with different picks: both option texts, the own one under "You", and "Different picks"', async () => {
     fetchDailyDay.mockResolvedValue(ok(revealSnapshot('this', 'that')));
 
     render(<DailyQuestion />);
@@ -173,6 +180,7 @@ describe('DailyQuestion', () => {
     expect(reveal).toHaveTextContent('Beach day');
     expect(reveal).toHaveTextContent('Mountain day');
     expect(screen.getByTestId('daily-reveal-mine')).toHaveTextContent('Beach day');
+    expect(pickLabel('daily-reveal-mine')).toHaveTextContent(/^You$/);
     expect(screen.getByTestId('daily-reveal-partner')).toHaveTextContent('Mountain day');
     expect(screen.getByTestId('daily-reveal-mark')).toHaveTextContent('Different picks');
   });
@@ -220,13 +228,14 @@ describe('DailyQuestion', () => {
     expect(screen.queryByTestId('daily-reply')).toBeNull();
   });
 
-  it('shows the loading line while the first fetch is pending', async () => {
+  it('shows the loading line, "Loading today\'s question…", while the first fetch is pending', async () => {
     let settle: (value: unknown) => void = () => {};
     fetchDailyDay.mockReturnValue(new Promise((resolve) => (settle = resolve)));
 
     render(<DailyQuestion />);
 
     expect(screen.getByTestId('daily-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('daily-loading')).toHaveTextContent(/^Loading today's question…$/);
     expect(screen.queryByTestId('daily-question')).toBeNull();
     await act(async () => settle(ok(dailySnapshot())));
     expect(await screen.findByTestId('daily-question')).toBeInTheDocument();
@@ -377,7 +386,7 @@ describe('DailyQuestion', () => {
     expect(screen.getByTestId('daily-my-pick')).toHaveTextContent('Beach day');
   });
 
-  it('offline send: queues the pick, sends nothing, and shows it as the own pick with no options', async () => {
+  it('offline send: queues the pick, sends nothing, and shows it as the own pick under "Your pick" with no options', async () => {
     const user = userEvent.setup();
     fetchDailyDay.mockResolvedValue(ok(dailySnapshot()));
 
@@ -391,6 +400,7 @@ describe('DailyQuestion', () => {
     );
     expect(submitDailyPickRequest).not.toHaveBeenCalled();
     expect(screen.getByTestId('daily-my-pick')).toHaveTextContent('Beach day');
+    expect(pickLabel('daily-my-pick')).toHaveTextContent(/^Your pick$/);
     expect(screen.getByTestId('daily-my-pick-time')).toHaveTextContent('12:00 PM');
     expect(screen.getByTestId('daily-partner-status')).toHaveTextContent("Jessie hasn't picked yet");
     expect(screen.queryByTestId('daily-send-error')).toBeNull();

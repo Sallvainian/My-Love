@@ -107,6 +107,7 @@ describe('DailyQuestion waiting card and nudge', () => {
     render(<DailyQuestion />);
 
     const card = await screen.findByTestId('daily-waiting');
+    expect(card).toHaveClass('border-2', 'border-dashed');
     expect(card).toHaveTextContent('Waiting on Jessie');
     expect(card).toHaveTextContent("They can't see your pick until they make theirs.");
     expect(screen.getByTestId('daily-nudge')).toHaveTextContent('Nudge Jessie');
