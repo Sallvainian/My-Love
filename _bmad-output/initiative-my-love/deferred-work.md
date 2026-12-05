@@ -5771,7 +5771,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-671
 location: src/components/PhotoUpload/PhotoUpload.tsx:368
 severity: low
 reason: The same fault DW-671 fixed for the caption hints row below it; the triage left this row out of DW-671. Seen in the fix run's screenshot caption-hints-390-side-column.png.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-photo-upload-size-line-side-column
+resolution-undo: 68a13b7b22ce971266493469428bf2a711af801aba47a2878fdbc52e84cfa19f 2026-12-05 7374617475733a206f70656e
 
 ### DW-708: In the Love Notes thread, the "Uploading..." label over a picture note being sent is cut off on a narrow picture.
 
