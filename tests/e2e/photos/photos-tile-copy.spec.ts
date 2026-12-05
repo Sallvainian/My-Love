@@ -16,7 +16,7 @@
  * draws the original. A photo saved before copies existed is held as its
  * original at start-up (making copies would hold start-up up), gets its copy
  * just after, and the copy takes the original's place while the gallery is
- * closed, or as it closes. Measured frame by frame as in
+ * closed, or as it closes, never under a tile on screen. Measured frame by frame as in
  * `photos-saved-tiles.spec.ts` (whose 2x2 PNGs never get a copy), the copy
  * still shows from the first frame, with no grey box or fade.
  */
@@ -34,6 +34,7 @@ import { imageCached, readStore, signedInUserId } from '../../support/helpers/in
 import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { expectAlbumIsSeeded, seedPhotos, tile } from '../../support/helpers/photos';
+import { PHOTOS_LIST_READ } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** The size a photo is stored at, after the upload's resize. */
@@ -84,20 +85,32 @@ async function drawnSize(page: Page, caption: string) {
   }));
 }
 
+interface BlobUrl {
+  size: number;
+  revoked: boolean;
+  /** Loaded by an `<img>` not in the page: a picture being held in memory. */
+  heldLoaded: boolean;
+}
+
 /**
- * Record, from the page's first line, each blob URL made with its blob's size
- * and whether it has been revoked: a held picture's URL is revoked when it is
- * replaced.
+ * Record, from the page's first line, each blob URL made with its blob's size,
+ * whether it has been revoked (a held picture's URL is revoked when it is
+ * replaced) and whether an `<img>` outside the page has loaded it (a picture
+ * being held, or a copy loading to replace one).
  */
 async function recordBlobUrls(page: Page) {
   await page.addInitScript(() => {
-    const urls = new Map<string, { size: number; revoked: boolean }>();
+    const urls = new Map<string, BlobUrl>();
     (window as unknown as { __blobUrls: typeof urls }).__blobUrls = urls;
     const create = URL.createObjectURL.bind(URL);
     const revoke = URL.revokeObjectURL.bind(URL);
     URL.createObjectURL = (source: Blob | MediaSource) => {
       const url = create(source);
-      urls.set(url, { size: source instanceof Blob ? source.size : -1, revoked: false });
+      urls.set(url, {
+        size: source instanceof Blob ? source.size : -1,
+        revoked: false,
+        heldLoaded: false,
+      });
       return url;
     };
     URL.revokeObjectURL = (url: string) => {
@@ -105,18 +118,44 @@ async function recordBlobUrls(page: Page) {
       if (entry) entry.revoked = true;
       revoke(url);
     };
+    const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      configurable: true,
+      enumerable: src.enumerable,
+      get(this: HTMLImageElement) {
+        return src.get!.call(this);
+      },
+      set(this: HTMLImageElement, value: string) {
+        const entry = urls.get(value);
+        if (entry && !this.isConnected) {
+          this.addEventListener('load', () => (entry.heldLoaded = true), { once: true });
+        }
+        src.set!.call(this, value);
+      },
+    });
   });
+}
+
+/** The blob URLs made since the load for a blob of `size` bytes. */
+async function blobUrlsOfSize(page: Page, size: number): Promise<BlobUrl[]> {
+  return page.evaluate(
+    (bytes) =>
+      [...(window as unknown as { __blobUrls: Map<string, BlobUrl> }).__blobUrls.values()].filter(
+        (entry) => entry.size === bytes
+      ),
+    size
+  );
 }
 
 /** Whether every blob URL made for a blob of `size` bytes since the load has been revoked. */
 async function urlsOfSizeRevoked(page: Page, size: number): Promise<boolean> {
-  return page.evaluate((bytes) => {
-    const urls = (
-      window as unknown as { __blobUrls: Map<string, { size: number; revoked: boolean }> }
-    ).__blobUrls;
-    const made = [...urls.values()].filter((entry) => entry.size === bytes);
-    return made.length > 0 && made.every((entry) => entry.revoked);
-  }, size);
+  const made = await blobUrlsOfSize(page, size);
+  return made.length > 0 && made.every((entry) => entry.revoked);
+}
+
+/** Whether a picture of `size` bytes has loaded outside the page, to be held. */
+async function heldPictureLoaded(page: Page, size: number): Promise<boolean> {
+  return (await blobUrlsOfSize(page, size)).some((entry) => entry.heldLoaded);
 }
 
 /** Take the tile copy out of the photo's image-cache row, as a device cached it before copies. */
@@ -205,8 +244,13 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
     supabaseAdmin,
     cleanup,
   }) => {
-    // GIVEN: Photos was opened online, so the original is saved on the device
+    await recordBlobUrls(page);
+    // GIVEN: Photos was opened online, so the original is saved on the device,
+    // and its copy is made, saved and held after the tile showed the original
     const { photo } = await seedAndPrime(page, supabaseAdmin, cleanup);
+    await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
+    const copyBytes = (await savedTileCopyBytes(page, photo.path))!;
+    await expect.poll(() => heldPictureLoaded(page, copyBytes)).toBe(true);
 
     // WHEN: the dock opens Photos from Home
     await navigateTo(page, 'home');
@@ -217,7 +261,6 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
     // THEN: the tile draws the reduced copy, saved beside the original, from
     // the first frame
     expect(await drawnSize(page, photo.caption)).toEqual(TILE_COPY);
-    expect(await savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
     await letFramesPass(page, 40);
     expectTilesShownAtOnce(await stopRecording(page), { captions: [photo.caption] });
 
@@ -264,14 +307,42 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
     await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
     await dropSavedTileCopy(page, photo.path);
 
-    // GIVEN: the app starts on Photos, which draws the original while the copy is made
-    await page.goto('/photos');
-    await expect(tile(page, photo.caption)).toBeVisible();
-    await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
-    expect(await drawnSize(page, photo.caption), 'the tile on screen keeps its picture').toEqual(
-      ORIGINAL
-    );
-    expect(await urlsOfSizeRevoked(page, original.length)).toBe(false);
+    // GIVEN: the app starts on Photos, which draws the original while the copy
+    // is made; the list read is held so that its answer, which redraws the
+    // tiles, lands only after the copy has loaded
+    let releaseList!: () => void;
+    const listHeld = new Promise<void>((resolve) => (releaseList = resolve));
+    await page.route(PHOTOS_LIST_READ, async (route) => {
+      await listHeld;
+      await route.continue();
+    });
+    try {
+      await startFramesOnNextLoad(page);
+      await page.goto('/photos');
+      await expect(tile(page, photo.caption)).toBeVisible();
+      const image = tile(page, photo.caption).getByTestId('photo-grid-item-image');
+      const shownSrc = await image.getAttribute('src');
+      await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
+      const copyBytes = (await savedTileCopyBytes(page, photo.path))!;
+      // The copy has loaded to take the original's place: Photos is open, so it does not
+      await expect.poll(() => heldPictureLoaded(page, copyBytes)).toBe(true);
+      expect(await urlsOfSizeRevoked(page, original.length), 'the original stays held').toBe(false);
+
+      // The list's answer redraws the tiles; the one on screen keeps its picture
+      const listRead = page.waitForResponse(PHOTOS_LIST_READ);
+      releaseList();
+      await listRead;
+      await letFramesPass(page, 40);
+      expect(await image.getAttribute('src'), 'the tile keeps its picture').toBe(shownSrc);
+      expect(await drawnSize(page, photo.caption)).toEqual(ORIGINAL);
+      expectTilesShownAtOnce(await stopRecording(page), {
+        reload: true,
+        captions: [photo.caption],
+      });
+    } finally {
+      releaseList();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }
 
     // WHEN: Photos closes
     await navigateTo(page, 'home');

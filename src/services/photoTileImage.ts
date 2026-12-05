@@ -38,6 +38,7 @@ export async function makeTileImage(blob: Blob): Promise<Blob | null> {
   const image = new Image();
   if (typeof image.decode !== 'function') return null;
   const url = URL.createObjectURL(blob);
+  let canvas: HTMLCanvasElement | null = null;
   try {
     image.src = url;
     // Decoded before it is drawn, off the main thread where the browser can.
@@ -46,20 +47,26 @@ export async function makeTileImage(blob: Blob): Promise<Blob | null> {
     if (!width || !height) return null;
     const scale = TILE_SHORT_SIDE / Math.min(width, height);
     if (scale >= 1) return blob;
-    const canvas = document.createElement('canvas');
+    canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     const context = canvas.getContext('2d');
     if (!context) return null;
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const drawn = canvas;
     return await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, 'image/jpeg', TILE_QUALITY);
+      drawn.toBlob(resolve, 'image/jpeg', TILE_QUALITY);
     });
   } catch (error) {
     logger.debug('[photoTileImage] Could not make a tile image', error);
     return null;
   } finally {
     URL.revokeObjectURL(url);
+    // Let go of the canvas's pixels now rather than when it is collected.
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 }

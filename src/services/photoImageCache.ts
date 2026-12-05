@@ -72,7 +72,9 @@
  * gallery reveals it; a write never holds a path outside the first page.
  *
  * A photo is held as its tile copy (`photoTileCopy.ts`), never the original: a
- * first-page write makes the copy, saves it beside the image and holds it.
+ * first-page write makes the copy, saves it beside the image and holds it,
+ * after the write has answered, so a tile that downloaded the image shows it
+ * at once.
  *
  * ## Identity
  *
@@ -263,7 +265,8 @@ export async function cachePhotoImage(
     try {
       await writeCachedImage(session.userId, path, blob);
       forgetRefusal();
-      await holdIfOnFirstPage(session, path, blob);
+      // Not awaited: the copy is made and saved after the image is shown.
+      void holdIfOnFirstPage(session, path, blob);
       announceCached(session.userId, path);
       return 'cached';
     } catch (error) {

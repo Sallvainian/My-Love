@@ -2,7 +2,9 @@
  * Sign-out and an account switch release the love-note pictures held in memory
  * (`services/heldImages.ts`): one blob URL per account and storage path, kept for
  * the session. They are the outgoing account's pictures, so they are revoked and
- * forgotten with the rest of its state (`discardAccountState`). Split from
+ * forgotten with the rest of its state (`discardAccountState`), as are the
+ * photo tile copies kept until the gallery closes (`services/photoTileCopy.ts`).
+ * Split from
  * `signOutClearsAccountState.test.ts`, which is at the 1,000-line limit.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +16,7 @@ vi.mock('../../../src/api/supabaseClient', () => ({
 
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { heldImageUrl, releaseAllImages } from '../../../src/services/heldImages';
+import { takeWaitingTiles, waitForGalleryToClose } from '../../../src/services/photoTileCopy';
 import { holdLoadedImage, stubImage } from '../services/heldImagesFixture';
 
 const USER = 'USER-A-ID';
@@ -57,6 +60,14 @@ describe('sign-out releases the held love-note pictures', () => {
     expect(revoke).toHaveBeenCalledWith('blob:http://localhost/HELD-B');
     expect(heldImageUrl(USER, 'folder/a.jpg')).toBeNull();
     expect(heldImageUrl(USER, 'folder/b.jpg')).toBeNull();
+  });
+
+  it('forgets the photo tile copies kept until the gallery closes', () => {
+    waitForGalleryToClose(USER, 'folder/a.jpg', new Blob(['copy']));
+
+    useAppStore.getState().clearAuth();
+
+    expect(takeWaitingTiles(USER)).toEqual([]);
   });
 
   it('revokes the held pictures on a direct account switch too', () => {

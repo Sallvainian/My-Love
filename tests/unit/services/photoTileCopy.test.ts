@@ -1,8 +1,8 @@
 /**
  * A photo's tile copy (src/services/photoTileImage.ts): saved beside its image
- * in the image cache (src/services/imageCache.ts), read or made by
- * `readPhotoTileImage` (src/services/photoTileCopy.ts) and held for a
- * just-cached first-page photo by `cachePhotoImage`
+ * in the image cache (src/services/imageCache.ts), read and made through a
+ * hold's `photoTileReader` and `saveTileImage` (src/services/photoTileCopy.ts),
+ * and held for a just-cached first-page photo by `cachePhotoImage`
  * (src/services/photoImageCache.ts).
  *
  * Runs against fake-indexeddb through the real `openMyLoveDB`. Making the copy
@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 
 const makeTile = vi.hoisted(() => vi.fn<(blob: Blob) => Promise<Blob | null>>());
+const tileWrites = vi.hoisted(() => ({ refuse: false, count: 0 }));
 
 vi.mock('../../../src/services/photoTileImage', () => ({
   TILE_SHORT_SIDE: 768,
@@ -24,6 +25,19 @@ vi.mock('../../../src/services/photoTileImage', () => ({
 vi.mock('../../../src/services/photoService', () => ({
   photoService: { downloadPhoto: vi.fn() },
 }));
+vi.mock('../../../src/services/imageCache', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../../src/services/imageCache')>();
+  return {
+    ...original,
+    writeCachedTile: async (userId: string, path: string, tile: Blob) => {
+      tileWrites.count += 1;
+      if (tileWrites.refuse) {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      }
+      return original.writeCachedTile(userId, path, tile);
+    },
+  };
+});
 
 import { openMyLoveDB } from '../../../src/services/dbSchema';
 import {
@@ -39,7 +53,14 @@ import {
   writeCachedTile,
 } from '../../../src/services/imageCache';
 import { cachePhotoImage } from '../../../src/services/photoImageCache';
-import { readPhotoTileImage, tileCopiesSettled } from '../../../src/services/photoTileCopy';
+import {
+  forgetTileCopies,
+  photoTileReader,
+  saveTileImage,
+  takeWaitingTiles,
+  tileCopiesSettled,
+  waitForGalleryToClose,
+} from '../../../src/services/photoTileCopy';
 import { FakeImage, loadImages, stubImage } from './heldImagesFixture';
 
 const A = 'USER-A';
@@ -57,15 +78,36 @@ async function clearImages(): Promise<void> {
 const jpeg = (text: string) => new Blob([text], { type: 'image/jpeg' });
 const textOf = async (blob: Blob | null | undefined) => (blob ? blob.text() : null);
 
+/** A deferred answer for `makeTile`, so a test says when the copy is made. */
+function deferredTile() {
+  let resolve!: (tile: Blob | null) => void;
+  const promise = new Promise<Blob | null>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+/** One hold through a reader: read `PATH`, end the hold, wait for the copies it started. */
+async function holdOnce(wanted = () => true, saved = vi.fn<(path: string, tile: Blob) => void>()) {
+  const reader = photoTileReader(A, wanted, saved);
+  const picture = await reader.read(PATH);
+  reader.holdEnded();
+  await tileCopiesSettled();
+  return { picture, saved };
+}
+
 describe('a photo tile copy', () => {
   beforeEach(async () => {
     vi.stubGlobal('Blob', NodeBlob);
     stubImage();
     makeTile.mockReset();
+    tileWrites.refuse = false;
+    tileWrites.count = 0;
+    forgetTileCopies();
     await clearImages();
   });
 
   afterEach(async () => {
+    await tileCopiesSettled();
+    forgetTileCopies();
     releaseAllImages();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -101,34 +143,49 @@ describe('a photo tile copy', () => {
     });
   });
 
-  describe('readPhotoTileImage', () => {
+  describe("a hold's reader", () => {
     it('answers the saved copy without making another', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
       await writeCachedTile(A, PATH, jpeg('TILE'));
 
-      expect(await textOf(await readPhotoTileImage(A, PATH, () => true))).toBe('TILE');
+      const { picture } = await holdOnce();
+      expect(await textOf(picture)).toBe('TILE');
       expect(makeTile).not.toHaveBeenCalled();
     });
 
-    it('answers the original at once, then makes and saves its copy once, after it', async () => {
+    it('answers the original and makes its copy only once the hold has ended', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
-      let finish!: (tile: Blob) => void;
-      makeTile.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-      const saved = vi.fn<(tile: Blob) => void>();
+      makeTile.mockResolvedValue(jpeg('MADE'));
+      const saved = vi.fn<(path: string, tile: Blob) => void>();
+      const reader = photoTileReader(A, () => true, saved);
 
-      // The hold does not wait for the copy
-      expect(await textOf(await readPhotoTileImage(A, PATH, () => true, saved))).toBe('ORIGINAL');
-      await vi.waitFor(() => expect(makeTile).toHaveBeenCalledTimes(1));
-      expect(await textOf(makeTile.mock.calls[0][0])).toBe('ORIGINAL');
-      expect(saved).not.toHaveBeenCalled();
-
-      finish(jpeg('MADE'));
+      expect(await textOf(await reader.read(PATH))).toBe('ORIGINAL');
+      // The hold has not ended: every copy started so far is made, and none was
       await tileCopiesSettled();
+      expect(makeTile).not.toHaveBeenCalled();
+      expect((await readCachedImageEntry(A, PATH))?.tile).toBeNull();
+
+      reader.holdEnded();
+      await tileCopiesSettled();
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(await textOf(makeTile.mock.calls[0][0])).toBe('ORIGINAL');
       expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
       expect(saved).toHaveBeenCalledTimes(1);
-      expect(await textOf(saved.mock.calls[0][0])).toBe('MADE');
+      expect(saved.mock.calls[0][0]).toBe(PATH);
+      expect(await textOf(saved.mock.calls[0][1])).toBe('MADE');
 
-      expect(await textOf(await readPhotoTileImage(A, PATH, () => true, saved))).toBe('MADE');
+      const { picture } = await holdOnce();
+      expect(await textOf(picture)).toBe('MADE');
+      expect(makeTile).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts the copy at once for a read that lands after the hold ended', async () => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      makeTile.mockResolvedValue(jpeg('MADE'));
+      const reader = photoTileReader(A, () => true, vi.fn());
+
+      reader.holdEnded();
+      expect(await textOf(await reader.read(PATH))).toBe('ORIGINAL');
       await tileCopiesSettled();
       expect(makeTile).toHaveBeenCalledTimes(1);
     });
@@ -136,29 +193,113 @@ describe('a photo tile copy', () => {
     it('makes and saves nothing once the photo is no longer wanted', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
       makeTile.mockResolvedValue(jpeg('MADE'));
-      const saved = vi.fn<(tile: Blob) => void>();
 
-      expect(await textOf(await readPhotoTileImage(A, PATH, () => false, saved))).toBe('ORIGINAL');
-      await tileCopiesSettled();
+      const { picture, saved } = await holdOnce(() => false);
+      expect(await textOf(picture)).toBe('ORIGINAL');
       expect(makeTile).not.toHaveBeenCalled();
       expect((await readCachedImageEntry(A, PATH))?.tile).toBeNull();
       expect(saved).not.toHaveBeenCalled();
     });
 
-    it('keeps the original where no copy can be made', async () => {
+    it.each([
+      ['no copy can be made', () => null],
+      ['the photo needs none (small, or not a JPEG)', (blob: Blob) => blob],
+    ])('keeps the original and does not try again in a later hold when %s', async (_, answer) => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      makeTile.mockImplementation(async (blob) => answer(blob));
+
+      const first = await holdOnce();
+      expect(await textOf(first.picture)).toBe('ORIGINAL');
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(first.saved).not.toHaveBeenCalled();
+
+      const second = await holdOnce();
+      expect(await textOf(second.picture)).toBe('ORIGINAL');
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect((await readCachedImageEntry(A, PATH))?.tile).toBeNull();
+    });
+
+    it('does not make a copy again whose save storage refused', async () => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      makeTile.mockResolvedValue(jpeg('MADE'));
+      tileWrites.refuse = true;
+
+      const first = await holdOnce();
+      expect(tileWrites.count).toBe(1);
+      // The copy made is still used this time
+      expect(await textOf(first.saved.mock.calls[0]?.[1])).toBe('MADE');
+
+      await holdOnce();
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(tileWrites.count).toBe(1);
+    });
+
+    it('tries again after sign-out has forgotten the session', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
       makeTile.mockResolvedValue(null);
-      const saved = vi.fn<(tile: Blob) => void>();
+      await holdOnce();
 
-      expect(await textOf(await readPhotoTileImage(A, PATH, () => true, saved))).toBe('ORIGINAL');
-      await tileCopiesSettled();
-      expect((await readCachedImageEntry(A, PATH))?.tile).toBeNull();
-      expect(saved).not.toHaveBeenCalled();
+      forgetTileCopies();
+      await holdOnce();
+      expect(makeTile).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('one copy per photo at a time', () => {
+    it('two asks for the same photo make one copy', async () => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      const made = deferredTile();
+      makeTile.mockReturnValue(made.promise);
+
+      const first = saveTileImage(A, PATH, jpeg('ORIGINAL'), () => true);
+      const second = saveTileImage(A, PATH, jpeg('ORIGINAL'), () => true);
+      made.resolve(jpeg('MADE'));
+
+      expect(await textOf(await first)).toBe('MADE');
+      expect(await textOf(await second)).toBe('MADE');
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(tileWrites.count).toBe(1);
     });
 
-    it('answers null when the image is not saved', async () => {
-      expect(await readPhotoTileImage(A, PATH, () => true)).toBeNull();
-      expect(makeTile).not.toHaveBeenCalled();
+    it("a hold's copy joins the one a first-page write is making", async () => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      const made = deferredTile();
+      makeTile.mockReturnValue(made.promise);
+      const session = {
+        userId: A,
+        isCurrent: () => true,
+        photos: () => [{ id: 'p0', storage_path: PATH }],
+      };
+
+      expect(await cachePhotoImage(session, PATH, jpeg('ORIGINAL'))).toBe('cached');
+      await vi.waitFor(() => expect(makeTile).toHaveBeenCalledTimes(1));
+      const saved = vi.fn<(path: string, tile: Blob) => void>();
+      const reader = photoTileReader(A, () => true, saved);
+      await reader.read(PATH);
+      reader.holdEnded();
+
+      made.resolve(jpeg('MADE'));
+      await tileCopiesSettled();
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(tileWrites.count).toBe(1);
+      expect(await textOf(saved.mock.calls[0]?.[1])).toBe('MADE');
+    });
+  });
+
+  describe('copies kept until the gallery closes', () => {
+    it('are handed over once, and only to their account', () => {
+      const tile = jpeg('MADE');
+      waitForGalleryToClose(A, PATH, tile);
+      waitForGalleryToClose('USER-B', PATH, jpeg('OTHER'));
+
+      expect(takeWaitingTiles(A)).toEqual([{ path: PATH, tile }]);
+      expect(takeWaitingTiles(A)).toEqual([]);
+    });
+
+    it('are forgotten by forgetTileCopies', () => {
+      waitForGalleryToClose(A, PATH, jpeg('MADE'));
+      forgetTileCopies();
+      expect(takeWaitingTiles(A)).toEqual([]);
     });
   });
 
@@ -194,22 +335,40 @@ describe('a photo tile copy', () => {
     });
   });
 
-  it('a just-cached first-page photo is held as its copy, not the original', async () => {
-    const made = jpeg('MADE');
-    makeTile.mockResolvedValue(made);
-    const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+  describe('a just-cached first-page photo', () => {
+    const session = {
+      userId: A,
+      isCurrent: () => true,
+      photos: () => [{ id: 'p0', storage_path: PATH }],
+    };
 
-    const result = await cachePhotoImage(
-      { userId: A, isCurrent: () => true, photos: () => [{ id: 'p0', storage_path: PATH }] },
-      PATH,
-      jpeg('ORIGINAL')
-    );
-    loadImages();
+    it('is answered cached before its copy is made', async () => {
+      const made = deferredTile();
+      makeTile.mockReturnValue(made.promise);
 
-    expect(result).toBe('cached');
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(createObjectURL).toHaveBeenCalledWith(made);
-    expect(heldImageUrl(A, PATH)).toBe(createObjectURL.mock.results[0].value);
-    expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
+      // The write answers while the copy is still being made
+      expect(await cachePhotoImage(session, PATH, jpeg('ORIGINAL'))).toBe('cached');
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(heldImageUrl(A, PATH)).toBeNull();
+
+      made.resolve(jpeg('MADE'));
+      await vi.waitFor(async () =>
+        expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE')
+      );
+    });
+
+    it('is held as its copy, not the original', async () => {
+      const made = jpeg('MADE');
+      makeTile.mockResolvedValue(made);
+      const createObjectURL = vi.spyOn(URL, 'createObjectURL');
+
+      expect(await cachePhotoImage(session, PATH, jpeg('ORIGINAL'))).toBe('cached');
+      await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+      loadImages();
+
+      expect(createObjectURL).toHaveBeenCalledWith(made);
+      expect(heldImageUrl(A, PATH)).toBe(createObjectURL.mock.results[0].value);
+      expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
+    });
   });
 });

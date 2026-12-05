@@ -24,7 +24,7 @@
  * - `holdSavedImages(userId, paths, isCurrent, read?)` — read the image cache
  *   for the unheld `paths` and hold what it has, waiting for the loads under
  *   one timeout. `read(path)` replaces the plain cache read: Photos reads each
- *   photo's tile copy (`readPhotoTileImage` in `photoTileCopy.ts`).
+ *   photo's tile copy (`photoTileReader` in `photoTileCopy.ts`).
  *   `isCurrent(path)` says whether the caller's session is still the
  *   signed-in one and `path` is still wanted: the photo still in the list
  *   (`photosSlice.ts`), the note not removed (`notesSlice.ts`). Never throws.
