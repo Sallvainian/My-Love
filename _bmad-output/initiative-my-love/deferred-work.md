@@ -6054,7 +6054,7 @@ severity: low
 reason: Carried over from DW-597's unverified half, which this build (re-ask on return to the front or focus) does not settle. Measured with Playwright's Chromium, an ask sent during the start-up request burst stayed waiting for good (src/services/webUpdates.ts header); whether an ask forced at the MAX_WAIT_MS cap on a page that keeps loading does the same is untested. Since this build, a later return to the front or focus re-asks, so the page is stuck only while it stays in front and busy. What would settle it: a Playwright run in Chromium that keeps the page loading past 15 s with a worker waiting and one window open, then checks whether the waiting worker activates. (declared severity: low (unverified))
 status: open
 
-### DW-755: Deleting the custom message Home's card shows on a past day sends the card back to today, while switching it off keeps the card on that day.
+### DW-765: Deleting the custom message Home's card shows on a past day sends the card back to today, while switching it off keeps the card on that day.
 origin: spec-deferred 5103bbafdbc4
 location: src/stores/slices/messagesSlice.ts:299-338
 source_spec: `plan-dw-message-history-deleted-message.md`
