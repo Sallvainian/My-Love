@@ -607,6 +607,7 @@ function LoveNoteMessageComponent({
             replyDay={message.replyDay}
             partnerName={partnerName}
             dayId={message.couple_day_id}
+            noteId={message.id}
           />
         )}
 

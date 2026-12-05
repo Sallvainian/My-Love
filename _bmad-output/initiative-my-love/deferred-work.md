@@ -4977,7 +4977,9 @@ location: src/stores/slices/notesSlice.ts:1241-1244 (`keepNoteThreadPlace`); src
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects the fix in epic 15 story 1, once backlog bug 10 (restore by note, not by distance), to cover it. 2026-12-04 triage: the kept place is not a bare distance. Virtuoso's snapshot holds every measured row size with the scroll position and restores both (react-virtuoso 4.18.24 dist/index.mjs:2117-2139). MessageList sets no overscan, so rows above the view are not mounted on Back and keep their old-width sizes: the same row should land at the top of the view, and only rows in view are measured at the new width. Story 15.1 did not restore by note (its plan says DW-618 stays open). UNVERIFIED in a browser: no test changes the width between the tap and Back. 2026-12-04 dw-resolve: blocked — The bug is real, so, as the triage said, nothing was redesigned and no test was committed (it would be red): this needs a story from the PO to restore by note, not by distance. I wrote the test the triage asked for (a thread of 30 notes of about 350 characters around one reply to today's question; a long note's row is 145 px high on the unfolded Duo, 962x677, and 313 px folded, 476x693), ran it, and measured where the reply's question box sits in the thread's view before the tap and after Back, in px from the top of the view (the view is 479 px high unfolded, 495 folded):
-status: open
+status: done 2026-12-05
+resolution: resolved by story 18.6
+resolution-undo: 2b0543dfd88d93e16541ad1dc4388928984c2fcf26647e780bb6bd72bfb1d412 2026-12-05 7374617475733a206f70656e
 
 ### DW-619: Picture notes above the restored reply remount on Back at their loading-box size and then grow, which can push the reply down.
 
@@ -5941,4 +5943,11 @@ origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
 location: src/components/love-notes/LoveNoteMessage.tsx:233-238 (`showBlob`)
 severity: low
 reason: From DW-628. A row whose picture was not held reads it itself and shows it through a URL of its own (`URL.createObjectURL`, revoked when the row unmounts), then also holds the same blob (`holdImage`), which makes a second URL that the held entry keeps. Two URLs for one blob while the row is mounted. Read from the code, not measured. Left out of bug 12 by its ticket.
+status: open
+
+### DW-753: Resizing the page while Love Notes shows its newest note can leave the newest note below the view.
+origin: spec-deferred be9b297f47b6
+location: src/components/love-notes/MessageList.tsx (Virtuoso `followOutput`, `totalListHeightChanged`)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-back-returns-to-the-tapped-reply-after-the-screen-s-width-ch-plan.md`
+reason: Seen once while building story 18.6 (4 Playwright workers): a thread of 30 long notes opened on the unfolded Duo (962x677) at its newest note, then `page.setViewportSize` to the folded size (476x693) with Love Notes still open; the screenshot showed notes n27 and n28 with the newest (n29) below the composer, and the newest note's row was no longer in the list for 15 s. The list was not restored (a fresh load), so story 18.6's Back opening plays no part. Cause not traced: `totalListHeightChanged` calls `autoscrollToBottom` only while the list is not holding a place, and a width change grows every row at once. The new spec no longer resizes with Love Notes open, so nothing tests this today. UNVERIFIED how often, or on a real Duo fold.
 status: open

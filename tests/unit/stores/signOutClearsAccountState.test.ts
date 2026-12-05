@@ -250,7 +250,11 @@ function seedSignedInSession(): void {
     noteComposerImage: new File(['x'], 'photo.jpg', { type: 'image/jpeg' }),
     noteComposerSending: true,
     // The thread's place points into the previous account's notes.
-    noteThreadPlace: { ranges: [{ startIndex: 0, endIndex: 9, size: 80 }], scrollTop: 640 },
+    noteThreadPlace: {
+      snapshot: { ranges: [{ startIndex: 0, endIndex: 9, size: 80 }], scrollTop: 640 },
+      noteId: 'note-1',
+      width: 476,
+    },
     // Saved older notes waiting to join point into the previous account's thread.
     notesOlderSaved: true,
 

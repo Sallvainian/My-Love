@@ -17,7 +17,7 @@ import { act, render } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
-import { resetVirtuoso, SNAPSHOT, virtuoso } from './virtuosoKit';
+import { KEPT_PLACE, resetVirtuoso, virtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -97,7 +97,7 @@ function list(
       isLoading={false}
       hasMore={hasMore}
       onLoadMore={vi.fn()}
-      restoreFrom={restored ? SNAPSHOT : null}
+      restoreFrom={restored ? KEPT_PLACE : null}
     />
   );
 }

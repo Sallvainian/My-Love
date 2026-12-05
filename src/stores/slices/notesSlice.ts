@@ -158,9 +158,12 @@
  *   the Love Notes view: a reply's question box opens Daily or Past questions
  *   and Back finds the note as left. In memory only; a reload drops it.
  * - The thread's place (`noteThreadPlace`) is Virtuoso's own snapshot
- *   (`getState`), kept when a reply's question box is tapped. Love Notes takes
- *   it on its next mount and hands it back as `restoreStateFrom`, so Back from
- *   Daily or Past questions finds the tapped reply where it was. An older
+ *   (`getState`), kept when a reply's question box is tapped, with the tapped
+ *   note's id and the list's width at the tap. Love Notes takes it on its next
+ *   mount: at the same width the list hands the snapshot back as
+ *   `restoreStateFrom`, and at another width (rows rewrap) it opens with the
+ *   tapped note at the top, so Back from Daily or Past questions finds the
+ *   tapped reply in view (`MessageList`). An older
  *   page asked for before the tap never lands (`fetchOlderNotes`), so the
  *   thread Back restores is the one the snapshot was taken over; the restored
  *   list asks for that page again near the top. A view the person picks
@@ -220,6 +223,17 @@ export interface NoteEdit {
   edited_at: string;
 }
 
+/**
+ * Where the thread was when a reply's question box was tapped: Virtuoso's own
+ * snapshot (`getState`), the tapped note's id, and the list's width at the tap
+ * (its wrapper's `clientWidth`), which tells the Back whether rows have rewrapped.
+ */
+export interface NoteThreadPlace {
+  snapshot: StateSnapshot;
+  noteId: string;
+  width: number;
+}
+
 export interface NotesSlice {
   // State
   notes: LoveNote[];
@@ -237,8 +251,8 @@ export interface NotesSlice {
   noteComposerImage: File | null;
   /** True while the composer's send is in flight, so a remounted composer cannot send twice. */
   noteComposerSending: boolean;
-  /** Virtuoso's snapshot of the thread, kept when a reply's box is tapped; null opens at the newest note. Never persisted. */
-  noteThreadPlace: StateSnapshot | null;
+  /** The thread's place, kept when a reply's box is tapped; null opens at the newest note. Never persisted. */
+  noteThreadPlace: NoteThreadPlace | null;
   /**
    * True while saved notes older than the thread's oldest note wait on the
    * device to join it (start-up shows only the copy's newest page), so the list
@@ -256,8 +270,11 @@ export interface NotesSlice {
   setNoteComposerSending: (sending: boolean) => void;
   /** Empty the composer: text '' and no picture. */
   clearNoteComposer: () => void;
-  /** Keep the thread's place (Virtuoso's `getState`) for the Back that returns to Love Notes. */
-  keepNoteThreadPlace: (snapshot: StateSnapshot) => void;
+  /**
+   * Keep the thread's place (Virtuoso's `getState`, the tapped note, the list's
+   * width) for the Back that returns to Love Notes.
+   */
+  keepNoteThreadPlace: (place: NoteThreadPlace) => void;
   /** Forget the kept place: Love Notes takes it at mount, a picked view and sign-out drop it. */
   dropNoteThreadPlace: () => void;
   /**
@@ -1661,9 +1678,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       set({ noteComposerText: '', noteComposerImage: null });
     },
 
-    keepNoteThreadPlace: (snapshot) => {
+    keepNoteThreadPlace: (place) => {
       notesPlaceGen += 1;
-      set({ noteThreadPlace: snapshot });
+      set({ noteThreadPlace: place });
     },
 
     dropNoteThreadPlace: () => {

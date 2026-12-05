@@ -26,6 +26,7 @@ import {
 } from 'react';
 import type { StateSnapshot, VirtuosoHandle } from 'react-virtuoso';
 import { vi } from 'vitest';
+import type { NoteThreadPlace } from '../../../stores/slices/notesSlice';
 
 // The real package, never the stand-in a spec mocks it with: this file is what
 // that mock is made from.
@@ -58,6 +59,28 @@ export const SNAPSHOT: StateSnapshot = {
   ranges: [{ startIndex: 0, endIndex: 99, size: 80 }],
   scrollTop: 1234,
 };
+
+/**
+ * A place a reply's box keeps, at the width the test DOM gives every element
+ * (0): a list mounted with it opens from `SNAPSHOT`, as on a Back at the
+ * tap's width.
+ */
+export const KEPT_PLACE: NoteThreadPlace = { snapshot: SNAPSHOT, noteId: 'note-1', width: 0 };
+
+/**
+ * Gives the thread's wrapper (`virtualized-list`) a width, which the test
+ * DOM leaves at 0, for a Back at another width than the tap's. Undone by
+ * `vi.restoreAllMocks()`, or alone by the returned spy's `mockRestore()`.
+ */
+export function stubThreadWidth(width: number) {
+  const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  return vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement
+  ) {
+    if (this.dataset.testid === 'virtualized-list') return width;
+    return clientWidth?.get?.call(this) ?? 0;
+  });
+}
 
 /** What the stand-in recorded, shared with the test through `vi.hoisted`-free module state. */
 export const virtuoso = {
