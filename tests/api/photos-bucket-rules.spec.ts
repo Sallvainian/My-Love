@@ -9,10 +9,15 @@
  *     a file only in the folder named after their own id (INSERT), reads their
  *     own folder (SELECT) and their partner's (a second SELECT), and deletes
  *     only from their own (DELETE);
- *   - the type rule is NOT on the bucket, which has no list of accepted types:
- *     it is the `valid_mime_type` check on the `public.photos` row (JPEG, PNG,
- *     WebP). So the type test stores the file and then creates its row. The
- *     row's refusal of a GIF is
+ *   - the type rule is in two places, both JPEG, PNG and WebP: the bucket's own
+ *     `allowed_mime_types`
+ *     (`supabase/migrations/20261205030000_storage_bucket_upload_limits.sql`),
+ *     which refuses the FILE, and the `valid_mime_type` check on the
+ *     `public.photos` row, which refuses the ROW. So the accepting test stores
+ *     the file and then creates its row, and the refusing test is refused the
+ *     file. Storage compares the type the upload states, not the file's
+ *     contents (measured on the local stack, storage-api v1.98.8, 2026-12-04).
+ *     The row's refusal of a GIF is
  *     `tests/api/check-constraint-error-mapping.spec.ts` (`valid_mime_type`).
  *
  * Each refusal comes after the owner's own upload was accepted, so "refused"
@@ -31,10 +36,13 @@ import { deletePhotoBellLine, PHOTOS_BUCKET } from '../support/helpers/photos';
 import {
   deferObjectRemoval,
   downloadAs,
+  GIF_BYTES,
   HIDDEN_FROM_CALLER,
+  jpegBody,
   refusalOf,
   signInOwnPair,
   storedObject,
+  WEBP_BYTES,
 } from '../support/helpers/storage-rules';
 import { deleteRowById } from '../support/helpers/teardown';
 import { createThrowaway } from '../support/helpers/throwaway-account';
@@ -44,16 +52,6 @@ const BUCKET = PHOTOS_BUCKET;
 
 /** Mirrors the `photos` bucket's `file_size_limit`: 10 MB. */
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
-
-/** A 1x1 WebP: the real format, small enough to read here. */
-const WEBP_BYTES = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
-
-/** A body of `totalSize` bytes that starts as a JPEG does. */
-function jpegBody(totalSize: number): Buffer {
-  const body = Buffer.alloc(totalSize);
-  Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(body);
-  return body;
-}
 
 test.describe('Photos bucket rules', () => {
   test('[P0] a file of exactly 10 MB is stored and one byte more is refused', async ({
@@ -210,5 +208,40 @@ test.describe('Photos bucket rules', () => {
       expect(created.status, `the ${mimeType} row is created`).toBe(201);
       expect(created.data).toEqual({ id: row.id, mime_type: mimeType });
     }
+  });
+
+  test('[P0] a GIF is refused by the bucket after a PNG from the same account is stored', async ({
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    const { userId, user: owner } = await signInOwnPair(supabaseAdmin);
+    const stamp = randomUUID();
+    const png = `${userId}/bucket-rules-${stamp}-type.png`;
+    const gif = `${userId}/bucket-rules-${stamp}-type.gif`;
+    deferObjectRemoval(supabaseAdmin, cleanup, BUCKET, [png, gif]);
+
+    // Allowed: a type on the bucket's list, from this account, in this folder.
+    const accepted = await owner.storage
+      .from(BUCKET)
+      .upload(png, PNG_BYTES, { contentType: 'image/png' });
+    expect(accepted.error, 'a PNG in the own folder is accepted').toBeNull();
+    expect(await storedObject(supabaseAdmin, BUCKET, png), 'the PNG is stored').toEqual({
+      size: PNG_BYTES.length,
+      mimetype: 'image/png',
+    });
+
+    // Refused: the same account and folder, a type the list does not hold.
+    const refused = await owner.storage
+      .from(BUCKET)
+      .upload(gif, GIF_BYTES, { contentType: 'image/gif' });
+    expect(refusalOf(refused.error), 'a GIF is refused').toEqual({
+      statusCode: '415',
+      message: 'mime type image/gif is not supported',
+    });
+    expect(refused.data).toBeNull();
+    expect(
+      await storedObject(supabaseAdmin, BUCKET, gif),
+      'a refused upload stores nothing'
+    ).toBeNull();
   });
 });

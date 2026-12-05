@@ -1,7 +1,8 @@
 /**
  * Shared by the `api` specs that run Storage's own rules (who may store, read
  * and delete a file in a bucket) as real signed-in accounts on the local
- * stack: `tests/api/love-note-picture-access.spec.ts` and
+ * stack: `tests/api/love-note-picture-access.spec.ts`,
+ * `tests/api/love-notes-bucket-rules.spec.ts` and
  * `tests/api/photos-bucket-rules.spec.ts`. `removeObjects` is also the
  * teardown of `tests/api/upload-love-note-image-limits.spec.ts`.
  *
@@ -16,6 +17,22 @@ import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { resolveOwnPair } from './events';
 import { createUserClient } from './rls-security';
+
+/** A 1x1 WebP: the real format, small enough to read here. */
+export const WEBP_BYTES = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64');
+
+/** A 1x1 GIF: the real format, small enough to read here. */
+export const GIF_BYTES = Buffer.from(
+  'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+  'base64'
+);
+
+/** A body of `totalSize` bytes that starts as a JPEG does. */
+export function jpegBody(totalSize: number): Buffer {
+  const body = Buffer.alloc(totalSize);
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0]).copy(body);
+  return body;
+}
 
 /** A signed-in account's client, as far as these helpers use it. */
 type StorageCaller = Pick<Awaited<ReturnType<typeof createUserClient>>, 'storage'>;
