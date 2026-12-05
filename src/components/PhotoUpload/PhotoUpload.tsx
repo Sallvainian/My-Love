@@ -45,6 +45,10 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [caption, setCaption] = useState('');
   const [error, setError] = useState<string>('');
+  // Set while the too-large refusal stands: from that error until a photo is
+  // picked, Retry or Cancel. A pick rejected from Choose keeps it, so Choose
+  // stays beside the rejection's message.
+  const [chooseOffered, setChooseOffered] = useState(false);
   const [warning, setWarning] = useState<string>('');
 
   const maxCaptionLength = 500;
@@ -74,6 +78,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     }
 
     setSelectedFile(file);
+    setChooseOffered(false);
     uploadKeyRef.current = crypto.randomUUID();
 
     // A photo chosen from the too-large error replaces one already previewed.
@@ -131,6 +136,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
       // bucket would refuse it, so the reason is given before anything is sent.
       if (result.blob.size > IMAGE_UPLOAD_LIMITS.PHOTO_MAX_BYTES) {
         setError(PHOTO_TOO_LARGE);
+        setChooseOffered(true);
         setStep('error');
         return;
       }
@@ -165,6 +171,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     setCaption('');
     setError('');
     setWarning('');
+    setChooseOffered(false);
 
     // Reset file input
     if (fileInputRef.current) {
@@ -231,6 +238,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
 
   const handleRetry = () => {
     setError('');
+    setChooseOffered(false);
     setStep('preview');
   };
 
@@ -238,8 +246,9 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
   // same file again, which fails the same way unless the shrink's failure was
   // passing. The picked file replaces this one through handleFileSelect (new
   // upload key and preview); the caption stays. Clearing the input first lets
-  // the same file be picked again.
-  const offerChoose = step === 'error' && error === PHOTO_TOO_LARGE;
+  // the same file be picked again. A pick rejected from here (wrong type, over
+  // 25 MB) shows its own message and keeps Choose, so the person picks again.
+  const offerChoose = step === 'error' && chooseOffered;
   // The picker's input, on the select step and beside Choose: the steps are
   // exclusive, so it renders once.
   const fileInput = (

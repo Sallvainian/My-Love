@@ -256,6 +256,45 @@ describe('PhotoUpload: a picture the shrink left over the size the Photos bucket
     expect(await dialog.findByText('Photo uploaded!')).toBeInTheDocument();
   });
 
+  it('keeps Choose after a pick from it is rejected, and a valid pick then reaches the preview', async () => {
+    URL.createObjectURL = vi.fn((file: Blob | MediaSource) => `blob:${(file as File).name}`);
+    const { user, dialog } = await choose(
+      picture('over-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES + 1)
+    );
+    await user.type(dialog.getByTestId('photo-upload-caption-input'), 'Our trip');
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LARGE_TO_UPLOAD);
+
+    // A GIF picked from Choose is rejected with its own reason.
+    await user.click(dialog.getByRole('button', { name: 'Choose' }));
+    await user.upload(
+      dialog.getByTestId('photo-upload-file-input'),
+      picture('scan.gif', 'image/gif', 1024)
+    );
+    expect(dialog.getByRole('alert').textContent).toBe(UNSUPPORTED);
+
+    // Choose stays, so the person can pick again; Retry does not come back.
+    const chooseAgain = dialog.getByRole('button', { name: 'Choose' });
+    expect(chooseAgain).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-retry')).toBeNull();
+
+    // A valid photo picked then reaches the preview, with the caption kept.
+    await user.click(chooseAgain);
+    await user.upload(
+      dialog.getByTestId('photo-upload-file-input'),
+      picture('smaller.jpg', 'image/jpeg', 1024 * 1024)
+    );
+
+    expect(dialog.queryByRole('alert')).toBeNull();
+    expect(dialog.getByText('Add details and upload')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-preview-image')).toHaveAttribute('src', 'blob:smaller.jpg');
+    expect(dialog.getByText('Original size: 1.00 MB')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-caption-input')).toHaveValue('Our trip');
+    expect(dialog.getByTestId('photo-upload-submit-button')).toBeVisible();
+  });
+
   it('uploads one of exactly 10 MB as it is', async () => {
     const atLimit = picture('at-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES);
     expect(atLimit.size).toBe(10_485_760);
