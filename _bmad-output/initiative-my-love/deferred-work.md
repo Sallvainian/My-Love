@@ -5245,7 +5245,8 @@ location: supabase/functions/send-push/index.ts:183
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
 reason: By design a failed streak read is logged with console.error in the Edge Function's log and the push is sent as before, so a hosted failure (a grant or signature that differs from the local stack's) would show nowhere a person looks. Every check of story 16.5 ran against the local stack. Unverified: the hosted project has the same migration that grants couple_streak to service_role, so the read is expected to work. What would settle it: after the deploy, read the newest hosted push_requests row whose daily_pick_id is set and confirm its payload holds `streak` and aps['mutable-content']. (declared severity: medium (unverified))
-status: open
+status: done 2026-12-05
+resolution: already resolved: Hosted read 2026-12-05 (read-only, service key): the three newest hosted push_requests rows with daily_pick_id set (2026-12-03, 12-04, 12-05, after send-push 5f5f777a deployed) all carry payload.streak with answer.status 'ok' and aps['mutable-content'] 1, so the hosted send-push reads couple_streak; only the two rows before the deploy (12-01, 12-02) lack it.
 
 ### DW-649: AGENTS.md's new sandbox-push line forbids printing a device push token or passing it as an argument, but sim push-token prints it and --token passes it.
 
