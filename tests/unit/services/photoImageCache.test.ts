@@ -34,7 +34,7 @@ vi.mock('../../../src/services/imageCache', async (importOriginal) => {
       }
       return cache.images.get(key(userId, path)) ?? null;
     },
-    writeCachedPhotoImage: async (userId: string, path: string, blob: Blob) => {
+    writeCachedImage: async (userId: string, path: string, blob: Blob) => {
       if (cache.failNextWrite) {
         const error = cache.failNextWrite;
         cache.failNextWrite = null;
@@ -781,22 +781,15 @@ describe('the held first page', () => {
     vi.unstubAllGlobals();
   });
 
-  /** A first-page write holds its image after the write has answered: wait for it. */
-  async function expectHeld(path: string) {
-    await vi.waitFor(() => {
-      loadImages();
-      expect(heldImageUrl(A, path)).not.toBeNull();
-    });
-  }
-
   it('holds an image written for a photo on the first page, from the blob in hand', async () => {
     const photos = list(PHOTOS_PER_PAGE + 2);
 
     expect(await cachePhotoImage(session(() => photos), 'owner/p0.jpg', new Blob(['x']))).toBe(
       'cached'
     );
+    loadImages();
 
-    await expectHeld('owner/p0.jpg');
+    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
   });
 
   it('holds the last photo of the first page and none after it', async () => {
@@ -806,8 +799,9 @@ describe('the held first page', () => {
 
     await cachePhotoImage(session(() => photos), last, new Blob(['x']));
     await cachePhotoImage(session(() => photos), next, new Blob(['x']));
+    loadImages();
 
-    await expectHeld(last);
+    expect(heldImageUrl(A, last)).not.toBeNull();
     expect(cached(next)).toBe(true);
     expect(heldImageUrl(A, next)).toBeNull();
   });
@@ -830,15 +824,16 @@ describe('the held first page', () => {
     const photos = list(3);
 
     await requestPhotoImageFill(session(() => photos));
+    loadImages();
 
-    for (const photo of photos) await expectHeld(photo.storage_path);
+    for (const photo of photos) expect(heldImageUrl(A, photo.storage_path)).not.toBeNull();
   });
 
   it('releases the images a photo delete or a prune removes', async () => {
     const photos = list(2);
     await requestPhotoImageFill(session(() => photos));
-    await expectHeld('owner/p0.jpg');
-    await expectHeld('owner/p1.jpg');
+    loadImages();
+    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
 
     await deletePhotoImages(A, ['owner/p0.jpg']);
 
@@ -851,14 +846,15 @@ describe('the held first page', () => {
     cache.capacity = 2;
     await cachePhotoImage(session(() => photos), 'owner/p2.jpg', new Blob(['x']));
     await cachePhotoImage(session(() => photos), 'owner/p1.jpg', new Blob(['x']));
-    await expectHeld('owner/p2.jpg');
-    await expectHeld('owner/p1.jpg');
+    loadImages();
+    expect(heldImageUrl(A, 'owner/p2.jpg')).not.toBeNull();
 
     // A third image is refused, so the oldest cached photo's image goes.
     await cachePhotoImage(session(() => photos), 'owner/p0.jpg', new Blob(['x']));
-    await expectHeld('owner/p0.jpg');
+    loadImages();
 
     expect(cached('owner/p2.jpg')).toBe(false);
     expect(heldImageUrl(A, 'owner/p2.jpg')).toBeNull();
+    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
   });
 });

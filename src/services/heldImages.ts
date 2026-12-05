@@ -21,16 +21,11 @@
  * - `unheldImagePaths(userId, paths)` — the paths of `paths` not held yet,
  *   without repeats; a picture still loading counts as held, so nothing reads
  *   it a second time. Synchronous, so a caller can skip an `await` when none.
- * - `holdSavedImages(userId, paths, isCurrent, read?)` — read the image cache
- *   for the unheld `paths` and hold what it has, waiting for the loads under
- *   one timeout. `read(path)` replaces the plain cache read: Photos reads each
- *   photo's tile copy (`photoTileReader` in `photoTileCopy.ts`).
- *   `isCurrent(path)` says whether the caller's session is still the
+ * - `holdSavedImages(userId, paths, isCurrent)` — read the image cache for the
+ *   unheld `paths` and hold what it has, waiting for the loads under one
+ *   timeout. `isCurrent(path)` says whether the caller's session is still the
  *   signed-in one and `path` is still wanted: the photo still in the list
  *   (`photosSlice.ts`), the note not removed (`notesSlice.ts`). Never throws.
- * - `upgradeHeldImage(userId, path, blob, canSwap)` — replace a held picture
- *   with `blob` once `blob` has loaded, if `canSwap()` allows it then: Photos
- *   swaps a held original for its tile copy while no tile shows it.
  * - `releaseImages(userId, paths)` — revoke and forget those pictures.
  * - `releaseAllImages()` — revoke and forget every picture, whatever the
  *   account: sign-out and account switch (`discardAccountState`).
@@ -51,11 +46,7 @@
  *   `releaseAllImages`, and when the warm-up load of a blob fails.
  * - PHOTOS. Photos' tiles use it too, for the gallery's first page and each
  *   page it reveals (`photosSlice.ts`); `photoImageCache.ts` holds a first-page
- *   image as it is cached and releases it with the cache entry. A photo is held
- *   as its tile copy (`photoTileImage.ts`), never its full-size original: a
- *   tile draws its held picture in the frame it is inserted, and WebKit decodes
- *   it on the main thread inside that frame, so twenty originals held up the
- *   frame that opens Photos.
+ *   image as it is cached and releases it with the cache entry.
  */
 import { logger } from '../utils/logger';
 import { readCachedImage } from './imageCache';
@@ -149,16 +140,14 @@ export function unheldImagePaths(
  * Hold the images the cache has for `paths` (those not held already), and wait
  * for them to load, but no longer than `HOLD_TIMEOUT_MS` for the whole batch.
  * `isCurrent(path)` says whether the caller's session is still the signed-in
- * one and the path still wanted; it is re-checked before each hold. `read(path)`
- * gives the picture to hold (by default the cached image). Never throws: a
- * cache read that fails, or a picture that does not load, only leaves that
- * picture unheld.
+ * one and the path still wanted; it is re-checked before each hold. Never
+ * throws: a cache read that fails, or a picture that does not load, only leaves
+ * that picture unheld.
  */
 export async function holdSavedImages(
   userId: string,
   paths: ReadonlyArray<string | null | undefined>,
-  isCurrent: (path: string) => boolean,
-  read: (path: string) => Promise<Blob | null> = (path) => readCachedImage(userId, path)
+  isCurrent: (path: string) => boolean
 ): Promise<void> {
   const todo = unheldImagePaths(userId, paths);
   if (todo.length === 0) return;
@@ -166,7 +155,7 @@ export async function holdSavedImages(
   const work = Promise.all(
     todo.map(async (path) => {
       try {
-        const blob = await read(path);
+        const blob = await readCachedImage(userId, path);
         if (!blob || !isCurrent(path)) return;
         await holdImage(userId, path, blob).loaded;
       } catch (error) {
@@ -184,45 +173,6 @@ export async function holdSavedImages(
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Replace the loaded picture held for `userId` at `path` with `blob`, once
- * `blob` has loaded and only if `canSwap()` then allows it, so the held URL
- * never answers a picture still loading. The replaced URL is revoked: a tile
- * still drawing it would lose its picture, which is why `canSwap` exists.
- * Resolves whether it swapped; nothing changes when no loaded picture is held
- * there, the held one changed meanwhile, or `blob` fails to load.
- */
-export function upgradeHeldImage(
-  userId: string,
-  path: string,
-  blob: Blob,
-  canSwap: () => boolean
-): Promise<boolean> {
-  const key = keyOf(userId, path);
-  const current = held.get(key);
-  if (!current?.ready || typeof Image === 'undefined') return Promise.resolve(false);
-  const url = URL.createObjectURL(blob);
-  const image = new Image();
-  return new Promise<boolean>((resolve) => {
-    image.onload = () => {
-      if (held.get(key) !== current || !canSwap()) {
-        URL.revokeObjectURL(url);
-        resolve(false);
-        return;
-      }
-      held.set(key, { url, image, ready: true, loaded: Promise.resolve() });
-      URL.revokeObjectURL(current.url);
-      resolve(true);
-    };
-    image.onerror = () => {
-      logger.debug('[heldImages] A replacement picture failed to load; keeping the held one', path);
-      URL.revokeObjectURL(url);
-      resolve(false);
-    };
-    image.src = url;
-  });
 }
 
 /** Revoke and forget the pictures held for `userId` at `paths`. */
