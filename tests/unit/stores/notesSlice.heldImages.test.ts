@@ -500,6 +500,41 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       expect(store.getState().notesOlderSaved).toBe(false);
     });
 
+    it('a join left from an earlier sign-in is neither handed to the next one nor lets it start a second', async () => {
+      const store = await startUpOnLongCopy();
+      // The older page's picture waits for the test; the newest page's does not
+      const olderHolds: { promise: Promise<void>; resolve: () => void }[] = [];
+      held.hold.mockImplementation(async (_userId: string, paths: string[]) => {
+        if (!paths.includes(OLDER_PIC)) return;
+        const gate = deferred();
+        olderHolds.push(gate);
+        await gate.promise;
+      });
+
+      // The first sign-in's older page is held when the account signs out and back in
+      const first = store.getState().fetchOlderNotes();
+      await vi.waitFor(() => expect(olderHolds).toHaveLength(1));
+      store.setState({ notes: [], authSessionVersion: 2 });
+      await store.getState().showSavedNotes();
+      expect(stateIds(store), 'premise: the new sign-in shows its newest page').toEqual(ids(10, 60));
+      expect(store.getState().notesOlderSaved, 'premise: its older notes wait').toBe(true);
+
+      // The new sign-in's ask holds its own page, not the old sign-in's
+      const second = store.getState().fetchOlderNotes();
+      await vi.waitFor(() => expect(olderHolds).toHaveLength(2));
+      // The old sign-in's join settles first; the new one's is still the one asked for
+      olderHolds[0].resolve();
+      await first;
+      const again = store.getState().fetchOlderNotes();
+      expect(olderHolds).toHaveLength(2);
+
+      olderHolds[1].resolve();
+      await Promise.all([second, again]);
+      expect(stateIds(store)).toEqual(ids(0, 60));
+      expect(store.getState().notesOlderSaved).toBe(false);
+      expect(held.hold.mock.calls.filter(([, paths]) => paths.includes(OLDER_PIC))).toHaveLength(2);
+    });
+
     it('a server answer that joins keeps the waiting notes, and the copy keeps them all', async () => {
       const store = await startUpOnLongCopy();
       server.rows = rows(10, 60);

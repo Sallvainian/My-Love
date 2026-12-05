@@ -158,6 +158,7 @@ Run every command from the project root, `/Users/sallvain/Projects/My-Love-workt
 ## Corrections
 
 - 2026-12-04: the e2e task above names the new test "[P0] a reload online, then scrolled up to the older page's picture" and says it waits for the opening to settle; the committed test is "[P0] a reload online with the reads failing, then scrolled up to the older page's picture" and aborts the thread reads before the reload (an online opening fetch drops the waiting notes, so the plan's version could not fail without the fix).
+- 2026-12-04: the Auto Run Result says the session-keyed join reuse has no unit test of its own; PR #596's second review added one ("a join left from an earlier sign-in is neither handed to the next one nor lets it start a second"), watched red with `savedJoinFor`'s session check removed and with the join's `finally` always clearing, green with both back.
 
 ## Auto Run Result
 
