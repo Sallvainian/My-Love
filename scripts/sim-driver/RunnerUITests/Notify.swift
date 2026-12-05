@@ -450,10 +450,20 @@ final class Notify: XCTestCase {
 
     // Two icons can share the name (the Duo simulator's Home Screen has two
     // called "My Love"), so the badge is the value of any icon of that name
-    // that has one.
+    // that has one. Only icons are read: with the app in front, the app
+    // switcher's card for it (card:<bundle>:..., labelled with the app's
+    // name, no value) is listed and the icon is not, and reading the card
+    // printed "badge: none" whatever the badge was (seen 2026-12-05 on the
+    // iPhone 18 Pro Max and the folded Duo). With any app in front no icon
+    // is listed, so the step fails rather than read one. An icon on a Home
+    // Screen page not showing is listed with its value, and read.
     func badge(_ icon: String) {
-        let icons = any(springboard, "identifier == %@ OR label == %@", icon, icon)
-        guard icons.firstMatch.waitForExistence(timeout: 10) else { return XCTFail("no \(icon) icon on SpringBoard") }
+        let icons = springboard.descendants(matching: .icon)
+            .matching(NSPredicate(format: "identifier == %@ OR label == %@", icon, icon))
+        guard icons.firstMatch.waitForExistence(timeout: 10) else {
+            return XCTFail("no \(icon) icon on the Home Screen, so its badge was not read:"
+                + " an app is in front (press Home first: sim background) or the app is not installed")
+        }
         let values = icons.allElementsBoundByIndex.map { $0.value.map { "\($0)" } ?? "" }
         say("badge: " + (values.first { !$0.isEmpty } ?? "none"))
     }

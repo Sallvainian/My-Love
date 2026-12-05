@@ -5737,7 +5737,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-685
 location: scripts/sim-driver/RunnerUITests/Notify.swift:444, :456; scripts/sim-driver/sim:1252 (cmd_badge)
 severity: low
 reason: The runner's front step answers none for any app but the target, the shell, the host app, Settings and Safari, and cmd_badge then reads the off-screen icon. Read from the code, UNVERIFIED on a simulator. Closing it means the Swift badge step failing for an icon that is not on screen, which needs a runner rebuild and a simulator run on the plain iPhone and the Duo. sim help and the README state the limit.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-sim-badge-unknown-front-app
+resolution-undo: d5967af0846bed45c3a2dce13e79fbdf4379e0dbf341098dad03cec304d50d5f 2026-12-05 7374617475733a206f70656e
 
 ### DW-704: Two more helpers list a test account's stored files with a single request of 1,000 names.
 

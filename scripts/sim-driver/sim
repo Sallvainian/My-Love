@@ -250,8 +250,9 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          read from the icon on the Home Screen, so press
                          Home first (sim background): with the app, the
                          shell, the host, Settings or Safari in front it
-                         reads nothing and exits 5 naming that app. Another
-                         app in front is not caught. It takes two runner
+                         reads nothing and exits 5 naming that app, and with
+                         any other app in front it exits 1 saying the icon
+                         is not on the Home Screen. It takes two runner
                          steps: which app is in front, then the icon.
   pending [BUNDLE|--host]
                          The app's scheduled (pending) local notifications as
@@ -1636,13 +1637,13 @@ cmd_center() {
   done
 }
 
-# The badge is the value of the app's icon on the Home Screen. An icon that
-# is not on screen has no value, which the runner's badge step prints as
-# "badge: none" whatever the badge is (seen 2026-12-04 with the shell in
-# front and badge 3). So the runner's front step goes first, and with an app
-# it knows in front (the target, the shell, the host, Settings or Safari)
-# nothing is read: a check gets exit 5, never a "none" it could pass on. An
-# app front does not know is not caught. test-badge-front.zsh checks this
+# The badge is the value of the app's icon on the Home Screen. With an app in
+# front the icon is not listed, and the runner's badge step fails (exit 1)
+# rather than print "badge: none" (before 2026-12-05 it read the app
+# switcher's card for the app in front, which has no value, and printed
+# "none" whatever the badge was). The runner's front step goes first, so
+# with an app it knows in front (the target, the shell, the host, Settings
+# or Safari) badge exits 5 naming that app. test-badge-front.zsh checks this
 # with the steps stubbed; run it after changing badge.
 cmd_badge() {
   target_args "$@"
