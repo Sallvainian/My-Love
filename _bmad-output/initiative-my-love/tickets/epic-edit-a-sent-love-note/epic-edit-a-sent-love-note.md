@@ -16,7 +16,7 @@ risk: high
 
 ## Description
 
-A love note cannot be changed once it is sent: the database refuses every change to a stored note, and the partner's device listens only for new notes. The owner wants to fix a note after sending it (owner, 2026-12-03). This epic lets the sender change the words of a note for 15 minutes after the server stored it: press and hold the note, choose Edit, change the words inside the bubble as Apple Messages does, and save. Both partners then see the new words with "Edited" beside the note's time. Nothing announces the edit, and a notification of the note already on the partner's iPhone keeps the words it arrived with.
+A love note cannot be changed once it is sent: the database refuses every change to a stored note, and the partner's device listens only for new notes. The owner wants to fix a note after sending it (owner, 2026-12-03). This epic lets the sender change the words of a note for 15 minutes after the server stored it: press and hold the note, choose Edit, change the words inside the bubble as Apple Messages does, and save. Both partners then see the new words with "Edited" beside the note's time. Nothing announces the edit, and a notification of the note already on the partner's iPhone keeps the words it arrived with. Story 6 is a Love Notes fix that rides along and adds nothing to editing (owner, 2026-12-04; ledger DW-618): Back from a reply's question returns to the tapped reply also when the screen's width changed in between.
 
 ## Outcome
 
@@ -62,6 +62,8 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - **E18-REQ-27 — Edited note stays on screen:** WHEN the field opens or closes, the thread shall keep the edited note on screen.
 - **E18-REQ-28 — No system selection:** WHEN a person presses and holds a note in the iPhone app, the app shall show its own menu and no system text selection.
 - **E18-REQ-34 — Menu's size and place:** The menu's Edit item shall be at least 44 px tall, inside the screen at 390x844, clear of the dock and safe areas.
+- **E18-REQ-35 — Reply on screen:** WHEN the screen's width changed between a tap on a reply's question box and Back, the thread shall show that box wholly in view.
+- **E18-REQ-37 — No move when older notes land:** WHEN older notes land after that Back and before the person scrolls, the thread shall keep the box where Back first showed it.
 
 ## Story Coverage Matrix
 
@@ -70,6 +72,7 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 | **1** (story) | The sender edits a note's words inside its bubble, and the server's rules | E18-REQ-01 to E18-REQ-14, E18-REQ-23, E18-REQ-24, E18-REQ-34 | INV-1, INV-2, INV-3, INV-4 |
 | **2** (story) | The partner sees the edit: live, on next open, offline | E18-REQ-15 to E18-REQ-20 | INV-2, INV-4 |
 | **3** (story) | The field moves like Apple Messages; press and hold in the iPhone app | E18-REQ-21, E18-REQ-22, E18-REQ-25 to E18-REQ-28 | INV-4 |
+| **6** (story) | Back returns to the tapped reply after the screen's width changed | E18-REQ-35, E18-REQ-37 | none |
 
 ## Done when
 
@@ -77,8 +80,9 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - A two-session Playwright test passes: the sender edits a note, and the partner's open thread shows the new words and "Edited" with no reload (E18-REQ-09, E18-REQ-15).
 - Database tests show the server refusing the partner's edit, an edit of anything but the words, and an edit at an instant more than 15 minutes after the note was stored (INV-1, INV-2, INV-3).
 - A test shows that an accepted edit adds no push request and no bell line (INV-4).
-- Each story's plan names Playwright screenshots at 390x844, light and dark, of the menu, the open field and the "Edited" caption, opened and compared with the layout in Notes; measuring tests cover the menu, the field and its buttons (E18-REQ-23, E18-REQ-34).
+- The plans of stories 1 to 3 name Playwright screenshots at 390x844, light and dark, of the menu, the open field and the "Edited" caption, opened and compared with the layout in Notes; story 6's plan names screenshots of the thread before the tap and after Back at both Duo sizes; measuring tests cover the menu, the field and its buttons (E18-REQ-23, E18-REQ-34).
 - On the simulator, press and hold on a sent note opens the app's menu with no system selection (E18-REQ-28).
+- Playwright tests change the screen between the Duo's unfolded and folded sizes, each way, between a tap on a reply's question box and Back, and the box is wholly in view each time and stays where it is while an older page lands (E18-REQ-35, E18-REQ-37).
 - After the deploy, a read-only read of the hosted database shows the note's edited time and the edit path as the migration made them.
 - One review of the whole epic, aimed at the seams between its tickets, has run before it closes (initiative Notes, Decision 2026-11-29).
 
@@ -94,6 +98,8 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Non-goal: live delivery of an edit to a second device of the sender; it shows the edit on its next read of the thread.
 - Must not change: the trash button and what it does, Retry on a failed note, tapping a picture, the question box on a reply, and a note's time and place in the thread.
 - Must not change: the composer at the bottom, which stays as it is while a field is open.
+- Must not change: where Back from a reply's question box puts the thread when the width did not change, and Love Notes opening at the newest note from the dock (epic 14, R5).
+- Must not change: the message list keeps and restores its place only through Virtuoso's own settings and methods, with no height or scroll code of its own (epic 14, R4 and C2).
 - Must not change: date reminders' scheduled notifications (AGENTS.md, Maintained by hand, the date-reminder cancel rule).
 - Must not change: `send-push` and the love-note push, which still sends once for each note.
 - Touch point: the simulator driver (`scripts/sim-driver`) — story 3 adds a press-and-hold step; owner: epic-iphone-duo-native-tab-bar (done).
@@ -105,6 +111,8 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - tool — scripts/sim-driver/README.md (the driver's commands)
 - earlier — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso.md (the thread keeps the reader's place)
 - earlier — _bmad-output/initiative-my-love/tickets/epic-push-notifications/epic-push-notifications.md (the love-note push, which this epic leaves as it is)
+- ledger — _bmad-output/initiative-my-love/deferred-work.md, entry DW-618 (story 6)
+- retrospective — _bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md, finding R6 (story 6)
 - apple — https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns (the `apns-collapse-id` header)
 - apple — https://developer.apple.com/documentation/usernotifications/unnotificationrequest/identifier (a remote notification's identifier is its `apns-collapse-id`)
 - apple — https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/passive
@@ -141,3 +149,7 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Dropped: 2026-12-03 (owner) ticket 4, the spike on rewriting a delivered notification, and ticket 5, the story that built it: the evidence above answers the spike's questions from Apple's documentation, and the owner chose to leave the delivered notification as it is. Their requirements E18-REQ-29, E18-REQ-30, E18-REQ-31, E18-REQ-32 and E18-REQ-33 are retired and their ids are not reused. Nothing was built.
 - Decision: 2026-12-03 (PO) with tickets 4 and 5 dropped the build order is 1 to 3, and INV-4 now says an edit sends no push at all. Risk stays high, from story 1 alone. The only simulator proof left is story 3's press and hold. This replaces the same day's PO decisions above on the spike and story 5, build order 1 to 5, the risk's sources and the notification's simulator proof. This epic no longer changes `send-push`; epic 10's reasons to wait are those in its own Notes.
 - Decision: 2026-12-03 (owner) this epic waits on four more stories of epic 17, each because both change the same files: story 1 on 17.7 (the love-note send code), 17.12 (the server test that nobody can edit a note, which story 1 rewrites for the sender) and 17.19 (the Love Notes tests); story 3 on 17.23 (the simulator driver and its manual).
+- Decision: 2026-12-04 (owner, after the deferred-work round) ledger entry DW-618 is built in this epic as story 6: after the screen's width changes between a tap on a reply's question box and Back (the Duo folded, unfolded or turned), Love Notes restores a scroll distance measured at the old width and the reply can be off screen. It adds E18-REQ-35 and E18-REQ-37 and nothing to editing. The deferred-work round reproduced it in Chromium on 2026-12-04; the measurements are in story 6's Notes.
+- Decision: 2026-12-04 (PO) story 6 is built last, after stories 2 and 3. The owner asked for it after story 2; it also waits on story 3 because all three may change the message list (story 2 keeps the reader's place under an edit, story 3 keeps the edited note on screen), and last means a stop in it never holds the edit back. Risk medium; the epic's risk stays high, from story 1.
+- Decision: 2026-12-04 (owner) after a width change the reply's question box may sit anywhere on screen, as long as it is wholly in view (E18-REQ-35), and it does not move when older notes land (E18-REQ-37). Declined: the same height on screen as at the tap. That requirement, E18-REQ-36, was drafted the same day and is retired before any build; its id is not reused.
+- Decision: 2026-12-04 (owner) story 6 is approved, built last after story 3.

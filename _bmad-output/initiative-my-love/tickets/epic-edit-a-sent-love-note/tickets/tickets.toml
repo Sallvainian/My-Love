@@ -1,5 +1,6 @@
 # Epic 18, Edit a Sent Love Note: every planned ticket in build order.
 # Stories 1 to 3 are the edit itself. The spike (4) and story 5, the notification on the partner's iPhone, were dropped on 2026-12-03 (epic Notes).
+# Story 6 (ledger DW-618, added 2026-12-04) is a Love Notes fix that rides along, built last.
 # Built one at a time in this order.
 
 [[entry]]
@@ -68,4 +69,16 @@ context = ["scripts/sim-driver/README.md"]
 after = [1, 4, "17.5"]
 hitl = false
 risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Back returns to the tapped reply after the screen's width changed"
+description = "After the screen's width changes between a tap on a reply's question box and Back (the Duo folded, unfolded or turned), Love Notes opens with the tapped reply's question box wholly in view, and it stays there when older notes land. Today Back restores a scroll distance measured at the old width and the reply can be off screen (ledger DW-618)."
+verify = "Playwright at the Duo's two sizes: tap a reply's question box at one size, change to the other on Daily or Past questions, go Back; the box is wholly in view, and in every frame from Back while an older page lands it stays within 2 px of where Back first showed it. Each test fails with the fix reverted, and every test already in the Back spec passes."
+covers = ["E18-REQ-35", "E18-REQ-37"]
+after = [2, 3]
+hitl = false
+risk = "medium"
 refine = true

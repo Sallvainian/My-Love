@@ -118,7 +118,7 @@ covers = []
 id = 18
 slug = "epic-edit-a-sent-love-note"
 title = "Edit a Sent Love Note"
-description = "The sender changes the words of a love note inside its bubble for 15 minutes after sending, both partners see the new words marked Edited, and nothing announces the edit; a notification already on the partner's iPhone keeps the words it arrived with."
+description = "The sender changes the words of a love note inside its bubble for 15 minutes after sending, both partners see the new words marked Edited, and nothing announces the edit; a notification already on the partner's iPhone keeps the words it arrived with. Back from a reply's question also lands on the tapped reply after the screen's width changed (story 6, ledger DW-618)."
 covers = []
 after = [{ epic = 17, needs = "stories 17.3, 17.5 and 17.6: their changes to tests/support/helpers/reads.ts, tests/api/push-love-note-trigger.spec.ts and the Love Notes component tests, which story 18.1 is likely to change too; stories 17.7, 17.12 and 17.19: the love-note send code, the server test that nobody can edit a note and the Love Notes tests, which story 18.1 changes; story 17.23: the simulator driver, which story 18.3 extends" }]
 
