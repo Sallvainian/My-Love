@@ -6082,7 +6082,7 @@ severity: low
 reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home.
 status: open
 
-### DW-756: Five unit test files still keep a local copy of setVisibility instead of importing tests/support/visibility.ts.
+### DW-766: Five unit test files still keep a local copy of setVisibility instead of importing tests/support/visibility.ts.
 origin: spec-deferred 31ec6de65725
 location: tests/support/visibility.ts
 source_spec: `plan-dw-love-notes-reread-on-return.md`
