@@ -43,6 +43,7 @@ import {
   waitClearOfReminderTicks,
 } from '../../support/helpers/events';
 import { letFramesPass } from '../../support/helpers/first-frames';
+import { openNotesShowing } from '../../support/helpers/love-notes';
 import {
   bubbleOf,
   bubbleSettled,
@@ -168,12 +169,6 @@ function expectClose(mode: Mode, samples: BubbleFrame[], from: number, to: numbe
 const closedBubble = (page: Page, key: string) =>
   noteRow(page, key).locator('[data-testid="love-note-bubble"]:not([data-editing])');
 
-/** Open Love Notes and wait until the note carrying `content` shows. */
-async function openThread(page: Page, content: string) {
-  await page.goto('/notes');
-  await expect(noteText(page, content)).toBeVisible();
-}
-
 for (const mode of ['full', 'reduce'] as const) {
   test.describe(`The edit field's ${mode === 'full' ? 'widening and narrowing' : 'fade under Reduce Motion'} at 390x844`, () => {
     test.use({ reducedMotion: mode === 'reduce' ? 'reduce' : 'no-preference' });
@@ -197,7 +192,7 @@ for (const mode of ['full', 'reduce'] as const) {
         createdAt: new Date(Date.now() - MINUTE),
       });
       await page.clock.install({ time: clockAnchor() });
-      await openThread(page, content);
+      await openNotesShowing(page, content);
       const bubbleWidth = await widthOf(bubbleOf(page, content));
       const rowWidth = await rowContentWidth(page, key);
       expect(bubbleWidth, 'premise: a one-line bubble is narrower than the row').toBeLessThan(
@@ -245,7 +240,7 @@ for (const mode of ['full', 'reduce'] as const) {
         createdAt: new Date(Date.now() - MINUTE),
       });
       await page.clock.install({ time: clockAnchor() });
-      await openThread(page, content);
+      await openNotesShowing(page, content);
       const before = await widthOf(bubbleOf(page, content));
       await openEdit(page, content);
       const fieldWidth = await widthOf(editingBubble(page));
@@ -281,7 +276,7 @@ for (const mode of ['full', 'reduce'] as const) {
         });
         // The page's clock a minute after the stored time: Edit is still offered
         await page.clock.install({ time: new Date(storedAt.getTime() + MINUTE) });
-        await openThread(page, content);
+        await openNotesShowing(page, content);
         const before = await widthOf(bubbleOf(page, content));
         await openEdit(page, content);
         const fieldWidth = await widthOf(editingBubble(page));
@@ -324,7 +319,7 @@ test.describe('The open edit field', () => {
       content,
       createdAt: new Date(Date.now() - MINUTE),
     });
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     await pressAndHold(page, bubbleOf(page, content));
     await expect(editMenu(page)).toBeVisible();

@@ -184,7 +184,7 @@ export const DAILY_NUDGE_SEND = '**/rest/v1/rpc/send_daily_nudge';
 export const NOTIFICATION_LINES_READ = '**/rest/v1/rpc/get_notification_lines';
 
 /** A love note's edit (`notesSlice.editNote`): the `edit_love_note` RPC. Observe it with `method: 'POST'`. */
-export const LOVE_NOTE_EDIT = '**/rest/v1/rpc/edit_love_note';
+export const LOVE_NOTE_EDIT = `**${LOVE_NOTE_EDIT_PATH}`;
 
 /**
  * Every RPC the app calls only to read. PostgREST takes an RPC as a POST, so a

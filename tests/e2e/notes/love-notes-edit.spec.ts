@@ -75,7 +75,9 @@ import {
   composerInput,
   deleteOwnPairNotes,
   noteBubble,
+  openNotesShowing,
   openNotesThread,
+  threadTexts,
   uploadPicture,
 } from '../../support/helpers/love-notes';
 import { goOffline } from '../../support/helpers/offline';
@@ -103,15 +105,6 @@ function countEdits(page: Page): () => number {
   return () => count;
 }
 
-/** Open Love Notes and wait until the note carrying `content` shows. */
-async function openThread(page: Page, content: string) {
-  await page.goto('/notes');
-  await expect(noteBubble(page, content).getByTestId('love-note-text')).toBeVisible();
-}
-
-/** The text of every note the thread shows, in order. */
-const threadOrder = (page: Page) => page.getByTestId('love-note-text').allTextContents();
-
 test.describe('Editing a love note', () => {
   let anchor: Date;
   let stamp: string;
@@ -134,7 +127,7 @@ test.describe('Editing a love note', () => {
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
     const edits = countEdits(page);
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     // WHEN: the note is pressed and held
     await pressAndHold(page, bubbleOf(page, content));
@@ -170,7 +163,7 @@ test.describe('Editing a love note', () => {
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
     const edits = countEdits(page);
-    await openThread(page, content);
+    await openNotesShowing(page, content);
     const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
     await page.evaluate(() => navigator.clipboard.writeText('before the copy'));
     expect(await clipboard(), 'premise: the clipboard holds other words').toBe('before the copy');
@@ -226,7 +219,7 @@ test.describe('Editing a love note', () => {
     await page.route(`**${LOVE_NOTES_PATH}?*`, (route) =>
       route.request().method() === 'POST' ? route.abort() : route.fallback()
     );
-    await openThread(page, fresh);
+    await openNotesShowing(page, fresh);
     await expect(noteRow(page, pictureOnly.key)).toBeVisible();
     const unsent = `${stamp} not yet stored`;
     await composerInput(page).fill(unsent);
@@ -262,7 +255,7 @@ test.describe('Editing a love note', () => {
       content,
       createdAt: new Date(anchor.getTime() - 14 * MINUTE),
     });
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     // GIVEN: at 14 minutes the hold offers Edit
     await pressAndHold(page, bubbleOf(page, content));
@@ -294,7 +287,7 @@ test.describe('Editing a love note', () => {
       content: second,
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
-    await openThread(page, second);
+    await openNotesShowing(page, second);
     await openEdit(page, first);
 
     await pressAndHold(page, bubbleOf(page, second));
@@ -315,7 +308,7 @@ test.describe('Editing a love note', () => {
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
     const edits = countEdits(page);
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     await openEdit(page, content);
 
@@ -382,8 +375,8 @@ test.describe('Editing a love note', () => {
       await route.continue();
     });
     cleanup.defer('release the held edit', async () => release());
-    await openThread(page, after);
-    const orderBefore = await threadOrder(page);
+    await openNotesShowing(page, after);
+    const orderBefore = await threadTexts(page);
     const caption = noteBubble(page, content).getByTestId('love-note-caption');
     const captionBefore = (await caption.textContent())!;
 
@@ -420,7 +413,7 @@ test.describe('Editing a love note', () => {
     await expect(noteBubble(page, edited).getByTestId('love-note-caption')).toHaveText(
       `${captionBefore} · Edited`
     );
-    expect(await threadOrder(page)).toEqual(
+    expect(await threadTexts(page)).toEqual(
       orderBefore.map((text) => (text === content ? edited : text))
     );
 
@@ -499,7 +492,7 @@ test.describe('Editing a love note', () => {
       content,
       createdAt: new Date(Date.now() - MINUTE),
     });
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     for (const words of [`${stamp} once more`, `${stamp} and again`]) {
       const current = (await storedNote(supabaseAdmin, id)).content;
@@ -535,7 +528,7 @@ test.describe('Editing a love note', () => {
       imagePath: path,
       createdAt: new Date(Date.now() - MINUTE),
     });
-    await openThread(page, content);
+    await openNotesShowing(page, content);
     const picture = noteRow(page, key).getByRole('img');
     await expect(picture).toBeVisible();
 
@@ -579,7 +572,7 @@ test.describe('Editing a love note', () => {
       writtenAt: new Date(anchor.getTime() - 30 * MINUTE),
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
-    await openThread(page, content);
+    await openNotesShowing(page, content);
 
     await pressAndHold(page, bubbleOf(page, content));
 
@@ -602,7 +595,7 @@ test.describe('Editing a love note', () => {
       content: other,
       createdAt: new Date(anchor.getTime() - MINUTE),
     });
-    await openThread(page, other);
+    await openNotesShowing(page, other);
     await openEdit(page, removed);
 
     // WHEN: the note being edited is removed with its trash button
@@ -630,7 +623,7 @@ test.describe('Editing a love note', () => {
         createdAt: new Date(Date.now() - MINUTE),
       });
       const edits = countEdits(page);
-      await openThread(page, content);
+      await openNotesShowing(page, content);
       await openEdit(page, content);
       await editField(page).fill(typed);
 

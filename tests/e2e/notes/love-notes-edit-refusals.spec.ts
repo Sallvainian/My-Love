@@ -39,17 +39,11 @@ import {
   seedOwnNoteAt,
   storedNote,
 } from '../../support/helpers/love-notes-edit';
-import { noteBubble } from '../../support/helpers/love-notes';
+import { openNotesShowing } from '../../support/helpers/love-notes';
 import { LOVE_NOTE_EDIT } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const MINUTE = 60_000;
-
-/** Open Love Notes and wait until the note carrying `content` shows. */
-async function openThread(page: Page, content: string) {
-  await page.goto('/notes');
-  await expect(noteBubble(page, content).getByTestId('love-note-text')).toBeVisible();
-}
 
 test.describe('An edit the server does not accept', () => {
   let stamp: string;
@@ -71,7 +65,7 @@ test.describe('An edit the server does not accept', () => {
       });
       // The page's clock a minute after the stored time: Edit is still offered
       await page.clock.install({ time: new Date(storedAt.getTime() + MINUTE) });
-      await openThread(page, content);
+      await openNotesShowing(page, content);
 
       await openEdit(page, content);
       await editField(page).fill(`${stamp} too late`);
@@ -140,7 +134,7 @@ test.describe('An edit the server does not accept', () => {
           answered += 1;
           await failure.answer(route);
         });
-        await openThread(page, content);
+        await openNotesShowing(page, content);
 
         await openEdit(page, content);
         await editField(page).fill(typed);

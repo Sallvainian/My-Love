@@ -280,6 +280,15 @@ export async function tapBox(page: Page, content: string, opens: 'daily' | 'hist
   }
 }
 
+/** Open Love Notes from a fresh load and wait until the note carrying `content` shows its text. */
+export async function openNotesShowing(page: Page, content: string): Promise<void> {
+  await page.goto('/notes');
+  await expect(noteBubble(page, content).getByTestId('love-note-text')).toBeVisible();
+}
+
+/** The text of every note the thread on `page` shows, in order. */
+export const threadTexts = (page: Page) => page.getByTestId('love-note-text').allTextContents();
+
 /** Open Love Notes from a fresh load and wait for the note's box. */
 export async function openNotes(page: Page, content: string): Promise<void> {
   await page.goto('/notes');

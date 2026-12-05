@@ -46,6 +46,7 @@ import {
   waitClearOfReminderTicks,
 } from '../../support/helpers/events';
 import { letFramesPass } from '../../support/helpers/first-frames';
+import { threadTexts } from '../../support/helpers/love-notes';
 import { noteInStore, seedOwnNoteAt } from '../../support/helpers/love-notes-edit';
 import { noteText, openingSettled } from '../../support/helpers/love-notes-first-frame';
 import {
@@ -78,9 +79,6 @@ const captionOf = (page: Page, content: string) =>
     .getByTestId('love-note-message')
     .filter({ has: exactNoteText(page, content) })
     .getByTestId('love-note-caption');
-
-/** The text of every note `page`'s thread shows, in order. */
-const threadOrder = (page: Page) => page.getByTestId('love-note-text').allTextContents();
 
 /** Open the sender's Love Notes and wait until the note carrying `content` shows. */
 async function senderOpens(page: Page, content: string) {
@@ -173,7 +171,7 @@ test.describe("The partner's thread shows an edit", () => {
       await expect(captionOf(partnerPage, sent)).not.toContainText('Edited');
       const captionBefore = (await captionOf(partnerPage, sent).textContent()) ?? '';
       expect(captionBefore, 'premise: the caption names the sender and the time').toMatch(/ · /);
-      const orderBefore = await threadOrder(partnerPage);
+      const orderBefore = await threadTexts(partnerPage);
       expect(
         orderBefore.filter((text) => [before, sent, newest].includes(text)),
         'premise: the three notes show in order'
@@ -192,7 +190,7 @@ test.describe("The partner's thread shows an edit", () => {
       await expect(captionOf(partnerPage, edited)).toHaveText(`${captionBefore} · Edited`);
       await expect(exactNoteText(partnerPage, sent)).toHaveCount(0);
       // AND: in the same place among the bubbles
-      expect(await threadOrder(partnerPage)).toEqual(
+      expect(await threadTexts(partnerPage)).toEqual(
         orderBefore.map((text) => (text === sent ? edited : text))
       );
       // AND: the partner's store holds the edit, from the broadcast, not a read
