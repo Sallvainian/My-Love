@@ -26,6 +26,10 @@
  *    the field open with the typed words and sends nothing.
  * 10. The owner's request on PR #595: Copy in the menu puts the note's words on
  *    the clipboard and closes the menu; no field opens and no edit is sent.
+ * 11. PR #595 retrospective R1: a note sent from the composer, once the server
+ *    confirms it (its id no longer the temporary one), is held, edited and
+ *    saved: the server's answer, the store and "· Edited" on screen. Every
+ *    other case seeds its note on the server, so none runs this path.
  *
  * The server's refusals (too late, any other failure) are in
  * `love-notes-edit-refusals.spec.ts`; sizes and places in
@@ -58,6 +62,7 @@ import {
   editField,
   editMenu,
   editMenuItem,
+  expectEditShown,
   noteInStore,
   noteRow,
   openEdit,
@@ -66,11 +71,18 @@ import {
   seedOwnNoteAt,
   storedNote,
 } from '../../support/helpers/love-notes-edit';
-import { composerInput, noteBubble, uploadPicture } from '../../support/helpers/love-notes';
+import {
+  composerInput,
+  deleteOwnPairNotes,
+  noteBubble,
+  openNotesThread,
+  uploadPicture,
+} from '../../support/helpers/love-notes';
 import { goOffline } from '../../support/helpers/offline';
 import {
   LOVE_NOTE_EDIT,
   LOVE_NOTE_EDIT_PATH,
+  LOVE_NOTE_SEND,
   LOVE_NOTES_PATH,
 } from '../../support/helpers/reads';
 import { resolveOwnPair } from '../../support/helpers/events';
@@ -417,6 +429,63 @@ test.describe('Editing a love note', () => {
     expect(row.content).toBe(edited);
     expect(row.edited_at).not.toBeNull();
     expect(row.created_at).toBe(stored.created_at);
+  });
+
+  test('[P0] PR #595 retrospective R1: a note sent from the composer is edited once the server confirms it', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+    interceptNetworkCall,
+  }) => {
+    const sent = `${stamp} sent from the composer`;
+    const edited = `${stamp} sent, then edited`;
+    cleanup.defer('delete the sent note', async () => {
+      for (const content of [sent, edited]) {
+        const { error } = await deleteOwnPairNotes(supabaseAdmin, content);
+        if (error) throw error;
+      }
+    });
+    await openNotesThread(page, interceptNetworkCall);
+
+    // WHEN: a note is sent from the composer and the server stores it
+    const saved = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_SEND });
+    await composerInput(page).fill(sent);
+    await page.getByLabel('Send message', { exact: true }).click();
+    expect((await saved).status).toBe(201);
+    // AND: the thread holds it under its confirmed id, no longer the temporary one
+    const confirmedId = () =>
+      page.evaluate((content) => {
+        const note = window.__APP_STORE__?.getState().notes.find((n) => n.content === content);
+        return note && !note.tempId && !note.sending ? note.id : null;
+      }, sent);
+    await expect
+      .poll(confirmedId, { message: 'the sent note carries its confirmed id' })
+      .not.toBeNull();
+    const id = (await confirmedId())!;
+    expect(id.startsWith('temp-'), 'the confirmed id is the server row').toBe(false);
+    expect((await storedNote(supabaseAdmin, id)).content).toBe(sent);
+    // AND: the thread's own list shows it (the stand-in drawn over the list while
+    // it places itself takes no hold)
+    await expect(noteBubble(page, sent).getByTestId('love-note-text')).toBeVisible();
+
+    // WHEN: it is held, Edit chosen and new words saved
+    await openEdit(page, sent);
+    await editField(page).fill(edited);
+    const answer = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_EDIT });
+    await saveEdit(page).click();
+
+    // THEN: the server's answer, then the store, then the screen
+    const reply = await answer;
+    expect(reply.status).toBe(200);
+    expect(reply.responseJson).toEqual([{ id, content: edited, edited_at: expect.any(String) }]);
+    await expect
+      .poll(() => noteInStore(page, id))
+      .toEqual({ content: edited, edited_at: expect.any(String) });
+    await expect(editField(page)).toHaveCount(0);
+    await expectEditShown(page, edited);
+    const row = await storedNote(supabaseAdmin, id);
+    expect(row.content).toBe(edited);
+    expect(row.edited_at).not.toBeNull();
   });
 
   test('[P1] E18-REQ-08, INV-3: two edits inside the 15 minutes are both stored', async ({
