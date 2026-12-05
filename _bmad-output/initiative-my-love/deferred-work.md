@@ -4803,7 +4803,9 @@ location: src/services/webUpdates.ts
 source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
 severity: low
 reason: `src/services/webUpdates.ts` asks from `onNeedRefresh`, which vite-plugin-pwa calls once per waiting worker (workbox-window `waiting`). When the worker refuses because a second window is open, and that window later closes, nothing asks again; the newer build's page stays under the older worker, whose precache lacks the newer build's lazy views, so opening one offline fails until the next refresh. Unverified half: whether an ask sent at the 15 s `MAX_WAIT_MS` cap on a page that never goes quiet also stays waiting for good, as an ask during the startup burst did in Playwright's Chromium.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-web-update-take-over-retry
+resolution-undo: d6f3185c459bb86b56eb47bb2e472887c8a357fbef2fe2cd56d65babaae3f120 2026-12-05 7374617475733a206f70656e
 
 ### DW-598: AGENTS.md's pointer to the push-presentation test sits inside the managed bmad:context block, so the next context refresh deletes it.
 
@@ -5950,4 +5952,12 @@ origin: spec-deferred be9b297f47b6
 location: src/components/love-notes/MessageList.tsx (Virtuoso `followOutput`, `totalListHeightChanged`)
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-back-returns-to-the-tapped-reply-after-the-screen-s-width-ch-plan.md`
 reason: Seen once while building story 18.6 (4 Playwright workers): a thread of 30 long notes opened on the unfolded Duo (962x677) at its newest note, then `page.setViewportSize` to the folded size (476x693) with Love Notes still open; the screenshot showed notes n27 and n28 with the newest (n29) below the composer, and the newest note's row was no longer in the list for 15 s. The list was not restored (a fresh load), so story 18.6's Back opening plays no part. Cause not traced: `totalListHeightChanged` calls `autoscrollToBottom` only while the list is not holding a place, and a width change grows every row at once. The new spec no longer resizes with Love Notes open, so nothing tests this today. UNVERIFIED how often, or on a real Duo fold.
+status: open
+
+### DW-754: UNVERIFIED: a web take-over ask sent at the 15 s MAX_WAIT_MS cap, on a page that never goes quiet, may stay waiting for good.
+origin: spec-deferred e353c0c60128
+location: src/services/webUpdates.ts
+source_spec: `plan-dw-web-update-take-over-retry.md`
+severity: low
+reason: Carried over from DW-597's unverified half, which this build (re-ask on return to the front or focus) does not settle. Measured with Playwright's Chromium, an ask sent during the start-up request burst stayed waiting for good (src/services/webUpdates.ts header); whether an ask forced at the MAX_WAIT_MS cap on a page that keeps loading does the same is untested. Since this build, a later return to the front or focus re-asks, so the page is stuck only while it stays in front and busy. What would settle it: a Playwright run in Chromium that keeps the page loading past 15 s with a worker waiting and one window open, then checks whether the waiting worker activates. (declared severity: low (unverified))
 status: open

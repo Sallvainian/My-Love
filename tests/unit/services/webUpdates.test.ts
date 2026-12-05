@@ -1,6 +1,7 @@
 /**
  * webUpdates — the page's half of a web update: offer every waiting worker the
- * page's main script address once the page has gone quiet, and never reload.
+ * page's main script address once the page has gone quiet, again whenever the
+ * page comes back to the front while a worker still waits, and never reload.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,6 +47,18 @@ async function started(): Promise<RegisterOptions> {
   return options;
 }
 
+/** The listeners `startWebUpdates` adds for coming back to the front, removed after each test. */
+const PAGE_EVENTS = ['visibilitychange', 'focus'];
+let pageListeners: Array<[EventTarget, string, EventListenerOrEventListenerObject]> = [];
+
+function recordPageListeners(target: Document | Window) {
+  const add = target.addEventListener.bind(target);
+  vi.spyOn(target, 'addEventListener').mockImplementation((type, listener, opts) => {
+    if (PAGE_EVENTS.includes(type) && listener) pageListeners.push([target, type, listener]);
+    add(type, listener, opts);
+  });
+}
+
 function waitingWorker() {
   const postMessage = vi.fn();
   const registration = { waiting: { postMessage } } as unknown as ServiceWorkerRegistration;
@@ -64,9 +77,15 @@ describe('startWebUpdates', () => {
     vi.stubGlobal('PerformanceObserver', FakeObserver);
     vi.stubGlobal('navigator', { serviceWorker: { getRegistration } });
     vi.stubGlobal('location', { ...window.location, reload });
+    recordPageListeners(document);
+    recordPageListeners(window);
   });
 
   afterEach(() => {
+    for (const [target, type, listener] of pageListeners) {
+      target.removeEventListener(type, listener);
+    }
+    pageListeners = [];
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -198,5 +217,77 @@ describe('startWebUpdates', () => {
       '[SW] Could not ask the new version to take over:',
       expect.any(Error)
     );
+  });
+
+  describe('a refused ask', () => {
+    /** Starts with a waiting worker and lets the first ask go out, as the worker refuses it. */
+    async function refusedOnce() {
+      const { postMessage, registration } = waitingWorker();
+      const given = await started();
+      given.onRegisteredSW?.('/sw.js', registration);
+      given.onNeedRefresh?.();
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      return { postMessage, registration };
+    }
+
+    it('[back to the front] asks again once quiet while the worker still waits', async () => {
+      const { postMessage } = await refusedOnce();
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+
+      expect(postMessage).toHaveBeenCalledTimes(2);
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'TAKE_OVER', script: SCRIPT });
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('[focus] asks again once quiet while the worker still waits', async () => {
+      const { postMessage } = await refusedOnce();
+
+      window.dispatchEvent(new Event('focus'));
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+
+      expect(postMessage).toHaveBeenCalledTimes(2);
+      expect(postMessage).toHaveBeenLastCalledWith({ type: 'TAKE_OVER', script: SCRIPT });
+    });
+
+    it('[back to the front and focus together] share one ask', async () => {
+      const { postMessage } = await refusedOnce();
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+
+      expect(postMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it('[no worker is waiting any more] does not ask again', async () => {
+      const { postMessage, registration } = await refusedOnce();
+      const waitingRead = vi.fn(() => null);
+      Object.defineProperty(registration, 'waiting', { get: waitingRead });
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      // Both returns checked for a waiting worker before the absence is judged.
+      expect(waitingRead).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(MAX_WAIT_MS);
+
+      expect(postMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('[the page went to the back] does not ask again', async () => {
+      const { postMessage } = await refusedOnce();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      // The change was seen and judged hidden before the absence is judged.
+      expect(visibility).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(MAX_WAIT_MS);
+
+      expect(postMessage).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -10,7 +10,10 @@
  * worker agrees only when that script belongs to its own build and this is the
  * one open window, so a page served from the saved copy, or a second window,
  * leaves it waiting. A refresh by the person then fetches the new build's page
- * from the network, which asks and is accepted.
+ * from the network, which asks and is accepted. The browser reports a waiting
+ * worker only once, so the page also asks again whenever it comes back to the
+ * front or gains focus while a worker still waits: closing the other window
+ * brings this one forward, and this time it is the one open window.
  *
  * The ask waits for the page to go quiet first. A page that has just loaded
  * sends a burst of requests, each of which the running worker answers, and
@@ -81,21 +84,32 @@ export function startWebUpdates(script: string): void {
     let registration: ServiceWorkerRegistration | undefined;
     let asking = false;
 
+    // One pending ask covers every worker that starts waiting meanwhile, and
+    // every return to the front: it reads `registration.waiting` when it fires.
+    const ask = () => {
+      if (asking) return;
+      asking = true;
+      whenQuiet(() => {
+        asking = false;
+        void offer(script, registration);
+      });
+    };
+
+    // A worker that refused (another window was open) is never reported again,
+    // so ask again each time this page comes forward while one still waits.
+    const askAgainIfWaiting = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (registration?.waiting) ask();
+    };
+    document.addEventListener('visibilitychange', askAgainIfWaiting);
+    window.addEventListener('focus', askAgainIfWaiting);
+
     registerSW({
       immediate: true,
       onRegisteredSW(_swUrl, registered) {
         registration = registered;
       },
-      onNeedRefresh() {
-        // One pending ask covers every worker that starts waiting meanwhile:
-        // it reads `registration.waiting` when it fires.
-        if (asking) return;
-        asking = true;
-        whenQuiet(() => {
-          asking = false;
-          void offer(script, registration);
-        });
-      },
+      onNeedRefresh: ask,
       // The page is already running the build the new worker carries, so
       // there is nothing to reload; the default here is a reload.
       onNeedReload() {},
