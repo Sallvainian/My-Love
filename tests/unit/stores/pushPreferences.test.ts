@@ -138,6 +138,8 @@ describe('loadPushPreferences', () => {
     fetchPushPreferences.mockReturnValueOnce(read.promise);
 
     const pending = state().loadPushPreferences();
+    // Sent before the sign-out: a read still waiting in the queue is never sent (DW-750).
+    await vi.waitFor(() => expect(fetchPushPreferences).toHaveBeenCalledTimes(2));
     state().clearAuth();
     state().setAuthUser(B);
     useAppStore.setState({ pushPreferences: ALL_PUSH_PREFERENCES_ON });

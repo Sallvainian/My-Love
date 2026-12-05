@@ -511,6 +511,9 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
       try {
         let applied = false;
         await serializeAccountDataWrite(async () => {
+          // The queue may have held this read past a sign-out: sent then, it
+          // would go out with no user token and be refused (DW-750).
+          if (!isCurrent()) return;
           const rows = await anniversariesService.fetchAnniversaries();
           if (!isCurrent()) return;
           set((state) => {
@@ -585,6 +588,8 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
       // land after it.
       try {
         await serializeAccountDataWrite(async () => {
+          // The queue may have held this read past a sign-out (DW-750).
+          if (!isCurrent()) return;
           const row = await coupleSettingsService.fetchCoupleSettings(
             requestedBy,
             lookup.partnerId
@@ -707,6 +712,8 @@ export const createDatesSlice: AppStateCreator<DatesSlice> = (set, get, _api) =>
       // after it.
       try {
         await serializeAccountDataWrite(async () => {
+          // The queue may have held this read past a sign-out (DW-750).
+          if (!isCurrent()) return;
           const next = await countdownMarksService.fetchRemindersOff(requestedBy);
           if (!isCurrent()) return;
           set({ remindersOff: next });

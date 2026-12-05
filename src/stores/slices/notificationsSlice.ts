@@ -637,6 +637,8 @@ export const createNotificationsSlice: AppStateCreator<NotificationsSlice> = (se
       // 3. The server's row replaces state and copy — only on success.
       try {
         await serializeAccountDataWrite(async () => {
+          // The queue may have held this read past a sign-out (DW-750).
+          if (!isCurrent()) return;
           const next = await pushPreferencesService.fetchPushPreferences(requestedBy);
           if (!isCurrent()) return;
           set({ pushPreferences: next, pushPreferencesLoadFailed: false });
