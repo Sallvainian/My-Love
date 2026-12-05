@@ -15,7 +15,11 @@
 --          1,000 characters are refused
 --   INV-3  15 minutes from `created_at`: +14:59 accepted, +15:01 refused;
 --          edits at +5 and +10 minutes stored, then +15:01 refused (the window
---          never restarts)
+--          never restarts); the sender's own insert naming a `created_at` a
+--          day ahead and an `edited_at` is stored at now() with no
+--          `edited_at`, and its edit at +15:01 is refused, while the service
+--          role's insert keeps the stored time it names
+--          (20261205010000_love_notes_server_times.sql)
 --   INV-4  an accepted edit leaves the note's bell line as it was, row for row
 --          (`notifications`), and queues no push (`net.http_request_queue`)
 --   grants the internal function is not executable by `authenticated` or
@@ -32,7 +36,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(30);
+select plan(34);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -326,6 +330,47 @@ select is(
     where id = '62000000-0000-4000-8000-000000000004'),
   'at ten|' || (timestamptz '2030-01-01 12:00:00+00' + interval '10 minutes')::text,
   'LNED-DB-027: the note keeps the second edit''s words and instant'
+);
+
+-- ---------------------------------------------------------------------------
+-- INV-3: the server sets the stored time a person's insert names
+-- ---------------------------------------------------------------------------
+select tests.authenticate_as(current_setting('tests.sender')::uuid);
+insert into public.love_notes (id, from_user_id, to_user_id, content, created_at, edited_at)
+values ('62000000-0000-4000-8000-000000000005', current_setting('tests.sender')::uuid,
+        current_setting('tests.recipient')::uuid, 'forged time',
+        now() + interval '1 day', now() + interval '1 day');
+
+reset role;
+select is(
+  (tests.note_row('62000000-0000-4000-8000-000000000005') ->> 'created_at')::timestamptz,
+  now(),
+  'LNED-DB-031: the sender''s insert naming a created_at a day ahead is stored at now()'
+);
+select ok(
+  tests.note_row('62000000-0000-4000-8000-000000000005') -> 'edited_at' = 'null'::jsonb,
+  'LNED-DB-032: and the edited_at it named is not stored'
+);
+select throws_ok(
+  $$select * from public.record_love_note_edit(current_setting('tests.sender')::uuid,
+      '62000000-0000-4000-8000-000000000005', 'a day later',
+      now() + interval '15 minutes 1 second')$$,
+  'LN001',
+  'love note can no longer be edited',
+  'LNED-DB-033: so its edit 15 minutes 1 second after now() is refused'
+);
+
+-- The service role (the suites' seeds) keeps the stored time it names
+select set_config('role', 'service_role', true);
+insert into public.love_notes (id, from_user_id, to_user_id, content, created_at)
+values ('62000000-0000-4000-8000-000000000006', current_setting('tests.sender')::uuid,
+        current_setting('tests.recipient')::uuid, 'seeded time',
+        timestamptz '2030-01-01 12:00:00+00');
+reset role;
+select is(
+  (tests.note_row('62000000-0000-4000-8000-000000000006') ->> 'created_at')::timestamptz,
+  timestamptz '2030-01-01 12:00:00+00',
+  'LNED-DB-034: the service role''s insert keeps the created_at it names'
 );
 
 select * from finish();
