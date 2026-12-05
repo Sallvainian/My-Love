@@ -9,8 +9,7 @@
 #
 # Needs: the signing key in the environment (fnox exec --), the internet, the
 # local stack (supabase start), a booted plain iPhone simulator (--device, else
-# the only booted one), and everything `sim build` and `sim signin` need. It
-# uses no step that needs a Device Hub window.
+# the only booted one), and everything `sim build` and `sim signin` need.
 #
 # What it does first, for every run: starts hold-proxy.mjs on a free port (a
 # forwarder in front of the local stack that can hold the couple's streak

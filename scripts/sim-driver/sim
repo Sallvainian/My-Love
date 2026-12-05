@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Simulator driver for the iOS shell, so a session can check the shell on a
 # simulator with no person: it builds and installs the shell against the local
-# Supabase stack, signs in a local fixture pair, folds and rotates with `ax`,
+# Supabase stack, signs in a local fixture pair, folds, rotates and presses Home
+# with AXe (`axe`, which addresses the simulator by its UDID, with no window),
 # and taps, scrolls and reads the page through an XCUITest runner
 # (RunnerUITests/Drive.swift); it also answers the permission alert, pushes,
 # and reads banners (pushed, or watched for with nothing pushed),
@@ -23,8 +24,8 @@
 # ios/App/CapApp-SPM resolves ../../../node_modules, which a loop worktree
 # lacks. The stage has its own node_modules.
 #
-# Needs: ax and xcodegen on PATH (`ax doctor` all ok), Device Hub open on the
-# current Space, the Mac unlocked, and `supabase start` for the local stack.
+# Needs: axe (AXe 2.2.0) and xcodegen on PATH, the Mac unlocked, and
+# `supabase start` for the local stack. No Device Hub window or process.
 
 setopt errexit nounset pipefail
 
@@ -59,7 +60,7 @@ Shell:
                          on 127.0.0.1:N (default 8790) in the background.
   serve-update --stop    Stop that server.
   launch                 Launch the shell, or bring it to the front.
-  background             Press Home (Device Hub's button, through ax).
+  background             Press Home (axe button home).
   uninstall              Remove the shell and its data.
 
 Accounts (local stack only):
@@ -92,10 +93,13 @@ Accounts (local stack only):
   signout                Log out through Settings and wait for the login form.
 
 Device:
-  pose closed|partial|open   Fold or unfold (ax pose).
-  rotate [N]                 Rotate a quarter turn N times: right (ax rotate),
-                             or left where Device Hub has only Rotate Left.
-  state                      Pose, active display and orientation (ax state).
+  pose closed|partial|open   Fold to 0°, 130° or 180° (axe hinge set), then
+                             wait until the matching display is active.
+  rotate [N]                 Rotate a quarter turn N times: right on the Duo
+                             (axe rotate), left on a phone with no fold
+                             (xcrun devicectl device orientation rotate).
+  state                      Pose, active display and orientation (axe
+                             displays).
   screenshot PATH [--display inner|outer]
                              Save a PNG of a display (default: the active one).
 
@@ -205,7 +209,7 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          comes back only when the shell, the host, Settings
                          or Safari was in front. It ends on the Home Screen,
                          except that such a start gets that app back. Just
-                         after a boot ax state can say "orientation:
+                         after a boot the state can say "orientation:
                          unknown": center waits up to 10 s for a known one
                          and, when none comes, exits 5 with nothing moved.
   badge [--host]         The app icon's badge ("3 new items"), or none. It is
@@ -310,63 +314,90 @@ require_booted() {
   booted || die 4 "simulator $UDID is not booted"
 }
 
-# ax drives a device only through a Device Hub window that shows it, and
-# refuses one no window shows (exit 4). Before a step that uses ax this
-# shows the device: it selects the device's sidebar row in a window that
-# shows no other booted simulator, opening a new window (File > New Window)
-# when every window shows one, then waits until ax reaches it.
-require_window() {
+# Folding, turning, Home and reading the pose go through AXe (`axe`, 2.2.0),
+# which addresses the simulator by its UDID: no Device Hub window or process.
+AXE_INSTALL='brew install cameroncooke/axe/axe'
+require_axe() {
+  command -v axe >/dev/null 2>&1 ||
+    die 4 "axe (AXe 2.2.0) is not on PATH: install it with $AXE_INSTALL"
   require_booted
-  # ax state answers without a window; ax controls needs one.
-  local code=0
-  ax controls --device $UDID >/dev/null 2>&1 || code=$?
-  (( code == 4 )) || return 0
-  local -a others
-  others=(${(f)"$(xcrun simctl list devices booted -j | node -e '
+}
+
+# One read of the device through axe displays, in the words ax state printed
+# before it, so `sim state` and the steps that read it keep them:
+#   pose: closed or unfolded (a Duo: its outer or its inner display is the
+#     active one, whatever the hinge angle), or n/a (a phone with one display)
+#   orientation: portrait, landscapeRight, portraitUpsideDown or landscapeLeft
+#     (the active display's rotation, which follows the app in front), or
+#     unknown
+#   display ID outer|inner: WxH rotN on|off (on: the active one)
+# The outer display is the smaller one. Fails when axe cannot read.
+device_state() {
+  local json
+  json=$(axe displays --udid $UDID --verbose 2>&1) || {
+    print -u2 -- "sim: axe displays failed on $UDID: $json"
+    return 6
+  }
+  print -r -- $json | node -e '
+    const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const panels = (d.panels || []).map((p) => ({ ...p, area: p.boundsWidth * p.boundsHeight }));
+    const sorted = [...panels].sort((a, b) => a.area - b.area);
+    const position = (p) => (sorted.length > 1 && p === sorted[sorted.length - 1] ? "inner" : "outer");
+    // axe names the active display in activePanel; a phone with one display
+    // has no active flag on its panel (read 2026-12-05 on an iPhone 18 Pro Max).
+    const chosen = d.activePanel && d.activePanel.identity && d.activePanel.identity.displayID;
+    const active = panels.find((p) => p.identity.displayID === chosen) || panels.find((p) => p.active);
+    const names = { rot0: "portrait", rot90: "landscapeRight", rot180: "portraitUpsideDown", rot270: "landscapeLeft" };
+    console.log("pose: " + (panels.length < 2 ? "n/a" : active ? (position(active) === "inner" ? "unfolded" : "closed") : "unknown"));
+    console.log("orientation: " + ((active && names[active.currentOrientation]) || "unknown"));
+    for (const p of panels)
+      console.log("display " + p.identity.displayID + " " + position(p) + ": " + p.boundsWidth + "x" +
+        p.boundsHeight + " " + p.currentOrientation + " " + (p === active ? "on" : "off"));
+  '
+}
+
+# device_state's value for one key (pose, orientation), or unknown when the
+# read fails (just after a boot, say).
+state_value() {
+  local s
+  s=$(device_state 2>/dev/null) || { print unknown; return 0; }
+  print -r -- $s | sed -n "s/^$1: //p"
+}
+
+# `sim state`: the device's name, runtime and UDID, then device_state's lines.
+cmd_state() {
+  xcrun simctl list devices -j | node -e '
     const udid = process.argv[1];
-    for (const d of Object.values(JSON.parse(require("fs").readFileSync(0, "utf8")).devices).flat())
-      if (d.udid !== udid) console.log(d.name);
-  ' $UDID)"})
-  say "no Device Hub window shows $UDID; selecting it"
-  osascript - $UDID $others >/dev/null 2>&1 <<'OSA' || true
-on run argv
-  set udid to item 1 of argv
-  set others to rest of argv
-  tell application "System Events" to tell process "DeviceHub"
-    set target to missing value
-    repeat with w in windows
-      set busy to false
-      repeat with n in others
-        if (name of w) starts with ((n as text) & " –") then set busy to true
-      end repeat
-      if not busy then
-        set target to w
-        exit repeat
-      end if
-    end repeat
-    if target is missing value then
-      click menu item "New Window" of menu 1 of menu bar item "File" of menu bar 1
-      delay 1
-      set target to window 1
-    end if
-    set ol to outline 1 of scroll area 1 of group 1 of splitter group 1 of group 1 of splitter group 1 of group 1 of target
-    repeat with r in rows of ol
-      try
-        if (value of attribute "AXIdentifier" of static text 1 of UI element 1 of r) contains udid then
-          set selected of r to true
-          exit repeat
-        end if
-      end try
-    end repeat
-  end tell
-end run
-OSA
+    for (const [runtime, list] of Object.entries(JSON.parse(require("fs").readFileSync(0, "utf8")).devices))
+      for (const d of list)
+        if (d.udid === udid)
+          console.log(d.name + " " + runtime.replace(/^.*SimRuntime\./, "").replace("-", " ").replace(/-/g, ".") + " " + udid);
+  ' $UDID
+  device_state || exit $?
+}
+
+# Folds the Duo to a pose: closed 0°, partial 130° (Device Hub's own
+# half-open preset, per the hinge tool's manual) or open 180°. axe hinge set
+# returns once the hinge has the angle, and the active display can switch a
+# few seconds after it, so the pose is read back until it names the matching
+# display (closed: the outer; partial and open: the inner), for up to 10 s;
+# else exit 5 naming the pose the device stayed in.
+cmd_pose() {
+  local want=$1 angle word out
+  case $want in
+    closed) angle=0 word=closed ;;
+    partial) angle=130 word=unfolded ;;
+    open) angle=180 word=unfolded ;;
+  esac
+  [[ $(state_value pose) == n/a ]] && die 5 "pose: $UDID has no fold (pose: n/a)"
+  out=$(axe hinge set $angle --udid $UDID 2>&1) ||
+    die 5 "pose $want: axe hinge set $angle failed (${(f)out}); the device stayed $(state_value pose)"
   local i
   for i in {1..20}; do
-    ax controls --device $UDID >/dev/null 2>&1 && return 0
+    [[ $(state_value pose) == $word ]] && { print -r -- "pose: $word (hinge $angle°)"; return 0; }
     sleep 0.5
   done
-  die 4 "no Device Hub window shows $UDID, and selecting it failed: open Device Hub, select it in a window's sidebar and keep that window on screen"
+  die 5 "pose $want: the device stayed $(state_value pose) after 10 s"
 }
 
 # ---- local stack -------------------------------------------------------------
@@ -758,27 +789,29 @@ cmd_readout() {
   '
 }
 
-# Device Hub shows Rotate Right for the Duo but only Rotate Left for the
-# iPhone 17, and ax rotate presses Rotate Right; there, press Rotate Left and
-# wait for ax state's orientation to change (portraitUpsideDown is a step).
+# Turns the device a quarter turn N times: right on the Duo with axe rotate
+# (Device Hub's Rotate Right, which the driver pressed before), left on a
+# phone with no fold with devicectl's relative rotate (where Device Hub had
+# only Rotate Left; axe rotate refuses a phone with no fold, and devicectl
+# turns one, but not the Duo). Each turn is read back until the orientation
+# changes, for up to 5 s, and one that leaves it where it was exits 5 naming
+# it (an app that does not turn upside down stays put for that step).
 cmd_rotate() {
-  local times=$1
-  local controls
-  controls=$(ax controls --device $UDID)
-  if print -r -- $controls | grep -x 'Rotate Right' >/dev/null; then
-    ax rotate $times --device $UDID
-    return
-  fi
-  local i from to tries
+  local times=$1 dir=right i from to out tries
+  [[ $(state_value pose) == n/a ]] && dir=left
   for (( i = 0; i < times; i++ )); do
-    from=$(ax state --device $UDID | sed -n 's/^orientation: //p')
-    ax control 'Rotate Left' --device $UDID >/dev/null
+    from=$(state_value orientation)
+    if [[ $dir == right ]]; then
+      out=$(axe rotate right --udid $UDID 2>&1)
+    else
+      out=$(xcrun devicectl device orientation rotate --device $UDID left 2>&1)
+    fi || die 5 "rotate: the $dir turn failed (${(f)out}); orientation stayed $(state_value orientation)"
     tries=0
-    until to=$(ax state --device $UDID | sed -n 's/^orientation: //p'); [[ $to != $from ]]; do
+    until to=$(state_value orientation); [[ $to != $from ]]; do
       (( ++tries < 20 )) || die 5 "rotate: orientation stayed $from"
       sleep 0.25
     done
-    print -- "rotated left: $from to $to"
+    print -- "rotated $dir: $from to $to"
   done
 }
 
@@ -792,10 +825,11 @@ cmd_screenshot() {
   fi
   require_booted
   # The phone's screens are the display-class-0 ports; on the Duo the larger
-  # is the inner display. Without --display, take the one ax reports active.
+  # is the inner display. Without --display, take the one axe reports active.
   if [[ -z $which ]] && (( $(xcrun simctl io $UDID enumerate | grep -c 'Display class: 0') > 1 )); then
-    which=$(ax state --json --device $UDID | node -e '
-      console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).activeDisplay.position)')
+    require_axe
+    which=$(device_state | sed -nE 's/^display [0-9]+ (inner|outer): .* on$/\1/p') ||
+      die 6 "could not read which display is active on $UDID"
   fi
   local port
   port=$(xcrun simctl io $UDID enumerate | node -e '
@@ -1095,11 +1129,8 @@ cmd_watch() {
   notify watch $seconds ${front:+$front}
 }
 
-# ax state's value for one key (pose, orientation).
-state_value() { ax state --device $UDID | sed -n "s/^$1: //p"; }
-
-# Turns the device a quarter turn at a time (right through ax rotate, or left
-# where Device Hub has only Rotate Left) until its orientation is WANT (at
+# Turns the device a quarter turn at a time (cmd_rotate: right on the Duo,
+# left on a phone with no fold) until its orientation is WANT (at
 # most four turns); folding or unfolding can change the orientation too.
 # cmd_rotate can die, so it runs in a subshell and only the final check
 # decides.
@@ -1116,8 +1147,8 @@ rotate_to() {
 # center's way back: the pose first, then the orientation recorded at the
 # start. Runs as the EXIT trap, so success, failure, SIGINT and TERM all
 # restore; a restore that fails is reported and turns exit 0 into 1.
-# test-center-exit.zsh checks these exit codes with ax stubbed; run it after
-# changing center. ax state names the open pose "unfolded", ax pose "open".
+# test-center-exit.zsh checks these exit codes with axe stubbed; run it after
+# changing center. The state names the open pose "unfolded", sim pose "open".
 pose_arg() { [[ $1 == unfolded ]] && print open || print $1; }
 CENTER_POSE= CENTER_ORIENT= CENTER_FRONT= CENTER_MOVED=0 CENTER_SIGNAL=0 CENTER_DONE=
 # CENTER_SIGNAL holds the exit code of the signal that ended center (INT
@@ -1139,11 +1170,11 @@ center_restore() {
   fi
   (( CENTER_MOVED )) || { CENTER_DONE=$code; exit $code; }
   local bad=0
+  # cmd_pose can die, so it runs in a subshell.
   if [[ -n $CENTER_POSE ]] && [[ $(state_value pose) != $CENTER_POSE ]]; then
-    ax pose $(pose_arg $CENTER_POSE) --device $UDID >/dev/null 2>&1 || bad=1
-    sleep 1
+    ( cmd_pose $(pose_arg $CENTER_POSE) ) >/dev/null 2>&1 || bad=1
   fi
-  # ax state reports the front app's orientation, and the folded Home
+  # The state reports the front app's orientation, and the folded Home
   # Screen is portrait only, so a folded landscape comes back only with the
   # app that was in front (center pressed Home) brought back first.
   if [[ -n $CENTER_FRONT && $CENTER_FRONT != none ]] && [[ $(state_value orientation) != $CENTER_ORIENT ]]; then
@@ -1156,15 +1187,15 @@ center_restore() {
   # whatever rotate_to returned, so the orientation is read again here.
   ( rotate_to $CENTER_ORIENT ) 2>/dev/null
   [[ $(state_value orientation) == $CENTER_ORIENT ]] || bad=1
-  (( bad )) && print -u2 -- "sim: center could not restore pose ${CENTER_POSE:-none} and orientation $CENTER_ORIENT; ax state says: ${(j:, :)${(@M)${(@f)$(ax state --device $UDID 2>&1)}:#(pose|orientation):*}}"
+  (( bad )) && print -u2 -- "sim: center could not restore pose ${CENTER_POSE:-none} and orientation $CENTER_ORIENT; the state says: ${(j:, :)${(@M)${(@f)$(device_state 2>&1)}:#(pose|orientation):*}}"
   (( bad && code == 0 )) && code=1
   CENTER_DONE=$code
   exit $code
 }
 
 # Notification Center opens with a drag from the top of the Home Screen;
-# XCUIDevice's Home press leaves the shell in front on the Duo, so Device
-# Hub's Home goes before each drag, and again after, to close it. A drag can
+# XCUIDevice's Home press leaves the shell in front on the Duo, so axe's
+# Home goes before each drag, and again after, to close it. A drag can
 # miss while the Home Screen settles, so it is tried three times. The Duo is
 # unfolded and turned to portrait first, where 8 groups were proven to fit
 # the inner display, and put back (pose, then orientation) afterwards. The
@@ -1172,9 +1203,9 @@ center_restore() {
 cmd_center() {
   target_args "$@"
   (( $#REST == 0 )) || die 2 "center takes only --host"
-  require_window
+  require_axe
   ensure_runner
-  # Just after a boot ax state says "orientation: unknown" for a moment
+  # Just after a boot the state says "orientation: unknown" for a moment
   # (reported 2026-12-04 on the iPhone 18 Pro Max). The restore can never
   # turn back to unknown: it makes four turns, reports a failed restore and
   # turns a good read's exit 0 into 1. So a known orientation is waited for,
@@ -1182,14 +1213,14 @@ cmd_center() {
   local waited=0
   until CENTER_ORIENT=$(state_value orientation); [[ $CENTER_ORIENT != unknown ]]; do
     (( ++waited <= 10 )) ||
-      die 5 "center: ax state still says orientation unknown after 10 s (a simulator that is still starting?); nothing was moved or read"
+      die 5 "center: the state still says orientation unknown after 10 s (a simulator that is still starting?); nothing was moved or read"
     sleep 1
   done
   CENTER_POSE=$(state_value pose)
-  # ax state says "pose: n/a" for a phone with no fold (the iPhone 17); it
+  # The state says "pose: n/a" for a phone with no fold (the iPhone 17); it
   # has no pose to unfold or put back.
   [[ $CENTER_POSE == n/a ]] && CENTER_POSE=
-  [[ -n $CENTER_ORIENT ]] || die 5 "center: ax state has no orientation"
+  [[ -n $CENTER_ORIENT ]] || die 5 "center: the state has no orientation"
   # Only a start in landscape that is not unfolded (folded, or a phone with
   # no pose) needs the front app back (see center_restore); asking costs one
   # runner step, so only then.
@@ -1210,21 +1241,20 @@ cmd_center() {
   CENTER_MOVED=1
   if [[ -n $CENTER_POSE && $CENTER_POSE != unfolded ]]; then
     say "unfolding (was $CENTER_POSE)"
-    ax pose open --device $UDID >/dev/null || die 5 "center: could not unfold"
-    sleep 1
+    ( cmd_pose open ) >/dev/null || die 5 "center: could not unfold"
   fi
   rotate_to portrait ||
-    die 5 "center: could not turn to portrait; ax state says: pose ${$(state_value pose):-none}, orientation $(state_value orientation)"
+    die 5 "center: could not turn to portrait; the state says: pose ${$(state_value pose):-none}, orientation $(state_value orientation)"
   local out code try log=$WORK/logs/notify.log
   for try in 1 2 3; do
-    ax control Home --device $UDID >/dev/null
+    axe button home --udid $UDID >/dev/null
     sleep 1
     code=0
     out=$(notify center 2>/dev/null) || code=$?
     (( code == 0 )) || ! grep 'Notification Center did not open' $log >/dev/null && break
     say "Notification Center did not open (try $try of 3)"
   done
-  ax control Home --device $UDID >/dev/null
+  axe button home --udid $UDID >/dev/null
   # A failed read's lines (its warnings and notes too) go to stderr, so
   # stdout never carries anything but the JSON line.
   if (( code )); then
@@ -1468,11 +1498,11 @@ case $cmd in
   signout) (( $# == 0 )) || die 2 "signout takes nothing"; drive signout ;;
   pose)
     [[ ${1:-} == (closed|partial|open) ]] || die 2 "pose takes closed, partial or open"
-    require_window; ax pose $1 --device $UDID ;;
+    require_axe; cmd_pose $1 ;;
   rotate)
     [[ -z ${1:-} || $1 == <1-9> ]] || die 2 "rotate takes a count from 1 to 9"
-    require_window; cmd_rotate ${1:-1} ;;
-  state) require_window; ax state --device $UDID ;;
+    require_axe; cmd_rotate ${1:-1} ;;
+  state) require_axe; cmd_state ;;
   tap)
     [[ $# == 2 && $1 == <->(|.<->) && $2 == <->(|.<->) ]] || die 2 "tap takes X Y in page points"
     drive tap $1 $2 ;;
@@ -1491,7 +1521,7 @@ case $cmd in
     (( $# )) || die 2 "press takes a button's LABEL"
     drive press "$@" ;;
   readout) cmd_readout ;;
-  background) require_window; ax control Home --device $UDID >/dev/null; say "pressed Home" ;;
+  background) require_axe; axe button home --udid $UDID >/dev/null; say "pressed Home" ;;
   launch) require_booted; xcrun simctl launch $UDID $BUNDLE >/dev/null; say "launched $BUNDLE" ;;
   screenshot) cmd_screenshot "$@" ;;
   uninstall) require_booted; xcrun simctl uninstall $UDID $BUNDLE; say "uninstalled $BUNDLE" ;;
