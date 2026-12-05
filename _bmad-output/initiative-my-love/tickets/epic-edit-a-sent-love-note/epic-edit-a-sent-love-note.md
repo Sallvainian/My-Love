@@ -10,6 +10,7 @@ companions: []
 after: []
 refined: true
 risk: high
+status: done
 ---
 
 # Edit a Sent Love Note
@@ -153,3 +154,5 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Decision: 2026-12-04 (PO) story 6 is built last, after stories 2 and 3. The owner asked for it after story 2; it also waits on story 3 because all three may change the message list (story 2 keeps the reader's place under an edit, story 3 keeps the edited note on screen), and last means a stop in it never holds the edit back. Risk medium; the epic's risk stays high, from story 1.
 - Decision: 2026-12-04 (owner) after a width change the reply's question box may sit anywhere on screen, as long as it is wholly in view (E18-REQ-35), and it does not move when older notes land (E18-REQ-37). Declined: the same height on screen as at the tap. That requirement, E18-REQ-36, was drafted the same day and is retired before any build; its id is not reused.
 - Decision: 2026-12-04 (owner) story 6 is approved, built last after story 3.
+- Decision: 2026-12-05 (owner) E18-REQ-19's remaining case is accepted as rare for this epic (retrospective action 7, finding S1, ledger DW-727): when an edited note half above the partner's view grows, their screen moves down by the growth. No place-keeping code of our own is added; the `test.fail` case in `tests/e2e/notes/love-notes-partner-edit-place.spec.ts` stays as the tripwire that turns red when a fix lands.
+- Decision: 2026-12-05 (owner) epic closed as done. Retrospective actions 1 to 6 landed on PR #595's branch `feat/edit-a-sent-love-note`, not `loop/integration`: `b85f5ee5` (the server sets `created_at` on insert, S2, so INV-3 holds for direct inserts), `589df939` (an edit refuses a note with no stored words, S3), `a4a72db1` (edit a note just sent from the composer, R1), `e1f8485b` (a late save closes only its own field, R2), `b4196fb3` (a reply's question box is inert while its field is open, R4), `143a5ff5` (shared thread helpers and RPC path, A2). PO checked 2026-12-05: all 25 checks on `143a5ff5` passed and Claude review run 47500252610 found no blocking issues. Open after closure: the Done-when read of the hosted database waits on the merge and deploy (retrospective action 11).
