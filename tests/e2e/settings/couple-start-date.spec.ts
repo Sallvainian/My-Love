@@ -147,7 +147,10 @@ test.describe('Couple start date shared by both partners', () => {
 
     // The saved copy already holds targetIso, so the field is read only
     // after this visit's own couple read has answered.
-    const settingsRead = interceptNetworkCall({ method: 'GET', url: COUPLE_SETTINGS_READ });
+    const settingsRead = observeReadAfterNavigation(page, {
+      method: 'GET',
+      url: COUPLE_SETTINGS_READ,
+    });
     await page.goto('/settings/dates/together-since');
     expect((await settingsRead).status).toBe(200);
     await page.getByTestId('settings-date-row').click();
