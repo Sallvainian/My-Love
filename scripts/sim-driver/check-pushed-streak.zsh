@@ -9,8 +9,7 @@
 #
 # Needs: the signing key in the environment (fnox exec --), the internet, the
 # local stack (supabase start), a booted plain iPhone simulator (--device, else
-# the only booted one), and everything `sim build` and `sim signin` need. It
-# uses no step that needs a Device Hub window.
+# the only booted one), and everything `sim build` and `sim signin` need.
 #
 # What it does first, for every run: starts hold-proxy.mjs on a free port (a
 # forwarder in front of the local stack that can hold the couple's streak
@@ -105,6 +104,9 @@ STEP_LOG=$TMP/step.log
 
 cleanup() {
   [[ -n $WATCH_PID ]] && kill $WATCH_PID 2>/dev/null
+  # The runner kept between steps goes too, so it is not left holding the
+  # simulator for another checkout's driver.
+  [[ -n ${SIM_DEVICE:-} ]] && $SIM runner stop >/dev/null 2>&1
   if [[ -n $PROXY_PID ]]; then
     kill $PROXY_PID 2>/dev/null
     print -- "check-pushed-streak: stopped the proxy"

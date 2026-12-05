@@ -10,8 +10,8 @@
 #       [--only signout|unreachable|switch]
 #
 # Needs: the local stack (supabase start), a booted plain iPhone simulator
-# (--device, else the only booted one), Device Hub open with the Mac unlocked
-# (sim center and the Home press before sim badge go through it), the internet
+# (--device, else the only booted one), axe (sim center and the Home press
+# before sim badge go through it), the internet
 # (the simulator gets its push token from Apple at sign-in), and everything
 # `sim build` and `sim signin` need. No Apple key: the push it sends goes
 # through `simctl push`, so it runs without fnox exec.
@@ -25,9 +25,13 @@
 # Every case starts from the same arrangement, read with the same commands the
 # steps use afterwards, so an "empty" answer follows a "present" one from the
 # same reader: Casey signed in, exactly one push registration for Casey on the
-# server, reminders in `sim pending`, a pushed notification in `sim center`
-# and a badge in `sim badge` (the push carries badge 3), read after the app was
-# brought back to the front. A thing that could not be shown present fails the
+# server, reminders in `sim pending`, a pushed notification in Notification
+# Center and a badge in `sim badge` (the push carries badge 3), read after the
+# app was brought back to the front. Notification Center is read from the
+# simulator's stored data (`sim center --stored`), except once per run: the
+# first arrangement that shows the notification there also reads Notification
+# Center on screen (`sim center`), the proof of what a person sees, and the two
+# must give the same groups, else the steps that read it fail. A thing that could not be shown present fails the
 # steps that depend on it, naming why, and the other steps still run.
 #
 # The cases and their steps (--only runs one case after that setup):
@@ -130,6 +134,9 @@ STEP_LOG=$TMP/step.log
 FAILED=()
 
 cleanup() {
+  # The runner kept between steps goes too, so it is not left holding the
+  # simulator for another checkout's driver.
+  [[ -n ${SIM_DEVICE:-} ]] && $SIM runner stop >/dev/null 2>&1
   if [[ -n $PROXY_PID ]]; then
     kill $PROXY_PID 2>/dev/null
     print -- "check-sign-out: stopped the proxy"
@@ -283,13 +290,33 @@ look_pending() {
 some_pending() { look_pending && (( N > 0 )); }
 no_pending() { look_pending && (( N == 0 )); }
 
+# Reads the stored data (sim center --stored), which needs no runner step and
+# moves nothing on screen; CENTER keeps what it printed.
+CENTER=
 look_center() {
   local out
-  out=$(sim center) && N=$(print -r -- $out | count) ||
-    { SEEN="sim center failed: $(why)"; return 1; }
-  SEEN="sim center shows $(many $N group) for the app"
+  out=$(sim center --stored) && N=$(print -r -- $out | count) ||
+    { SEEN="sim center --stored failed: $(why)"; return 1; }
+  CENTER=$out
+  SEEN="sim center --stored shows $(many $N group) for the app"
   (( N )) && SEEN+=" ($(print -r -- $out | texts))"
   return 0
+}
+
+# The run's one read of Notification Center on screen: it must show the same
+# groups (texts and counts, in order) as the stored read in CENTER.
+SCREEN_READ=
+screen_agrees() {
+  local out
+  SCREEN_READ=1
+  out=$(sim center) || { SEEN="sim center (on screen) failed: $(why)"; return 1; }
+  if ! node -e '
+    const [a, b] = process.argv.slice(1).map((s) => JSON.parse(s).groups);
+    process.exit(JSON.stringify(a) === JSON.stringify(b) ? 0 : 1);' "$CENTER" "$out" 2>/dev/null; then
+    SEEN="on screen sim center printed $out, but the stored data gave $CENTER"
+    return 1
+  fi
+  SEEN="sim center on screen shows the same $(many $N group)"
 }
 some_groups() { look_center && (( N > 0 )); }
 no_groups() { look_center && (( N == 0 )); }
@@ -398,7 +425,13 @@ arrange() {
   sim launch >/dev/null || { WHY="sim launch failed: $(why)"; return 1; }
 
   if [[ -n $pushed ]]; then
-    if wait_for 100 some_groups; then HAVE[center]=1 BEFORE[center]=$SEEN
+    if wait_for 100 some_groups; then
+      HAVE[center]=1 BEFORE[center]=$SEEN
+      if [[ -z $SCREEN_READ ]]; then
+        local stored=$SEEN
+        if screen_agrees; then BEFORE[center]="$stored; $SEEN"
+        else HAVE[center]= LACK[center]="the stored read does not match the screen: $SEEN"; fi
+      fi
     else LACK[center]="before the sign-out $SEEN, so nothing was there to remove"; fi
     if wait_for 30 some_badge; then HAVE[badge]=1 BEFORE[badge]=$SEEN
     else LACK[badge]="before the sign-out $SEEN, so no badge was there to clear"; fi

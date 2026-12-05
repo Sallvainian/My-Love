@@ -1,6 +1,8 @@
 """Lists an app's pending local notifications from a simulator's data folder,
 for `sim pending`. Run as `python3 -I pending.py USERNOTIFICATIONS_DIR BUNDLE`
 (or `--raw FILE`, which prints one archive's generic form, to find the keys).
+With `--delivered USERNOTIFICATIONS_DIR BUNDLE` it lists the app's delivered
+notifications instead, as `sim center --stored` prints them (see delivered()).
 
 usernotificationsd keeps each app's requests in
 <dir>/<folder>/PendingNotifications.plist, an NSKeyedArchiver archive of an
@@ -170,6 +172,62 @@ def pending(root):
     return sorted(out, key=lambda r: r["identifier"])
 
 
+# Delivered records carry the same schema version as pending ones (measured
+# on the iOS 27.2 simulator, 2026-12-05); another means an unchecked format.
+DELIVERED_MARKERS = {"SchemaVersion": 11}
+# UNNotificationPresentationOptionList: the notification is kept in
+# Notification Center's list (a banner-only one is not).
+OPTION_LIST = 8
+
+
+def delivered(root):
+    """The app's delivered notifications as Notification Center groups them:
+    one group per thread (threadIdentifier; those with none form the app's
+    own group), newest group first, each as {"count": N, "text": T}, where T
+    is the newest notification's title and body joined by ", " (the parts
+    the screen read takes from a cell). A record Notification Center does not
+    list (its NotificationCenter destination off, or no list presentation
+    option) or with neither title nor body is left out with a note on
+    stderr; one this reader does not recognise fails, naming it."""
+    # Measured: with nothing delivered (a new install's file, or after the app
+    # removed its notifications) the archive's root is $null.
+    if root is None:
+        root = []
+    if not isinstance(root, list):
+        raise Fail("the delivered archive's root is %s, not an array" % type(root).__name__)
+    groups = {}
+    for index, record in enumerate(root):
+        where = "record %d" % index
+        if not isinstance(record, dict):
+            raise Fail("%s is %s, not a dict" % (where, type(record).__name__))
+        identifier = need(record, where, "AppNotificationIdentifier", str)
+        where = "record %d (%s)" % (index, identifier)
+        for key, measured in DELIVERED_MARKERS.items():
+            value = need(record, where, key, int)
+            if type(value) is not int or value != measured:
+                raise Fail("%s: %s is %r, not the measured %r" % (where, key, value, measured))
+        date = need(record, where, "AppNotificationCreationDate", dict)
+        if date.get("$class") != "NSDate":
+            raise Fail("%s: AppNotificationCreationDate is class %s, not NSDate"
+                       % (where, date.get("$class")))
+        when = need(date, where + " AppNotificationCreationDate", "NS.time", int)
+        title = text(record, where, "AppNotificationTitle")
+        body = text(record, where, "AppNotificationMessage")
+        thread = text(record, where, "SBSPushStoreNotificationThreadKey")
+        listed = need(record, where, "UNNotificationNotificationCenterDestination", bool)
+        options = need(record, where, "PresentationOptions", int)
+        if not listed or not int(options) & OPTION_LIST:
+            print("sim: %s is not listed in Notification Center (destination %s, options %s); not counted"
+                  % (where, listed, options), file=sys.stderr)
+            continue
+        if not title and not body:
+            print("sim: %s has neither title nor body; not counted" % where, file=sys.stderr)
+            continue
+        groups.setdefault(thread, []).append((when, ", ".join(p for p in (title, body) if p)))
+    ordered = sorted(groups.values(), key=lambda g: max(w for w, _ in g), reverse=True)
+    return {"groups": [{"count": len(g), "text": max(g, key=lambda x: x[0])[1]} for g in ordered]}
+
+
 def load(path):
     try:
         with open(path, "rb") as f:
@@ -185,8 +243,12 @@ def main(argv):
     if len(argv) == 3 and argv[1] == "--raw":
         print(json.dumps(load(argv[2]), indent=1, sort_keys=True, default=str))
         return 0
+    wanted = "pending"
+    if len(argv) == 4 and argv[1] == "--delivered":
+        wanted = "delivered"
+        argv = argv[:1] + argv[2:]
     if len(argv) != 3:
-        print("usage: pending.py USERNOTIFICATIONS_DIR BUNDLE | --raw FILE", file=sys.stderr)
+        print("usage: pending.py [--delivered] USERNOTIFICATIONS_DIR BUNDLE | --raw FILE", file=sys.stderr)
         return 2
     base, bundle = Path(argv[1]), argv[2]
     library = base / "Library.plist"
@@ -201,13 +263,23 @@ def main(argv):
     if not isinstance(folders, dict):
         raise Fail("%s: root is %s, not a dict" % (library, type(folders).__name__))
     folder = folders.get(bundle)
+    empty = '{"groups":[]}' if wanted == "delivered" else "[]"
     if folder is None:
-        print("sim: %s is not in %s: it has never been given notification settings, so nothing is pending"
-              % (bundle, library), file=sys.stderr)
-        print("[]")
+        print("sim: %s is not in %s: it has never been given notification settings, so nothing is %s"
+              % (bundle, library, wanted), file=sys.stderr)
+        print(empty)
         return 0
     if not isinstance(folder, str) or not folder or "/" in folder or folder.startswith("."):
         raise Fail("%s: folder for %s is %r" % (library, bundle, folder))
+    if wanted == "delivered":
+        file = base / folder / "DeliveredNotifications.plist"
+        # Measured: iOS writes this file for every app that has been given
+        # notification settings, an empty array when nothing is delivered.
+        # Missing, it is a moved file, not an empty Notification Center.
+        if not file.is_file():
+            raise Fail("%s does not exist" % file)
+        print(json.dumps(delivered(load(file)), separators=(",", ":"), sort_keys=True))
+        return 0
     file = base / folder / "PendingNotifications.plist"
     # Measured: an app's folder has no pending file until it first schedules,
     # so this is the usual state, but a renamed file would look the same. iOS

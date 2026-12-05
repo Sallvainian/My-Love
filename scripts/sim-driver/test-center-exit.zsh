@@ -1,10 +1,10 @@
 #!/bin/zsh
 # Checks center's exit codes and restore with no simulator: sim's functions
-# are loaded with ax, xcrun, pkill, sleep and the runner steps stubbed over a
+# are loaded with axe, xcrun, pkill, sleep and the runner steps stubbed over a
 # fake device kept in files, and cmd_center runs once per case in a subshell.
 # An EXIT trap set in a function sees $? as 0 after exit, which once made a
 # failed read exit 0, and nothing else catches that.
-# ax, xcrun, pkill and sleep are scripts on PATH, not functions: when die's
+# axe, xcrun, pkill and sleep are scripts on PATH, not functions: when die's
 # exit (nested below cmd_center) runs the EXIT trap, zsh ends the trap as soon
 # as a function it calls directly returns, so function stubs would cut a
 # failed read's restore short where the real commands do not.
@@ -21,8 +21,12 @@ failed=0
 mkdir $TMP/bin
 print -r -- '#!/bin/zsh -f' >$TMP/bin/sleep
 print -rl -- '#!/bin/zsh -f' 'print pkill >>$DEV/calls' >$TMP/bin/pkill
-print -rl -- '#!/bin/zsh -f' 'print -r -- "xcrun $*" >>$DEV/calls' >$TMP/bin/xcrun
-cat >$TMP/bin/ax <<'EOF'
+# xcrun records its call; devicectl's relative rotate (a phone's turn) is the
+# fake axe's left or right turn.
+print -rl -- '#!/bin/zsh -f' 'print -r -- "xcrun $*" >>$DEV/calls' \
+  'if [[ $1 == devicectl && $3 == orientation && $4 == rotate ]]; then exec ${0:h}/axe rotate ${@[-1]}; fi' \
+  >$TMP/bin/xcrun
+cat >$TMP/bin/axe <<'EOF'
 #!/bin/zsh -f
 # A quarter turn: 1 to the right, -1 to the left. TURN_BACK_FAILS refuses
 # every turn once the read has run, so only the restore's turn back fails.
@@ -32,49 +36,54 @@ turn() {
   print -rn -- ${turns[$(( (${turns[(i)$(<$DEV/orient)]} - 1 + $1 + 4) % 4 + 1 ))]} >$DEV/orient
 }
 case $1 in
-  state)
-    if [[ $(<$DEV/pose) == none ]]; then
-      # ax 0.2.2 prints "pose: n/a" for a phone with no fold.
-      print "iPhone 17"; print "pose: n/a"
-    else
-      print "iPhone Duo"; print "pose: $(<$DEV/pose)"
-    fi
-    # A simulator that has just booted says "orientation: unknown": with
+  displays)
+    # axe displays --verbose: one panel for a phone with no fold, else the
+    # outer (smaller) and the inner, the active one carrying the rotation.
+    # A simulator that has just booted has no known rotation: with
     # STAYS_UNKNOWN to every read, else to as many reads as $DEV/unknown holds.
     left=$(<$DEV/unknown)
     if (( ${STAYS_UNKNOWN:-0} )); then
-      print "orientation: unknown"
+      rot=unknown
     elif (( left > 0 )); then
       print -rn -- $(( left - 1 )) >$DEV/unknown
-      print "orientation: unknown"
+      rot=unknown
     else
-      print "orientation: $(<$DEV/orient)"
+      local -A rots=(portrait rot0 landscapeRight rot90 portraitUpsideDown rot180 landscapeLeft rot270)
+      rot=$rots[$(<$DEV/orient)]
+    fi
+    pose=$(<$DEV/pose)
+    panel() { print -r -- "{\"active\": $3, \"boundsWidth\": $1, \"boundsHeight\": $2, \"currentOrientation\": \"$4\", \"identity\": {\"displayID\": $5}}"; }
+    if [[ $pose == none ]]; then
+      print -r -- "{\"panels\": [$(panel 1290 2796 true $rot 1)]}"
+    elif [[ $pose == closed ]]; then
+      print -r -- "{\"panels\": [$(panel 1398 2034 true $rot 1), $(panel 2007 2853 false rot90 3)]}"
+    else
+      print -r -- "{\"panels\": [$(panel 1398 2034 false rot0 1), $(panel 2007 2853 true $rot 3)]}"
     fi ;;
-  controls)
-    print Home
-    [[ $(<$DEV/pose) == none ]] && print "Rotate Left" || print "Rotate Right" ;;
+  hinge)
+    # axe hinge set DEGREES: 0 folds, 180 unfolds.
+    case $3 in 0) want=closed ;; 180) want=open ;; *) want=partial ;; esac
+    print "pose $want" >>$DEV/calls
+    [[ $(<$DEV/pose) == none ]] && exit 1
+    [[ $want == open ]] && (( ${UNFOLD_FAILS:-0} )) && exit 1
+    [[ $want == closed ]] && (( ${FOLD_FAILS:-0} )) && exit 1
+    [[ $want == closed ]] && print -rn -- closed >$DEV/pose || print -rn -- unfolded >$DEV/pose ;;
   rotate)
-    print "rotate right" >>$DEV/calls
-    [[ $(<$DEV/pose) == none ]] && exit 1
-    turn 1 ;;
-  pose)
-    print "pose $2" >>$DEV/calls
-    [[ $(<$DEV/pose) == none ]] && exit 1
-    [[ $2 == open ]] && (( ${UNFOLD_FAILS:-0} )) && exit 1
-    [[ $2 == closed ]] && (( ${FOLD_FAILS:-0} )) && exit 1
-    [[ $2 == open ]] && print -rn -- unfolded >$DEV/pose || print -rn -- $2 >$DEV/pose ;;
-  control)
-    case $2 in
-      'Rotate Left')
-        print "rotate left" >>$DEV/calls
-        [[ $(<$DEV/pose) == none ]] || exit 1
-        turn -1 ;;
-      Home)
-        if [[ -n ${SIGNAL:-} && ! -e $DEV/signalled ]]; then
-          : >$DEV/signalled
-          kill -$SIGNAL $SELF
-        fi ;;
-    esac ;;
+    print "rotate $2" >>$DEV/calls
+    # The Duo turns right, a phone with no fold left; the driver must never
+    # ask either for the other.
+    if [[ $2 == right ]]; then
+      [[ $(<$DEV/pose) == none ]] && exit 1
+      turn 1 || exit 1
+    else
+      [[ $(<$DEV/pose) == none ]] || exit 1
+      turn -1 || exit 1
+    fi ;;
+  button)
+    if [[ $2 == home && -n ${SIGNAL:-} && ! -e $DEV/signalled ]]; then
+      : >$DEV/signalled
+      kill -$SIGNAL $SELF
+    fi ;;
 esac
 EOF
 chmod +x $TMP/bin/*
@@ -83,11 +92,12 @@ chmod +x $TMP/bin/*
 # the faults (READ_FAILS, UNFOLD_FAILS, FOLD_FAILS, TURN_BACK_FAILS,
 # SIGNAL=INT|TERM, sent at the first Home press, after the unfold).
 # FOLD_FAILS and TURN_BACK_FAILS fail the restore, which must then say
-# "could not restore" once. START_POSE none is a phone with no fold whose
-# Device Hub has only Rotate Left (the iPhone 17): ax state shows "pose: n/a",
-# and ax pose and ax rotate (Rotate Right) fail there.
+# "could not restore" once. START_POSE none is a phone with no fold (the
+# iPhone 17): axe displays shows one display, so the state says "pose: n/a";
+# axe hinge set and a right turn fail there, and it turns left (devicectl).
 # UNKNOWN_READS=N is a simulator that has just booted: the first N reads of
-# ax state say "orientation: unknown", then START_ORIENT. center must wait
+# axe displays have no known rotation ("orientation: unknown"), then
+# START_ORIENT. center must wait
 # for the known one, and then turn and bring back nothing a START_ORIENT of
 # portrait does not need. STAYS_UNKNOWN=1 says unknown to every read: center
 # must exit 5 saying so, with nothing unfolded, turned or read.
@@ -135,7 +145,7 @@ check() {
       why+="did not say the orientation stayed unknown"
   elif [[ $pose == none ]]; then
     ! grep -q '^pose' $dev/calls || why+="posed a phone with no fold"
-    ! grep -q '^rotate right' $dev/calls || why+="pressed Rotate Right on a phone with only Rotate Left"
+    ! grep -q '^rotate right' $dev/calls || why+="turned a phone with no fold right, not left"
   else
     grep -q '^pose open' $dev/calls || why+="never unfolded"
   fi
