@@ -5906,7 +5906,9 @@ origin: bmad-project-context refresh 2026-12-04, found while checking AGENTS.md 
 location: src/services/nativeUpdates.ts:66, :144-150, :184
 severity: low
 reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-native-updates-plugin-check
+resolution-undo: 3f5f1385327050f2d1af030ddd850c0f957b55276387abdbbdb9170abf185367 2026-12-05 7374617475733a206f70656e
 
 ### DW-723: A thread read sent before an accepted edit and answered after it puts the note's old words back.
 origin: spec-deferred 25e5a92a8f6e

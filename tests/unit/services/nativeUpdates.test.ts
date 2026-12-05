@@ -6,7 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const isNativePlatform = vi.fn();
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform } }));
+const isPluginAvailable = vi.fn();
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform, isPluginAvailable } }));
 
 const updater = {
   notifyAppReady: vi.fn(),
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   isNativePlatform.mockReturnValue(true);
+  isPluginAvailable.mockReturnValue(true);
   updater.notifyAppReady.mockResolvedValue({ bundle: { id: 'builtin' } });
   updater.list.mockResolvedValue({ bundles: [] });
   updater.download.mockResolvedValue({ id: 'dl-1', version: LATEST.version, status: 'success' });
@@ -86,11 +88,29 @@ describe('startNativeUpdates', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('does nothing in a shell installed without the updater plugin', async () => {
+    isPluginAvailable.mockImplementation((name: string) => name !== 'CapacitorUpdater');
+    const fetchMock = stubFetch(LATEST);
+
+    const updates = await runAndLoad();
+
+    expect(isNativePlatform).toHaveBeenCalled();
+    expect(isPluginAvailable).toHaveBeenCalledWith('CapacitorUpdater');
+    expect(loadUpdater).not.toHaveBeenCalled();
+    expect(updater.notifyAppReady).not.toHaveBeenCalled();
+    expect(updater.list).not.toHaveBeenCalled();
+    expect(updater.download).not.toHaveBeenCalled();
+    expect(updater.next).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(updates.getUpdateStatus()).toEqual({ state: 'idle' });
+  });
+
   it('confirms the running bundle before checking for an update', async () => {
     const fetchMock = stubFetch(LATEST);
 
     await run();
 
+    expect(isPluginAvailable).toHaveBeenCalledWith('CapacitorUpdater');
     expect(updater.notifyAppReady).toHaveBeenCalledTimes(1);
     expect(updater.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
       fetchMock.mock.invocationCallOrder[0]

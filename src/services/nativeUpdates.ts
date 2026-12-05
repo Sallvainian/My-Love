@@ -18,7 +18,8 @@
  * queued build at once (`applyUpdate`) instead of waiting for the next
  * background; No leaves the background swap to apply it.
  *
- * On the web this does nothing, and the updater plugin is never loaded.
+ * On the web this does nothing, and the updater plugin is never loaded; nor in
+ * an installed shell that lacks the plugin (`Capacitor.isPluginAvailable`).
  */
 import { Capacitor } from '@capacitor/core';
 import { logger } from '../utils/logger';
@@ -141,7 +142,7 @@ let lastCheckAt = 0;
  * the app on the build it has.
  */
 export async function startNativeUpdates(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
+  if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable('CapacitorUpdater')) return;
 
   try {
     const { CapacitorUpdater } = await import('@capgo/capacitor-updater');

@@ -21,10 +21,8 @@
  * `sessionStorage`, so both survive a reload of the page.
  *
  * Every other native branch stays quiet: no other plugin gets a header, so each
- * reports unavailable, and the one request the shell alone makes, the live
- * update check (`services/nativeUpdates.ts`), is answered here with an empty
- * `latest.json`, which the app treats as "no update" (one console warning, no
- * console error, no failed request).
+ * reports unavailable, the live updater (`services/nativeUpdates.ts`) included,
+ * which therefore never requests `latest.json`.
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
@@ -39,10 +37,6 @@ export interface FakeShellCall {
 }
 
 export async function installFakeShell(page: Page, options: { plugin: boolean }): Promise<void> {
-  // playwright-utils deviation: this route must answer before the page's first navigation and for every later load, with a fixed body; interceptNetworkCall registers its route inside a test.step the caller cannot await.
-  await page.route('**/updates/latest.json', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
-  );
   await page.addInitScript(
     ({ plugin, pushedKey, callsKey }) => {
       const shell = window as unknown as {
