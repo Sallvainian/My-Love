@@ -11,8 +11,11 @@
 -- person, which shows the UPDATE's WHERE names a row they can see, then runs
 -- the UPDATE and expects no row back, then reads the row as the table owner
 -- and compares every column with what was stored just before the attempt.
--- The two halves are apart on purpose: epic 18's story 1 lets a sender edit a
--- note's words and rewrites the sender's half only.
+-- The two halves are apart on purpose. Since epic 18's story 1 a sender edits
+-- a note's words only through the edit_love_note function
+-- (20261205000000_love_notes_edit.sql, tested in 62_love_notes_edit.sql),
+-- never by a direct UPDATE, so both halves still hold: the table has no UPDATE
+-- policy for anyone.
 --
 -- Helpers are declared inline: 00_helpers.sql rolls back before later files
 -- run.

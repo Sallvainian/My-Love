@@ -14,6 +14,8 @@
  *
  * Story 2.1: AC-2.1.1 (message display), AC-2.1.3 (message list)
  * Story 2.2: AC-2.2.1 (message input), AC-2.2.2 (send functionality)
+ * Epic 18, story 1: the edit of a note's words (press and hold, the Edit
+ * menu, one edit field at a time)
  */
 
 import { motion } from 'motion/react';
@@ -27,10 +29,21 @@ import type { LoveNote } from '../../types/models';
 import { useAppStore } from '../../stores/useAppStore';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
+import { NoteEditMenu } from './NoteEditMenu';
 import { NoteRemoveConfirmation } from './NoteRemoveConfirmation';
 
 /** The partner's name until the server gives one. */
 const DEFAULT_PARTNER_NAME = 'Partner';
+
+/**
+ * How long after the server stored a note its sender may edit it. The server
+ * decides (`edit_love_note`, from `created_at` on its own clock); this only
+ * stops offering Edit, read from the device's clock at the hold, so the
+ * offer ends on screen with no reload. A note whose stored time is ahead of
+ * the device's clock counts as inside; one exactly 15 minutes old still is,
+ * as on the server.
+ */
+const EDIT_WINDOW_MS = 15 * 60_000;
 
 /**
  * LoveNotes - Full chat page component
@@ -103,6 +116,43 @@ export function LoveNotes(): ReactElement {
   // arrow here re-armed the trap and pulled focus back to Cancel on every render
   // of this screen -- one arriving realtime note was enough.
   const closeRemovalDialog = useCallback(() => setNotePendingRemoval(null), []);
+
+  // The edit of a note's words: the menu a press and hold opens, and the one
+  // note whose bubble is the edit field. Here for the same reason as the
+  // removal dialog: the menu is a fixed overlay a row would trap.
+  const [editMenu, setEditMenu] = useState<{ noteId: string; rect: DOMRect } | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  // Read inside the hold's callback, which stays the same across renders so
+  // that every row's memo holds
+  const editingNoteIdRef = useRef(editingNoteId);
+  useEffect(() => {
+    editingNoteIdRef.current = editingNoteId;
+  }, [editingNoteId]);
+  // Answers whether the menu opened, so a hold that offered nothing keeps the
+  // browser's own click and context menu (`usePressAndHold`)
+  const requestEdit = useCallback((note: LoveNote, rect: DOMRect) => {
+    // One field at a time: while one is open, a hold offers nothing
+    if (editingNoteIdRef.current !== null) return false;
+    // Its 15 minutes, at the hold
+    if (Date.now() - Date.parse(note.created_at) > EDIT_WINDOW_MS) return false;
+    setEditMenu({ noteId: note.id, rect });
+    return true;
+  }, []);
+  const closeEditMenu = useCallback(() => setEditMenu(null), []);
+  const chooseEdit = useCallback(() => {
+    if (editMenu) setEditingNoteId(editMenu.noteId);
+    setEditMenu(null);
+  }, [editMenu]);
+  const closeEdit = useCallback(() => setEditingNoteId(null), []);
+  // A note that left the thread (removed with its trash button, or a refresh
+  // that no longer holds it) takes its open field and menu with it, or every
+  // later hold would offer nothing
+  if (editingNoteId !== null && !notes.some((note) => note.id === editingNoteId)) {
+    setEditingNoteId(null);
+  }
+  if (editMenu !== null && !notes.some((note) => note.id === editMenu.noteId)) {
+    setEditMenu(null);
+  }
 
   // A failed note has no server row -- removeNote refuses its tempId -- so the
   // same confirmation deletes it from this device instead, queue row and all.
@@ -331,12 +381,19 @@ export function LoveNotes(): ReactElement {
           onRetry={retryFailedMessage}
           onRequestRemove={setNotePendingRemoval}
           restoreFrom={restoreFrom}
+          editingNoteId={editingNoteId}
+          onRequestEdit={requestEdit}
+          onCloseEdit={closeEdit}
         />
       </div>
 
       {/* Message input - Story 2.2. Carries the reply bar, so the bar is part of
           the composer the update toast clears. */}
       <MessageInput replyPartnerName={replyPartnerName} />
+
+      {editMenu && (
+        <NoteEditMenu rect={editMenu.rect} onEdit={chooseEdit} onClose={closeEditMenu} />
+      )}
 
       {notePendingRemoval && (
         <NoteRemoveConfirmation

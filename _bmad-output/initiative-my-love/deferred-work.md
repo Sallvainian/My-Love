@@ -5868,3 +5868,35 @@ location: src/services/nativeUpdates.ts:66, :144-150, :184
 severity: low
 reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
 status: open
+
+### DW-723: A thread read sent before an accepted edit and answered after it puts the note's old words back.
+origin: spec-deferred 25e5a92a8f6e
+location: src/stores/slices/notesSlice.ts (fetchNotes replaces the thread and the copy; editNote patches the note by id)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: editNote patches the note and rewrites the love-notes copy once edit_love_note answers. A thread read already out (the mount fetch, the refresher on reconnect) was answered from a row written before the edit, and when it lands it replaces the thread and the copy with the note's old words and no edited_at, until the next read. readsOut keeps notes that arrived while a read was out, not edits. Needs a thread read in flight while the save is answered. Read from the code, UNVERIFIED in a run. A merge that never moves a note's edited_at back would close it; story 18.2 changes how an edit reaches a thread and is the natural place.
+status: open
+
+### DW-724: The open edit field keeps its typed words and saving flag only while its row stays mounted, so scrolling it away loses them.
+origin: spec-deferred c5db59497853
+location: src/components/love-notes/NoteEditField.tsx (useState draft, saving, error)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: NoteEditField holds draft, saving and error in its own state; Virtuoso unmounts a row scrolled out of range and remounts it with the stored words and no saving flag. Typed words are lost, and Save can be re-enabled after retyping while the first save is still out. Rare: the person must scroll the edited note out of view while editing; story 18.3 keeps the edited note on screen (E18-REQ-27). A fix lifts the draft and saving flag into LoveNotes beside editingNoteId. Found by review (blind hunter, edge case hunter), read from the code.
+status: open
+
+### DW-725: The Edit menu stays where it was first drawn when the thread moves or the window resizes while it is open.
+origin: spec-deferred c309ea20b151
+location: src/components/love-notes/NoteEditMenu.tsx (placement effect)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: NoteEditMenu places its panel once from the bubble's box taken at the hold (useLayoutEffect keyed on rect) and has no resize or scroll handling. A partner note arriving while the list follows the end, a resize, or the Duo folding moves the bubble while the panel stays; Edit still opens the right note (the id is kept). Rare and cosmetic. A fix closes the menu on resize and on a thread scroll, or re-measures the bubble. Found by review (blind hunter), read from the code.
+status: open
+
+### DW-726: Press and hold on a note in iOS Safari or the Home Screen web app may start the system's text selection or callout alongside the Edit menu.
+origin: spec-deferred 43a1bd0fdd4f
+location: src/components/love-notes/usePressAndHold.ts; src/components/love-notes/LoveNoteMessage.tsx (love-note-bubble)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: medium
+reason: usePressAndHold prevents only the context menu; nothing sets -webkit-user-select or -webkit-touch-callout on holdable bubbles, and every browser test drives the hold with a desktop mouse. Whether iOS Safari's long-press selection shows, or cancels the pointer press first, is UNVERIFIED. Settle it with a WebKit touch run or the simulator's Safari; story 18.3 adds the same suppression for the iPhone app (E18-REQ-28) and is the natural place. Found by review (intent alignment). (declared severity: medium (unverified))
+status: open

@@ -1,0 +1,232 @@
+/**
+ * E2E: where the edit menu, the edit field and the "Edited" caption sit
+ * (epic 18, story 1).
+ *
+ * At a phone's size, 390x844, with a non-zero safe-area inset on all four
+ * sides (set through the browser's emulation, as an iPhone reports them), in
+ * light and in dark:
+ *
+ * 1. E18-REQ-34: the menu's Edit item is at least 44px tall, and the menu is
+ *    inside the screen, clear of all four safe areas and above the dock.
+ * 2. E18-REQ-23, E18-REQ-24: the open field's two buttons are 44px round, its
+ *    text is at least 16px, and field and buttons are inside the screen, clear
+ *    of all four safe areas and above the dock.
+ * 3. E18-REQ-09: after a save the caption reads "<name> · <time> · Edited" on
+ *    one line, its own 16px line box, and the remove button beside it is
+ *    inside the screen and clear of the caption's text.
+ *
+ * And beside the iPhone Duo's side column (its folded size, the column on the
+ * right), the menu and the field end at the column's edge.
+ *
+ * Each state saves a screenshot under the test's output folder, for the
+ * review to open: the menu, the field with Save disabled and enabled, and the
+ * "Edited" caption, light and dark.
+ *
+ * Test data: notes of THIS worker's pair (`resolveOwnPair`), deleted at
+ * teardown. The page clock is installed at `clockAnchor()`, behind real time.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from '../../support/merged-fixtures';
+import { clockAnchor } from '../../support/helpers/events';
+import {
+  bubbleOf,
+  cancelEdit,
+  editField,
+  editMenu,
+  editMenuItem,
+  noteInStore,
+  noteRow,
+  pressAndHold,
+  saveEdit,
+  seedOwnNoteAt,
+} from '../../support/helpers/love-notes-edit';
+import { DUO, emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
+import { LOVE_NOTE_EDIT } from '../../support/helpers/reads';
+import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+
+const PHONE = { width: 390, height: 844 };
+/** An iPhone's safe areas, with sides too narrow to make a side column (44px). */
+const INSETS = { top: 47, right: 20, bottom: 34, left: 20 };
+/** The least a touch target measures, and the least a field's text may be so iOS never zooms. */
+const TOUCH = 44;
+const FIELD_TEXT = 16;
+/** Sub-pixel layout. */
+const TOLERANCE = 0.5;
+const MINUTE = 60_000;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+async function boxOf(locator: Locator): Promise<Box> {
+  const box = await locator.boundingBox();
+  expect(box, 'premise: the element is on screen').not.toBeNull();
+  return box!;
+}
+
+/** `box` is inside the screen less `insets`, and ends above `floor`. */
+function expectClear(
+  name: string,
+  box: Box,
+  screen: { width: number; height: number },
+  insets: typeof INSETS,
+  floor: number
+) {
+  expect(box.x, `${name} clears the left safe area`).toBeGreaterThanOrEqual(
+    insets.left - TOLERANCE
+  );
+  expect(box.y, `${name} clears the top safe area`).toBeGreaterThanOrEqual(insets.top - TOLERANCE);
+  expect(box.x + box.width, `${name} clears the right safe area`).toBeLessThanOrEqual(
+    screen.width - insets.right + TOLERANCE
+  );
+  expect(box.y + box.height, `${name} clears the bottom safe area`).toBeLessThanOrEqual(
+    screen.height - insets.bottom + TOLERANCE
+  );
+  expect(box.y + box.height, `${name} ends above the dock`).toBeLessThanOrEqual(floor + TOLERANCE);
+}
+
+/** Give the page a safe-area inset on every side. Call before it opens. */
+async function emulateInsets(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setSafeAreaInsetsOverride', { insets: INSETS });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`The edit's layout at 390x844 in ${colorScheme}`, () => {
+    test.beforeEach(async ({ page }) => {
+      await dismissWelcomeSplash(page);
+      await page.clock.install({ time: clockAnchor() });
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize(PHONE);
+      await emulateInsets(page);
+    });
+
+    test(`[P1] E18-REQ-34/23/24/09: the menu, the field and the "Edited" caption fit the screen, clear of the dock and the safe areas (${colorScheme})`, async ({
+      page,
+      supabaseAdmin,
+      cleanup,
+      interceptNetworkCall,
+    }, testInfo) => {
+      const stamp = `E2E-EDIT-LAYOUT-${randomUUID().slice(0, 8)}`;
+      const content = `${stamp} a note to edit`;
+      const edited = `${stamp} edited`;
+      const { id, key } = await seedOwnNoteAt(supabaseAdmin, cleanup, {
+        content,
+        createdAt: new Date(Date.now() - MINUTE),
+      });
+      await page.goto('/notes');
+      await expect(bubbleOf(page, content)).toBeVisible();
+      await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'bottom');
+      const dockTop = (await boxOf(page.getByTestId('nav-dock'))).y;
+
+      // The menu
+      await pressAndHold(page, bubbleOf(page, content));
+      await expect(editMenu(page)).toBeVisible();
+      const item = await boxOf(editMenuItem(page));
+      expect(item.height, 'Edit is at least 44px tall').toBeGreaterThanOrEqual(TOUCH - TOLERANCE);
+      expectClear('the menu', await boxOf(editMenu(page)), PHONE, INSETS, dockTop);
+      await page.screenshot({ path: testInfo.outputPath(`edit-menu-${colorScheme}.png`) });
+
+      // The field, Save disabled while the words are unchanged
+      await editMenuItem(page).click();
+      await expect(editField(page)).toHaveValue(content);
+      await expect(saveEdit(page)).toBeDisabled();
+      for (const [name, button] of [
+        ['Cancel', cancelEdit(page)],
+        ['Save', saveEdit(page)],
+      ] as const) {
+        const box = await boxOf(button);
+        expect(box.width, `${name} is 44px wide`).toBeCloseTo(TOUCH, 0);
+        expect(box.height, `${name} is 44px tall`).toBeCloseTo(TOUCH, 0);
+        expectClear(name, box, PHONE, INSETS, dockTop);
+      }
+      const fontSize = await editField(page).evaluate((el) =>
+        parseFloat(getComputedStyle(el).fontSize)
+      );
+      expect(fontSize, 'the field text is at least 16px').toBeGreaterThanOrEqual(FIELD_TEXT);
+      expectClear('the field', await boxOf(editField(page)), PHONE, INSETS, dockTop);
+      await page.screenshot({
+        path: testInfo.outputPath(`edit-field-save-disabled-${colorScheme}.png`),
+      });
+
+      // Save enabled
+      await editField(page).fill(edited);
+      await expect(saveEdit(page)).toBeEnabled();
+      await page.screenshot({
+        path: testInfo.outputPath(`edit-field-save-enabled-${colorScheme}.png`),
+      });
+
+      // The "Edited" caption
+      const saved = interceptNetworkCall({ method: 'POST', url: LOVE_NOTE_EDIT });
+      await saveEdit(page).click();
+      expect((await saved).status).toBe(200);
+      await expect.poll(async () => (await noteInStore(page, id))?.content).toBe(edited);
+      const note = noteRow(page, key);
+      const caption = note.getByTestId('love-note-caption');
+      await expect(caption).toHaveText(/ · Edited$/);
+      const captionBox = await boxOf(caption);
+      const lineBox = await boxOf(caption.locator('xpath=..'));
+      expect(captionBox.height, 'the caption is one 16px line').toBeLessThanOrEqual(16 + TOLERANCE);
+      expect(lineBox.height, 'the caption line keeps its 16px height').toBeLessThanOrEqual(
+        16 + TOLERANCE
+      );
+      const trash = await boxOf(note.getByTestId('note-remove-button'));
+      expect(trash.x).toBeGreaterThanOrEqual(0);
+      expect(trash.x + trash.width).toBeLessThanOrEqual(PHONE.width);
+      expect(captionBox.x).toBeGreaterThanOrEqual(0);
+      expect(captionBox.x + captionBox.width).toBeLessThanOrEqual(PHONE.width);
+      // Own note: the remove button sits before the caption, apart from it
+      expect(trash.x + trash.width, 'the remove button clears the caption').toBeLessThanOrEqual(
+        captionBox.x + TOLERANCE
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`edit-caption-edited-${colorScheme}.png`),
+      });
+    });
+  });
+}
+
+test.describe("The edit's layout beside the iPhone Duo's side column", () => {
+  test('[P1] E18-REQ-23/34: the menu and the field end at the side column', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+  }, testInfo) => {
+    await dismissWelcomeSplash(page);
+    await page.clock.install({ time: clockAnchor() });
+    await emulateSideColumn(page);
+    await page.setViewportSize(DUO.folded);
+    const stamp = `E2E-EDIT-LAYOUT-${randomUUID().slice(0, 8)}`;
+    const content = `${stamp} beside the column`;
+    await seedOwnNoteAt(supabaseAdmin, cleanup, {
+      content,
+      createdAt: new Date(Date.now() - MINUTE),
+    });
+    await page.goto('/notes');
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+    await expect(bubbleOf(page, content)).toBeVisible();
+    const columnEdge = DUO.folded.width - SIDE_COLUMN;
+
+    await pressAndHold(page, bubbleOf(page, content));
+    await expect(editMenu(page)).toBeVisible();
+    const menu = await boxOf(editMenu(page));
+    expect(menu.x + menu.width, 'the menu ends at the column').toBeLessThanOrEqual(
+      columnEdge + TOLERANCE
+    );
+    expect(menu.y + menu.height).toBeLessThanOrEqual(DUO.folded.height + TOLERANCE);
+    await page.screenshot({ path: testInfo.outputPath('edit-menu-duo-column.png') });
+
+    await openEditFromMenu(page, content);
+    for (const part of [cancelEdit(page), editField(page), saveEdit(page)]) {
+      const box = await boxOf(part);
+      expect(box.x + box.width).toBeLessThanOrEqual(columnEdge + TOLERANCE);
+      expect(box.y + box.height).toBeLessThanOrEqual(DUO.folded.height + TOLERANCE);
+    }
+    await page.screenshot({ path: testInfo.outputPath('edit-field-duo-column.png') });
+  });
+});
+
+/** Choose Edit in the open menu: the field opens holding `content`. */
+async function openEditFromMenu(page: Page, content: string) {
+  await editMenuItem(page).click();
+  await expect(editField(page)).toHaveValue(content);
+}

@@ -8,7 +8,9 @@
  * alone, to measure its dialog beside the side column without opening Love
  * Notes; the dock spec (`tests/e2e/navigation/dock.spec.ts`) and the Partner
  * history spec (`tests/e2e/partner/partner-history.spec.ts`) use it alone too,
- * with the column on either side.
+ * with the column on either side, and the edit layout spec
+ * (`tests/e2e/notes/love-notes-edit-layout.spec.ts`) with `DUO` and
+ * `SIDE_COLUMN`.
  *
  * Measured at the iPhone Duo's two sizes with its 84pt side column on the
  * right. The thread runs on react-virtuoso: its scroller is

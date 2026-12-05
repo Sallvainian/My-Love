@@ -79,6 +79,15 @@ export interface MessageListProps {
    * read at mount only.
    */
   restoreFrom?: StateSnapshot | null;
+  /** The note whose words are being edited (its bubble is the edit field), or null */
+  editingNoteId?: string | null;
+  /**
+   * Press and hold on an own stored note with words (`LoveNoteMessage`);
+   * answers whether the menu opened
+   */
+  onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
+  /** Close the open edit field */
+  onCloseEdit?: () => void;
 }
 
 /**
@@ -206,6 +215,10 @@ interface ThreadContext {
   onPlacing: (placing: boolean) => void;
   /** The rows are the stand-in's: drawn only, with no side effects (`LoveNoteMessage`) */
   drawOnly?: boolean;
+  /** The note whose words are being edited, or null */
+  editingNoteId: string | null;
+  onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
+  onCloseEdit?: () => void;
 }
 
 /**
@@ -275,6 +288,9 @@ function renderNote(_index: number, note: LoveNote, context: ThreadContext): Rea
         onRequestRemove={context.onRequestRemove}
         animateEntrance={context.enteringKeys.has(key)}
         drawOnly={context.drawOnly}
+        onRequestEdit={context.onRequestEdit}
+        isEditing={context.editingNoteId === note.id}
+        onCloseEdit={context.onCloseEdit}
       />
     </div>
   );
@@ -298,6 +314,9 @@ export function MessageList({
   onRetry,
   onRequestRemove,
   restoreFrom,
+  editingNoteId = null,
+  onRequestEdit,
+  onCloseEdit,
 }: MessageListProps): ReactNode {
   const listRef = useRef<VirtuosoHandle>(null);
   // The place the list opens at, when it opens restored. Fixed at mount: a
@@ -541,6 +560,9 @@ export function MessageList({
     onRequestRemove,
     enteringKeys: thread.keys,
     onPlacing,
+    editingNoteId,
+    onRequestEdit,
+    onCloseEdit,
   };
   const standInContext: ThreadContext = { ...context, enteringKeys: NO_KEYS, drawOnly: true };
   // The stand-in draws the notes the thread opened with. A note that arrives

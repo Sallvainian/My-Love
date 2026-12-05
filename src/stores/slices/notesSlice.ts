@@ -42,8 +42,16 @@
  *   The refresher keeps the older pages its page joins onto; the mount
  *   fetch replaces the thread with the newest page.
  * - Every confirmed change to the thread — an accepted Realtime note, a
- *   confirmed send or resend, a confirmed removal, an older page — rewrites the
- *   copy from the whole confirmed list.
+ *   confirmed send or resend, a confirmed removal, an accepted edit, an older
+ *   page — rewrites the copy from the whole confirmed list.
+ *
+ * Editing:
+ * - `editNote` changes the words of a confirmed note the account sent, only
+ *   through the `edit_love_note` RPC and only once it answers (server first;
+ *   the server decides the sender and the 15 minutes from `created_at`). The
+ *   note keeps its id, `created_at` and place and gains `edited_at`, which the
+ *   copy keeps. Known offline it is refused before any request and never
+ *   queued; the server's too-late refusal (`LN001`) goes to `notesError`.
  *
  * Sending:
  * - Every text-only note goes into the per-account send queue
@@ -243,6 +251,12 @@ export interface NotesSlice {
   sendNote: (content: string, imageFile?: File) => Promise<void>;
   retryFailedMessage: (tempId: string) => Promise<void>;
   removeNote: (noteId: string) => Promise<void>;
+  /**
+   * Edit the words of a confirmed note the signed-in account sent, through
+   * `edit_love_note`, server first. Resolves once the thread and the copy hold
+   * the new words; rejects with `NotesEditError` otherwise (see its `kind`).
+   */
+  editNote: (noteId: string, content: string) => Promise<void>;
   cleanupPreviewUrls: () => void;
   /** Throws unless the note is still failed and no Retry is in flight. */
   removeFailedMessage: (tempId: string) => void;
@@ -306,6 +320,35 @@ const NOTE_RATE_LIMIT_MESSAGE = "You're sending notes too quickly. Wait a minute
 
 /** A Retry or a removal names a note the thread no longer holds. */
 const NOTE_NOT_LOADED_MESSAGE = 'That message is no longer loaded';
+
+/** The refusal for an edit saved while the device is offline: the field stays open. */
+export const NOTE_EDIT_NEEDS_CONNECTION = offlineMessage('Edits', 'save');
+
+/** The banner for an edit the server refused as too late (`LN001`): the field closes. */
+export const NOTE_EDIT_TOO_LATE_MESSAGE = 'This note can no longer be edited.';
+
+/** The field's error for an edit that failed for any other reason: the field stays open. */
+export const NOTE_EDIT_FAILED_MESSAGE = "Couldn't save your edit. Try again.";
+
+/** The SQLSTATE `edit_love_note` refuses with more than 15 minutes after the note was stored. */
+const NOTE_EDIT_TOO_LATE_CODE = 'LN001';
+
+/**
+ * Why `editNote` did not save: `offline` (refused before any request),
+ * `too-late` (the server's `LN001`; the slice has put the reason in
+ * `notesError`, so the field closes and shows nothing of its own) or `failed`
+ * (anything else). The message is written for a person.
+ */
+export class NotesEditError extends Error {
+  constructor(
+    public readonly kind: 'offline' | 'too-late' | 'failed',
+    message: string,
+    options?: ErrorOptions
+  ) {
+    super(message, options);
+    this.name = 'NotesEditError';
+  }
+}
 
 /**
  * Thrown out of `sendNote` rather than shown as `notesError`: the composer
@@ -474,6 +517,11 @@ interface SavedLoveNote {
   written_at?: string | null;
   /** The daily-question day the note replies to; absent on an ordinary note and on an older copy. */
   couple_day_id?: string | null;
+  /**
+   * Server time of the last accepted edit, or null. Absent from a copy saved
+   * before the column existed, which still parses.
+   */
+  edited_at?: string | null;
   /** The question box read for it; absent while unread, null once the server gave no such day. */
   reply_day?: NoteReplyDay | null;
 }
@@ -492,6 +540,7 @@ function toSavedNote(note: LoveNote): SavedLoveNote {
     created_at: note.created_at,
     image_url: note.image_url ?? null,
     written_at: note.written_at ?? null,
+    edited_at: note.edited_at ?? null,
     ...(note.couple_day_id
       ? {
           couple_day_id: note.couple_day_id,
@@ -540,6 +589,7 @@ function parseSavedNote(value: unknown): LoveNote | null {
     typeof v.created_at !== 'string' ||
     (v.image_url !== null && typeof v.image_url !== 'string') ||
     (v.written_at !== undefined && v.written_at !== null && typeof v.written_at !== 'string') ||
+    (v.edited_at !== undefined && v.edited_at !== null && typeof v.edited_at !== 'string') ||
     (v.couple_day_id !== undefined && v.couple_day_id !== null && typeof v.couple_day_id !== 'string') ||
     (v.reply_day !== undefined && v.reply_day !== null && !parseSavedReplyDay(v.reply_day))
   ) {
@@ -553,6 +603,7 @@ function parseSavedNote(value: unknown): LoveNote | null {
     created_at: v.created_at,
     image_url: v.image_url,
     ...(typeof v.written_at === 'string' ? { written_at: v.written_at } : null),
+    ...(typeof v.edited_at === 'string' ? { edited_at: v.edited_at } : null),
     ...(typeof v.couple_day_id === 'string'
       ? {
           couple_day_id: v.couple_day_id,
@@ -2653,6 +2704,70 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // already in flight prepend the note the user just removed. Note ids are
       // uuids and are never reused, and signedOutState() resets the list, so
       // keeping it costs one string per removal for the session.
+    },
+
+    /**
+     * Edit the words of a note this account sent, server first: nothing on
+     * screen changes until `edit_love_note` accepts, and then the note keeps
+     * its id, `created_at` and place, with the new words and `edited_at`, and
+     * the copy is rewritten. Refused, before any request, for a note that is
+     * not a confirmed server row (sending, queued, failed) and while known
+     * offline (no edit is ever queued). The server alone decides the sender
+     * and the 15 minutes.
+     */
+    editNote: async (noteId: string, content: string) => {
+      const { userId, authSessionVersion } = get();
+      if (!userId) throw new NotesEditError('failed', NOTE_EDIT_FAILED_MESSAGE);
+
+      const target = get().notes.find((note) => note.id === noteId);
+      // A queued note carries its tempId until the server confirms it
+      if (!target || !isConfirmedNote(target)) {
+        throw new NotesEditError('failed', NOTE_EDIT_FAILED_MESSAGE);
+      }
+
+      if (knownOffline()) throw new NotesEditError('offline', NOTE_EDIT_NEEDS_CONNECTION);
+
+      let data: unknown;
+      let error: unknown;
+      try {
+        ({ data, error } = await supabase
+          .rpc('edit_love_note', { p_note_id: noteId, p_content: content })
+          .abortSignal(requestTimeout()));
+      } catch (thrown) {
+        error = thrown;
+      }
+
+      // Sign Out sits on the same screen: an answer for the outgoing session
+      // writes nothing.
+      if (!ownsSession(userId, authSessionVersion)) return;
+
+      if (error) {
+        if (
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code === NOTE_EDIT_TOO_LATE_CODE
+        ) {
+          set({ notesError: NOTE_EDIT_TOO_LATE_MESSAGE });
+          throw new NotesEditError('too-late', NOTE_EDIT_TOO_LATE_MESSAGE, { cause: error });
+        }
+        console.error('[NotesSlice] Error editing note:', error);
+        throw new NotesEditError('failed', bannerSentence(error, NOTE_EDIT_FAILED_MESSAGE), {
+          cause: error,
+        });
+      }
+
+      const row = (Array.isArray(data) ? data[0] : data) as
+        { id?: unknown; content?: unknown; edited_at?: unknown } | null | undefined;
+      if (!row || typeof row.content !== 'string' || typeof row.edited_at !== 'string') {
+        console.error('[NotesSlice] Edit answered without the edited note:', data);
+        throw new NotesEditError('failed', NOTE_EDIT_FAILED_MESSAGE);
+      }
+      const edited = { content: row.content, edited_at: row.edited_at };
+
+      set((state) => ({
+        notes: state.notes.map((note) => (note.id === noteId ? { ...note, ...edited } : note)),
+      }));
+      await saveNotesCopy(userId, authSessionVersion);
     },
 
     /**

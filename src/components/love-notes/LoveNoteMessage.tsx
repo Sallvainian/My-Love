@@ -13,6 +13,10 @@
  *
  * Story 2.1: AC-2.1.1 (message styling), AC-2.1.2 (timestamp display)
  * Love Notes Images: AC-7 (inline display), AC-9 (full-screen view)
+ * Epic 18, story 1: press and hold on an own stored note with words offers
+ * Edit (`onRequestEdit`, which decides the 15 minutes); while `isEditing` the
+ * words are a field inside the bubble (`NoteEditField`); an edited note's
+ * caption ends "· Edited".
  */
 
 import DOMPurify from 'dompurify';
@@ -31,7 +35,9 @@ import {
 } from '../../utils/dateUtils';
 import { logger } from '../../utils/logger';
 import { FullScreenImageViewer } from './FullScreenImageViewer';
+import { NoteEditField } from './NoteEditField';
 import { NoteReplyBox } from './NoteReplyBox';
+import { usePressAndHold } from './usePressAndHold';
 
 /** Maximum number of URL refresh attempts before giving up */
 const MAX_IMAGE_RETRIES = 2;
@@ -64,6 +70,17 @@ export interface LoveNoteMessageProps {
    * rows load the pictures, places its list.
    */
   drawOnly?: boolean;
+  /**
+   * Called when the person presses and holds this note's bubble, with the
+   * bubble's box; offered only on the person's own confirmed note with words,
+   * and never on a draw-only row. The caller decides the rest (the 15
+   * minutes, no other field open) and answers whether it opened the menu.
+   */
+  onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
+  /** The note's words are being edited: the bubble is the edit field */
+  isEditing?: boolean;
+  /** Close the edit field (cancel, an accepted save, a too-late refusal) */
+  onCloseEdit?: () => void;
 }
 
 /**
@@ -88,6 +105,9 @@ function LoveNoteMessageComponent({
   onRequestRemove,
   animateEntrance = true,
   drawOnly = false,
+  onRequestEdit,
+  isEditing = false,
+  onCloseEdit,
 }: LoveNoteMessageProps): ReactElement {
   // When it was written, for a note delivered late; otherwise when it arrived.
   const displayTime = loveNoteDisplayTime(message);
@@ -150,6 +170,22 @@ function LoveNoteMessageComponent({
 
   // Check if message has an image (either from server or optimistic preview)
   const hasImage = !!(message.image_url || message.imagePreviewUrl);
+
+  // Press and hold offers Edit on the person's own stored note with words: not
+  // a partner's, not one sending, waiting to send or failed, not a picture
+  // with no words, and never on a draw-only row.
+  const canOfferEdit =
+    !!onRequestEdit &&
+    !drawOnly &&
+    isOwnMessage &&
+    !message.tempId &&
+    !isSending &&
+    !hasError &&
+    sanitizedContent.trim().length > 0;
+  const holdHandlers = usePressAndHold(
+    canOfferEdit ? (rect: DOMRect) => onRequestEdit?.(message, rect) ?? false : undefined
+  );
+  const editing = isEditing && !drawOnly;
 
   // Generate accessible alt text for images
   const imageAltText = useMemo(() => {
@@ -371,6 +407,62 @@ function LoveNoteMessageComponent({
     }
   };
 
+  // The picture, above the words if both are present; the edit field keeps it
+  // above the field, unchanged.
+  const picture = hasImage ? (
+    <div className="relative">
+      {imageLoading && (
+        <div
+          className="flex h-48 w-full items-center justify-center bg-card2"
+          data-testid="love-note-image-loading"
+        >
+          <LoaderCircle className="animate-spin text-muted" size={24} />
+        </div>
+      )}
+
+      {imageError && (
+        <div
+          className="flex h-32 w-full items-center justify-center bg-card2 text-sm text-muted"
+          data-testid="love-note-image-error"
+        >
+          Failed to load image
+        </div>
+      )}
+
+      {imageUrl && !imageLoading && !imageError && (
+        <button
+          type="button"
+          onClick={handleImageClick}
+          className="block w-full cursor-pointer focus:ring-2 focus:ring-accent focus:outline-hidden focus:ring-inset"
+          aria-label={`View full size: ${imageAltText}`}
+        >
+          <img
+            src={imageUrl}
+            alt={imageAltText}
+            className="max-h-64 w-full object-cover"
+            onError={handleImageError}
+            {...(startedHeld
+              ? { decoding: 'sync' as const }
+              : { loading: 'lazy' as const })}
+          />
+        </button>
+      )}
+
+      {/* Image uploading overlay */}
+      {isImageUploading && (
+        <div
+          className="absolute inset-0 flex items-center justify-center bg-black/40"
+          data-testid="love-note-image-uploading"
+        >
+          <div className="flex items-center gap-2 text-sm text-white">
+            <LoaderCircle className="animate-spin" size={16} />
+            <span>Uploading...</span>
+          </div>
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <>
       <motion.div
@@ -396,6 +488,7 @@ function LoveNoteMessageComponent({
         >
           <span data-testid="love-note-caption">
             {senderName} · {formattedTime}
+            {message.edited_at ? ' · Edited' : ''}
           </span>
           {canRemove && (
             // The 16px box keeps the caption line at its own height, but
@@ -438,82 +531,42 @@ function LoveNoteMessageComponent({
             sits just inside the edge; a failed send swaps it (or nothing, for
             your own) for a `danger` outline outside the bubble, against the
             page, because on the pink `fill` a danger edge is invisible. */}
-        <div
-          data-testid="love-note-bubble"
-          className={`max-w-[78%] overflow-hidden rounded-[20px] ${
-            isOwnMessage ? 'rounded-br-md bg-fill text-white' : 'rounded-bl-md bg-card text-ink'
-          } ${
-            hasError
-              ? 'outline-2 outline-offset-2 outline-danger'
-              : isOwnMessage
-                ? ''
-                : 'outline-1 -outline-offset-1 outline-line'
-          }`}
-        >
-          {/* Image (displayed above text if both present) */}
-          {hasImage && (
-            <div className="relative">
-              {imageLoading && (
-                <div
-                  className="flex h-48 w-full items-center justify-center bg-card2"
-                  data-testid="love-note-image-loading"
-                >
-                  <LoaderCircle className="animate-spin text-muted" size={24} />
-                </div>
-              )}
+        {editing ? (
+          <NoteEditField
+            message={message}
+            words={sanitizedContent}
+            picture={picture}
+            onClose={() => onCloseEdit?.()}
+          />
+        ) : (
+          <div
+            data-testid="love-note-bubble"
+            {...holdHandlers}
+            className={`max-w-[78%] overflow-hidden rounded-[20px] ${
+              isOwnMessage ? 'rounded-br-md bg-fill text-white' : 'rounded-bl-md bg-card text-ink'
+            } ${
+              hasError
+                ? 'outline-2 outline-offset-2 outline-danger'
+                : isOwnMessage
+                  ? ''
+                  : 'outline-1 -outline-offset-1 outline-line'
+            }`}
+          >
+            {picture}
 
-              {imageError && (
-                <div
-                  className="flex h-32 w-full items-center justify-center bg-card2 text-sm text-muted"
-                  data-testid="love-note-image-error"
+            {/* Text content (only if not empty) */}
+            {sanitizedContent && (
+              <div className="px-3.5 py-2.5">
+                <p
+                  data-testid="love-note-text"
+                  className="text-[15px] leading-[1.4] wrap-break-word"
                 >
-                  Failed to load image
-                </div>
-              )}
-
-              {imageUrl && !imageLoading && !imageError && (
-                <button
-                  type="button"
-                  onClick={handleImageClick}
-                  className="block w-full cursor-pointer focus:ring-2 focus:ring-accent focus:outline-hidden focus:ring-inset"
-                  aria-label={`View full size: ${imageAltText}`}
-                >
-                  <img
-                    src={imageUrl}
-                    alt={imageAltText}
-                    className="max-h-64 w-full object-cover"
-                    onError={handleImageError}
-                    {...(startedHeld
-                      ? { decoding: 'sync' as const }
-                      : { loading: 'lazy' as const })}
-                  />
-                </button>
-              )}
-
-              {/* Image uploading overlay */}
-              {isImageUploading && (
-                <div
-                  className="absolute inset-0 flex items-center justify-center bg-black/40"
-                  data-testid="love-note-image-uploading"
-                >
-                  <div className="flex items-center gap-2 text-sm text-white">
-                    <LoaderCircle className="animate-spin" size={16} />
-                    <span>Uploading...</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Text content (only if not empty) */}
-          {sanitizedContent && (
-            <div className="px-3.5 py-2.5">
-              <p data-testid="love-note-text" className="text-[15px] leading-[1.4] wrap-break-word">
-                {sanitizedContent}
-              </p>
-            </div>
-          )}
-        </div>
+                  {sanitizedContent}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Status indicators */}
         {isSending && !isImageUploading && (
