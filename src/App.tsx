@@ -723,9 +723,9 @@ function App() {
   //
   // Store ownership changes synchronously at sign-out/account transitions;
   // same-session token refreshes leave it stable and do not reload events.
-  // A saved copy with no upcoming event (`eventsSavedEmpty`) also counts as
-  // settled for the slot, so it shows the line on Home's first frame; this
-  // flag stays the real settlement, which `eventsLoadFailed` keys on.
+  // A saved copy with no upcoming event (`eventsSavedEmpty`) shows the line on
+  // Home's first frame and is kept over a failed load (`getEventsSlotView`);
+  // this flag stays the real settlement, which `eventsLoadFailed` keys on.
   const firstEventsLoadSettled =
     eventsSettlement !== null &&
     eventsSettlement.userId === authUserId &&
@@ -975,10 +975,11 @@ function App() {
   const eventsSlotView = getEventsSlotView(
     events.length + (anniversaries?.length ?? 0),
     upcomingCount,
-    // A saved copy known to be empty counts as settled: the line shows from
-    // Home's first frame, and the server's answer still replaces it.
-    firstEventsLoadSettled || eventsSavedEmpty,
-    eventsLoadFailed
+    firstEventsLoadSettled,
+    eventsLoadFailed,
+    // A saved copy known to be empty: the line shows from Home's first frame,
+    // a failed load keeps it, and the server's cards still replace it.
+    eventsSavedEmpty
   );
 
   // Love Notes is a screen, not a page: its list scrolls, the page never does.

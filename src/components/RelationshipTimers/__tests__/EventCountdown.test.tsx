@@ -213,19 +213,21 @@ describe('EventCountdown — "Event passed" is never rendered', () => {
   });
 });
 
-/** getEventsSlotView with its four positional arguments named at the call. */
+/** getEventsSlotView with its positional arguments named at the call; no saved copy by default. */
 function slot({
   raw,
   upcoming,
   settled,
   failed,
+  savedEmpty = false,
 }: {
   raw: number;
   upcoming: number;
   settled: boolean;
   failed: boolean;
+  savedEmpty?: boolean;
 }) {
-  return getEventsSlotView(raw, upcoming, settled, failed);
+  return getEventsSlotView(raw, upcoming, settled, failed, savedEmpty);
 }
 
 describe('getEventsSlotView', () => {
@@ -273,6 +275,30 @@ describe('getEventsSlotView', () => {
     // failure flag must not surface an error for an account that has not
     // loaded yet.
     expect(slot({ raw: 0, upcoming: 0, settled: false, failed: true })).toBe('hidden');
+  });
+
+  it('shows the empty line before any load settles when the saved copy holds no upcoming event', () => {
+    expect(slot({ raw: 0, upcoming: 0, settled: false, failed: false, savedEmpty: true })).toBe(
+      'empty'
+    );
+  });
+
+  it('keeps the saved empty line, not the error line, when the load fails', () => {
+    // A saved copy with no upcoming event is kept over a failed read, as saved
+    // cards are: Home showed the line from its first frame and must not swap
+    // it for the error line. Also for a saved copy holding only past events.
+    expect(slot({ raw: 0, upcoming: 0, settled: true, failed: true, savedEmpty: true })).toBe(
+      'empty'
+    );
+    expect(slot({ raw: 2, upcoming: 0, settled: true, failed: true, savedEmpty: true })).toBe(
+      'empty'
+    );
+  });
+
+  it('still lists the server\'s upcoming events over a saved empty copy', () => {
+    expect(slot({ raw: 1, upcoming: 1, settled: true, failed: false, savedEmpty: true })).toBe(
+      'list'
+    );
   });
 });
 

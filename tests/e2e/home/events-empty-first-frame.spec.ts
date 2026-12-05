@@ -15,7 +15,8 @@
  * way saves a screenshot of Home as it first shows.
  *
  * A copy holding only a past event counts as empty too (Home lists only upcoming
- * events), recorded the same way.
+ * events), recorded the same way. With the copy saved empty and the events read
+ * failing, the line stays on every frame and the error line never shows.
  *
  * Also: with an event added on the server after the copy was saved, the line
  * shows while the read is held and the event's card replaces it, no frame
@@ -294,6 +295,34 @@ test.describe('Home opens on the saved empty events', () => {
     expectLineAtOnce(await stopRecording(page), true);
 
     held.release();
+    await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
+    await expect(page.getByTestId('events-load-error')).toHaveCount(0);
+  });
+
+  test('[P0] a saved empty copy keeps the line when the read fails, never the error line', async ({
+    page,
+  }, testInfo) => {
+    await saveEmptyCopy(page);
+    const read = await abortReads(page, UPCOMING_EVENTS_READ);
+    await startFramesOnNextLoad(page);
+    await page.reload();
+
+    await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
+    await firstFrameShot(page, testInfo, 'saved-empty-read-failed');
+    // postgrest-js retries a failed read (1 s, 2 s, 4 s) before it gives up;
+    // the store holds the error once Home's load has failed
+    await recurseUntil(
+      () => page.evaluate(() => window.__APP_STORE__?.getState().eventsError ?? null),
+      (error) => {
+        expect(error, "Home's events load failed").not.toBeNull();
+      },
+      { timeout: 30_000 }
+    );
+    expect(read.count(), 'premise: the read was aborted').toBeGreaterThan(0);
+    // Frames after the failure reached the screen are in the recording
+    await letFramesPass(page, 60);
+    expectLineAtOnce(await stopRecording(page), true);
+
     await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
     await expect(page.getByTestId('events-load-error')).toHaveCount(0);
   });

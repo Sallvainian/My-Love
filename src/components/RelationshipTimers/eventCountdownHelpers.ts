@@ -81,25 +81,30 @@ export type EventsSlotView = 'hidden' | 'empty' | 'list' | 'error';
  * that calls `loadEvents()` runs, which happens after Home's first paint —
  * so keying on it renders the placeholder, then a gap, then the cards on
  * every cold load. The caller tracks "this account's first load has
- * returned" instead, which is the state this decision actually needs. It may
- * also count a saved copy known to be empty as settled, so the line shows from
- * Home's first frame.
+ * returned" instead, which is the state this decision actually needs.
+ *
+ * `savedEmpty` is true when the device's saved copy is known to hold no
+ * upcoming event. That is something an earlier load observed, so it shows the
+ * line from Home's first frame, before any load settles, and a failed load
+ * keeps it, as saved cards are kept: what is on screen never swaps for the
+ * error line.
  */
 export function getEventsSlotView(
   rawEventCount: number,
   upcomingEventCount: number,
   firstLoadSettled: boolean,
-  lastLoadFailed: boolean
+  lastLoadFailed: boolean,
+  savedEmpty: boolean
 ): EventsSlotView {
-  if (!firstLoadSettled && rawEventCount === 0) return 'hidden';
+  if (!firstLoadSettled && !savedEmpty && rawEventCount === 0) return 'hidden';
   if (upcomingEventCount > 0) return 'list';
   // Zero cards to show: only claim "No upcoming events yet." if a load
   // actually observed that. The caller records the invocation's returned
   // success/failure outcome and ignores `stale`, so it can distinguish
   // "loaded nothing" from "could not load" without consulting shared state.
-  // When last-good cards exist the list already wins above: stale-but-real
-  // cards beat an error banner.
-  return lastLoadFailed ? 'error' : 'empty';
+  // When last-good cards exist the list already wins above, and a saved copy
+  // known to be empty wins here: what the device saved beats an error banner.
+  return lastLoadFailed && !savedEmpty ? 'error' : 'empty';
 }
 
 /**

@@ -832,7 +832,7 @@ describe('Home with a saved events copy known to be empty', () => {
     expectUnsettled();
   });
 
-  it('replaces the line with the error line when the load fails', async () => {
+  it('keeps the line, with no error line, when the load fails', async () => {
     const { requests } = controlHomeLoads();
     await renderHome();
     await act(async () => useAppStore.setState({ eventsSavedEmpty: true }));
@@ -840,8 +840,11 @@ describe('Home with a saved events copy known to be empty', () => {
 
     await act(async () => requests[0].resolve(failure));
 
-    expect(screen.getByTestId('events-load-error')).toHaveTextContent('Unable to load events');
-    expect(screen.queryByTestId('events-empty-placeholder')).not.toBeInTheDocument();
+    // The failure reached App: the request was delivered to it.
+    expect(requests[0].deliveredAtLoadCount).not.toBeNull();
+    expect(screen.getByTestId('events-empty-placeholder')).toHaveTextContent('No upcoming events yet.');
+    expectKitPlaceholder('events-empty-placeholder');
+    expect(screen.queryByTestId('events-load-error')).not.toBeInTheDocument();
   });
 });
 
