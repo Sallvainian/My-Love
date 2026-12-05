@@ -66,6 +66,9 @@ export const PHOTOS_PATH = '/rest/v1/photos';
 /** The path a photo's stored file is deleted at: Storage's `photos` bucket. */
 export const PHOTO_FILES_PATH = '/storage/v1/object/photos';
 
+/** The path of the `edit_love_note` RPC, for a counter that compares a request's path. */
+export const LOVE_NOTE_EDIT_PATH = '/rest/v1/rpc/edit_love_note';
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
 export const LOVE_NOTE_SEND = `**${LOVE_NOTES_PATH}?*`;

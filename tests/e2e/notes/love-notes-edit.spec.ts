@@ -65,7 +65,11 @@ import {
 } from '../../support/helpers/love-notes-edit';
 import { composerInput, noteBubble, uploadPicture } from '../../support/helpers/love-notes';
 import { goOffline } from '../../support/helpers/offline';
-import { LOVE_NOTE_EDIT, LOVE_NOTES_PATH } from '../../support/helpers/reads';
+import {
+  LOVE_NOTE_EDIT,
+  LOVE_NOTE_EDIT_PATH,
+  LOVE_NOTES_PATH,
+} from '../../support/helpers/reads';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -74,13 +78,12 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 test.use({ trace: 'off' });
 
 const MINUTE = 60_000;
-const EDIT_PATH = '/rest/v1/rpc/edit_love_note';
 
 /** Count every edit request the page sends from now on. Attach before the first navigation. */
 function countEdits(page: Page): () => number {
   let count = 0;
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname === EDIT_PATH) count += 1;
+    if (new URL(request.url()).pathname === LOVE_NOTE_EDIT_PATH) count += 1;
   });
   return () => count;
 }
@@ -342,7 +345,7 @@ test.describe('Editing a love note', () => {
     await openEdit(page, content);
     await editField(page).fill(edited);
     const answer = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === EDIT_PATH
+      (response) => new URL(response.url()).pathname === LOVE_NOTE_EDIT_PATH
     );
     await saveEdit(page).click();
     await heldAtRoute;
