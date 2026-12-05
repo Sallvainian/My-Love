@@ -23,7 +23,9 @@
  * cache and the thread's copy holds the older page.
  *
  * 1. Scrolling up through 20 and 4 and back down.
- * 2. The dock, the first time since the page loaded and again later.
+ * 2. The dock, the first time since the page loaded and again later; on the
+ *    dock a saved picture is decoded off the frame (`decoding="async"`), never
+ *    synchronously, so the tap does not wait on its full-size decode.
  * 3. Back from Daily and from Past questions (the reply above which the
  *    picture sits stays unmoved: DW-619).
  * 4. A reload online; a reload online with the thread's reads failing, then
@@ -235,6 +237,32 @@ test.describe('A saved love-note picture shows at its final size on the first fr
     await openingSettled(page, fixture.newest);
 
     expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
+  });
+
+  test('[P0] the dock: a saved picture is decoded off the frame, never synchronously', async ({
+    page,
+    fixture,
+  }) => {
+    // A held picture is the full-size original, and WebKit (Safari, the iOS
+    // shell) decodes a `decoding="sync"` picture on the main thread inside the
+    // frame that draws it, so the dock tap waited for every full-size decode on
+    // screen. Its box still has its final size on the first frame: the `<img>`
+    // is complete with its natural size as it is inserted.
+    const { c } = picturesOf(fixture);
+    await prime(page, fixture);
+    await navigateTo(page, 'home');
+    await homeShown(page);
+
+    await startFrames(page);
+    await navigateTo(page, 'notes');
+    await openingSettled(page, fixture.newest);
+    expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
+
+    const picture = noteBubble(page, c.content).getByRole('img');
+    await expect(picture).toHaveAttribute('src', /^blob:/);
+    await expect(picture).toHaveAttribute('decoding', 'async');
+    await expect(picture).toHaveJSProperty('decoding', 'async');
+    await expect(picture).not.toHaveAttribute('loading');
   });
 
   test("[P0] Back from Daily, after tapping today's reply", async ({ page, fixture }, testInfo) => {

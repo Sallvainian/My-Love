@@ -479,8 +479,14 @@ function LoveNoteMessageComponent({
   }, [message.image_url, message.imagePreviewUrl, imageRetryCount, drawOnly]);
 
   // The row started on a held picture (`heldImages.ts`) and still shows it. Such
-  // a picture is already loaded, so it draws complete as the row mounts: neither
-  // deferred nor decoded late. A picture the row fetched itself keeps the lazy
+  // a picture is already loaded, so its `<img>` is complete with its natural
+  // size as the row mounts, and the row lays out at its final height in its
+  // first frame; it is not deferred. Its pixels are decoded off the frame
+  // (`decoding="async"`) and fill in a moment later: a held picture is the
+  // full-size original (up to 2048 px a side), and WebKit (Safari, the iOS
+  // shell) decodes a `decoding="sync"` picture on the main thread inside the
+  // frame that draws it, so a dock tap on Love Notes waited for every
+  // full-size decode on screen. A picture the row fetched itself keeps the lazy
   // load it always had: it lands as a later size change, which the thread
   // follows at its bottom, where one made inside the row's own commit is missed
   // (`love-notes-place-keeping.spec.ts`, "a picture loading at the bottom keeps
@@ -529,7 +535,7 @@ function LoveNoteMessageComponent({
             className="max-h-64 w-full object-cover"
             onError={handleImageError}
             {...(startedHeld
-              ? { decoding: 'sync' as const }
+              ? { decoding: 'async' as const }
               : { loading: 'lazy' as const })}
           />
         </button>
