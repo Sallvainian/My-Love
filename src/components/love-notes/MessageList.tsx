@@ -14,6 +14,10 @@
  *   when a reply's question box was tapped): Virtuoso's own `getState` and
  *   `restoreStateFrom`, never an offset of ours
  * - Scroll position preservation during pagination (`firstItemIndex`)
+ * - Keeps the note being edited in view (epic 18, story 3): when its field
+ *   opens, and whenever the list's height changes while it is open (the
+ *   on-screen keyboard), Virtuoso's own `scrollIntoView`, which moves the list
+ *   only when the note is not wholly in view
  * - "New message" indicator when scrolled up
  * - "Beginning of conversation" indicator
  * - Automatic reconnect for realtime (handled by useRealtimeMessages)
@@ -45,6 +49,7 @@ import {
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
 import { useAppStore } from '../../stores/useAppStore';
 import type { LoveNote } from '../../types/models';
+import type { WidthStart } from './bubbleMotion';
 import { LoveNoteMessage } from './LoveNoteMessage';
 import { ThreadStandIn } from './ThreadStandIn';
 import { KeepThreadPlaceContext } from './threadPlace';
@@ -91,8 +96,14 @@ export interface MessageListProps {
    * answers whether the menu opened
    */
   onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
-  /** Close the open edit field */
-  onCloseEdit?: () => void;
+  /** Close the open edit field, with the field's width as it closes */
+  onCloseEdit?: (fromWidth?: number) => void;
+  /** Where the open field widens from (the held bubble's width), until it starts */
+  editFrom?: WidthStart | null;
+  /** Where a bubble whose field just closed narrows from, until it starts */
+  shrinkFrom?: WidthStart | null;
+  /** Told, with the note's id, once its widening or narrowing has started */
+  onWidened?: (noteId: string) => void;
 }
 
 /**
@@ -223,7 +234,10 @@ interface ThreadContext {
   /** The note whose words are being edited, or null */
   editingNoteId: string | null;
   onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
-  onCloseEdit?: () => void;
+  onCloseEdit?: (fromWidth?: number) => void;
+  editFrom: WidthStart | null;
+  shrinkFrom: WidthStart | null;
+  onWidened?: (noteId: string) => void;
 }
 
 /**
@@ -296,6 +310,9 @@ function renderNote(_index: number, note: LoveNote, context: ThreadContext): Rea
         onRequestEdit={context.onRequestEdit}
         isEditing={context.editingNoteId === note.id}
         onCloseEdit={context.onCloseEdit}
+        editFromWidth={context.editFrom?.noteId === note.id ? context.editFrom.width : undefined}
+        shrinkFrom={context.shrinkFrom?.noteId === note.id ? context.shrinkFrom.width : undefined}
+        onWidened={context.onWidened}
       />
     </div>
   );
@@ -323,8 +340,12 @@ export function MessageList({
   editingNoteId = null,
   onRequestEdit,
   onCloseEdit,
+  editFrom = null,
+  shrinkFrom = null,
+  onWidened,
 }: MessageListProps): ReactNode {
   const listRef = useRef<VirtuosoHandle>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   // The place the list opens at, when it opens restored. Fixed at mount: a
   // thread emptied and filled again opens at its newest note (effect below).
   const [restoreState, setRestoreState] = useState<StateSnapshot | null>(restoreFrom ?? null);
@@ -521,6 +542,42 @@ export function MessageList({
     setIsAtBottom(true);
   };
 
+  // The notes as last rendered, for the edited note's index read in a frame
+  // after the render
+  const notesRef = useRef(notes);
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+
+  // The note being edited stays in view: when its field opens, and on the
+  // frame after any change of the list's height while it is open (the
+  // on-screen keyboard rising pads the screen from below), Virtuoso's own
+  // `scrollIntoView` moves the list only if the note is not wholly in view.
+  // Its `index` is the note's place in `notes` from 0 (react-virtuoso 4.18.24
+  // `dist/index.mjs`, `Qn`: not offset by `firstItemIndex`). The observer
+  // measures nothing; its first report, as it starts, asks again on the next
+  // frame, once Virtuoso has measured the field's row.
+  useEffect(() => {
+    if (editingNoteId === null) return;
+    const reveal = () => {
+      const index = notesRef.current.findIndex((note) => note.id === editingNoteId);
+      if (index >= 0) listRef.current?.scrollIntoView({ index, behavior: 'auto' });
+    };
+    reveal();
+    const wrapper = wrapperRef.current;
+    if (!wrapper || typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    });
+    observer.observe(wrapper);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [editingNoteId]);
+
   // Empty state
   if (!isLoading && notes.length === 0) {
     return (
@@ -571,6 +628,9 @@ export function MessageList({
     editingNoteId,
     onRequestEdit,
     onCloseEdit,
+    editFrom,
+    shrinkFrom,
+    onWidened,
   };
   const standInContext: ThreadContext = { ...context, enteringKeys: NO_KEYS, drawOnly: true };
   // The stand-in draws the notes the thread opened with. A note that arrives
@@ -586,7 +646,11 @@ export function MessageList({
 
   return (
     <KeepThreadPlaceContext.Provider value={keepThreadPlace}>
-      <div className="relative flex-1 overflow-hidden" data-testid="virtualized-list">
+      <div
+        ref={wrapperRef}
+        className="relative flex-1 overflow-hidden"
+        data-testid="virtualized-list"
+      >
         {/* Story 2.3: AC-2.3.4 - New message indicator */}
         <AnimatePresence>
           {showNewMessageIndicator && (

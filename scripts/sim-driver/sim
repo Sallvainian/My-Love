@@ -118,6 +118,16 @@ Page (points from the web view's top-left):
                          LABEL (the words after press, joined by single
                          spaces), waiting up to 15 s for one that can be
                          tapped; fails naming the label when none shows.
+  hold TEXT              Press and hold, 1.5 s, the web view's text or button
+                         whose label is exactly TEXT (the words after hold,
+                         joined by single spaces), waiting up to 15 s for one
+                         that can be pressed; fails naming the text when none
+                         shows. Web-view elements only. Prints held "TEXT",
+                         then system menu: none, or system menu: and the
+                         labels of the menu items shown outside the web view
+                         (the page's own are left out). Selection handles and
+                         a callout are not menu items: only a screenshot
+                         shows them.
   readout                The readout's lines.
 
 Notifications (the shell, or with --host the runner's host app, "Runner"):
@@ -1490,6 +1500,9 @@ case $cmd in
   press)
     (( $# )) || die 2 "press takes a button's LABEL"
     drive press "$@" ;;
+  hold)
+    [[ -n ${(j::)@//[[:space:]]/} ]] || die 2 "hold takes an element's TEXT"
+    drive hold "$@" ;;
   readout) cmd_readout ;;
   background) require_window; ax control Home --device $UDID >/dev/null; say "pressed Home" ;;
   launch) require_booted; xcrun simctl launch $UDID $BUNDLE >/dev/null; say "launched $BUNDLE" ;;

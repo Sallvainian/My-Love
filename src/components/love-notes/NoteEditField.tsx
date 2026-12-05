@@ -12,11 +12,21 @@
  * field closes; offline or any other failure keeps it open with the reason
  * under the bubble.
  *
- * The widening animation, the caret and the keyboard are story 18.3's.
+ * Story 3: opened from the menu (`fromWidth`, the held bubble's width), the
+ * bubble widens from that width to the row's (`playBubbleResize`), or fades in
+ * under Reduce Motion; the field takes focus with the caret after the last
+ * character, without the browser scrolling the thread (MessageList keeps the
+ * note in view through Virtuoso). `onClose` is given the bubble's width as it
+ * closes, the start of the bubble's narrowing back. The field's height is
+ * read at the bubble's full width, so it does not change while the bubble
+ * widens.
  */
+import { useReducedMotion } from 'motion/react';
 import { Check, X } from 'lucide-react';
 import {
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -27,6 +37,7 @@ import { NOTE_EDIT_FAILED_MESSAGE, NotesEditError } from '../../stores/slices/no
 import { useAppStore } from '../../stores/useAppStore';
 import type { LoveNote } from '../../types/models';
 import { MAX_MESSAGE_LENGTH, sanitizeMessageContent } from '../../utils/messageValidation';
+import { playBubbleResize } from './bubbleMotion';
 
 export interface NoteEditFieldProps {
   message: LoveNote;
@@ -34,8 +45,21 @@ export interface NoteEditFieldProps {
   words: string;
   /** The note's picture block, drawn above the field unchanged */
   picture: ReactNode;
-  /** Close the field: after cancel, an accepted save or a too-late refusal */
-  onClose: () => void;
+  /**
+   * Close the field: after cancel, an accepted save or a too-late refusal.
+   * Given the bubble's width as it closes, where the bubble's narrowing starts;
+   * none when the field is no longer on screen (its row unmounted while a save
+   * was out), so the bubble shows at its width with no narrowing.
+   */
+  onClose: (fromWidth?: number) => void;
+  /**
+   * The held bubble's width when the field was opened from the menu: the
+   * bubble widens from it. Absent for a field drawn again (its row remounted),
+   * which shows at its full width at once. Read when the field mounts.
+   */
+  fromWidth?: number;
+  /** Told once the widening (or the fade) has started, so the start is not played again */
+  onWidened?: () => void;
 }
 
 export function NoteEditField({
@@ -43,12 +67,21 @@ export function NoteEditField({
   words,
   picture,
   onClose,
+  fromWidth,
+  onWidened,
 }: NoteEditFieldProps): ReactElement {
   const editNote = useAppStore((state) => state.editNote);
   const [draft, setDraft] = useState(words);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
+  // Where the widening starts, as the field mounted: a later change of the
+  // prop (LoveNotes clears it once the widening starts) does not restart it
+  const [widenFrom] = useState(fromWidth);
+  // Set once the widening has run to its end: never played again
+  const widened = useRef(false);
 
   const mounted = useRef(true);
   useEffect(() => {
@@ -58,14 +91,44 @@ export function NoteEditField({
     };
   }, []);
 
-  // Grow the field with its words, as the composer does
-  useEffect(() => {
+  // Grow the field with its words, as the composer does. Read at the bubble's
+  // full width: while it widens, its width is set aside for the reading, so
+  // the field's height is its final one from the first frame. Before paint,
+  // and before the widening below sets its first width.
+  useLayoutEffect(() => {
     const field = fieldRef.current;
-    if (field) {
-      field.style.height = 'auto';
-      field.style.height = `${field.scrollHeight}px`;
-    }
+    const bubble = bubbleRef.current;
+    if (!field || !bubble) return;
+    const width = bubble.style.width;
+    const maxWidth = bubble.style.maxWidth;
+    bubble.style.removeProperty('width');
+    bubble.style.removeProperty('max-width');
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight}px`;
+    bubble.style.width = width;
+    bubble.style.maxWidth = maxWidth;
   }, [draft]);
+
+  const tellWidened = useEffectEvent(() => onWidened?.());
+
+  // On mount: the caret after the last character, the field focused without
+  // the browser scrolling the thread, and the widening (or the fade) played
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const bubble = bubbleRef.current;
+    if (!field || !bubble) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+    if (widenFrom === undefined || widened.current) return;
+    const stop = playBubbleResize(bubble, widenFrom, reduceMotion, () => {
+      widened.current = true;
+    });
+    tellWidened();
+    return stop;
+  }, [widenFrom, reduceMotion]);
+
+  /** The bubble's width now, if it is still on screen: the start of its narrowing back */
+  const close = () => onClose(bubbleRef.current?.getBoundingClientRect().width);
 
   const next = sanitizeMessageContent(draft);
   const canSave =
@@ -77,11 +140,11 @@ export function NoteEditField({
     setError(null);
     try {
       await editNote(message.id, next);
-      onClose();
+      close();
     } catch (thrown) {
       if (thrown instanceof NotesEditError && thrown.kind === 'too-late') {
         // The page banner says why; the note shows its old words
-        onClose();
+        close();
         return;
       }
       if (mounted.current) {
@@ -95,15 +158,16 @@ export function NoteEditField({
   return (
     <>
       <div
+        ref={bubbleRef}
         data-testid="love-note-bubble"
         data-editing="true"
-        className="w-full overflow-hidden rounded-[20px] rounded-br-md bg-fill text-white"
+        className="group w-full overflow-hidden rounded-[20px] rounded-br-md bg-fill text-white"
       >
         {picture}
         <div className="flex items-end gap-2 p-1.5">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             disabled={saving}
             aria-label="Cancel edit"
             data-testid="love-note-edit-cancel"
@@ -111,6 +175,8 @@ export function NoteEditField({
           >
             <X size={20} aria-hidden="true" />
           </button>
+          {/* No scroll bar while the bubble widens: its words wrap tighter
+              than the height read at full width holds */}
           <textarea
             ref={fieldRef}
             value={draft}
@@ -118,7 +184,7 @@ export function NoteEditField({
             aria-label="Edit note"
             data-testid="love-note-edit-field"
             rows={1}
-            className="max-h-50 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[22px] bg-card px-4 py-2.75 text-base leading-5.5 text-ink focus:ring-2 focus:ring-white focus:outline-hidden"
+            className="max-h-50 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-[22px] bg-card px-4 py-2.75 text-base leading-5.5 text-ink group-data-[animating=true]:overflow-y-hidden focus:ring-2 focus:ring-white focus:outline-hidden"
           />
           <button
             type="button"

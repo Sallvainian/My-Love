@@ -11,6 +11,8 @@
  * 2. E18-REQ-23, E18-REQ-24: the open field's two buttons are 44px round, its
  *    text is at least 16px, and field and buttons are inside the screen, clear
  *    of all four safe areas and above the dock.
+ * 2a. E18-REQ-21 (story 3): once the field has widened, its bubble spans the
+ *    row's content width.
  * 3. E18-REQ-09: after a save the caption reads "<name> · <time> · Edited" on
  *    one line, its own 16px line box, and the remove button beside it is
  *    inside the screen and clear of the caption's text.
@@ -19,8 +21,10 @@
  * right), the menu and the field end at the column's edge.
  *
  * Each state saves a screenshot under the test's output folder, for the
- * review to open: the menu, the field with Save disabled and enabled, and the
- * "Edited" caption, light and dark.
+ * review to open: the menu, the field half way through its widening and fully
+ * open, the field with Save disabled and enabled, and the "Edited" caption,
+ * light and dark. The page clock is paused before Edit is chosen, so the
+ * half-open picture is taken a set number of frames into the widening.
  *
  * Test data: notes of THIS worker's pair (`resolveOwnPair`), deleted at
  * teardown. The page clock is installed at `clockAnchor()`, behind real time.
@@ -31,12 +35,16 @@ import { test, expect } from '../../support/merged-fixtures';
 import { clockAnchor } from '../../support/helpers/events';
 import {
   bubbleOf,
+  bubbleSettled,
   cancelEdit,
   editField,
+  editingBubble,
   editMenu,
   editMenuItem,
+  FRAME_MS,
   noteInStore,
   noteRow,
+  pauseClock,
   pressAndHold,
   saveEdit,
   seedOwnNoteAt,
@@ -54,6 +62,8 @@ const FIELD_TEXT = 16;
 /** Sub-pixel layout. */
 const TOLERANCE = 0.5;
 const MINUTE = 60_000;
+/** Frames into the 0.25 s widening for the half-open picture: about half way. */
+const HALF_OPEN_FRAMES = 7;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -126,9 +136,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expectClear('the menu', await boxOf(editMenu(page)), PHONE, INSETS, dockTop);
       await page.screenshot({ path: testInfo.outputPath(`edit-menu-${colorScheme}.png`) });
 
-      // The field, Save disabled while the words are unchanged
+      // The field half way through its widening
+      const bubbleWidth = (await boxOf(bubbleOf(page, content))).width;
+      await pauseClock(page);
       await editMenuItem(page).click();
       await expect(editField(page)).toHaveValue(content);
+      await page.clock.runFor(HALF_OPEN_FRAMES * FRAME_MS);
+      await expect(editingBubble(page)).toHaveAttribute('data-animating', 'true');
+      const halfWidth = (await boxOf(editingBubble(page))).width;
+      const rowWidth = await noteRow(page, key).evaluate((row) => {
+        const style = getComputedStyle(row);
+        return row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      expect(halfWidth, 'premise: the picture is taken mid-widening').toBeGreaterThan(bubbleWidth);
+      expect(halfWidth, 'premise: the picture is taken mid-widening').toBeLessThan(rowWidth);
+      await page.screenshot({
+        path: testInfo.outputPath(`edit-field-half-open-${colorScheme}.png`),
+      });
+
+      // The field fully open: its bubble spans the row's content width
+      await page.clock.resume();
+      await bubbleSettled(page);
+      expect(
+        Math.abs((await boxOf(editingBubble(page))).width - rowWidth),
+        "the open field spans the row's content width"
+      ).toBeLessThanOrEqual(TOLERANCE);
+      await page.screenshot({ path: testInfo.outputPath(`edit-field-open-${colorScheme}.png`) });
+
+      // Save disabled while the words are unchanged
       await expect(saveEdit(page)).toBeDisabled();
       for (const [name, button] of [
         ['Cancel', cancelEdit(page)],
@@ -225,8 +260,9 @@ test.describe("The edit's layout beside the iPhone Duo's side column", () => {
   });
 });
 
-/** Choose Edit in the open menu: the field opens holding `content`. */
+/** Choose Edit in the open menu: the field opens holding `content`, and widens fully. */
 async function openEditFromMenu(page: Page, content: string) {
   await editMenuItem(page).click();
   await expect(editField(page)).toHaveValue(content);
+  await bubbleSettled(page);
 }

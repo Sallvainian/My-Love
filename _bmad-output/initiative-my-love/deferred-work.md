@@ -5902,7 +5902,9 @@ location: src/components/love-notes/usePressAndHold.ts; src/components/love-note
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
 severity: medium
 reason: usePressAndHold prevents only the context menu; nothing sets -webkit-user-select or -webkit-touch-callout on holdable bubbles, and every browser test drives the hold with a desktop mouse. Whether iOS Safari's long-press selection shows, or cancels the pointer press first, is UNVERIFIED. Settle it with a WebKit touch run or the simulator's Safari; story 18.3 adds the same suppression for the iPhone app (E18-REQ-28) and is the natural place. Found by review (intent alignment). (declared severity: medium (unverified))
-status: open
+status: done 2026-12-05
+resolution: resolved by story 18.3
+resolution-undo: 26cc407af7ece3e22b47b753f520d354d443b749c3c03417a99f958ab88ab126 2026-12-05 7374617475733a206f70656e
 
 ### DW-750: logout.spec.ts:209 fails now and then on a 401 from `couple_settings` during sign-out ("Failed to load couple settings… Permission denied").
 origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation set

@@ -16,6 +16,8 @@
  * Story 2.2: AC-2.2.1 (message input), AC-2.2.2 (send functionality)
  * Epic 18, story 1: the edit of a note's words (press and hold, the Edit
  * menu, one edit field at a time)
+ * Epic 18, story 3: where the field's widening and the bubble's narrowing
+ * start, kept here so a row that remounts before they start still plays them
  */
 
 import { motion } from 'motion/react';
@@ -27,6 +29,8 @@ import { useLoveNotes } from '../../hooks/useLoveNotes';
 import { useLoveNotesReadMarker } from '../../hooks/useLoveNotesReadMarker';
 import type { LoveNote } from '../../types/models';
 import { useAppStore } from '../../stores/useAppStore';
+import type { WidthStart } from './bubbleMotion';
+import { editWindowOpen } from './editWindow';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
 import { NoteEditMenu } from './NoteEditMenu';
@@ -34,16 +38,6 @@ import { NoteRemoveConfirmation } from './NoteRemoveConfirmation';
 
 /** The partner's name until the server gives one. */
 const DEFAULT_PARTNER_NAME = 'Partner';
-
-/**
- * How long after the server stored a note its sender may edit it. The server
- * decides (`edit_love_note`, from `created_at` on its own clock); this only
- * stops offering Edit, read from the device's clock at the hold, so the
- * offer ends on screen with no reload. A note whose stored time is ahead of
- * the device's clock counts as inside; one exactly 15 minutes old still is,
- * as on the server.
- */
-const EDIT_WINDOW_MS = 15 * 60_000;
 
 /**
  * LoveNotes - Full chat page component
@@ -123,6 +117,13 @@ export function LoveNotes(): ReactElement {
   // removal dialog: the menu is a fixed overlay a row would trap.
   const [editMenu, setEditMenu] = useState<{ noteId: string; rect: DOMRect } | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  // Where the open field widens from (the held bubble's width), and where the
+  // bubble narrows from once the field closes (the field's width then). Each
+  // is cleared once its animation has started (`widened`), so a row drawn
+  // again later shows at its width at once; until then a row that remounts
+  // still plays it. Here, not in the row, for that reason.
+  const [editFrom, setEditFrom] = useState<WidthStart | null>(null);
+  const [shrinkFrom, setShrinkFrom] = useState<WidthStart | null>(null);
   // Read inside the hold's callback, which stays the same across renders so
   // that every row's memo holds
   const editingNoteIdRef = useRef(editingNoteId);
@@ -135,16 +136,29 @@ export function LoveNotes(): ReactElement {
     // One field at a time: while one is open, a hold offers nothing
     if (editingNoteIdRef.current !== null) return false;
     // Its 15 minutes, at the hold
-    if (Date.now() - Date.parse(note.created_at) > EDIT_WINDOW_MS) return false;
+    if (!editWindowOpen(note.created_at, Date.now())) return false;
     setEditMenu({ noteId: note.id, rect });
     return true;
   }, []);
   const closeEditMenu = useCallback(() => setEditMenu(null), []);
   const chooseEdit = useCallback(() => {
-    if (editMenu) setEditingNoteId(editMenu.noteId);
+    if (editMenu) {
+      setEditingNoteId(editMenu.noteId);
+      setEditFrom({ noteId: editMenu.noteId, width: editMenu.rect.width });
+      setShrinkFrom(null);
+    }
     setEditMenu(null);
   }, [editMenu]);
-  const closeEdit = useCallback(() => setEditingNoteId(null), []);
+  const closeEdit = useCallback((fromWidth?: number) => {
+    const noteId = editingNoteIdRef.current;
+    setEditingNoteId(null);
+    setEditFrom(null);
+    setShrinkFrom(noteId !== null && fromWidth !== undefined ? { noteId, width: fromWidth } : null);
+  }, []);
+  const widened = useCallback((noteId: string) => {
+    setEditFrom((start) => (start?.noteId === noteId ? null : start));
+    setShrinkFrom((start) => (start?.noteId === noteId ? null : start));
+  }, []);
   // A note that left the thread (removed with its trash button, or a refresh
   // that no longer holds it) takes its open field and menu with it, or every
   // later hold would offer nothing
@@ -153,6 +167,12 @@ export function LoveNotes(): ReactElement {
   }
   if (editMenu !== null && !notes.some((note) => note.id === editMenu.noteId)) {
     setEditMenu(null);
+  }
+  if (editFrom !== null && !notes.some((note) => note.id === editFrom.noteId)) {
+    setEditFrom(null);
+  }
+  if (shrinkFrom !== null && !notes.some((note) => note.id === shrinkFrom.noteId)) {
+    setShrinkFrom(null);
   }
 
   // A failed note has no server row -- removeNote refuses its tempId -- so the
@@ -386,6 +406,9 @@ export function LoveNotes(): ReactElement {
           editingNoteId={editingNoteId}
           onRequestEdit={requestEdit}
           onCloseEdit={closeEdit}
+          editFrom={editFrom}
+          shrinkFrom={shrinkFrom}
+          onWidened={widened}
         />
       </div>
 

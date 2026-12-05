@@ -15,8 +15,10 @@
  *
  * Returns no handlers when `onHold` is absent, so an element that offers no
  * hold (a partner's note, an unsent note) keeps the browser's own context menu
- * and gets no listeners at all. The iPhone shell's own press and hold and its
- * text selection are story 18.3's.
+ * and gets no listeners at all. iOS's own text selection and callout on a
+ * long press are not this hook's: the note's bubble turns them off with CSS
+ * (`select-none`, `-webkit-touch-callout: none`) while it offers Edit
+ * (`LoveNoteMessage`, epic 18, story 3).
  */
 import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 

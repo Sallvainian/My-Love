@@ -49,9 +49,12 @@ import { letFramesPass } from '../../support/helpers/first-frames';
 import { noteInStore, seedOwnNoteAt } from '../../support/helpers/love-notes-edit';
 import { noteText, openingSettled } from '../../support/helpers/love-notes-first-frame';
 import {
+  countPartnerAlerts,
   exactNoteText,
   openPartnerNotes,
+  partnerAlertsSettled,
   senderEdits,
+  type PartnerAlerts,
   type PartnerFixtures,
 } from '../../support/helpers/love-notes-partner';
 import {
@@ -273,55 +276,19 @@ test.describe("The partner's thread shows an edit", () => {
     ).toBe(true);
 
     // GIVEN: the partner's thread is open, its vibrations and read marks counted
-    const marks = { loveNotes: 0, bell: 0 };
+    let alerts!: PartnerAlerts;
     const { partnerPage } = await openPartnerNotes(fixtures, {
       prepare: async (partner) => {
         await dismissWelcomeSplash(partner);
-        await partner.addInitScript(() => {
-          const counted = window as unknown as { __vibrations: number };
-          counted.__vibrations = 0;
-          Object.defineProperty(navigator, 'vibrate', {
-            configurable: true,
-            value: () => {
-              counted.__vibrations += 1;
-              return true;
-            },
-          });
-        });
-        // playwright-utils deviation: counts every mark over the test; interceptNetworkCall latches onto the first matching request only.
-        partner.on('requestfinished', (request) => {
-          const path = new URL(request.url()).pathname;
-          if (path === '/rest/v1/rpc/mark_love_notes_read') marks.loveNotes += 1;
-          if (path === '/rest/v1/rpc/mark_notifications_read') marks.bell += 1;
-        });
+        alerts = await countPartnerAlerts(partner);
       },
     });
     await openingSettled(partnerPage, sent);
-    // The visit's own marks (the love notes and the bell's love-note lines) have landed
-    await expect
-      .poll(() => marks.loveNotes, { message: 'the visit marked the notes read' })
-      .toBeGreaterThan(0);
-    await expect
-      .poll(() => marks.bell, { message: "the visit marked the bell's lines read" })
-      .toBeGreaterThan(0);
-    const bellLines = () =>
-      partnerPage.evaluate(() => {
-        const state = window.__APP_STORE__?.getState();
-        return state?.bellLinesLoaded ? state.bellLines : null;
-      });
-    await expect.poll(bellLines, { message: "the partner's bell lines are loaded" }).not.toBeNull();
-    // Settled: the visit's marks are read back the same twice in a row
-    let linesBefore = await bellLines();
-    await expect
-      .poll(async () => {
-        const now = await bellLines();
-        const same = JSON.stringify(now) === JSON.stringify(linesBefore);
-        linesBefore = now;
-        return same;
-      })
-      .toBe(true);
+    // The visit's own marks (the love notes and the bell's love-note lines)
+    // have landed, and its bell lines read back the same twice in a row
+    const linesBefore = await partnerAlertsSettled(alerts);
     const itemsBefore = await partnerItems();
-    const marksBefore = { ...marks };
+    const marksBefore = { ...alerts.marks };
 
     // AND: the sender's thread is open, its pokes to the partner counted
     let pokes = 0;
@@ -341,16 +308,11 @@ test.describe("The partner's thread shows an edit", () => {
     await letFramesPass(partnerPage, 30);
 
     // THEN: the partner's bell lines and items are as they were
-    expect(await bellLines(), "the partner's bell lines").toEqual(linesBefore);
+    expect(await alerts.bellLines(), "the partner's bell lines").toEqual(linesBefore);
     expect(await partnerItems(), "the partner's notifications rows").toEqual(itemsBefore);
     // AND: no read mark was sent, and nothing vibrated
-    expect(marks, 'no love-notes or bell read mark after the edit').toEqual(marksBefore);
-    expect(
-      await partnerPage.evaluate(
-        () => (window as unknown as { __vibrations: number }).__vibrations
-      ),
-      'no vibration on the partner'
-    ).toBe(0);
+    expect(alerts.marks, 'no love-notes or bell read mark after the edit').toEqual(marksBefore);
+    expect(await alerts.vibrations(), 'no vibration on the partner').toBe(0);
     // AND: the sender poked no bell
     expect(pokes, 'no notifications_changed poke from the sender').toBe(0);
   });

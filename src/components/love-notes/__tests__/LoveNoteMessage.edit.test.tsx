@@ -9,7 +9,16 @@
  * refusal and keeps the field with the reason otherwise; an edited note's
  * caption ends "· Edited" and its accessible names are as before.
  *
- * Only the hold's timers are faked; the hold is fired as pointer events.
+ * Story 3: the field takes focus with the caret after its last character;
+ * opened from the menu it widens from the held bubble's width, and the bubble
+ * narrows from the field's width when it closes (or fades in under Reduce
+ * Motion), told to the caller once started; Cancel gives the field's width; a
+ * bubble that offers Edit keeps the system's text selection and callout off
+ * while its 15 minutes run, and no other bubble does.
+ *
+ * Only the hold's timers (and, for the 15 minutes, the clock) are faked; the
+ * hold is fired as pointer events. Motion's `animate` is a stand-in whose run
+ * a test ends by hand.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
@@ -27,11 +36,30 @@ import { HOLD_MS } from '../usePressAndHold';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
 
+/** Reduce Motion as the test sets it, and the runs `animate` was asked for. */
+const motionState = vi.hoisted(() => ({
+  reduce: false,
+  runs: [] as { from: number; to: number; finish: () => void; stop: () => void }[],
+}));
+
 vi.mock('motion/react', () => ({
   motion: {
     div: ({ children, ...props }: MotionDivProps) => <div {...props}>{children}</div>,
   },
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  useReducedMotion: () => motionState.reduce,
+  animate: (from: number, to: number) => {
+    let done: (() => void) | undefined;
+    const run = { from, to, finish: () => done?.(), stop: vi.fn() };
+    motionState.runs.push(run);
+    return {
+      stop: run.stop,
+      then: (onDone: () => void) => {
+        done = onDone;
+        return Promise.resolve();
+      },
+    };
+  },
 }));
 
 vi.mock('../../../services/loveNoteImageService', () => ({
@@ -80,6 +108,8 @@ describe('LoveNoteMessage — editing', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     editNote.mockReset();
+    motionState.reduce = false;
+    motionState.runs = [];
   });
 
   afterEach(() => {
@@ -315,6 +345,229 @@ describe('LoveNoteMessage — editing', () => {
         'aria-label',
         `Remove message from You at ${full} from your history`
       );
+    });
+  });
+  describe("the field's focus and motion", () => {
+    /** The edit field's bubble reports `width` as its box's width. */
+    function fieldBubbleWidth(width: number) {
+      const real = HTMLElement.prototype.getBoundingClientRect;
+      function measured(this: HTMLElement) {
+        if (this.dataset.testid === 'love-note-bubble') return new DOMRect(0, 0, width, 56);
+        return real.call(this);
+      }
+      return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(measured);
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('focuses the field with the caret after the last character', () => {
+      render(<LoveNoteMessage message={own} isOwnMessage senderName="You" isEditing />);
+
+      expect(document.activeElement).toBe(field());
+      expect(field().selectionStart).toBe('first words'.length);
+      expect(field().selectionEnd).toBe('first words'.length);
+    });
+
+    it('opened from the menu, widens from the held bubble to its own width and says so once started', () => {
+      fieldBubbleWidth(358);
+      const onWidened = vi.fn();
+      render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          isEditing
+          editFromWidth={120}
+          onWidened={onWidened}
+        />
+      );
+
+      expect(motionState.runs).toHaveLength(1);
+      expect(motionState.runs[0]).toMatchObject({ from: 120, to: 358 });
+      expect(bubble()).toHaveAttribute('data-animating', 'true');
+      expect(bubble().style.width).toBe('120px');
+      expect(onWidened).toHaveBeenCalledWith('note-1');
+
+      act(() => motionState.runs[0].finish());
+      expect(bubble()).not.toHaveAttribute('data-animating');
+      expect(bubble().getAttribute('style') ?? '').toBe('');
+    });
+
+    it('drawn again with no start (its row remounted), shows at its width at once', () => {
+      render(<LoveNoteMessage message={own} isOwnMessage senderName="You" isEditing />);
+
+      expect(motionState.runs).toHaveLength(0);
+      expect(bubble()).not.toHaveAttribute('data-animating');
+    });
+
+    it('under Reduce Motion, fades in at its width', () => {
+      motionState.reduce = true;
+      render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          isEditing
+          editFromWidth={120}
+        />
+      );
+
+      expect(motionState.runs[0]).toMatchObject({ from: 0, to: 1 });
+      expect(bubble().style.opacity).toBe('0');
+      expect(bubble().style.width).toBe('');
+    });
+
+    it("Cancel gives the field's width, where the bubble narrows from", () => {
+      fieldBubbleWidth(358);
+      const onCloseEdit = vi.fn();
+      render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          isEditing
+          onCloseEdit={onCloseEdit}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
+
+      expect(onCloseEdit).toHaveBeenCalledWith(358);
+    });
+
+    it("an accepted save gives the field's width, where the bubble narrows from", async () => {
+      fieldBubbleWidth(358);
+      editNote.mockResolvedValue(undefined);
+      const onCloseEdit = vi.fn();
+      render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          isEditing
+          onCloseEdit={onCloseEdit}
+        />
+      );
+      fireEvent.change(field(), { target: { value: 'new words' } });
+
+      await act(async () => {
+        fireEvent.click(saveButton());
+      });
+
+      expect(onCloseEdit).toHaveBeenCalledTimes(1);
+      expect(onCloseEdit).toHaveBeenCalledWith(358);
+    });
+
+    it('a save answered after the field left the screen gives no width', async () => {
+      let accept!: () => void;
+      editNote.mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+      const onCloseEdit = vi.fn();
+      const { unmount } = render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          isEditing
+          onCloseEdit={onCloseEdit}
+        />
+      );
+      fireEvent.change(field(), { target: { value: 'new words' } });
+      fireEvent.click(saveButton());
+      expect(editNote).toHaveBeenCalledWith('note-1', 'new words');
+
+      // The row unmounts (scrolled out of range) while the save is out
+      unmount();
+      await act(async () => {
+        accept();
+      });
+
+      expect(onCloseEdit).toHaveBeenCalledTimes(1);
+      expect(onCloseEdit).toHaveBeenCalledWith(undefined);
+    });
+
+    it('closed, narrows from the field width to its own and says so once started', () => {
+      fieldBubbleWidth(150);
+      const onWidened = vi.fn();
+      render(
+        <LoveNoteMessage
+          message={own}
+          isOwnMessage
+          senderName="You"
+          shrinkFrom={358}
+          onWidened={onWidened}
+        />
+      );
+
+      expect(motionState.runs[0]).toMatchObject({ from: 358, to: 150 });
+      expect(bubble()).toHaveAttribute('data-animating', 'true');
+      expect(bubble().style.maxWidth).toBe('none');
+      expect(onWidened).toHaveBeenCalledWith('note-1');
+
+      act(() => motionState.runs[0].finish());
+      expect(bubble().getAttribute('style') ?? '').toBe('');
+    });
+
+    it('leaves every other bubble with no style and no animation', () => {
+      render(<LoveNoteMessage message={own} isOwnMessage senderName="You" />);
+
+      expect(motionState.runs).toHaveLength(0);
+      expect(bubble()).not.toHaveAttribute('style');
+      expect(bubble()).not.toHaveAttribute('data-animating');
+    });
+  });
+
+  describe("the system's text selection", () => {
+    const storedAt = Date.parse(own.created_at);
+    const SELECTION_OFF = ['select-none', '[-webkit-touch-callout:none]'];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    });
+
+    it('is kept off a bubble that offers Edit while its 15 minutes run, and comes back after', () => {
+      vi.setSystemTime(storedAt + 15 * 60_000 - 1000);
+      render(
+        <LoveNoteMessage message={own} isOwnMessage senderName="You" onRequestEdit={vi.fn()} />
+      );
+      expect(bubble()).toHaveClass(...SELECTION_OFF);
+
+      act(() => {
+        vi.advanceTimersByTime(1001);
+      });
+
+      expect(bubble()).not.toHaveClass('select-none');
+      expect(bubble()).not.toHaveClass('[-webkit-touch-callout:none]');
+    });
+
+    it('is left alone on a note past its 15 minutes', () => {
+      vi.setSystemTime(storedAt + 16 * 60_000);
+      render(
+        <LoveNoteMessage message={own} isOwnMessage senderName="You" onRequestEdit={vi.fn()} />
+      );
+
+      expect(bubble()).not.toHaveClass('select-none');
+    });
+
+    it.each<[string, LoveNote, boolean]>([
+      ["a partner's note", { ...own, from_user_id: 'partner-456', to_user_id: 'user-123' }, false],
+      ['a note still sending', { ...own, id: 'temp-1', tempId: 'temp-1', sending: true }, true],
+      ['a failed note', { ...own, id: 'temp-2', tempId: 'temp-2', error: true }, true],
+      ['a picture with no words', { ...own, content: '', image_url: 'user-123/pic.jpg' }, true],
+    ])('is left alone on %s', (_name, message, isOwnMessage) => {
+      vi.setSystemTime(storedAt + 60_000);
+      render(
+        <LoveNoteMessage
+          message={message}
+          isOwnMessage={isOwnMessage}
+          senderName="You"
+          onRequestEdit={vi.fn()}
+        />
+      );
+
+      expect(bubble()).not.toHaveClass('select-none');
+      expect(bubble()).not.toHaveClass('[-webkit-touch-callout:none]');
     });
   });
 });

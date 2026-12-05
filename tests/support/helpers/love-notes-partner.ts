@@ -207,3 +207,80 @@ export async function senderEdits(
     expect((await broadcast).status, 'the edit broadcast to the partner was admitted').toBe(202);
   }
 }
+
+/**
+ * What would show an alert on the partner's device, counted over a test: the
+ * read marks its page sends (love notes, the bell) and its vibrations, and its
+ * bell lines as its store holds them. For the INV-4 checks (no alert for an
+ * edit) of `love-notes-partner-edit.spec.ts` and `love-notes-edit-motion.spec.ts`.
+ */
+export interface PartnerAlerts {
+  /** Read marks the partner's page has sent since `countPartnerAlerts`. */
+  marks: { loveNotes: number; bell: number };
+  /** The partner's bell lines once its store has loaded them, else null. */
+  bellLines: () => Promise<unknown>;
+  /** How many times the partner's page has vibrated. */
+  vibrations: () => Promise<number>;
+}
+
+/**
+ * Count `partner`'s vibrations and read marks from its first navigation on.
+ * Call it on the page before its goto (`openPartnerNotes`' `prepare`).
+ */
+export async function countPartnerAlerts(partner: Page): Promise<PartnerAlerts> {
+  await partner.addInitScript(() => {
+    const counted = window as unknown as { __vibrations: number };
+    counted.__vibrations = 0;
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      value: () => {
+        counted.__vibrations += 1;
+        return true;
+      },
+    });
+  });
+  const marks = { loveNotes: 0, bell: 0 };
+  // playwright-utils deviation: counts every mark over the test; interceptNetworkCall latches onto the first matching request only.
+  partner.on('requestfinished', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/rest/v1/rpc/mark_love_notes_read') marks.loveNotes += 1;
+    if (path === '/rest/v1/rpc/mark_notifications_read') marks.bell += 1;
+  });
+  return {
+    marks,
+    bellLines: () =>
+      partner.evaluate(() => {
+        const state = window.__APP_STORE__?.getState();
+        return state?.bellLinesLoaded ? state.bellLines : null;
+      }),
+    vibrations: () =>
+      partner.evaluate(() => (window as unknown as { __vibrations: number }).__vibrations),
+  };
+}
+
+/**
+ * Wait until the partner's visit to Love Notes has sent its own marks (the love
+ * notes, and the bell's love-note lines) and its bell lines read back the same
+ * twice in a row; returns those lines, the "before" of an INV-4 check.
+ */
+export async function partnerAlertsSettled(alerts: PartnerAlerts): Promise<unknown> {
+  await expect
+    .poll(() => alerts.marks.loveNotes, { message: 'the visit marked the notes read' })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => alerts.marks.bell, { message: "the visit marked the bell's lines read" })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(alerts.bellLines, { message: "the partner's bell lines are loaded" })
+    .not.toBeNull();
+  let lines = await alerts.bellLines();
+  await expect
+    .poll(async () => {
+      const now = await alerts.bellLines();
+      const same = JSON.stringify(now) === JSON.stringify(lines);
+      lines = now;
+      return same;
+    })
+    .toBe(true);
+  return lines;
+}

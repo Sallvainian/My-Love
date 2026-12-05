@@ -17,12 +17,28 @@
  * Edit (`onRequestEdit`, which decides the 15 minutes); while `isEditing` the
  * words are a field inside the bubble (`NoteEditField`); an edited note's
  * caption ends "· Edited".
+ * Epic 18, story 3: the field widens from the bubble's width and, when it
+ * closes, the bubble narrows back from the field's (`shrinkFrom`), or fades
+ * in under Reduce Motion; a bubble that offers Edit keeps the system's text
+ * selection and callout off it while its 15 minutes run, so a press and hold
+ * in iOS opens the app's menu alone.
  */
 
 import DOMPurify from 'dompurify';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { LoaderCircle, Trash } from 'lucide-react';
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  type HTMLAttributes,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { heldImageUrl, holdImage } from '../../services/heldImages';
 import { readCachedImage, writeCachedImage } from '../../services/imageCache';
 import { downloadLoveNoteImage, getSignedImageUrl } from '../../services/loveNoteImageService';
@@ -34,6 +50,8 @@ import {
   loveNoteDisplayTime,
 } from '../../utils/dateUtils';
 import { logger } from '../../utils/logger';
+import { playBubbleResize } from './bubbleMotion';
+import { useEditWindowOpen } from './editWindow';
 import { FullScreenImageViewer } from './FullScreenImageViewer';
 import { NoteEditField } from './NoteEditField';
 import { NoteReplyBox } from './NoteReplyBox';
@@ -79,8 +97,66 @@ export interface LoveNoteMessageProps {
   onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
   /** The note's words are being edited: the bubble is the edit field */
   isEditing?: boolean;
-  /** Close the edit field (cancel, an accepted save, a too-late refusal) */
-  onCloseEdit?: () => void;
+  /**
+   * Close the edit field (cancel, an accepted save, a too-late refusal), with
+   * the field's width as it closes (none when the field was no longer on screen)
+   */
+  onCloseEdit?: (fromWidth?: number) => void;
+  /** While editing: the held bubble's width, which the field widens from */
+  editFromWidth?: number;
+  /** The field just closed at this width: the bubble narrows from it */
+  shrinkFrom?: number;
+  /** Told, with the note's id, once the widening or the narrowing has started */
+  onWidened?: (noteId: string) => void;
+}
+
+/** A bubble's own props, and the width it narrows from when it mounts, if any. */
+interface NoteBubbleProps extends HTMLAttributes<HTMLDivElement> {
+  shrinkFrom?: number;
+  onShrinkStart?: () => void;
+}
+
+/**
+ * The bubble of a note not being edited. It narrows from `shrinkFrom` when it
+ * mounts with one (the edit field just closed), read once at mount; every
+ * other bubble is the plain element, with no style of its own.
+ */
+function NoteBubble({ shrinkFrom, onShrinkStart, children, ...props }: NoteBubbleProps) {
+  const [from] = useState(shrinkFrom);
+  if (from === undefined) return <div {...props}>{children}</div>;
+  return (
+    <ShrinkingBubble from={from} onStart={onShrinkStart} {...props}>
+      {children}
+    </ShrinkingBubble>
+  );
+}
+
+/** The same element, narrowing from `from` to its own width (or fading in) as it mounts. */
+function ShrinkingBubble({
+  from,
+  onStart,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { from: number; onStart?: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion() ?? false;
+  // Set once it has run to its end: never played again
+  const played = useRef(false);
+  const tellStarted = useEffectEvent(() => onStart?.());
+  useLayoutEffect(() => {
+    const bubble = ref.current;
+    if (!bubble || played.current) return;
+    const stop = playBubbleResize(bubble, from, reduceMotion, () => {
+      played.current = true;
+    });
+    tellStarted();
+    return stop;
+  }, [from, reduceMotion]);
+  return (
+    <div ref={ref} {...props}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -108,6 +184,9 @@ function LoveNoteMessageComponent({
   onRequestEdit,
   isEditing = false,
   onCloseEdit,
+  editFromWidth,
+  shrinkFrom,
+  onWidened,
 }: LoveNoteMessageProps): ReactElement {
   // When it was written, for a note delivered late; otherwise when it arrived.
   const displayTime = loveNoteDisplayTime(message);
@@ -186,6 +265,13 @@ function LoveNoteMessageComponent({
     canOfferEdit ? (rect: DOMRect) => onRequestEdit?.(message, rect) ?? false : undefined
   );
   const editing = isEditing && !drawOnly;
+  // While its 15 minutes run, a bubble that offers Edit keeps the system's text
+  // selection and callout off it, so a press and hold in iOS (Safari, the Home
+  // Screen web app, the iPhone app) opens the app's menu alone; after them it
+  // selects as before
+  const keepSelectionOff = useEditWindowOpen(message.created_at, holdHandlers !== null);
+  const selectionOff = keepSelectionOff ? 'select-none [-webkit-touch-callout:none]' : '';
+  const widened = useCallback(() => onWidened?.(message.id), [onWidened, message.id]);
 
   // Generate accessible alt text for images
   const imageAltText = useMemo(() => {
@@ -536,13 +622,17 @@ function LoveNoteMessageComponent({
             message={message}
             words={sanitizedContent}
             picture={picture}
-            onClose={() => onCloseEdit?.()}
+            onClose={(fromWidth) => onCloseEdit?.(fromWidth)}
+            fromWidth={editFromWidth}
+            onWidened={widened}
           />
         ) : (
-          <div
+          <NoteBubble
             data-testid="love-note-bubble"
             {...holdHandlers}
-            className={`max-w-[78%] overflow-hidden rounded-[20px] ${
+            shrinkFrom={drawOnly ? undefined : shrinkFrom}
+            onShrinkStart={widened}
+            className={`max-w-[78%] overflow-hidden rounded-[20px] ${selectionOff} ${
               isOwnMessage ? 'rounded-br-md bg-fill text-white' : 'rounded-bl-md bg-card text-ink'
             } ${
               hasError
@@ -565,7 +655,7 @@ function LoveNoteMessageComponent({
                 </p>
               </div>
             )}
-          </div>
+          </NoteBubble>
         )}
 
         {/* Status indicators */}

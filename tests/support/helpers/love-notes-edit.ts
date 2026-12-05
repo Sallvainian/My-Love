@@ -1,9 +1,10 @@
 /**
  * Helpers for the specs of a love note's edit (epic 18, story 1):
  * `love-notes-edit`, `love-notes-edit-refusals`, `love-notes-edit-layout` and
- * `love-notes-edit-first-frame`; and of the partner's side of it (story 2):
+ * `love-notes-edit-first-frame`; of the partner's side of it (story 2):
  * `love-notes-partner-edit`, `love-notes-partner-edit-place` and
- * `love-notes-partner-edit-first-frame`.
+ * `love-notes-partner-edit-first-frame`; and of how the field moves (story 3):
+ * `love-notes-edit-motion` and `love-notes-edit-keyboard`.
  *
  * Import by this deep path: `tests/support/helpers` has no barrel.
  *
@@ -14,7 +15,11 @@
  * offer of Edit, read from the page's clock at the hold). Every spec that
  * presses and holds installs the page clock before its first navigation, at
  * or behind real time (`clockAnchor()`), so `pressAndHold` can end the hold
- * with `page.clock.runFor` rather than a pause.
+ * with `page.clock.runFor` rather than a pause. Playwright's page clock also
+ * fakes `requestAnimationFrame`, so the bubble's change of width (story 3)
+ * moves with that clock: at real speed once installed, or only as a spec steps
+ * it once paused (`pauseClock`). `openEdit` runs it until the field has
+ * settled, and `sampleBubbleWidths` steps it a frame at a time.
  */
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
@@ -124,13 +129,94 @@ export async function pressAndHold(page: Page, target: Locator): Promise<void> {
 export const bubbleOf = (page: Page, content: string) =>
   noteBubble(page, content).getByTestId('love-note-bubble');
 
-/** Hold the note carrying `content` and choose Edit: its field opens holding its words. */
+/** The bubble that is the open edit field. */
+export const editingBubble = (page: Page) =>
+  page.locator('[data-testid="love-note-bubble"][data-editing="true"]');
+
+/** Every bubble whose change of width (or fade) is still running. */
+const animatingBubbles = (page: Page) =>
+  page.locator('[data-testid="love-note-bubble"][data-animating="true"]');
+
+/** One frame of the page clock, as a display at 60 Hz draws them. */
+export const FRAME_MS = 16;
+
+/**
+ * Run the page clock a frame at a time until no bubble's change of width (or
+ * fade) is running: the bubble carries `data-animating` from the moment it
+ * starts, so its absence after the field showed is the end of it. The page
+ * clock must be installed.
+ */
+export async function bubbleSettled(page: Page): Promise<void> {
+  for (let frame = 0; frame < 120 && (await animatingBubbles(page).count()) > 0; frame++) {
+    await page.clock.runFor(FRAME_MS);
+  }
+  await expect(animatingBubbles(page), 'every bubble has settled').toHaveCount(0);
+}
+
+/** How far ahead of the page clock's reading `pauseClock` stops it. */
+const PAUSE_AHEAD_MS = 250;
+
+/**
+ * Stop the page clock a moment after where it is, so that nothing that runs on
+ * `requestAnimationFrame` moves until the spec steps it (`sampleBubbleWidths`).
+ * `page.clock.install` leaves the clock running at real speed; resume it with
+ * `page.clock.resume()`. The page clock keeps running between the read and the
+ * pause, so the pause aims a quarter second ahead, and a pause that still
+ * lands in the past ("Cannot fast-forward to the past") reads the clock again.
+ */
+export async function pauseClock(page: Page): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const now = await page.evaluate(() => Date.now());
+    try {
+      await page.clock.pauseAt(now + PAUSE_AHEAD_MS);
+      return;
+    } catch (error) {
+      if (attempt >= 5 || !String(error).includes('Cannot fast-forward to the past')) throw error;
+    }
+  }
+}
+
+/** A bubble's measured width and computed opacity on one frame. */
+export interface BubbleFrame {
+  width: number;
+  opacity: number;
+  animating: boolean;
+}
+
+/**
+ * Step the page clock a frame at a time, `frames` times, and read `bubble`'s
+ * width and opacity after each step (the first reading is before any step).
+ */
+export async function sampleBubbleWidths(
+  page: Page,
+  bubble: Locator,
+  frames: number
+): Promise<BubbleFrame[]> {
+  const read = () =>
+    bubble.evaluate((el) => ({
+      width: el.getBoundingClientRect().width,
+      opacity: Number(getComputedStyle(el).opacity),
+      animating: el.getAttribute('data-animating') === 'true',
+    }));
+  const samples = [await read()];
+  for (let frame = 0; frame < frames; frame++) {
+    await page.clock.runFor(FRAME_MS);
+    samples.push(await read());
+  }
+  return samples;
+}
+
+/**
+ * Hold the note carrying `content` and choose Edit: its field opens holding its
+ * words, and the page clock runs until it has widened to its full width.
+ */
 export async function openEdit(page: Page, content: string): Promise<void> {
   await pressAndHold(page, bubbleOf(page, content));
   await expect(editMenu(page)).toBeVisible();
   await editMenuItem(page).click();
   await expect(editMenu(page)).toHaveCount(0);
   await expect(editField(page)).toHaveValue(content);
+  await bubbleSettled(page);
 }
 
 /** What the store holds for a note: its words and when it was edited. */
