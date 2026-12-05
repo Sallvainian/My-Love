@@ -3,12 +3,17 @@
  *
  * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
  * the `love-notes-row-heights`, `love-notes-place-keeping`,
- * `love-notes-back-to-reply` and `love-notes-first-frame` specs. The photo
+ * `love-notes-back-to-reply` and `love-notes-first-frame` specs; the steps of
+ * a Back from a reply's question box (`seedDays`, `expectAtField`, `topOf`,
+ * `boxWhollyInView`, `boxSettledInView`, `scrollToBox`, `goBackToNotes`) by
+ * `love-notes-back-to-reply` and `love-notes-back-after-resize`. The photo
  * upload spec (`tests/e2e/photos/photo-upload.spec.ts`) uses `emulateSideColumn`
  * alone, to measure its dialog beside the side column without opening Love
  * Notes; the dock spec (`tests/e2e/navigation/dock.spec.ts`) and the Partner
  * history spec (`tests/e2e/partner/partner-history.spec.ts`) use it alone too,
- * with the column on either side.
+ * with the column on either side, and the edit layout spec
+ * (`tests/e2e/notes/love-notes-edit-layout.spec.ts`) with `DUO` and
+ * `SIDE_COLUMN`.
  *
  * Measured at the iPhone Duo's two sizes with its 84pt side column on the
  * right. The thread runs on react-virtuoso: its scroller is
@@ -16,12 +21,15 @@
  * every note's row is a `[data-item-index]` element.
  */
 import { randomUUID } from 'node:crypto';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect } from '../merged-fixtures';
 import type { TypedSupabaseClient } from '../factories';
+import { clearPairDays, readPairDayIdsByDate, seedPairDays } from '../factories/daily-question';
+import { resolveWorkerPairIds } from '../factories/events';
 import type { Cleanup } from '../fixtures/cleanup';
-import { resolveOwnPair } from './events';
+import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from './events';
 import { forgetSavedCopy } from './local-copy';
+import { boxOn, noteBubble } from './love-notes';
 import { isOlderNotesRead, LOVE_NOTES_READ } from './reads';
 
 /** The iPhone Duo in the shell, in CSS px, with its side column. */
@@ -156,6 +164,92 @@ export const frames = (page: Page) =>
 /** The thread's scroller, which the reader's wheel scrolls. */
 export const threadScroller = (page: Page): Locator =>
   page.getByTestId('virtualized-list').getByTestId('virtuoso-scroller');
+
+/**
+ * Seed this worker's pair's days `daysAgo` (0 is today) with both picks, cleared
+ * before and after, and give the pair, the moment the dates were read at and
+ * each seeded day's id.
+ */
+export async function seedDays(
+  supabaseAdmin: TypedSupabaseClient,
+  cleanup: Cleanup,
+  testInfo: TestInfo,
+  daysAgo: number[]
+) {
+  await waitClearOfDailyTurns(testInfo);
+  const pair = await resolveWorkerPairIds(supabaseAdmin);
+  await clearPairDays(supabaseAdmin, pair);
+  cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
+  await seedPairDays(
+    supabaseAdmin,
+    pair,
+    daysAgo.map((ago) => ({ daysAgo: ago, picks: 'both' as const }))
+  );
+  const now = new Date();
+  const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
+  const dayId = (ago: number): string => {
+    const id = ids[isoDateDaysFromNow(-ago, now)];
+    expect(id, `premise: day ${ago} is seeded`).toBeTruthy();
+    return id;
+  };
+  return { pair, now, dayId };
+}
+
+/** The bubble of the note reading `content` ends 40 px above the text field, once rows settle. */
+export async function expectAtField(page: Page, content: string) {
+  await expect(async () => {
+    const { notes, fieldTop } = await layout(page, [content]);
+    expectBubbleAtField(notes[0], fieldTop);
+  }).toPass();
+}
+
+/** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
+export async function topOf(page: Page, content: string): Promise<number> {
+  return (await noteBubble(page, content).boundingBox())!.y;
+}
+
+/** The box on `content` is wholly inside the thread's scroller. */
+export function boxWhollyInView(page: Page, content: string): Promise<boolean> {
+  return threadScroller(page).evaluate((scroller, text) => {
+    const area = scroller.getBoundingClientRect();
+    const message = [
+      ...scroller.querySelectorAll<HTMLElement>('[data-testid="love-note-message"]'),
+    ].find((el) => el.textContent?.includes(text));
+    const box = message?.querySelector('[data-testid="note-reply-box"]')?.getBoundingClientRect();
+    return !!box && box.top >= area.top && box.bottom <= area.bottom;
+  }, content);
+}
+
+/**
+ * The box on `content` is wholly in view once its row has finished rising: a
+ * row first shown by the scroll plays its 10 px entrance, so a box just inside
+ * the top edge can rise out of view after an earlier reading.
+ */
+export async function boxSettledInView(page: Page, content: string): Promise<boolean> {
+  const row = noteBubble(page, content);
+  if (await row.count()) await expect(row).toHaveCSS('transform', 'none');
+  return boxWhollyInView(page, content);
+}
+
+/** The reader scrolls by the wheel, up or down, until the box on `content` is wholly in view. */
+export async function scrollToBox(page: Page, content: string, direction: 'up' | 'down' = 'up') {
+  await threadScroller(page).hover();
+  for (let step = 0; step < 200 && !(await boxSettledInView(page, content)); step++) {
+    await page.mouse.wheel(0, direction === 'up' ? -120 : 120);
+    await frames(page);
+  }
+  expect(await boxSettledInView(page, content), 'premise: the box is in view').toBe(true);
+  // Let the rows the scroll brought settle
+  for (let frame = 0; frame < 12; frame++) await frames(page);
+}
+
+/** Back, and Love Notes shows with the note's box. */
+export async function goBackToNotes(page: Page, content: string) {
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect(page.getByTestId('love-notes-view')).toBeVisible();
+  await expect(boxOn(page, content)).toBeVisible();
+}
 
 /**
  * The text of the first note wholly in view in the thread, and that note's

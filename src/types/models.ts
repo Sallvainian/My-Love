@@ -50,6 +50,9 @@ export interface LoveNote {
   // The daily-question day this note replies to, or null / absent for an
   // ordinary note (AD-14).
   couple_day_id?: string | null;
+  // Server time of the last accepted edit of the words (`edit_love_note`), or
+  // null / absent for a note never edited. Shows "Edited" in the caption.
+  edited_at?: string | null;
   // Client-side only: the question box's content for `couple_day_id`, from the
   // reader's side. undefined = not read yet; null = the server gives the
   // reader no such day, so the note shows as an ordinary one.

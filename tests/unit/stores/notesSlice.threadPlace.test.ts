@@ -1,20 +1,25 @@
 /**
- * notesSlice: the thread's place (`noteThreadPlace`), Virtuoso's own snapshot.
+ * notesSlice: the thread's place (`noteThreadPlace`): Virtuoso's own snapshot,
+ * the tapped note's id and the list's width at the tap.
  *
  * A reply's question box keeps it; only the Back that returns to Love Notes
  * finds it. A view the person picks (`setView` without `skipHistory`) drops it;
  * opening a view above, a Partner page or a history restore leaves it.
  * Sign-out is covered by signOutClearsAccountState.test.ts.
  */
-import type { StateSnapshot } from 'react-virtuoso';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NoteThreadPlace } from '../../../src/stores/slices/notesSlice';
 import { useAppStore } from '../../../src/stores/useAppStore';
 
 vi.mock('../../../src/utils/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const PLACE: StateSnapshot = { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 };
+const PLACE: NoteThreadPlace = {
+  snapshot: { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 },
+  noteId: 'note-8',
+  width: 476,
+};
 
 const reset = () => {
   window.history.replaceState(null, '', '/');
@@ -39,7 +44,7 @@ describe('notesSlice thread place', () => {
     expect(useAppStore.getState().noteThreadPlace).toBeNull();
   });
 
-  it('keeps the snapshot it is given, and forgets it on drop', () => {
+  it('keeps the place it is given (snapshot, note and width), and forgets it on drop', () => {
     useAppStore.getState().keepNoteThreadPlace(PLACE);
     expect(useAppStore.getState().noteThreadPlace).toBe(PLACE);
 

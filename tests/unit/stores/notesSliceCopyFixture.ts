@@ -1,7 +1,9 @@
 /**
  * Shared fakes and helpers for the notesSlice `love-notes` local-copy specs
- * (`notesSlice.localCopy.test.ts`, `notesSlice.localCopyWrites.test.ts`): the
- * fake server behind `supabase.from`, the `vi.fn`s the per-file mocks of
+ * (`notesSlice.localCopy.test.ts`, `notesSlice.localCopyWrites.test.ts`,
+ * `notesSlice.edit.test.ts`, `notesSlice.staleRead.test.ts`,
+ * `notesSlice.partnerEdit.test.ts`): the fake server behind `supabase.from` and
+ * `supabase.rpc('edit_love_note')`, the `vi.fn`s the per-file mocks of
  * `supabaseClient` and `localCopy` delegate to, the saved-copy map, and the
  * store and assertion helpers. The mocks themselves stay in each test file.
  */
@@ -23,6 +25,8 @@ type Row = Required<Pick<LoveNote, 'id' | 'from_user_id' | 'to_user_id' | 'conte
   image_url: string | null;
   /** The view is `select *`: rows carry the key the sender composed with. */
   idempotency_key?: string;
+  /** Server time of the last accepted edit (`edit_love_note`), or null. */
+  edited_at?: string | null;
 };
 
 /** What the fake server answers, and how. */
@@ -44,7 +48,43 @@ export const server = {
   /** Commit the next insert, then hold its reply until released. */
   insertHold: null as Promise<void> | null,
   seq: 0,
+  /** What `edit_love_note` answers instead of the edited row: a PostgREST error. */
+  editError: null as {
+    message: string;
+    code: string;
+    details?: string | null;
+    hint?: string | null;
+  } | null,
+  /** Hold the next edit's answer (after the row is written) until released. */
+  editHold: null as Promise<void> | null,
+  /** Every `edit_love_note` call's arguments, in order. */
+  editCalls: [] as { p_note_id: string; p_content: string }[],
 };
+
+/** The instant the fake server stamps on an accepted edit. */
+export const EDITED_AT = '2026-09-24T12:05:00.000000+00:00';
+
+/**
+ * `supabase.rpc`: only `edit_love_note`, which writes the row's words and
+ * `edited_at` and answers `[{ id, content, edited_at }]`, or `server.editError`.
+ */
+export function fakeRpc(name: string, args: { p_note_id: string; p_content: string }) {
+  if (name !== 'edit_love_note') throw new Error(`unmodelled rpc ${name}`);
+  const run = async () => {
+    server.editCalls.push(args);
+    if (server.editError) return { data: null, error: server.editError };
+    // A new row object: the store may hold the one a read answered with
+    server.rows = server.rows.map((r) =>
+      r.id === args.p_note_id ? { ...r, content: args.p_content, edited_at: EDITED_AT } : r
+    );
+    if (server.editHold) await server.editHold;
+    return {
+      data: [{ id: args.p_note_id, content: args.p_content, edited_at: EDITED_AT }],
+      error: null,
+    };
+  };
+  return { abortSignal: () => run() };
+}
 
 function readBuilder() {
   let before: string | null = null;
@@ -151,6 +191,9 @@ export async function resetCopyFixture() {
   server.removalError = null;
   server.insertHold = null;
   server.seq = 0;
+  server.editError = null;
+  server.editHold = null;
+  server.editCalls = [];
   readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
     savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
   );
@@ -203,6 +246,29 @@ export const READS = [
 
 /** Waits until `n` page reads in this test are parked on `server.hold`. */
 export const readsHeld = (n: number) => vi.waitFor(() => expect(server.heldReads).toBe(n));
+
+/**
+ * A read of `store`'s thread, parked on the server. The function it answers
+ * with lands the read on the rows the server held when it was sent, or on
+ * `rows`.
+ */
+export async function holdRead(
+  store: ReturnType<typeof createTestStore>,
+  limit?: number,
+  options?: { keepOlder?: boolean }
+) {
+  const answer = deferred();
+  server.hold = answer.promise;
+  const reading = store.getState().fetchNotes(limit, options);
+  await readsHeld(1);
+  const whenSent = [...server.rows];
+  return async (rows = whenSent) => {
+    server.rows = rows;
+    answer.resolve();
+    await reading;
+    expect(store.getState().notesIsLoading).toBe(false);
+  };
+}
 
 /**
  * The server cannot be reached while `navigator.onLine` stays true: the

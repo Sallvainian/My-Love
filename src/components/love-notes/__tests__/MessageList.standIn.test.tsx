@@ -17,9 +17,9 @@
  */
 import { act, render } from '@testing-library/react';
 import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
-import { resetVirtuoso, SNAPSHOT, virtuoso } from './virtuosoKit';
+import { KEPT_PLACE, resetVirtuoso, SNAPSHOT, stubThreadWidth, virtuoso } from './virtuosoKit';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -51,7 +51,7 @@ vi.mock('../ThreadStandIn', async (importOriginal) => {
     ThreadStandIn: (props: ComponentProps<typeof ThreadStandIn>) => (
       <>
         <ThreadStandIn {...props} />
-        <div data-testid="stand-in-rows">
+        <div data-testid="stand-in-rows" data-place={JSON.stringify(props.place)}>
           {props.notes.map((note, index) => props.renderRow(note, index))}
         </div>
       </>
@@ -90,7 +90,9 @@ const notes: LoveNote[] = Array.from({ length: 50 }, (_, i) => ({
 const props = { currentUserId: 'me', partnerName: 'Partner', userName: 'Me', isLoading: false };
 
 function list(restored = false, thread: LoveNote[] = notes) {
-  return <MessageList {...props} notes={thread} hasMore restoreFrom={restored ? SNAPSHOT : null} />;
+  return (
+    <MessageList {...props} notes={thread} hasMore restoreFrom={restored ? KEPT_PLACE : null} />
+  );
 }
 
 /** A note from the partner, newer than every note of the thread. */
@@ -115,6 +117,10 @@ const standIn = (container: HTMLElement) => container.querySelector('[data-threa
 
 beforeEach(() => {
   resetVirtuoso();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('MessageList stand-in while Virtuoso places its list', () => {
@@ -262,5 +268,37 @@ describe('MessageList stand-in while Virtuoso places its list', () => {
     await act(async () => {});
 
     expect(standIn(container)).toBeNull();
+  });
+});
+
+describe('MessageList stand-in on a Back', () => {
+  /** The place the stand-in is drawn at, as the list handed it over. */
+  const placeOf = (getByTestId: (id: string) => HTMLElement) =>
+    JSON.parse(getByTestId('stand-in-rows').getAttribute('data-place') ?? 'null');
+
+  it("at another width than the tap's, draws at the tapped note, where Virtuoso opens", async () => {
+    stubThreadWidth(878);
+    virtuoso.listStyle = { visibility: 'hidden' };
+    const kept = { snapshot: SNAPSHOT, noteId: 'note-30', width: 476 };
+    const { getByTestId } = render(
+      <MessageList {...props} notes={notes} hasMore restoreFrom={kept} />
+    );
+    await act(async () => {});
+
+    expect(placeOf(getByTestId)).toEqual({ noteId: 'note-30', index: 30 });
+    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 30, align: 'start' });
+  });
+
+  it("at the tap's width, draws from the snapshot Virtuoso restores", async () => {
+    stubThreadWidth(476);
+    virtuoso.listStyle = { visibility: 'hidden' };
+    const kept = { snapshot: SNAPSHOT, noteId: 'note-30', width: 476 };
+    const { getByTestId } = render(
+      <MessageList {...props} notes={notes} hasMore restoreFrom={kept} />
+    );
+    await act(async () => {});
+
+    expect(placeOf(getByTestId)).toEqual({ snapshot: SNAPSHOT });
+    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
   });
 });

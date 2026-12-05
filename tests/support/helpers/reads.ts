@@ -66,6 +66,9 @@ export const PHOTOS_PATH = '/rest/v1/photos';
 /** The path a photo's stored file is deleted at: Storage's `photos` bucket. */
 export const PHOTO_FILES_PATH = '/storage/v1/object/photos';
 
+/** The path of the `edit_love_note` RPC, for a counter that compares a request's path. */
+export const LOVE_NOTE_EDIT_PATH = '/rest/v1/rpc/edit_love_note';
+
 /** A love note's send: the POST upsert into `love_notes` (`notesSlice.sendNote`).
  * Observe it with `method: 'POST'`; the thread view is only ever read. */
 export const LOVE_NOTE_SEND = `**${LOVE_NOTES_PATH}?*`;
@@ -179,6 +182,9 @@ export const DAILY_NUDGE_SEND = '**/rest/v1/rpc/send_daily_nudge';
 
 /** The bell's lines (`notificationHistoryService.fetchNotificationLines`): the `get_notification_lines` RPC. Observe it with `method: 'POST'`. */
 export const NOTIFICATION_LINES_READ = '**/rest/v1/rpc/get_notification_lines';
+
+/** A love note's edit (`notesSlice.editNote`): the `edit_love_note` RPC. Observe it with `method: 'POST'`. */
+export const LOVE_NOTE_EDIT = `**${LOVE_NOTE_EDIT_PATH}`;
 
 /**
  * Every RPC the app calls only to read. PostgREST takes an RPC as a POST, so a

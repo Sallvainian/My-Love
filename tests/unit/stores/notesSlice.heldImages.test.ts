@@ -102,6 +102,8 @@ import {
 const PIC = `${PARTNER}/saved.jpg`;
 const OLDER_PIC = `${PARTNER}/older.jpg`;
 const OTHER_PIC = `${PARTNER}/other.jpg`;
+/** A place a reply's box keeps: Virtuoso's snapshot, the tapped note, the list's width. */
+const KEPT_PLACE = { snapshot: { ranges: [], scrollTop: 400 }, noteId: '40', width: 476 };
 
 /** A hold that stays open until the test settles it; reports the thread as it was asked. */
 function openHold(store: ReturnType<typeof createTestStore>) {
@@ -446,7 +448,7 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       ['the account signs out', (store: ReturnType<typeof createTestStore>) =>
         store.setState({ authSessionVersion: 2 })],
       ['a reply’s box keeps the thread’s place', (store: ReturnType<typeof createTestStore>) =>
-        store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 400 })],
+        store.getState().keepNoteThreadPlace(KEPT_PLACE)],
       ['the thread is replaced', (store: ReturnType<typeof createTestStore>) =>
         store.getState().setNotes([row('77')])],
     ])('drops the saved page when %s while its pictures are held', async (_case, interrupt) => {
@@ -470,7 +472,7 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
 
       const older = store.getState().fetchOlderNotes();
       await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
-      store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 400 });
+      store.getState().keepNoteThreadPlace(KEPT_PLACE);
       hold.release();
       await older;
       expect(stateIds(store)).toEqual(ids(10, 60));

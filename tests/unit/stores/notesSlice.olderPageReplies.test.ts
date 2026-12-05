@@ -48,6 +48,8 @@ vi.mock('../../../src/api/dailyQuestionApi', () => ({
 
 const DAY_ID = dailySnapshot().day_id;
 const OTHER_DAY_ID = '00000000-0000-4000-8000-0000000000d2';
+/** A place a reply's box keeps: Virtuoso's snapshot, the tapped note, the list's width. */
+const KEPT_PLACE = { snapshot: { ranges: [], scrollTop: 900 }, noteId: 'newer', width: 476 };
 
 /** The partner's side of the same day: their pick first. */
 const READER_BOX = {
@@ -209,7 +211,7 @@ describe('notesSlice an older page lands with its question boxes filled', () => 
 
     const load = store.getState().fetchOlderNotes();
     await vi.waitFor(() => expect(fetchDailyDayById).toHaveBeenCalled());
-    store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 900 });
+    store.getState().keepNoteThreadPlace(KEPT_PLACE);
     release();
     await load;
 
@@ -234,7 +236,7 @@ describe('notesSlice an older page lands with its question boxes filled', () => 
 
     const load = store.getState().fetchOlderNotes();
     await vi.waitFor(() => expect(fetchDailyDayById).toHaveBeenCalled());
-    store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 900 });
+    store.getState().keepNoteThreadPlace(KEPT_PLACE);
     // Back: Love Notes mounts and takes the place before the page lands
     store.getState().dropNoteThreadPlace();
     release();

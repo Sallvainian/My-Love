@@ -4977,7 +4977,9 @@ location: src/stores/slices/notesSlice.ts:1241-1244 (`keepNoteThreadPlace`); src
 source_spec: `tickets/epic-love-notes-thread-on-virtuoso/epic-love-notes-thread-on-virtuoso-retrospective.md`
 severity: low
 reason: Plausible, not reproduced. Rows rewrap at the new width, so the kept distance points elsewhere. The retrospective expects the fix in epic 15 story 1, once backlog bug 10 (restore by note, not by distance), to cover it. 2026-12-04 triage: the kept place is not a bare distance. Virtuoso's snapshot holds every measured row size with the scroll position and restores both (react-virtuoso 4.18.24 dist/index.mjs:2117-2139). MessageList sets no overscan, so rows above the view are not mounted on Back and keep their old-width sizes: the same row should land at the top of the view, and only rows in view are measured at the new width. Story 15.1 did not restore by note (its plan says DW-618 stays open). UNVERIFIED in a browser: no test changes the width between the tap and Back. 2026-12-04 dw-resolve: blocked — The bug is real, so, as the triage said, nothing was redesigned and no test was committed (it would be red): this needs a story from the PO to restore by note, not by distance. I wrote the test the triage asked for (a thread of 30 notes of about 350 characters around one reply to today's question; a long note's row is 145 px high on the unfolded Duo, 962x677, and 313 px folded, 476x693), ran it, and measured where the reply's question box sits in the thread's view before the tap and after Back, in px from the top of the view (the view is 479 px high unfolded, 495 folded):
-status: open
+status: done 2026-12-05
+resolution: resolved by story 18.6
+resolution-undo: 2b0543dfd88d93e16541ad1dc4388928984c2fcf26647e780bb6bd72bfb1d412 2026-12-05 7374617475733a206f70656e
 
 ### DW-619: Picture notes above the restored reply remount on Back at their loading-box size and then grow, which can push the reply down.
 
@@ -5870,11 +5872,63 @@ severity: low
 reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
 status: open
 
-### DW-723: logout.spec.ts:209 fails now and then on a 401 from `couple_settings` during sign-out ("Failed to load couple settings… Permission denied").
+### DW-723: A thread read sent before an accepted edit and answered after it puts the note's old words back.
+origin: spec-deferred 25e5a92a8f6e
+location: src/stores/slices/notesSlice.ts (fetchNotes replaces the thread and the copy; editNote patches the note by id)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: editNote patches the note and rewrites the love-notes copy once edit_love_note answers. A thread read already out (the mount fetch, the refresher on reconnect) was answered from a row written before the edit, and when it lands it replaces the thread and the copy with the note's old words and no edited_at, until the next read. readsOut keeps notes that arrived while a read was out, not edits. Needs a thread read in flight while the save is answered. Read from the code, UNVERIFIED in a run. A merge that never moves a note's edited_at back would close it; story 18.2 changes how an edit reaches a thread and is the natural place.
+status: done 2026-12-04
+resolution: resolved by story 18.2
+resolution-undo: 08a513de3e5cba55ae9d866c23afa534965b5c2650e4ec3b6b394dc33ae74b6c 2026-12-04 7374617475733a206f70656e
+
+### DW-724: The open edit field keeps its typed words and saving flag only while its row stays mounted, so scrolling it away loses them.
+origin: spec-deferred c5db59497853
+location: src/components/love-notes/NoteEditField.tsx (useState draft, saving, error)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: NoteEditField holds draft, saving and error in its own state; Virtuoso unmounts a row scrolled out of range and remounts it with the stored words and no saving flag. Typed words are lost, and Save can be re-enabled after retyping while the first save is still out. Rare: the person must scroll the edited note out of view while editing; story 18.3 keeps the edited note on screen (E18-REQ-27). A fix lifts the draft and saving flag into LoveNotes beside editingNoteId. Found by review (blind hunter, edge case hunter), read from the code.
+status: open
+
+### DW-725: The Edit menu stays where it was first drawn when the thread moves or the window resizes while it is open.
+origin: spec-deferred c309ea20b151
+location: src/components/love-notes/NoteEditMenu.tsx (placement effect)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: low
+reason: NoteEditMenu places its panel once from the bubble's box taken at the hold (useLayoutEffect keyed on rect) and has no resize or scroll handling. A partner note arriving while the list follows the end, a resize, or the Duo folding moves the bubble while the panel stays; Edit still opens the right note (the id is kept). Rare and cosmetic. A fix closes the menu on resize and on a thread scroll, or re-measures the bubble. Found by review (blind hunter), read from the code.
+status: open
+
+### DW-726: Press and hold on a note in iOS Safari or the Home Screen web app may start the system's text selection or callout alongside the Edit menu.
+origin: spec-deferred 43a1bd0fdd4f
+location: src/components/love-notes/usePressAndHold.ts; src/components/love-notes/LoveNoteMessage.tsx (love-note-bubble)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
+severity: medium
+reason: usePressAndHold prevents only the context menu; nothing sets -webkit-user-select or -webkit-touch-callout on holdable bubbles, and every browser test drives the hold with a desktop mouse. Whether iOS Safari's long-press selection shows, or cancels the pointer press first, is UNVERIFIED. Settle it with a WebKit touch run or the simulator's Safari; story 18.3 adds the same suppression for the iPhone app (E18-REQ-28) and is the natural place. Found by review (intent alignment). (declared severity: medium (unverified))
+status: done 2026-12-05
+resolution: resolved by story 18.3
+resolution-undo: 26cc407af7ece3e22b47b753f520d354d443b749c3c03417a99f958ab88ab126 2026-12-05 7374617475733a206f70656e
+
+### DW-750: logout.spec.ts:209 fails now and then on a 401 from `couple_settings` during sign-out ("Failed to load couple settings… Permission denied").
 origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation set
 location: tests/e2e/auth/logout.spec.ts:209
 severity: low
 reason: 1 failure in 80 runs of that test alone on origin/main (0ef3fa45), and 1 in 116 on the PR #591 branch, so it predates that PR. The same pattern, a read sent after the session ends and caught by the network-error monitor, was DW-642 for the test at :267 of the same spec, answered there with a watcher in that test only. Cause at :209 not traced.
+status: open
+
+### DW-727: A note above the partner's view that grows with an edit while it straddles the top of the thread pushes the note the partner was reading down by the whole growth.
+origin: spec-deferred 2adfb9c35981
+location: src/components/love-notes/MessageList.tsx (Virtuoso config); tests/e2e/notes/love-notes-partner-edit-place.spec.ts (case "mounted")
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
+severity: low
+reason: love-notes-partner-edit-place.spec.ts, case "mounted": the edited note half above the view, the partner stopped scrolling for 12 frames, the sender's edit makes it about 147px taller; the first note wholly in view moved down 147px (TOLERANCE 2px). Virtuoso 4.18.24 corrects a size change above the reader only through its "upward scrolling compensation", which runs only while scrollDirection is "up" (node_modules/react-virtuoso/dist/index.mjs, the `w === de` filter in the upward-scroll system; the direction falls back to "none" 50ms after the last scroll), and no prop turns it on for a reader who has stopped; the list sets overflow-anchor: none, so the browser's own anchoring is off too. The plan allows only a Virtuoso prop as a fix (epic 14 R4, no height or scroll code in MessageList), so the case is kept as test.fail and turns red the day the list keeps the reader still. The case where the edited note is wholly above the view (no row drawn) holds and is tested.
+status: open
+
+### DW-728: A partner edit that lands while an older page of the thread is being fetched leaves that page's note showing the old words until the next thread read.
+origin: spec-deferred b28bd6ccb42b
+location: src/stores/slices/notesSlice.ts (fetchOlderNotes; applyPartnerEdit, editsOut)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
+severity: low
+reason: Held edits (editsOut) are handed only to fetchNotes reads. When a fetchOlderNotes read answered before the edit carries the edited note, the page lands with the old words and no "Edited"; applyPartnerEdit already returned false (note not shown), so the next fetchNotes corrects it. Rare: an edit names a note stored under 15 minutes ago, which sits on an older page only after more than a page of notes in those 15 minutes, and the older read must be in flight at that moment. Found by review (quick lens), read from the code, not run.
 status: open
 
 ### DW-751: Held love-note pictures are never let go during a session: no cap or eviction before sign-out.
@@ -5889,4 +5943,11 @@ origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
 location: src/components/love-notes/LoveNoteMessage.tsx:233-238 (`showBlob`)
 severity: low
 reason: From DW-628. A row whose picture was not held reads it itself and shows it through a URL of its own (`URL.createObjectURL`, revoked when the row unmounts), then also holds the same blob (`holdImage`), which makes a second URL that the held entry keeps. Two URLs for one blob while the row is mounted. Read from the code, not measured. Left out of bug 12 by its ticket.
+status: open
+
+### DW-753: Resizing the page while Love Notes shows its newest note can leave the newest note below the view.
+origin: spec-deferred be9b297f47b6
+location: src/components/love-notes/MessageList.tsx (Virtuoso `followOutput`, `totalListHeightChanged`)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-back-returns-to-the-tapped-reply-after-the-screen-s-width-ch-plan.md`
+reason: Seen once while building story 18.6 (4 Playwright workers): a thread of 30 long notes opened on the unfolded Duo (962x677) at its newest note, then `page.setViewportSize` to the folded size (476x693) with Love Notes still open; the screenshot showed notes n27 and n28 with the newest (n29) below the composer, and the newest note's row was no longer in the list for 15 s. The list was not restored (a fresh load), so story 18.6's Back opening plays no part. Cause not traced: `totalListHeightChanged` calls `autoscrollToBottom` only while the list is not holding a place, and a width change grows every row at once. The new spec no longer resizes with Love Notes open, so nothing tests this today. UNVERIFIED how often, or on a real Duo fold.
 status: open

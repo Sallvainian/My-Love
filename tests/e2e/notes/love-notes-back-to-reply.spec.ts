@@ -41,18 +41,10 @@
  * abort a read the test later lets through.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
-import type { TypedSupabaseClient } from '../../support/factories';
-import {
-  clearPairDays,
-  readPairDayIdsByDate,
-  readPairDayWriter,
-  seedPairDays,
-} from '../../support/factories/daily-question';
-import { resolveWorkerPairIds } from '../../support/factories/events';
-import type { Cleanup } from '../../support/fixtures/cleanup';
-import { isoDateDaysFromNow, resolveOwnPair, waitClearOfDailyTurns } from '../../support/helpers/events';
+import { readPairDayWriter } from '../../support/factories/daily-question';
+import { isoDateDaysFromNow, resolveOwnPair } from '../../support/helpers/events';
 import {
   frameFaultsFrom,
   installFirstFrames,
@@ -71,15 +63,21 @@ import {
   tapBox,
 } from '../../support/helpers/love-notes';
 import {
+  boxWhollyInView,
   DUO,
+  expectAtField,
   expectBubbleAtField,
   expectNear,
   frames,
+  goBackToNotes,
   layout,
   notesInStore,
   openAt,
+  scrollToBox,
+  seedDays,
   seedThread,
   threadScroller,
+  topOf,
   type Seed,
 } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
@@ -107,36 +105,6 @@ interface Fixture {
   older: string;
   /** Today's day is the user's to write tomorrow's question from: Daily opens the write sheet. */
   isTodayWriter: boolean;
-}
-
-/**
- * Seed this worker's pair's days `daysAgo` (0 is today) with both picks, cleared
- * before and after, and give the pair, the moment the dates were read at and
- * each seeded day's id.
- */
-async function seedDays(
-  supabaseAdmin: TypedSupabaseClient,
-  cleanup: Cleanup,
-  testInfo: TestInfo,
-  daysAgo: number[]
-) {
-  await waitClearOfDailyTurns(testInfo);
-  const pair = await resolveWorkerPairIds(supabaseAdmin);
-  await clearPairDays(supabaseAdmin, pair);
-  cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
-  await seedPairDays(
-    supabaseAdmin,
-    pair,
-    daysAgo.map((ago) => ({ daysAgo: ago, picks: 'both' as const }))
-  );
-  const now = new Date();
-  const ids = await readPairDayIdsByDate(supabaseAdmin, pair);
-  const dayId = (ago: number): string => {
-    const id = ids[isoDateDaysFromNow(-ago, now)];
-    expect(id, `premise: day ${ago} is seeded`).toBeTruthy();
-    return id;
-  };
-  return { pair, now, dayId };
 }
 
 const test = base.extend<{ fixture: Fixture }>({
@@ -175,35 +143,10 @@ const test = base.extend<{ fixture: Fixture }>({
   },
 });
 
-/** The bubble of the note reading `content` ends 40 px above the text field, once rows settle. */
-async function expectAtField(page: Page, content: string) {
-  await expect(async () => {
-    const { notes, fieldTop } = await layout(page, [content]);
-    expectBubbleAtField(notes[0], fieldTop);
-  }).toPass();
-}
-
 /** Open Love Notes at the Duo's size and wait until the thread has settled at its newest note. */
 async function openThread(page: Page, newest: string) {
   await openAt(page, DUO.unfolded, newest);
   await expectAtField(page, newest);
-}
-
-/** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
-async function topOf(page: Page, content: string): Promise<number> {
-  return (await noteBubble(page, content).boundingBox())!.y;
-}
-
-/** The box on `content` is wholly inside the thread's scroller. */
-function boxWhollyInView(page: Page, content: string): Promise<boolean> {
-  return threadScroller(page).evaluate((scroller, text) => {
-    const area = scroller.getBoundingClientRect();
-    const message = [
-      ...scroller.querySelectorAll<HTMLElement>('[data-testid="love-note-message"]'),
-    ].find((el) => el.textContent?.includes(text));
-    const box = message?.querySelector('[data-testid="note-reply-box"]')?.getBoundingClientRect();
-    return !!box && box.top >= area.top && box.bottom <= area.bottom;
-  }, content);
 }
 
 /** The newest note is in the thread's view. */
@@ -217,29 +160,6 @@ function newestShown(page: Page, newest: string): Promise<boolean> {
       }
     );
   }, newest);
-}
-
-/**
- * The box on `content` is wholly in view once its row has finished rising: a
- * row first shown by the scroll plays its 10 px entrance, so a box just inside
- * the top edge can rise out of view after an earlier reading.
- */
-async function boxSettledInView(page: Page, content: string): Promise<boolean> {
-  const row = noteBubble(page, content);
-  if (await row.count()) await expect(row).toHaveCSS('transform', 'none');
-  return boxWhollyInView(page, content);
-}
-
-/** The reader scrolls by the wheel, up or down, until the box on `content` is wholly in view. */
-async function scrollToBox(page: Page, content: string, direction: 'up' | 'down' = 'up') {
-  await threadScroller(page).hover();
-  for (let step = 0; step < 200 && !(await boxSettledInView(page, content)); step++) {
-    await page.mouse.wheel(0, direction === 'up' ? -120 : 120);
-    await frames(page);
-  }
-  expect(await boxSettledInView(page, content), 'premise: the box is in view').toBe(true);
-  // Let the rows the scroll brought settle
-  for (let frame = 0; frame < 12; frame++) await frames(page);
 }
 
 /**
@@ -263,14 +183,6 @@ async function expectStillAt(page: Page, content: string, before: number) {
   await expect(async () => expectNear(await topOf(page, content), before)).toPass();
   for (let frame = 0; frame < 12; frame++) await frames(page);
   expectNear(await topOf(page, content), before);
-}
-
-/** Back, and Love Notes shows with the note's box. */
-async function goBackToNotes(page: Page, content: string) {
-  await page.goBack();
-  await expect(page).toHaveURL(/\/notes$/);
-  await expect(page.getByTestId('love-notes-view')).toBeVisible();
-  await expect(boxOn(page, content)).toBeVisible();
 }
 
 test.describe('Back from a reply question returns the thread to the tapped reply', () => {

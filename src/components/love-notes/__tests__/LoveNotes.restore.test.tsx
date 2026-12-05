@@ -1,14 +1,14 @@
 /**
  * Love Notes takes the thread's place kept by a reply's question box once, at
  * mount: it refreshes with `fetchNotes(50, { keepOlder: true })` so the loaded
- * older pages stay, hands the snapshot to MessageList and clears it from the
+ * older pages stay, hands the place to MessageList and clears it from the
  * store. Without a kept place the mount fetch is the plain `fetchNotes()`.
  * The real hook and store run; the lookups, the feed and the list are stood in.
  */
 import { cleanup, render, screen } from '@testing-library/react';
 import { StrictMode, type HTMLAttributes, type ReactNode } from 'react';
-import type { StateSnapshot } from 'react-virtuoso';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NoteThreadPlace } from '../../../stores/slices/notesSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import { settleNameLookups } from './loveNotesTestKit';
 
@@ -28,7 +28,7 @@ vi.mock('../../../hooks/useRealtimeMessages', () => ({
   useRealtimeMessages: () => ({ status: 'connected' }),
 }));
 vi.mock('../MessageList', () => ({
-  MessageList: ({ restoreFrom }: { restoreFrom?: StateSnapshot | null }) => (
+  MessageList: ({ restoreFrom }: { restoreFrom?: NoteThreadPlace | null }) => (
     <div data-testid="message-list" data-restoring={restoreFrom ? 'yes' : 'no'} />
   ),
 }));
@@ -47,7 +47,11 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
-const PLACE: StateSnapshot = { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 };
+const PLACE: NoteThreadPlace = {
+  snapshot: { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 },
+  noteId: 'note-8',
+  width: 476,
+};
 
 const fetchNotes = vi.fn(async () => {});
 

@@ -35,7 +35,9 @@
  *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
  *    it inside the hidden list is caught too, since how much of it shows once
  *    the list is drawn depends on the display's frame rate. Each note also
- *    carries its row's height and the state of its picture (`FrameNote.picture`);
+ *    carries its row's height, the state of its picture (`FrameNote.picture`)
+ *    and the top and bottom of its reply's question box, if it has one; the
+ *    frame carries the top and bottom of the thread's view;
  *  - every Photos tile (`photo-grid-item`) in view, with its caption, the state
  *    of its image (`FrameTile.image`) and the `<img>`'s computed opacity, and
  *    whether the gallery's grid or its skeleton is drawn (story 15.4).
@@ -66,6 +68,10 @@ export interface FrameNote {
   picture: NotePicture;
   opacity: number;
   transform: string;
+  /** The top of the note's reply question box (`note-reply-box`), or null when it has none */
+  boxTop: number | null;
+  /** The bottom of the note's reply question box, or null when it has none */
+  boxBottom: number | null;
 }
 
 /**
@@ -97,6 +103,10 @@ export interface Frame {
   spinner: boolean;
   partnerName: string | null;
   partnerRowHeight: number | null;
+  /** The top of the thread's view (`virtualized-list`), or null when it is not in the page */
+  threadTop: number | null;
+  /** The bottom of the thread's view, or null when it is not in the page */
+  threadBottom: number | null;
   notes: FrameNote[];
   /** Every Photos tile in view */
   tiles: FrameTile[];
@@ -258,6 +268,9 @@ export async function installFirstFrames(
                 .filter((el) => inView(el, area))
                 .map((el) => {
                   const style = getComputedStyle(el);
+                  const box = el
+                    .querySelector('[data-testid="note-reply-box"]')
+                    ?.getBoundingClientRect();
                   return {
                     text: el.querySelector('[data-testid="love-note-text"]')?.textContent ?? '',
                     caption:
@@ -269,6 +282,8 @@ export async function installFirstFrames(
                     picture: pictureOf(el),
                     opacity: Number(style.opacity),
                     transform: style.transform,
+                    boxTop: box ? Math.round(box.top * 10) / 10 : null,
+                    boxBottom: box ? Math.round(box.bottom * 10) / 10 : null,
                   };
                 })
             )
@@ -294,6 +309,8 @@ export async function installFirstFrames(
           partnerName:
             view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
           partnerRowHeight: partnerRow ? partnerRow.getBoundingClientRect().height : null,
+          threadTop: scroller ? Math.round(area.top * 10) / 10 : null,
+          threadBottom: scroller ? Math.round(area.bottom * 10) / 10 : null,
           notes,
           tiles: [...document.querySelectorAll('[data-testid="photo-grid-item"]')]
             .filter((el) => inView(el, screen))

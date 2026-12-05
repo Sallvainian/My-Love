@@ -1,11 +1,16 @@
 /**
  * MessageList — opening where the reader left it (Back from a reply's question).
  *
- * With a snapshot (`restoreFrom`) the list gives Virtuoso `restoreStateFrom`
- * and not `initialTopMostItemIndex`, starts not at the bottom, counts the end as
- * seen, and asks for older notes once when the Back refresh's load settles if
- * the restored place is near the top. A question box inside a row keeps the
- * place through `KeepThreadPlaceContext`, calling Virtuoso's own `getState`.
+ * With a kept place (`restoreFrom`) at the width it was kept at, the list
+ * gives Virtuoso `restoreStateFrom` and not `initialTopMostItemIndex`; at
+ * another width (the wrapper's `clientWidth`, stubbed), the tapped note's data
+ * index as `initialTopMostItemIndex` with `align: 'start'` and no
+ * `restoreStateFrom`, unless the note is gone, when the snapshot is used. Either
+ * way it starts not at the bottom, counts the end as seen, and asks for older
+ * notes once when the Back refresh's load settles if the restored place is near
+ * the top. A question box inside a row keeps the place through
+ * `KeepThreadPlaceContext` with its note's id, calling Virtuoso's own
+ * `getState` and reading the list's width.
  * That Virtuoso then puts the list there is its own business and is checked in
  * a browser: `tests/e2e/notes/love-notes-back-to-reply.spec.ts`.
  *
@@ -15,15 +20,18 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useContext, type HTMLAttributes, type ReactNode } from 'react';
 import type { StateSnapshot } from 'react-virtuoso';
+import type { NoteThreadPlace } from '../../../stores/slices/notesSlice';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
 import { useAppStore } from '../../../stores/useAppStore';
 import {
   followOutputAt,
+  KEPT_PLACE,
   reportAtBottom,
   reportRange,
   resetVirtuoso,
   SNAPSHOT,
+  stubThreadWidth,
   virtuoso,
 } from './virtuosoKit';
 import { KeepThreadPlaceContext } from '../threadPlace';
@@ -54,7 +62,7 @@ vi.mock('../LoveNoteMessage', () => ({
   LoveNoteMessage: function Row({ message }: { message: LoveNote }) {
     const keepThreadPlace = useContext(KeepThreadPlaceContext);
     return (
-      <button type="button" data-testid="box" onClick={() => keepThreadPlace?.()}>
+      <button type="button" data-testid="box" onClick={() => keepThreadPlace?.(message.id)}>
         {message.content}
       </button>
     );
@@ -91,7 +99,7 @@ function list(
   }: {
     isLoading?: boolean;
     hasMore?: boolean;
-    restoreFrom?: typeof SNAPSHOT | null;
+    restoreFrom?: NoteThreadPlace | null;
     onLoadMore?: () => void;
   } = {}
 ) {
@@ -125,7 +133,7 @@ afterEach(() => {
 
 describe('MessageList restored from a snapshot', () => {
   it('hands Virtuoso the snapshot and no initial top item', async () => {
-    render(list(NOTES, { restoreFrom: SNAPSHOT }));
+    render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
     expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
@@ -139,23 +147,80 @@ describe('MessageList restored from a snapshot', () => {
     expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
     expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 'LAST', align: 'end' });
   });
+});
 
-  it('shows the New message button for a note that arrives, and does not follow it', async () => {
-    const { rerender } = render(list(NOTES, { restoreFrom: SNAPSHOT }));
+describe('MessageList restored: the width decides how it opens', () => {
+  /** A place kept on note-80 (data index 29 of NOTES) at a list 476 px wide. */
+  const AT_NOTE_80: NoteThreadPlace = { snapshot: SNAPSHOT, noteId: 'note-80', width: 476 };
+
+  it('at the width the place was kept at, hands Virtuoso the snapshot and no initial top item', async () => {
+    stubThreadWidth(476);
+    render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
     await act(async () => {});
 
-    rerender(list([...NOTES, ...notesBetween(101, 101)], { restoreFrom: SNAPSHOT }));
+    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
+    expect(virtuoso.props).not.toHaveProperty('initialTopMostItemIndex');
+  });
+
+  it("at another width, opens with the tapped note's data index at the top and no snapshot", async () => {
+    stubThreadWidth(878);
+    render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
+    await act(async () => {});
+
+    // The data index, from 0: not offset by `firstItemIndex`
+    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 29, align: 'start' });
+    expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
+  });
+
+  it('at another width, with the tapped note gone from the thread, falls back to the snapshot', async () => {
+    stubThreadWidth(878);
+    render(list(NOTES, { restoreFrom: { ...AT_NOTE_80, noteId: 'note-gone' } }));
+    await act(async () => {});
+
+    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
+    expect(virtuoso.props).not.toHaveProperty('initialTopMostItemIndex');
+  });
+
+  it('keeps the opening it decided at mount when the width changes later', async () => {
+    const wide = stubThreadWidth(878);
+    const { rerender } = render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
+    await act(async () => {});
+    wide.mockRestore();
+    stubThreadWidth(476);
+
+    rerender(list([...NOTES, ...notesBetween(101, 101)], { restoreFrom: AT_NOTE_80 }));
+    await act(async () => {});
+
+    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 29, align: 'start' });
+    expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
+  });
+
+  it('at another width, holds its place as a snapshot restore does', async () => {
+    stubThreadWidth(878);
+    render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
+    await act(async () => {});
+
+    expect(followOutputAt(true)).toBe(false);
+    act(() => virtuoso.props?.totalListHeightChanged?.(5000));
+    expect(virtuoso.autoscrollToBottom).not.toHaveBeenCalled();
+  });
+
+  it('shows the New message button for a note that arrives, and does not follow it', async () => {
+    const { rerender } = render(list(NOTES, { restoreFrom: KEPT_PLACE }));
+    await act(async () => {});
+
+    rerender(list([...NOTES, ...notesBetween(101, 101)], { restoreFrom: KEPT_PLACE }));
 
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
     expect(followOutputAt(false)).toBe(false);
   });
 
   it('shows the new thread when the Back refresh replaces it (over a page of new notes)', async () => {
-    const { rerender } = render(list(NOTES, { restoreFrom: SNAPSHOT }));
+    const { rerender } = render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
     const replaced = notesBetween(200, 249);
-    rerender(list(replaced, { restoreFrom: SNAPSHOT }));
+    rerender(list(replaced, { restoreFrom: KEPT_PLACE }));
 
     expect(virtuoso.props?.data).toBe(replaced);
     expect(screen.getByText('note 249')).toBeInTheDocument();
@@ -174,14 +239,14 @@ describe('MessageList restored from a snapshot', () => {
 
 describe('MessageList restored: the list holds its place until it is at the bottom', () => {
   it('does not follow its end when a note arrives', async () => {
-    render(list(NOTES, { restoreFrom: SNAPSHOT }));
+    render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
     expect(followOutputAt(true)).toBe(false);
   });
 
   it('does not scroll to its end when the list grows', async () => {
-    render(list(NOTES, { restoreFrom: SNAPSHOT }));
+    render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
     act(() => virtuoso.props?.totalListHeightChanged?.(5000));
@@ -190,7 +255,7 @@ describe('MessageList restored: the list holds its place until it is at the bott
   });
 
   it('follows again once Virtuoso reports the bottom', async () => {
-    render(list(NOTES, { restoreFrom: SNAPSHOT }));
+    render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
     reportAtBottom(true);
@@ -213,7 +278,7 @@ describe('MessageList restored: the list holds its place until it is at the bott
 describe('MessageList restored: one ask for older notes once the refresh settles', () => {
   /** Mounts restored, then the Back refresh starts (loading) and the range is reported. */
   async function openRestored(onLoadMore: () => void, row: number) {
-    const options = { restoreFrom: SNAPSHOT, onLoadMore };
+    const options = { restoreFrom: KEPT_PLACE, onLoadMore };
     const rendered = render(list(NOTES, options));
     await act(async () => {});
     rendered.rerender(list(NOTES, { ...options, isLoading: true }));
@@ -246,7 +311,7 @@ describe('MessageList restored: one ask for older notes once the refresh settles
 
   it('asks for nothing at a range reported before the refresh starts, but once it settles', async () => {
     const onLoadMore = vi.fn();
-    const options = { restoreFrom: SNAPSHOT, onLoadMore };
+    const options = { restoreFrom: KEPT_PLACE, onLoadMore };
     const { rerender } = render(list(NOTES, options));
     await act(async () => {});
 
@@ -261,7 +326,7 @@ describe('MessageList restored: one ask for older notes once the refresh settles
 
   it('asks once at the first range reported after the refresh has settled', async () => {
     const onLoadMore = vi.fn();
-    const options = { restoreFrom: SNAPSHOT, onLoadMore };
+    const options = { restoreFrom: KEPT_PLACE, onLoadMore };
     const { rerender } = render(list(NOTES, options));
     await act(async () => {});
     rerender(list(NOTES, { ...options, isLoading: true }));
@@ -313,7 +378,22 @@ describe('the question box keeps the thread place', () => {
     await user.click(screen.getAllByTestId('box')[0]);
 
     expect(virtuoso.getState).toHaveBeenCalledTimes(1);
-    expect(useAppStore.getState().noteThreadPlace).toBe(SNAPSHOT);
+    expect(useAppStore.getState().noteThreadPlace?.snapshot).toBe(SNAPSHOT);
+  });
+
+  it("keeps the tapped box's note id and the list's width beside the snapshot", async () => {
+    const user = userEvent.setup();
+    stubThreadWidth(476);
+    render(list(NOTES));
+    await act(async () => {});
+
+    await user.click(screen.getByText('note 80'));
+
+    expect(useAppStore.getState().noteThreadPlace).toEqual({
+      snapshot: SNAPSHOT,
+      noteId: 'note-80',
+      width: 476,
+    });
   });
 
   // Virtuoso reads a restored position of exactly 0 as no place at all and
@@ -328,7 +408,7 @@ describe('the question box keeps the thread place', () => {
     await user.click(screen.getAllByTestId('box')[0]);
 
     expect(virtuoso.getState).toHaveBeenCalledTimes(1);
-    expect(useAppStore.getState().noteThreadPlace).toEqual({
+    expect(useAppStore.getState().noteThreadPlace?.snapshot).toEqual({
       ranges: SNAPSHOT.ranges,
       scrollTop: 1,
     });
@@ -343,6 +423,6 @@ describe('the question box keeps the thread place', () => {
 
     await user.click(screen.getAllByTestId('box')[0]);
 
-    expect(useAppStore.getState().noteThreadPlace).toBe(inHeader);
+    expect(useAppStore.getState().noteThreadPlace?.snapshot).toBe(inHeader);
   });
 });

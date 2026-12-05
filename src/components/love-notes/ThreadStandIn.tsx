@@ -16,6 +16,15 @@
  * - At a kept place: the rows from the one at the top of the reader's view,
  *   moved up by Virtuoso's own snapshot (`getState`): its scroll position and
  *   the measured row sizes, which Virtuoso restores from the same snapshot.
+ * - At a tapped note (Back at another width than the tap's, where Virtuoso
+ *   opens with `initialTopMostItemIndex: { index, align: 'start' }`): the
+ *   tapped note's row at the top of the view, as Virtuoso puts it, with no
+ *   measurement. The rows from it are a block that never shrinks, under the
+ *   rows before it in a block that shrinks from the top: rows from the tapped
+ *   one taller than the view push the block above out of sight; fewer end at
+ *   the bottom of the view with the last rows before it above, as Virtuoso
+ *   clamps a place too near the end to the list's bottom; and a thread shorter
+ *   than the view sits under the header from the top.
  *
  * Its rows have no side effects (`renderRow` draws them `drawOnly`): a picture
  * shows from the image cache or as its loading box, and nothing is downloaded,
@@ -89,10 +98,16 @@ function rowTop(index: number, ranges: StateSnapshot['ranges']): number {
   return top;
 }
 
+/**
+ * Where the thread opens: from Virtuoso's snapshot of the reader's place, or
+ * with the note `noteId` at the top of the view.
+ */
+export type StandInPlace = { snapshot: StateSnapshot } | { noteId: string };
+
 export interface ThreadStandInProps {
   notes: LoveNote[];
-  /** Virtuoso's snapshot of the reader's place; absent, the thread is at its newest note. */
-  place: StateSnapshot | null;
+  /** Where Virtuoso opens the thread; absent, at its newest note. */
+  place: StandInPlace | null;
   /** The list's header, as Virtuoso draws it above the first note */
   header: ReactNode;
   headerHeight: number;
@@ -128,19 +143,50 @@ export function ThreadStandIn({
 
   const footer = <div style={{ height: footerHeight }} />;
   const scrollBar = document.documentElement.hasAttribute('data-native') ? ` ${NO_SCROLL_BAR}` : '';
+  const tapped = place && 'noteId' in place ? notes.findIndex((n) => n.id === place.noteId) : -1;
   let content: ReactNode;
-  if (place) {
+  if (place && 'snapshot' in place) {
+    const snapshot = place.snapshot;
     // The row at the top of the reader's view, and everything Virtuoso
     // measured above it as one space
     let first = 0;
-    while (first + 1 < notes.length && rowTop(first + 1, place.ranges) <= place.scrollTop) first++;
+    while (first + 1 < notes.length && rowTop(first + 1, snapshot.ranges) <= snapshot.scrollTop) {
+      first++;
+    }
     const last = Math.min(notes.length, first + MAX_ROWS);
     content = (
       <div className={`h-full overflow-y-auto${scrollBar}`}>
-        <div style={{ marginTop: -(headerHeight + place.scrollTop) }}>
+        <div style={{ marginTop: -(headerHeight + snapshot.scrollTop) }}>
           {header}
-          <div style={{ height: rowTop(first, place.ranges) }} />
+          <div style={{ height: rowTop(first, snapshot.ranges) }} />
           {notes.slice(first, last).map((note, offset) => renderRow(note, first + offset))}
+          {last === notes.length && footer}
+        </div>
+      </div>
+    );
+  } else if (tapped >= 0) {
+    // Rows before the tapped one, ending at its top, and the rows from it. At
+    // index 0 Virtuoso opens at the very top, so the header leads the rows
+    // from the tapped one instead (its `$e` reads that place as none). The box
+    // always reserves a scroll bar, so its rows are as wide as Virtuoso's list
+    // on a browser whose bars take space (none in the shell, `NO_SCROLL_BAR`).
+    const first = Math.max(0, tapped - MAX_ROWS);
+    const last = Math.min(notes.length, tapped + MAX_ROWS);
+    content = (
+      <div
+        className={`flex h-full flex-col overflow-y-scroll${scrollBar}`}
+        data-stand-in-at-note=""
+      >
+        <div className="flex min-h-0 shrink flex-col justify-end overflow-hidden">
+          {/* One child that never shrinks: rows taller than the block overflow at its top */}
+          <div className="shrink-0">
+            {first === 0 && tapped > 0 && header}
+            {notes.slice(first, tapped).map((note, offset) => renderRow(note, first + offset))}
+          </div>
+        </div>
+        <div className="shrink-0" data-stand-in-from-note="">
+          {tapped === 0 && header}
+          {notes.slice(tapped, last).map((note, offset) => renderRow(note, tapped + offset))}
           {last === notes.length && footer}
         </div>
       </div>

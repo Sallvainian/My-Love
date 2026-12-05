@@ -141,7 +141,16 @@ describe('notesSlice love-notes local copy', () => {
       const saved = (savedCopies.get(key(USER_A)) as Record<string, unknown>[])[1];
       // Plain confirmed data only: no client-side fields.
       expect(Object.keys(saved).sort()).toEqual(
-        ['content', 'created_at', 'from_user_id', 'id', 'image_url', 'to_user_id', 'written_at'].sort()
+        [
+          'content',
+          'created_at',
+          'edited_at',
+          'from_user_id',
+          'id',
+          'image_url',
+          'to_user_id',
+          'written_at',
+        ].sort()
       );
     });
 

@@ -14,6 +14,10 @@
  *
  * Story 2.1: AC-2.1.1 (message display), AC-2.1.3 (message list)
  * Story 2.2: AC-2.2.1 (message input), AC-2.2.2 (send functionality)
+ * Epic 18, story 1: the edit of a note's words (press and hold, the Edit
+ * menu, one edit field at a time)
+ * Epic 18, story 3: where the field's widening and the bubble's narrowing
+ * start, kept here so a row that remounts before they start still plays them
  */
 
 import { motion } from 'motion/react';
@@ -25,8 +29,11 @@ import { useLoveNotes } from '../../hooks/useLoveNotes';
 import { useLoveNotesReadMarker } from '../../hooks/useLoveNotesReadMarker';
 import type { LoveNote } from '../../types/models';
 import { useAppStore } from '../../stores/useAppStore';
+import type { WidthStart } from './bubbleMotion';
+import { editWindowOpen } from './editWindow';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
+import { NoteEditMenu } from './NoteEditMenu';
 import { NoteRemoveConfirmation } from './NoteRemoveConfirmation';
 
 /** The partner's name until the server gives one. */
@@ -104,6 +111,76 @@ export function LoveNotes(): ReactElement {
   // arrow here re-armed the trap and pulled focus back to Cancel on every render
   // of this screen -- one arriving realtime note was enough.
   const closeRemovalDialog = useCallback(() => setNotePendingRemoval(null), []);
+
+  // The edit of a note's words: the menu a press and hold opens, and the one
+  // note whose bubble is the edit field. Here for the same reason as the
+  // removal dialog: the menu is a fixed overlay a row would trap.
+  const [editMenu, setEditMenu] = useState<{
+    noteId: string;
+    rect: DOMRect;
+    words: string;
+  } | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  // Where the open field widens from (the held bubble's width), and where the
+  // bubble narrows from once the field closes (the field's width then). Each
+  // is cleared once its animation has started (`widened`), so a row drawn
+  // again later shows at its width at once; until then a row that remounts
+  // still plays it. Here, not in the row, for that reason.
+  const [editFrom, setEditFrom] = useState<WidthStart | null>(null);
+  const [shrinkFrom, setShrinkFrom] = useState<WidthStart | null>(null);
+  // Read inside the hold's callback, which stays the same across renders so
+  // that every row's memo holds
+  const editingNoteIdRef = useRef(editingNoteId);
+  useEffect(() => {
+    editingNoteIdRef.current = editingNoteId;
+  }, [editingNoteId]);
+  // Answers whether the menu opened, so a hold that offered nothing keeps the
+  // browser's own click and context menu (`usePressAndHold`)
+  const requestEdit = useCallback((note: LoveNote, rect: DOMRect) => {
+    // One field at a time: while one is open, a hold offers nothing
+    if (editingNoteIdRef.current !== null) return false;
+    // Its 15 minutes, at the hold
+    if (!editWindowOpen(note.created_at, Date.now())) return false;
+    setEditMenu({ noteId: note.id, rect, words: note.content });
+    return true;
+  }, []);
+  const closeEditMenu = useCallback(() => setEditMenu(null), []);
+  const chooseEdit = useCallback(() => {
+    if (editMenu) {
+      setEditingNoteId(editMenu.noteId);
+      setEditFrom({ noteId: editMenu.noteId, width: editMenu.rect.width });
+      setShrinkFrom(null);
+    }
+    setEditMenu(null);
+  }, [editMenu]);
+  // Closes the field of `noteId` only while it is the open one: a save that
+  // answers after its note left the thread and another field opened must not
+  // close that field and drop its words
+  const closeEdit = useCallback((noteId: string, fromWidth?: number) => {
+    if (editingNoteIdRef.current !== noteId) return;
+    setEditingNoteId(null);
+    setEditFrom(null);
+    setShrinkFrom(fromWidth !== undefined ? { noteId, width: fromWidth } : null);
+  }, []);
+  const widened = useCallback((noteId: string) => {
+    setEditFrom((start) => (start?.noteId === noteId ? null : start));
+    setShrinkFrom((start) => (start?.noteId === noteId ? null : start));
+  }, []);
+  // A note that left the thread (removed with its trash button, or a refresh
+  // that no longer holds it) takes its open field and menu with it, or every
+  // later hold would offer nothing
+  if (editingNoteId !== null && !notes.some((note) => note.id === editingNoteId)) {
+    setEditingNoteId(null);
+  }
+  if (editMenu !== null && !notes.some((note) => note.id === editMenu.noteId)) {
+    setEditMenu(null);
+  }
+  if (editFrom !== null && !notes.some((note) => note.id === editFrom.noteId)) {
+    setEditFrom(null);
+  }
+  if (shrinkFrom !== null && !notes.some((note) => note.id === shrinkFrom.noteId)) {
+    setShrinkFrom(null);
+  }
 
   // A failed note has no server row -- removeNote refuses its tempId -- so the
   // same confirmation deletes it from this device instead, queue row and all.
@@ -333,12 +410,27 @@ export function LoveNotes(): ReactElement {
           onRetry={retryFailedMessage}
           onRequestRemove={setNotePendingRemoval}
           restoreFrom={restoreFrom}
+          editingNoteId={editingNoteId}
+          onRequestEdit={requestEdit}
+          onCloseEdit={closeEdit}
+          editFrom={editFrom}
+          shrinkFrom={shrinkFrom}
+          onWidened={widened}
         />
       </div>
 
       {/* Message input - Story 2.2. Carries the reply bar, so the bar is part of
           the composer the update toast clears. */}
       <MessageInput replyPartnerName={replyPartnerName} />
+
+      {editMenu && (
+        <NoteEditMenu
+          rect={editMenu.rect}
+          words={editMenu.words}
+          onEdit={chooseEdit}
+          onClose={closeEditMenu}
+        />
+      )}
 
       {notePendingRemoval && (
         <NoteRemoveConfirmation

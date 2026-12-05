@@ -630,6 +630,7 @@ export type Database = {
           content: string
           couple_day_id: string | null
           created_at: string
+          edited_at: string | null
           from_user_id: string
           id: string
           idempotency_key: string
@@ -642,6 +643,7 @@ export type Database = {
           content: string
           couple_day_id?: string | null
           created_at?: string
+          edited_at?: string | null
           from_user_id: string
           id?: string
           idempotency_key?: string
@@ -653,6 +655,7 @@ export type Database = {
           content?: string
           couple_day_id?: string | null
           created_at?: string
+          edited_at?: string | null
           from_user_id?: string
           id?: string
           idempotency_key?: string
@@ -1212,6 +1215,7 @@ export type Database = {
           content: string
           couple_day_id: string | null
           created_at: string
+          edited_at: string | null
           from_user_id: string
           id: string
           idempotency_key: string
@@ -1224,6 +1228,7 @@ export type Database = {
           content?: string | null
           couple_day_id?: string | null
           created_at?: string | null
+          edited_at?: string | null
           from_user_id?: string | null
           id?: string | null
           idempotency_key?: string | null
@@ -1235,6 +1240,7 @@ export type Database = {
           content?: string | null
           couple_day_id?: string | null
           created_at?: string | null
+          edited_at?: string | null
           from_user_id?: string | null
           id?: string | null
           idempotency_key?: string | null
@@ -1303,6 +1309,14 @@ export type Database = {
       decline_partner_request: {
         Args: { p_request_id: string }
         Returns: undefined
+      }
+      edit_love_note: {
+        Args: { p_content: string; p_note_id: string }
+        Returns: {
+          content: string
+          edited_at: string
+          id: string
+        }[]
       }
       effective_zone: {
         Args: { time_zone: string; utc_offset_minutes: number }
@@ -1393,6 +1407,19 @@ export type Database = {
           viewer: string
         }
         Returns: Json
+      }
+      record_love_note_edit: {
+        Args: {
+          p_at: string
+          p_content: string
+          p_editor: string
+          p_note_id: string
+        }
+        Returns: {
+          content: string
+          edited_at: string
+          id: string
+        }[]
       }
       record_user_time_zone: {
         Args: {

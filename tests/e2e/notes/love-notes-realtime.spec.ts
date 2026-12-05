@@ -15,29 +15,26 @@
  *
  * Why the console is the join signal: a broadcast has no replay, so a send made
  * before the receiver's join is simply lost and the test would flake rather than
- * fail. `useRealtimeMessages.ts:250` reports the status through `logger.info`,
- * which is unconditional (`src/utils/logger.ts:10-12`), so the join is a real
- * signal already present in the shipped code — no app change, and no sleep.
+ * fail. `useRealtimeMessages` reports the status through `logger.info`, which
+ * is unconditional (`src/utils/logger.ts`), so the join is a real signal
+ * already present in the shipped code — no app change, and no sleep. The
+ * partner's context, its thread-read counters and that wait are
+ * `openPartnerNotes` (`tests/support/helpers/love-notes-partner.ts`).
  *
  * Identities are this worker's own pooled pair, linked once by
  * `tests/support/auth/global-setup.ts:151`. Nothing here links, unlinks or resets
  * an account, and teardown deletes only rows carrying this test's own uuid.
  *
  * playwright-utils deviation: the library has no two-context helper, so the
- * receiving context is opened with `browser.newContext` and the partner page
- * is taken from that context.
+ * receiving context is opened with `browser.newContext` (in `openPartnerNotes`)
+ * and the partner page is taken from that context.
  */
 import { randomUUID } from 'node:crypto';
-import type { Page, Request } from '@playwright/test';
 import { log } from '@seontechnologies/playwright-utils';
-import { getStorageStatePath } from '@seontechnologies/playwright-utils/auth-session';
 import { interceptNetworkCall } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
-import { closeContext } from '../../support/fixtures/cleanup';
 import { resolveOwnPair } from '../../support/helpers/events';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
-import { recurseUntil } from '../../support/helpers/recurse';
-import { NOTES_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
+import { openPartnerNotes } from '../../support/helpers/love-notes-partner';
 
 /**
  * The base of `httpSend`'s REST endpoint, as far as the path is shared by every
@@ -81,15 +78,9 @@ test.describe('Love notes realtime delivery', () => {
       partnerAuthToken,
       cleanup,
     }) => {
-      // Depended on for its side effect: `partnerAuthToken` is what calls
-      // `provider.manageAuthToken` for `worker-N-partner`, which writes that
-      // identity's storage-state file to the path read below. The assertion
-      // proves only that the fixture ran and produced a token — a failed sign-in
-      // already throws inside `manageAuthToken`, and a missing token throws at
-      // `tests/support/fixtures/auth.ts:68`, so neither reaches here. It is kept
-      // so the dependency is an explicit, checked precondition rather than a
-      // destructured name a later edit could drop as unused.
-      expect(partnerAuthToken).not.toBe('');
+      // `partnerAuthToken` is depended on for its side effect: it writes the
+      // partner identity's storage-state file `openPartnerNotes` signs in with,
+      // and that helper checks it is not empty.
 
       // The uuid is the whole teardown filter and the whole delivery assertion:
       // no other row in the table can carry it, on any worker, from any run.
@@ -142,68 +133,21 @@ test.describe('Love notes realtime delivery', () => {
       });
 
       await log.step('Park the partner on /notes until its own hook reports SUBSCRIBED');
-      const partnerContext = await browser.newContext({
-        storageState: getStorageStatePath({
-          ...authOptions,
-          userIdentifier: partnerUserIdentifier,
-        }),
-        // Explicit: the storage state is scoped to this origin, and a context
-        // built without it resolves relative gotos against nothing.
+      // The partner's context, signed in as the partner and closed at teardown.
+      // Its thread reads are counted from before its goto: the notes screen
+      // reads the thread on mount, and the love-notes refresher reads it again
+      // on every signed-in start. Delivery below is only proved live if every
+      // one of them has settled before the send and none starts after. The
+      // SUBSCRIBED wait is registered before the goto, and the first thread
+      // read must answer 200.
+      const { partnerPage, threadReads } = await openPartnerNotes({
+        browser,
         baseURL,
+        authOptions,
+        partnerUserIdentifier,
+        partnerAuthToken,
+        cleanup,
       });
-      cleanup.defer('close the partner context', () => closeContext(partnerContext));
-      const partnerPage: Page = await partnerContext.newPage();
-
-      // The partner's thread reads, counted from before its goto: the notes
-      // screen reads the thread on mount, and the love-notes refresher reads
-      // it again on every signed-in start. Delivery below is only proved live
-      // if every one of them has settled before the send and none starts after.
-      let threadReadsStarted = 0;
-      let threadReadsSettled = 0;
-      const isThreadRead = (request: Request) =>
-        request.method() === 'GET' &&
-        new URL(request.url()).pathname.endsWith('/rest/v1/love_notes_visible');
-      // playwright-utils deviation: counts every thread read the receiver starts, to know when none is in flight; interceptNetworkCall's observe mode latches onto the first matching request only.
-      partnerPage.on('request', (request) => {
-        if (isThreadRead(request)) threadReadsStarted += 1;
-      });
-      const settleThreadRead = (request: Request) => {
-        if (isThreadRead(request)) threadReadsSettled += 1;
-      };
-      // playwright-utils deviation: settles every thread read that answers against the count above; interceptNetworkCall's observe mode latches onto the first matching request only.
-      partnerPage.on('requestfinished', settleThreadRead);
-      // playwright-utils deviation: settles every thread read that fails, too; interceptNetworkCall's observe mode throws on a request that gets no response rather than reporting it.
-      partnerPage.on('requestfailed', settleThreadRead);
-      // A page in a second context: the fixture is bound to `page`.
-      const threadRead = interceptNetworkCall({
-        page: partnerPage,
-        method: 'GET',
-        url: LOVE_NOTES_READ,
-        timeout: 30_000,
-      });
-
-      // Registered BEFORE the navigation that causes the log. Registering it
-      // after would race the join and could miss it entirely, which would read
-      // as "the partner never subscribed" on a perfectly healthy run.
-      const subscribed = partnerPage.waitForEvent('console', {
-        predicate: (message) => NOTES_SUBSCRIBED_LOG.test(message.text()),
-        timeout: 30_000,
-      });
-      await partnerPage.goto('/notes');
-      try {
-        await subscribed;
-      } catch (cause) {
-        // Playwright's own message is `waitForEvent: Timeout 30000ms exceeded`,
-        // which names neither the hook nor which of the two pages was waiting.
-        // Sending anyway is not an option: a broadcast has no replay, so the
-        // note would be lost and the run would read as a delivery failure.
-        throw new Error(
-          "The partner page's useRealtimeMessages never reported SUBSCRIBED within 30s of " +
-            'landing on /notes, so the receiver was never joined and no send could be measured.',
-          { cause }
-        );
-      }
-      expect((await threadRead).status).toBe(200);
 
       // This page is not touched again until the assertion: no reload, no
       // second goto, no manual refetch. Its thread reads — the screen's own
@@ -232,14 +176,8 @@ test.describe('Love notes realtime delivery', () => {
       });
       // Checked here, after the whole sender setup, so every start-up thread
       // read on the partner's page has had that time to start and settle.
-      await recurseUntil(
-        async () => threadReadsStarted - threadReadsSettled,
-        (v) => {
-          expect(v, "every one of the partner's thread reads has settled").toBe(0);
-        },
-        { timeout: 15_000 }
-      );
-      const threadReadsBeforeSend = threadReadsStarted;
+      await threadReads.allSettled(15_000);
+      const threadReadsBeforeSend = threadReads.started();
       await page.getByLabel(/send message/i).click();
 
       await log.step('The private INSERT policy admits the app own client send');
@@ -266,7 +204,7 @@ test.describe('Love notes realtime delivery', () => {
 
       await log.step('The note reaches the partner live, with no reload and no re-navigation');
       await expect(partnerPage.getByTestId('love-note-message').getByText(noteText)).toBeVisible();
-      expect(threadReadsStarted, 'no thread read may deliver the note instead').toBe(
+      expect(threadReads.started(), 'no thread read may deliver the note instead').toBe(
         threadReadsBeforeSend
       );
     }

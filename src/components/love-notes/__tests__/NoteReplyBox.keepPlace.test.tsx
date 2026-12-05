@@ -1,6 +1,6 @@
 /**
- * The question box on a note keeps the thread's place before it navigates, so
- * the Back that returns to Love Notes finds the note where it was.
+ * The question box on a note keeps the thread's place, with its note's id,
+ * before it navigates, so the Back that returns to Love Notes finds the note.
  */
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -33,10 +33,10 @@ describe('NoteReplyBox keeps the thread place', () => {
     reset();
   });
 
-  it("keeps the place before opening Daily for the device's date", async () => {
+  it("keeps the place, with its note's id, before opening Daily for the device's date", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
-    const keep = vi.fn(() => calls.push(`keep@${window.location.pathname}`));
+    const keep = vi.fn((_noteId: string) => calls.push(`keep@${window.location.pathname}`));
     // Only `Date` is faked, at noon of the day the box names, so the box reads the same date.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 6, 12));
@@ -46,6 +46,7 @@ describe('NoteReplyBox keeps the thread place', () => {
           replyDay={{ ...EARLIER, day: '2026-11-06' }}
           partnerName="Jessie"
           dayId="day-1"
+          noteId="note-7"
         />
       </KeepThreadPlaceContext.Provider>
     );
@@ -53,30 +54,32 @@ describe('NoteReplyBox keeps the thread place', () => {
     await user.click(screen.getByTestId('note-reply-box'));
 
     expect(keep).toHaveBeenCalledTimes(1);
+    expect(keep).toHaveBeenCalledWith('note-7');
     expect(calls).toEqual(['keep@/notes']);
     expect(window.location.pathname).toBe('/daily');
   });
 
-  it('keeps the place before opening Past questions for an earlier day', async () => {
+  it("keeps the place, with its note's id, before opening Past questions for an earlier day", async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
-    const keep = vi.fn(() => calls.push(`keep@${window.location.pathname}`));
+    const keep = vi.fn((_noteId: string) => calls.push(`keep@${window.location.pathname}`));
     render(
       <KeepThreadPlaceContext.Provider value={keep}>
-        <NoteReplyBox replyDay={EARLIER} partnerName="Jessie" dayId="day-1" />
+        <NoteReplyBox replyDay={EARLIER} partnerName="Jessie" dayId="day-1" noteId="note-7" />
       </KeepThreadPlaceContext.Provider>
     );
 
     await user.click(screen.getByTestId('note-reply-box'));
 
     expect(keep).toHaveBeenCalledTimes(1);
+    expect(keep).toHaveBeenCalledWith('note-7');
     expect(calls).toEqual(['keep@/notes']);
     expect(window.location.pathname).toBe('/partner/history');
   });
 
   it('still navigates with no provider around it', async () => {
     const user = userEvent.setup();
-    render(<NoteReplyBox replyDay={EARLIER} partnerName="Jessie" dayId="day-1" />);
+    render(<NoteReplyBox replyDay={EARLIER} partnerName="Jessie" dayId="day-1" noteId="note-7" />);
 
     await user.click(screen.getByTestId('note-reply-box'));
 

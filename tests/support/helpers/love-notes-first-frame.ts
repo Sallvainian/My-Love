@@ -5,7 +5,8 @@
  *
  * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
  * `love-notes-first-frame.spec.ts` (the notes) and
- * `love-notes-saved-pictures.spec.ts` (their pictures).
+ * `love-notes-saved-pictures.spec.ts` (their pictures); the edit's first-frame
+ * spec (`love-notes-edit-first-frame.spec.ts`) uses its small steps.
  */
 import { randomUUID } from 'node:crypto';
 import type { Page, TestInfo } from '@playwright/test';

@@ -20,6 +20,12 @@
  * 4. Offline, with the day saved: the row is on screen.
  * 5. Offline, with the day not saved: the page opens at its top.
  * 6. See all still opens Past questions at its top.
+ * 7. PR #595 retrospective R4: while today's own reply has its edit field open,
+ *    a tap on its box does nothing (still Love Notes, the typed words kept, no
+ *    place kept for Back); once the field is cancelled the same box opens the
+ *    day and Back returns the reply where it was. At 390x844, with the page
+ *    clock installed (a hold ends on it) at `clockAnchor()`, so the box opens
+ *    Daily when that is today and Past questions when it is yesterday.
  *
  * Dev mode has no service worker, so a reload cannot happen while the context
  * is offline. The offline tests reload online with the thread and box reads
@@ -36,9 +42,21 @@ import {
 } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads } from '../../support/helpers/abort-reads';
-import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
+import {
+  clockAnchor,
+  isoDateDaysFromNow,
+  waitClearOfDailyTurns,
+} from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { boxOn, openNotes } from '../../support/helpers/love-notes';
+import { boxOn, openNotes, tapBox } from '../../support/helpers/love-notes';
+import {
+  cancelEdit,
+  editField,
+  editingBubble,
+  FRAME_MS,
+  openEdit,
+} from '../../support/helpers/love-notes-edit';
+import { expectNear, goBackToNotes, topOf } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import {
@@ -48,6 +66,7 @@ import {
   LOVE_NOTES_READ,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
+import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
@@ -302,6 +321,58 @@ test.describe('Love Notes: tapping a reply question box', () => {
       .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().partnerHistoryTarget))
       .toBeNull();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("[P0] PR #595 retrospective R4: while a reply's edit field is open its box does nothing, and Back is unaffected", async ({
+    page,
+    thread,
+  }, testInfo) => {
+    const anchor = clockAnchor();
+    await page.clock.install({ time: anchor });
+    await page.setViewportSize(PHONE_VIEWPORT);
+    const reply = thread.today.content;
+    // The box opens the day it names in Daily when that is the page's date, else in Past questions
+    const opens = isoDateDaysFromNow(0, anchor) === isoDateDaysFromNow(0, new Date()) ? 'daily' : 'history';
+    await openNotes(page, reply);
+    const keptPlace = () =>
+      page.evaluate(() => window.__APP_STORE__?.getState().noteThreadPlace ?? null);
+
+    // GIVEN: the reply's edit field is open, with words typed
+    await openEdit(page, reply);
+    const typed = `${thread.stamp} typed while open`;
+    await editField(page).fill(typed);
+    // The row is found by its open field: its words are in the field, not its text
+    const box = page
+      .getByTestId('love-note-message')
+      .filter({ has: editingBubble(page) })
+      .getByTestId('note-reply-box');
+    await expect(box).toBeVisible();
+    await expect(box, 'the box does nothing while the field is open').toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath('reply-box-while-editing-390x844.png') });
+
+    // WHEN: the box is tapped, as a finger does, in its middle
+    const area = (await box.boundingBox())!;
+    await page.mouse.click(area.x + area.width / 2, area.y + area.height / 2);
+    // Frames for anything the tap started to draw
+    await page.clock.runFor(FRAME_MS * 3);
+
+    // THEN: still Love Notes, the field open with the typed words, and no place kept for Back
+    await expect(page).toHaveURL(/\/notes$/);
+    await expect(editField(page)).toHaveValue(typed);
+    expect(await keptPlace(), 'no place kept for Back').toBeNull();
+
+    // WHEN: the field is cancelled and the box tapped again (the positive control)
+    await cancelEdit(page).click();
+    await expect(editField(page)).toHaveCount(0);
+    await expect(boxOn(page, reply)).toBeEnabled();
+    const before = await topOf(page, reply);
+    await tapBox(page, reply, opens);
+
+    // THEN: it opened the day, and Back returns the reply where it was
+    expect(await keptPlace(), 'the place was kept at the tap').not.toBeNull();
+    await goBackToNotes(page, reply);
+    await expect(async () => expectNear(await topOf(page, reply), before)).toPass();
+    await expect(page.getByTestId('love-note-text').filter({ hasText: reply })).toHaveText(reply);
   });
 
   test('[P1] See all still opens Past questions at its top', async ({ page, thread }) => {
