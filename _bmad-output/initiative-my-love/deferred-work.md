@@ -5876,7 +5876,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: src/api/listenToPartnerEvents.ts:71-76 (gives up), src/hooks/useDailyPickListener.ts:136 (restarted only by the effect's session and online dependencies), :97-108 (Daily's fallback)
 severity: low
 reason: `listenToPartnerEvents` stops retrying for good after `RETRY_CONFIG.maxRetries` failed subscribes, about half a minute, and nothing starts it again while the phone still counts as online and the session is unchanged. The follow-up gave Daily a fallback for a partner's pick only: while App's listener holds no subscription, Daily's own mount still does nothing for a nudge (`daily_nudge`), an accepted partner request (`partner_linked`) or a re-join (`SUBSCRIBED`), and the other routed listeners stay silent too. The owner would notice it only after the app started during a connection problem longer than that: live updates then wait until the app comes back to the front or the screen is opened again. The cause is the give-up, one layer above the hook.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-partner-events-listener-retry
+resolution-undo: adbee03acb6e10bb28f081c283f14c36153f0024415e201b9df783942f6af770 2026-12-05 7374617475733a206f70656e
 
 ### DW-720: Five browser tests still type the love-note test id in place instead of using the shared finder.
 

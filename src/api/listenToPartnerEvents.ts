@@ -14,11 +14,14 @@
  * The four routed listeners (`useDailyPickListener`, `usePartnerStreakListener`,
  * `usePartnerLinkListener`, `useDatesChangedListener`) share this one path
  * instead of each carrying its own retry. It retries on the registry's own
- * bounded backoff (`RETRY_CONFIG`, as `armMoodReopen` does) and stops when its
- * caller cancels it (unmount, a new session, going offline: each re-runs the
- * hook's effect, whose cleanup calls the function returned here), when the
- * device is offline at a retry, and after `RETRY_CONFIG.maxRetries` retries.
- * A later effect run starts it again from zero.
+ * doubling backoff (`retryDelay`, as `armMoodReopen` does) and, once that
+ * reaches `RETRY_CONFIG.maxDelay`, keeps retrying at that delay (DW-719): the
+ * hooks start it again only when the session or the online flag changes, so a
+ * listener that gave up after a longer outage stayed silent until the app was
+ * reopened. It stops when its caller cancels it (unmount, a new session, going
+ * offline: each re-runs the hook's effect, whose cleanup calls the function
+ * returned here) and when the device is offline at a retry. A later effect run
+ * starts it again from zero.
  *
  * A retry that succeeds attaches the handlers exactly as a first attempt does,
  * so the channel's `SUBSCRIBED` replay reaches `onStatus` and the hook re-reads.
@@ -27,7 +30,7 @@
 import { logger } from '../utils/logger';
 import { isOnline } from './errorHandlers';
 import { type PartnerEventHandlers, moodSyncService } from './moodSyncService';
-import { RETRY_CONFIG, retryDelay } from './realtimeRetry';
+import { retryDelay } from './realtimeRetry';
 
 interface ListenToPartnerEventsOptions {
   /** Logged with each rejection, as the hook's own `.catch` did: `[hook] Could not ...:`. */
@@ -68,18 +71,10 @@ export function listenToPartnerEvents(
         console.error(failureMessage, error);
         if (!active) return;
 
-        if (retriesSpent >= RETRY_CONFIG.maxRetries) {
-          console.error(
-            `[listenToPartnerEvents] Max retries (${RETRY_CONFIG.maxRetries}) exceeded. Giving up.`
-          );
-          return;
-        }
-
+        // No ceiling: once `retryDelay` reaches `RETRY_CONFIG.maxDelay`, it stays there.
         const delay = retryDelay(retriesSpent);
         retriesSpent++;
-        logger.debug(
-          `[listenToPartnerEvents] Retry attempt ${retriesSpent}/${RETRY_CONFIG.maxRetries} in ${delay}ms`
-        );
+        logger.debug(`[listenToPartnerEvents] Retry attempt ${retriesSpent} in ${delay}ms`);
 
         timer = setTimeout(() => {
           timer = null;

@@ -42,7 +42,7 @@ export function usePartnerStreakListener(): void {
   useEffect(() => {
     if (!listening) return;
 
-    // `listenToPartnerEvents` retries a rejected subscribe on a bounded backoff
+    // `listenToPartnerEvents` retries a rejected subscribe at a capped delay
     // and releases a subscription that arrives after the effect is torn down.
     let active = true;
 

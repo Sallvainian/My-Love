@@ -11,10 +11,10 @@
  * subscription, because two full mounts read the same day twice for one signal.
  * `App`'s mount is rendered whenever Daily is on screen (Daily renders only
  * inside `App`, and both listen on the same condition), but its subscription
- * is not always held: `listenToPartnerEvents` gives up after
- * `RETRY_CONFIG.maxRetries` refused subscribes, and `App`'s effect starts
- * again only when the session or the online flag changes, while each opening of
- * Daily starts a fresh listener. So a `callbackOnly` mount that hears a
+ * is not always held: while `listenToPartnerEvents` retries refused
+ * subscribes (every `RETRY_CONFIG.maxDelay` once its backoff is spent), `App`'s
+ * mount holds none, and Daily's own mount may hold one sooner, since each
+ * opening of Daily starts a fresh listener. So a `callbackOnly` mount that hears a
  * `daily_pick` while no full mount holds a subscription does that pick's
  * re-reads itself (`fullMountsSubscribed`). While the account is signed in and
  * online each mount holds one subscriber on the shared partner channel (the
@@ -87,7 +87,7 @@ export function useDailyPickListener(
   useEffect(() => {
     if (!listening) return;
 
-    // `listenToPartnerEvents` retries a rejected subscribe on a bounded backoff
+    // `listenToPartnerEvents` retries a rejected subscribe at a capped delay
     // and releases a subscription that arrives after the effect is torn down.
     let active = true;
     // Whether this run, as a full mount, is counted in `fullMountsSubscribed`.
