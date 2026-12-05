@@ -5868,3 +5868,10 @@ location: src/services/nativeUpdates.ts:66, :144-150, :184
 severity: low
 reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
 status: open
+
+### DW-723: logout.spec.ts:209 fails now and then on a 401 from `couple_settings` during sign-out ("Failed to load couple settings… Permission denied").
+origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation set
+location: tests/e2e/auth/logout.spec.ts:209
+severity: low
+reason: 1 failure in 80 runs of that test alone on origin/main (0ef3fa45), and 1 in 116 on the PR #591 branch, so it predates that PR. The same pattern, a read sent after the session ends and caught by the network-error monitor, was DW-642 for the test at :267 of the same spec, answered there with a watcher in that test only. Cause at :209 not traced.
+status: open
