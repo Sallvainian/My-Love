@@ -5860,3 +5860,11 @@ location: tests/e2e/settings/push-switches-daily.spec.ts:57, tests/support/harne
 severity: low
 reason: The test checks `window.__notificationsPageError` is undefined after `settings-notifications` is visible, but the harness draws the page only after every step of `mount()` that can throw, so a failed mount stops at the wait for the page with its cause unread and the check never sees an error. Read from the code, not run. The login-google-wait harness had the same shape and was fixed by deleting its catch, so the mount's error fails the test itself.
 status: open
+
+### DW-722: The live-update code calls the updater plugin without checking that the installed iPhone app has it.
+
+origin: bmad-project-context refresh 2026-12-04, found while checking AGENTS.md against f34b24b1
+location: src/services/nativeUpdates.ts:66, :144-150, :184
+severity: low
+reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
+status: open
