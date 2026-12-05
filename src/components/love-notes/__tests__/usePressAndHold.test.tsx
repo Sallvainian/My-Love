@@ -6,13 +6,17 @@
  * or a hold that opened nothing; the context menu is kept from opening only
  * while a press runs and after a hold that opened something, so a right-click
  * and a hold that offered nothing keep it; with no `onHold` nothing is
- * attached, so the browser's own context menu stays.
+ * attached, so the browser's own context menu stays. A hold that opened
+ * something plays the light haptic; a tap and a hold that opened nothing don't.
  *
  * Only the timers the hold uses are faked; the events are fired directly.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { playHaptic } from '../../../utils/haptics';
 import { HOLD_MOVE_TOLERANCE, HOLD_MS, usePressAndHold } from '../usePressAndHold';
+
+vi.mock('../../../utils/haptics', () => ({ playHaptic: vi.fn() }));
 
 function Holdable({
   onHold,
@@ -55,6 +59,27 @@ describe('usePressAndHold', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.mocked(playHaptic).mockClear();
+  });
+
+  it('plays the light haptic when a hold opens something, and none for a tap or a hold that opened nothing', async () => {
+    const { unmount } = render(<Holdable onHold={opens()} />);
+    press();
+    fireEvent.pointerUp(target());
+    await wait(HOLD_MS);
+    expect(playHaptic).not.toHaveBeenCalled();
+
+    press();
+    await wait(HOLD_MS);
+    expect(playHaptic).toHaveBeenCalledTimes(1);
+    expect(playHaptic).toHaveBeenCalledWith(10, 'selection');
+    unmount();
+
+    vi.mocked(playHaptic).mockClear();
+    render(<Holdable onHold={offersNothing()} />);
+    press();
+    await wait(HOLD_MS);
+    expect(playHaptic).not.toHaveBeenCalled();
   });
 
   it('calls onHold with the element box once the press has lasted HOLD_MS, not before', async () => {

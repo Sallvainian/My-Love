@@ -8,7 +8,9 @@
  * first and calls nothing. After a hold that opened something the click its
  * release can send is swallowed, so a hold on a note's picture does not also
  * open the picture viewer; a quick tap, and a hold that opened nothing, still
- * click as before. The browser's context menu is kept from opening only while
+ * click as before. A hold that opened something plays the light haptic
+ * (`playHaptic`, 'selection'), as Apple Messages taps on its press and hold;
+ * one that opened nothing plays none. The browser's context menu is kept from opening only while
  * a press runs and after a hold that opened something, until the next press:
  * a right-click (which starts no press) and a hold that offered nothing keep
  * the browser's own menu.
@@ -21,6 +23,7 @@
  * (`LoveNoteMessage`, epic 18, story 3).
  */
 import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { playHaptic } from '../../utils/haptics';
 
 /** How long a press lasts before it is a hold. */
 export const HOLD_MS = 500;
@@ -79,6 +82,7 @@ export function usePressAndHold(
         const opened = onHoldRef.current?.(element.getBoundingClientRect()) ?? false;
         swallowClick.current = opened;
         holdOpened.current = opened;
+        if (opened) playHaptic(10, 'selection');
       }, HOLD_MS);
     },
     onPointerMove: (event) => {
