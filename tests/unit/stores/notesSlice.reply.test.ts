@@ -25,8 +25,8 @@ import { INSUFFICIENT_PRIVILEGE } from '../../support/sqlstate';
 import { dailySnapshot, revealSnapshot } from './dailyQuestionFixture';
 import {
   A,
+  B,
   clearStores,
-  copyWritesEnded,
   createTestStore,
   deferred,
   fakeFrom,
@@ -107,11 +107,9 @@ describe('notesSlice reply to a daily question', () => {
     sendEphemeralBroadcast.mockResolvedValue(undefined);
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     signOutLiveStores();
     vi.useRealTimers();
-    // A send or a drain may have left the thread's copy save running.
-    await copyWritesEnded();
     vi.restoreAllMocks();
   });
 
@@ -755,8 +753,21 @@ describe('notesSlice reply to a daily question', () => {
       const next = { ...replyRow('r1', DAY_ID, '2026-11-05T10:00:00.000000+00:00') };
       store.setState({ authSessionVersion: store.getState().authSessionVersion + 1, notes: [next] });
       await clearStores();
+      // A second store asks for the same day after the first did, and is given
+      // the same answer. Once its note shows the box, the first store has taken
+      // the answer in too: it asked first.
+      const witness = createTestStore({ userId: B });
+      witness.getState().addNote({
+        id: 'w1',
+        from_user_id: PARTNER,
+        to_user_id: B,
+        content: 'the same day',
+        created_at: '2026-11-05T10:00:00.000000+00:00',
+        couple_day_id: DAY_ID,
+      });
+      expect(fetchDailyDayById).toHaveBeenCalledTimes(2);
       release(revealSnapshot('that', 'this'));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(() => expect(witness.getState().notes[0].replyDay).toEqual(READER_BOX));
 
       expect(store.getState().notes).toEqual([next]);
       expect(store.getState().notes[0].replyDay).toBeUndefined();

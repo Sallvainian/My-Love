@@ -230,7 +230,7 @@ async function expectKeptInBox(
   await expect(page.getByText(COMPOSER_MESSAGE)).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(1);
   // Nothing was sent: no note in the thread, no insert, no upload.
-  await expect(page.getByTestId('love-note-message').filter({ hasText: kept.text })).toHaveCount(0);
+  await expect(noteBubble(page, kept.text)).toHaveCount(0);
   await expect(page.getByLabel('Retry sending message')).toHaveCount(0);
   expect(sends.inserts.started(), 'no love_notes insert went out').toBe(0);
   expect(sends.uploads.started(), 'no picture upload went out').toBe(0);

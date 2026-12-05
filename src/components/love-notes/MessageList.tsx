@@ -345,7 +345,12 @@ export function MessageList({
   //    Daily or Past questions). Rows also mount when scrolled into range, so
   //    going by the mount alone, notes scrolled into view faded in. A change
   //    that brings no new note and no older page (a send being confirmed)
-  //    keeps the set.
+  //    keeps the set. A thread that was empty appears with the notes it gets
+  //    (the first load on a device with nothing saved, the first note sent or
+  //    received), so none of them plays an entrance either: the list is new
+  //    and hidden while Virtuoso places it, the stand-in draws the notes
+  //    fully visible meanwhile, and a row fading under it was less visible
+  //    than the stand-in's when the list took over, so the notes dimmed.
   const [thread, setThread] = useState<{
     notes: LoveNote[];
     keys: ReadonlySet<string>;
@@ -358,7 +363,8 @@ export function MessageList({
   if (thread.notes !== notes) {
     const { olderAdded, arrived } = compareNotes(thread.notes, notes);
     let keys = thread.keys;
-    if (arrived.length > 0) keys = new Set(arrived.map(rowKeyOf));
+    if (thread.notes.length === 0) keys = NO_KEYS;
+    else if (arrived.length > 0) keys = new Set(arrived.map(rowKeyOf));
     else if (olderAdded > 0) keys = NO_KEYS;
     setThread({ notes, keys, firstItemIndex: thread.firstItemIndex - olderAdded });
     // A note arriving while the reader is scrolled up is shown by the button
@@ -542,8 +548,9 @@ export function MessageList({
   // Virtuoso's list, where its row is already playing its entrance out of
   // sight: drawn here too, the note showed fully and then, as the list took
   // over mid-fade, dimmed. Left out, it first shows in the list, fading up
-  // from wherever its entrance has reached. A thread that is new as a whole is
-  // still drawn, so the stand-in is never empty.
+  // from wherever its entrance has reached. A thread that is new as a whole
+  // (a refresh that replaced every note) is still drawn, so the stand-in is
+  // never empty; a thread that was empty has no entering notes to leave out.
   const openedWith = notes.filter((note) => !thread.keys.has(rowKeyOf(note)));
   const standInNotes = openedWith.length > 0 ? openedWith : notes;
 

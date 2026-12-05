@@ -5,16 +5,11 @@
  * evaluated function in this process, where `indexedDB` is the fake.
  */
 import { Blob as NodeBlob } from 'node:buffer';
-import type { Page } from '@playwright/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readStore } from '../../support/helpers/indexed-db';
+import { inProcessPage as page } from './inProcessPage';
 
 const DB = 'indexed-db-helper-test';
-
-/** A `Page` whose `evaluate(fn, arg)` is `fn(arg)`. */
-const page = {
-  evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => Promise.resolve(fn(arg)),
-} as unknown as Page;
 
 async function databaseNames(): Promise<Array<string | undefined>> {
   return (await indexedDB.databases()).map(({ name }) => name);

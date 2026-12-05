@@ -28,7 +28,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { resolveOwnPair } from '../../support/helpers/events';
-import { deleteSentNote } from '../../support/helpers/love-notes';
+import { deleteSentNote, noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import {
@@ -393,7 +393,7 @@ test.describe('Display Name Edit', () => {
     committed = sendStatus >= 200 && sendStatus < 300;
     expect(sendStatus).toBe(201);
 
-    const sentMessage = page.getByTestId('love-note-message').filter({ hasText: uniqueMessage });
+    const sentMessage = noteBubble(page, uniqueMessage);
     await expect(sentMessage).toBeVisible();
     await expect(sentMessage).toContainText(newName);
 
@@ -412,7 +412,7 @@ test.describe('Display Name Edit', () => {
     );
     await navigateTo(page, 'notes');
 
-    const persistedNote = page.getByTestId('love-note-message').filter({ hasText: uniqueMessage });
+    const persistedNote = noteBubble(page, uniqueMessage);
     await expect(persistedNote).toBeVisible();
     await expect(persistedNote).toContainText(newName);
   });

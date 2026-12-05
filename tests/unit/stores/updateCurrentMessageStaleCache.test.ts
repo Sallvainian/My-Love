@@ -25,7 +25,8 @@
  * The third is the message Home shows today being made a draft while the app is
  * open (DW-677): the edit form's switch, or a refresh that brings the switch-off
  * from another device. The server is faked; the bundled rows and the account's
- * message-data copy are real (fake-indexeddb).
+ * message-data copy are real (fake-indexeddb). Its last test leaves the app open
+ * past midnight first, so nothing is remembered for the day the switch is made on.
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -50,6 +51,7 @@ import { storageService } from '../../../src/services/storage';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { getDailyMessage } from '../../../src/utils/messageRotation';
 import { fakeCustomMessagesApi } from '../helpers/fakeAccountDataApis';
+import { aCustomMessage } from './loaderIdentityGuardsFixture';
 
 type Message = ReturnType<typeof useAppStore.getState>['messages'][number];
 
@@ -215,20 +217,7 @@ describe("today's custom message made a draft while the app is open", () => {
       await storageService.addMessage({ text, category: 'reason', isCustom: false, createdAt: at });
     }
     await writeMessageData(user, {
-      custom: [
-        {
-          id: MINE,
-          text: 'MINE',
-          category: 'custom',
-          isCustom: true,
-          userId: user,
-          serverId: SERVER_ID,
-          active: true,
-          isFavorite: false,
-          createdAt: at,
-          tags: [],
-        },
-      ],
+      custom: [{ ...aCustomMessage(), id: MINE, text: 'MINE', userId: user, serverId: SERVER_ID }],
       bundledFavoriteIds: [],
       nextCustomId: MINE + 1,
     });
@@ -279,5 +268,61 @@ describe("today's custom message made a draft while the app is open", () => {
     expect(currentMessage?.id).not.toBe(MINE);
     expect(currentMessage).toBe(expected);
     expect(messageHistory.shownMessages.get(TODAY)).toBe(expected.id);
+  });
+
+  it('picks another message when it is switched off after midnight with the app left open', async () => {
+    // Nothing re-picks at midnight: Home still holds yesterday's MINE, at
+    // today's position, and no id is remembered for the new date.
+    const NEXT_DAY = new Date(2026, 8, 23, 12);
+    const NEXT_DAY_KEY = '2026-09-23';
+    vi.setSystemTime(NEXT_DAY);
+    const before = useAppStore.getState();
+    expect(before.currentMessage?.id).toBe(MINE);
+    expect(before.messageHistory.currentIndex).toBe(0);
+    expect(before.messageHistory.shownMessages.has(NEXT_DAY_KEY)).toBe(false);
+
+    await useAppStore.getState().updateCustomMessage({ id: MINE, active: false });
+
+    const { messages, currentMessage, messageHistory } = useAppStore.getState();
+    // The switch-off landed: MINE is still loaded, now as a draft.
+    expect(messages.find((m) => m.id === MINE)).toMatchObject({ isCustom: true, active: false });
+    const expected = getDailyMessage(
+      messages.filter((m) => m.id !== MINE),
+      NEXT_DAY
+    );
+    expect(currentMessage?.id).not.toBe(MINE);
+    expect(currentMessage).toBe(expected);
+    // The pick is remembered for the new date, so a reload shows the same message.
+    expect(messageHistory.shownMessages.get(NEXT_DAY_KEY)).toBe(expected.id);
+  });
+
+  it("keeps Home's card on an earlier day when the message shown for it is switched off", async () => {
+    // Today has another, active message and MINE was yesterday's; the card is
+    // moved back one day, so MINE is on screen away from today's position.
+    const YESTERDAY = '2026-09-21';
+    const loaded = useAppStore.getState().messages;
+    const todays = loaded.find((m) => !m.isCustom)!;
+    seed(
+      loaded,
+      new Map([
+        [TODAY, todays.id],
+        [YESTERDAY, MINE],
+      ])
+    );
+    useAppStore.getState().updateCurrentMessage();
+    expect(useAppStore.getState().currentMessage?.id).toBe(todays.id);
+    useAppStore.getState().navigateToPreviousMessage();
+    const before = useAppStore.getState();
+    expect(before.messageHistory.currentIndex).toBe(1);
+    expect(before.currentMessage?.id).toBe(MINE);
+
+    await useAppStore.getState().updateCustomMessage({ id: MINE, active: false });
+
+    const { messages, messageHistory } = useAppStore.getState();
+    // The switch-off landed: MINE is still loaded, now as a draft.
+    expect(messages.find((m) => m.id === MINE)).toMatchObject({ isCustom: true, active: false });
+    // The card is not thrown back to today, and today's message is the same one.
+    expect(messageHistory.currentIndex).toBe(1);
+    expect(messageHistory.shownMessages.get(TODAY)).toBe(todays.id);
   });
 });

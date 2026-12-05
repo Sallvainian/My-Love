@@ -41,7 +41,6 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
-import { openMyLoveDB } from '../../../src/services/dbSchema';
 import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
 import {
   NOTE_REFUSED_MESSAGE,
@@ -55,7 +54,6 @@ import {
 } from '../../support/sqlstate';
 import {
   USER_A,
-  PARTNER,
   USER_B,
   server,
   fakeFrom,
@@ -64,6 +62,7 @@ import {
   readLocalCopy,
   writeLocalCopy,
   registerLocalCopy,
+  resetCopyFixture,
   savedCopies,
   createTestStore,
   row,
@@ -81,29 +80,7 @@ const REJECTED = { code: CHECK_VIOLATION_CODE, message: 'check violation', detai
 
 describe('notesSlice love-notes local copy', () => {
   beforeEach(async () => {
-    const db = await openMyLoveDB();
-    await db.clear('note-queue');
-    db.close();
-    vi.resetAllMocks();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    savedCopies.clear();
-    server.rows = [];
-    server.hold = null;
-    server.heldReads = 0;
-    server.readError = null;
-    server.insertError = null;
-    server.removalError = null;
-    server.insertHold = null;
-    server.seq = 0;
-    readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
-      savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
-    );
-    writeLocalCopy.mockImplementation(async (userId: string, kind: string, value: unknown) => {
-      savedCopies.set(`${userId}|${kind}`, value);
-    });
-    lookupPartnerId.mockResolvedValue({ status: 'linked', partnerId: PARTNER });
-    getPartnerId.mockResolvedValue(PARTNER);
+    await resetCopyFixture();
   });
 
   describe('confirmed changes rewrite the copy', () => {

@@ -54,10 +54,8 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
-import { openMyLoveDB } from '../../../src/services/dbSchema';
 import {
   USER_A,
-  PARTNER,
   server,
   fakeFrom,
   getPartnerId,
@@ -65,20 +63,38 @@ import {
   readLocalCopy,
   writeLocalCopy,
   registerLocalCopy,
-  savedCopies,
+  resetCopyFixture,
   createTestStore,
   row,
   savedIds,
   stateIds,
   deferred,
   readsHeld,
+  READS,
 } from './notesSliceCopyFixture';
 
-/** The two reads that redraw the thread: Love Notes opening, and the refresher. */
-const READS = [
-  ['the read Love Notes sends as it opens', undefined],
-  ['the refresh on signed-in start and reconnect', { keepOlder: true }],
-] as const;
+/**
+ * A read of `store`'s thread, parked on the server. The function it answers
+ * with lands the read on the rows the server held when it was sent, or on
+ * `rows`.
+ */
+async function holdRead(
+  store: ReturnType<typeof createTestStore>,
+  limit?: number,
+  options?: { keepOlder?: boolean }
+) {
+  const answer = deferred();
+  server.hold = answer.promise;
+  const reading = store.getState().fetchNotes(limit, options);
+  await readsHeld(1);
+  const whenSent = [...server.rows];
+  return async (rows = whenSent) => {
+    server.rows = rows;
+    answer.resolve();
+    await reading;
+    expect(store.getState().notesIsLoading).toBe(false);
+  };
+}
 
 /**
  * A thread showing `shown`, with a second read parked on the server. `land`
@@ -90,47 +106,24 @@ async function readInFlight(shown: string[], options?: { keepOlder?: boolean }) 
   await store.getState().fetchNotes();
   expect(stateIds(store)).toEqual(shown);
 
-  const answer = deferred();
-  server.hold = answer.promise;
-  const reading = store.getState().fetchNotes(undefined, options);
-  await readsHeld(1);
-  const whenSent = [...server.rows];
-  const land = async (rows = whenSent) => {
-    server.rows = rows;
-    answer.resolve();
-    await reading;
-    expect(store.getState().notesIsLoading).toBe(false);
-  };
-  return { store, land };
+  return { store, land: await holdRead(store, undefined, options) };
+}
+
+/** Six notes on the server, read two to a page: a newest page and one older page. */
+async function threadOfTwoPages() {
+  server.rows = ['1', '2', '3', '4', '5', '6'].map((id) => row(id));
+  const store = createTestStore();
+  await store.getState().fetchNotes(2);
+  await store.getState().fetchOlderNotes(2);
+  expect(stateIds(store)).toEqual(['3', '4', '5', '6']);
+  return store;
 }
 
 describe('notesSlice: a thread read answered before a note existed', () => {
   beforeEach(async () => {
-    const db = await openMyLoveDB();
-    await db.clear('note-queue');
-    db.close();
-    vi.resetAllMocks();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await resetCopyFixture();
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    savedCopies.clear();
-    server.rows = [];
-    server.hold = null;
-    server.heldReads = 0;
-    server.readError = null;
-    server.insertError = null;
-    server.removalError = null;
-    server.insertHold = null;
-    server.seq = 0;
-    readLocalCopy.mockImplementation(async (userId: string, kind: string) =>
-      savedCopies.has(`${userId}|${kind}`) ? savedCopies.get(`${userId}|${kind}`) : null
-    );
-    writeLocalCopy.mockImplementation(async (userId: string, kind: string, value: unknown) => {
-      savedCopies.set(`${userId}|${kind}`, value);
-    });
-    lookupPartnerId.mockResolvedValue({ status: 'linked', partnerId: PARTNER });
-    getPartnerId.mockResolvedValue(PARTNER);
   });
 
   describe.each(READS)('%s', (_name, options) => {
@@ -172,6 +165,50 @@ describe('notesSlice: a thread read answered before a note existed', () => {
 
       expect(stateIds(store)).toEqual(['1', '2']);
       expect(savedIds()).toEqual(['1', '2']);
+    });
+  });
+
+  describe('the refresh of a thread longer than one page, which keeps the older pages', () => {
+    it('keeps the older pages, then its page, then a note the partner sent while it was out', async () => {
+      const store = await threadOfTwoPages();
+      const land = await holdRead(store, 2, { keepOlder: true });
+
+      store.getState().addNote(row('7') as LoveNote);
+      expect(stateIds(store)).toEqual(['3', '4', '5', '6', '7']);
+
+      // The answer is the full page 5, 6: it joins onto the thread, so 3 and 4
+      // stay before it.
+      await land();
+
+      expect(stateIds(store)).toEqual(['3', '4', '5', '6', '7']);
+      expect(savedIds()).toEqual(['3', '4', '5', '6', '7']);
+    });
+
+    it('a note confirmed while it was out, before the first note its page holds, shows once', async () => {
+      const store = await threadOfTwoPages();
+      const reply = deferred();
+      server.insertHold = reply.promise;
+      // Still sending as the partner's two notes arrive, so it sits before them.
+      await store.getState().sendNote('sent before the two');
+      const sendingId = store.getState().notes[4].id;
+      expect(store.getState().notes[4].tempId).toBe(sendingId);
+      store.getState().addNote(row('7') as LoveNote);
+      store.getState().addNote(row('8') as LoveNote);
+      const land = await holdRead(store, 2, { keepOlder: true });
+
+      reply.resolve();
+      await store.getState().drainQueuedNotes();
+      expect(stateIds(store)).toEqual(['3', '4', '5', '6', 'server-1', '7', '8']);
+      expect(store.getState().notes[4].tempId).toBeUndefined();
+
+      // The server as it answered the refresh: the partner's two notes were
+      // stored, and this account's note was not yet. The answer is the full
+      // page 7, 8: every note before 7 is kept as an older page, the confirmed
+      // note among them, and it is not added again after the page.
+      await land(['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => row(id)));
+
+      expect(stateIds(store)).toEqual(['3', '4', '5', '6', 'server-1', '7', '8']);
+      expect(savedIds()).toEqual(['3', '4', '5', '6', 'server-1', '7', '8']);
     });
   });
 

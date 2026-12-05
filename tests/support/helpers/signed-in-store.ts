@@ -31,8 +31,9 @@ export async function userSignedOutInStore(page: Page) {
 /**
  * Answer the server's log-out call with a 204, so a log-out ends the session on
  * the page alone and the sign-in every test of this worker shares stays valid.
- * Call it before the page is opened, so the answer is in place well before the
- * tap; the promise resolves once a log-out call has been answered.
+ * Call it before Settings is opened, so the answer is in place well before the
+ * tap, and before the page is opened where nothing has to happen first; the
+ * promise resolves once a log-out call has been answered.
  */
 export function answerLogOut(interceptNetworkCall: InterceptNetworkCallFn) {
   return interceptNetworkCall({

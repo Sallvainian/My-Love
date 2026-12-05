@@ -60,7 +60,7 @@ for script in $TOOL/check-*.zsh(N); do
   # Patterns that match a case name, a name no case has, and no name at all.
   for value in "${names[1][1]}*" "${names[1]}*" '*' '?*' '[a-z]*' "(${names[1]}|${names[2]})" \
     "${names[1]}x" no-such-case ''; do
-    parse $script --only $value
+    parse $script --only "$value"
     (( CODE == 2 )) && [[ $ERR == *usage:* && -z $OUT ]] && continue
     fail "$name --only '$value': exit $CODE, stdout '$OUT', stderr '$ERR'; wanted exit 2 and the usage line"
     bad=1

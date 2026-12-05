@@ -8,6 +8,14 @@
  * shorter than asked for is not taken as the end, since nothing promises that
  * the server gives as many names as a request asks for.
  *
+ * The read is not one snapshot. Even a folder of fewer names than one page
+ * takes two requests, and each later request starts at the number of names read
+ * so far: a file that lands in the folder between two requests shifts the name
+ * order, so a name already read can come back a second time or the new file be
+ * passed over. List a folder only while nothing is writing to it, as
+ * `photo-upload-flow.spec.ts` and `deferUploadedPhotoRemoval` (`photos.ts`)
+ * do: before the upload starts, or after its file and row answers are in.
+ *
  * Nothing here imports Playwright, so a Vitest file runs it over supabase-js's
  * real Storage client and a pretend server
  * (`tests/unit/helpers/storage-list.test.ts`).

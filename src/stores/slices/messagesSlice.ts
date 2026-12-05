@@ -320,12 +320,18 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
         // Pick when nothing is shown, and again when the message remembered for
         // today is now a draft (switched off in the edit form, or on another
         // device and brought in by a refresh): `updateCurrentMessage` replaces a
-        // remembered id that has left the rotation pool.
-        const todaysId = get().messageHistory.shownMessages.get(formatDateISO(new Date()));
+        // remembered id that has left the rotation pool. Nothing re-picks when
+        // the date changes while the app stays open, so after midnight today's
+        // position still holds yesterday's message with no id remembered for the
+        // new date: a draft shown there is replaced as well.
+        const { currentMessage: shown, messageHistory } = get();
+        const todaysId = messageHistory.shownMessages.get(formatDateISO(new Date()));
         const todayIsDraft = messages.some(
           (message) => message.id === todaysId && message.isCustom && message.active === false
         );
-        if (!get().currentMessage || todayIsDraft) get().updateCurrentMessage();
+        const shownForTodayIsDraft =
+          messageHistory.currentIndex === 0 && shown?.isCustom === true && shown.active === false;
+        if (!shown || todayIsDraft || shownForTodayIsDraft) get().updateCurrentMessage();
       } catch (error) {
         console.error('Error loading messages:', error);
       }

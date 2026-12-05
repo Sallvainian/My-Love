@@ -8,7 +8,7 @@ import {
   CHECK_ERROR_LEAK_FRAGMENTS,
   createCheckErrorPathData,
 } from '../../support/factories/check-error-path-data';
-import { NOTE_REFUSED_BANNER } from '../../support/helpers/love-notes';
+import { NOTE_REFUSED_BANNER, noteBubble } from '../../support/helpers/love-notes';
 import { PARTNER_ID_READS } from '../../support/helpers/reads';
 
 test.describe('DW-38 CHECK error presentation', () => {
@@ -42,7 +42,7 @@ test.describe('DW-38 CHECK error presentation', () => {
         (error) => error === NOTE_REFUSED_BANNER,
         { timeout: 10000 }
       );
-      const bubble = page.getByTestId('love-note-message').filter({ hasText: content });
+      const bubble = noteBubble(page, content);
       await expect(bubble).toHaveCount(1);
       const errorBanner = page.getByTestId('notes-error-banner');
       await expect(errorBanner).toBeVisible();

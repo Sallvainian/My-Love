@@ -20,6 +20,33 @@ export const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connect
 export const SEND_FAILED = "Couldn't send your note. Try again.";
 
 /**
+ * The banner for a note the database refused (`NOTE_REFUSED_MESSAGE` in
+ * `src/stores/slices/notesSlice.ts`).
+ */
+export const NOTE_REFUSED = "Something went wrong and this note couldn't be sent.";
+
+/**
+ * The banner for a note whose picture is still over the upload function's
+ * size limit after the shrink (`NOTE_PICTURE_TOO_LARGE` in
+ * `src/stores/slices/notesSlice.ts`).
+ */
+export const PICTURE_TOO_LARGE = 'This picture is too large to send. Choose a smaller one.';
+
+/**
+ * The banner for an account with no partner (`PARTNER_NOT_CONFIGURED` in
+ * `src/stores/slices/notesSlice.ts`): a thread load, a send or a Retry whose
+ * partner read answered that there is none.
+ */
+export const NO_PARTNER = 'Partner not configured';
+
+/**
+ * The banner for a text note refused because the device is offline and no
+ * partner is loaded (`NOTES_SEND_NEEDS_CONNECTION` in
+ * `src/stores/slices/notesSlice.ts`).
+ */
+export const TEXT_NOTE_NEEDS_CONNECTION = 'You are offline. Love notes need a connection to send.';
+
+/**
  * The composer's own message, under the text box, for a send that failed with
  * its note in the thread (`MessageInput.tsx`).
  */

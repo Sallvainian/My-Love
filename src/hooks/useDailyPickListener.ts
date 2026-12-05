@@ -7,12 +7,19 @@
  * the day and the streak on every view and the dock's Daily flame follows.
  * `DailyQuestion` mounts it once more with `onPartnerPick` and
  * `callbackOnly` (DW-600): that mount subscribes to `daily_pick` for the
- * callback alone and re-reads nothing, because `App`'s mount is live whenever
- * Daily is on screen (Daily renders only inside `App`, and both listen on the
- * same condition) and already does every re-read once. Two full mounts read the
- * same day twice for one signal. While the account is signed in and online each
- * mount holds one subscriber on the shared partner channel (the refcounted
- * registry in moodSyncService, never a channel of its own). The full form:
+ * callback and leaves the re-reads to a full mount while one holds a
+ * subscription, because two full mounts read the same day twice for one signal.
+ * `App`'s mount is rendered whenever Daily is on screen (Daily renders only
+ * inside `App`, and both listen on the same condition), but its subscription
+ * is not always held: `listenToPartnerEvents` gives up after
+ * `RETRY_CONFIG.maxRetries` refused subscribes, and `App`'s effect starts
+ * again only when the session or the online flag changes, while each opening of
+ * Daily starts a fresh listener. So a `callbackOnly` mount that hears a
+ * `daily_pick` while no full mount holds a subscription does that pick's
+ * re-reads itself (`fullMountsSubscribed`). While the account is signed in and
+ * online each mount holds one subscriber on the shared partner channel (the
+ * refcounted registry in moodSyncService, never a channel of its own). The full
+ * form:
  *
  *   - `daily_pick { day_id }` re-reads that one day (`refreshDailyDay`) and the
  *     streak (`loadCoupleStreak`): a partner's pick can finish a day. The
@@ -34,9 +41,10 @@
  *
  * There is no `new_mood` or `dates_changed` handler: Daily shows neither.
  *
- * The `callbackOnly` form has the `daily_pick` handler alone, and it only
- * calls `onPartnerPick(day_id)`: no `daily_nudge`, `partner_linked` or
- * status handler, and no read.
+ * The `callbackOnly` form has the `daily_pick` handler alone: it calls
+ * `onPartnerPick(day_id)`, and re-reads the day and the streak only while no
+ * full mount holds a subscription. It has no `daily_nudge`, `partner_linked`
+ * or status handler.
  *
  * `session` is a dependency so an account switch re-subscribes: the topic is
  * the signed-in user's, read once at subscribe.
@@ -46,6 +54,16 @@ import { useEffect, useRef } from 'react';
 import { listenToPartnerEvents } from '../api/listenToPartnerEvents';
 import type { PartnerEventHandlers } from '../api/moodSyncService';
 import { useAppStore } from '../stores/useAppStore';
+
+/**
+ * How many full mounts hold a subscription on a joined channel. A full mount
+ * counts from the first `SUBSCRIBED` its status handler hears until its effect
+ * is torn down: the registry hands every status to each subscriber it holds and
+ * replays the last one to a subscriber that attaches later, so a mount that can
+ * hear a broadcast has heard `SUBSCRIBED` first. Zero while `App`'s listener
+ * has been refused, is between retries or has given up.
+ */
+let fullMountsSubscribed = 0;
 
 export function useDailyPickListener(
   onPartnerPick?: (dayId: string) => void,
@@ -72,12 +90,19 @@ export function useDailyPickListener(
     // `listenToPartnerEvents` retries a rejected subscribe on a bounded backoff
     // and releases a subscription that arrives after the effect is torn down.
     let active = true;
+    // Whether this run, as a full mount, is counted in `fullMountsSubscribed`.
+    let counted = false;
 
     const handlers: PartnerEventHandlers = callbackOnly
       ? {
-          // The re-reads belong to the full mount (`App`'s): see the file comment.
+          // The re-reads belong to the full mount (`App`'s) while it holds a
+          // subscription, and to this one while none does: see the file comment.
           daily_pick: ({ day_id }) => {
             if (!active) return;
+            if (fullMountsSubscribed === 0) {
+              void refreshDailyDay(day_id);
+              void loadCoupleStreak();
+            }
             onPartnerPickRef.current?.(day_id);
           },
         }
@@ -99,6 +124,10 @@ export function useDailyPickListener(
           },
           onStatus: (status) => {
             if (!active || status !== 'SUBSCRIBED') return;
+            if (!counted) {
+              counted = true;
+              fullMountsSubscribed++;
+            }
             void loadDailyDay();
             void loadCoupleStreak();
           },
@@ -110,6 +139,10 @@ export function useDailyPickListener(
 
     return () => {
       active = false;
+      if (counted) {
+        counted = false;
+        fullMountsSubscribed--;
+      }
       stop();
     };
   }, [listening, session, callbackOnly, loadDailyDay, refreshDailyDay, loadCoupleStreak]);

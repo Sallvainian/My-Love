@@ -278,6 +278,9 @@ export interface FakeTimer {
  * clock and no test waits for one: `started` lists every timer set, `cleared` the id of every
  * one cleared, and `nextStarted()` resolves with the next timer set, which is how a test waits
  * for the code to reach its timer. A timer runs only when the test calls its `fire()`.
+ * `turn()` resolves after one turn of the event loop, on the real timer at 0 ms: by then
+ * every promise already settled has run what waited on it, so the code under test has gone as
+ * far as it can without a faked timer firing or an open read answering.
  */
 export function fakeTimers() {
   const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
@@ -297,6 +300,7 @@ export function fakeTimers() {
     started,
     cleared,
     nextStarted: () => new Promise<FakeTimer>((resolve) => waiting.push(resolve)),
+    turn: () => new Promise<void>((resolve) => real.setTimeout(resolve, 0)),
     restore: () => {
       globalThis.setTimeout = real.setTimeout;
       globalThis.clearTimeout = real.clearTimeout;

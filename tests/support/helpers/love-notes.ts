@@ -229,10 +229,10 @@ export async function deleteSentNote(
 
 /**
  * The Love Notes banner for a note the database refused
- * (`NOTE_REFUSED_MESSAGE` in `src/stores/slices/notesSlice.ts`), spelled out
- * here so a spec does not load the slice.
+ * (`NOTE_REFUSED_MESSAGE` in `src/stores/slices/notesSlice.ts`), typed once in
+ * `love-note-sentences.ts` so a spec does not load the slice.
  */
-export const NOTE_REFUSED_BANNER = "Something went wrong and this note couldn't be sent.";
+export { NOTE_REFUSED as NOTE_REFUSED_BANNER } from '../love-note-sentences';
 
 /** The note in the thread on `page` whose text carries `content`. */
 export function noteBubble(page: Page, content: string) {
