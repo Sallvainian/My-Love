@@ -99,8 +99,11 @@ export interface MessageListProps {
    * answers whether the menu opened
    */
   onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
-  /** Close the open edit field, with the field's width as it closes */
-  onCloseEdit?: (fromWidth?: number) => void;
+  /**
+   * Close the edit field of the note `noteId`, with the field's width as it
+   * closes; ignored when that note's field is no longer the open one
+   */
+  onCloseEdit?: (noteId: string, fromWidth?: number) => void;
   /** Where the open field widens from (the held bubble's width), until it starts */
   editFrom?: WidthStart | null;
   /** Where a bubble whose field just closed narrows from, until it starts */
@@ -237,7 +240,7 @@ interface ThreadContext {
   /** The note whose words are being edited, or null */
   editingNoteId: string | null;
   onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
-  onCloseEdit?: (fromWidth?: number) => void;
+  onCloseEdit?: (noteId: string, fromWidth?: number) => void;
   editFrom: WidthStart | null;
   shrinkFrom: WidthStart | null;
   onWidened?: (noteId: string) => void;

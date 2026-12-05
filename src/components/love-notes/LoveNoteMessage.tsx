@@ -98,10 +98,11 @@ export interface LoveNoteMessageProps {
   /** The note's words are being edited: the bubble is the edit field */
   isEditing?: boolean;
   /**
-   * Close the edit field (cancel, an accepted save, a too-late refusal), with
-   * the field's width as it closes (none when the field was no longer on screen)
+   * Close the edit field (cancel, an accepted save, a too-late refusal) of the
+   * note `noteId` (this one), with the field's width as it closes (none when
+   * the field was no longer on screen)
    */
-  onCloseEdit?: (fromWidth?: number) => void;
+  onCloseEdit?: (noteId: string, fromWidth?: number) => void;
   /** While editing: the held bubble's width, which the field widens from */
   editFromWidth?: number;
   /** The field just closed at this width: the bubble narrows from it */
@@ -623,7 +624,7 @@ function LoveNoteMessageComponent({
             message={message}
             words={sanitizedContent}
             picture={picture}
-            onClose={(fromWidth) => onCloseEdit?.(fromWidth)}
+            onClose={(fromWidth) => onCloseEdit?.(message.id, fromWidth)}
             fromWidth={editFromWidth}
             onWidened={widened}
           />

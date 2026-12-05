@@ -434,7 +434,7 @@ describe('LoveNoteMessage — editing', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel edit' }));
 
-      expect(onCloseEdit).toHaveBeenCalledWith(358);
+      expect(onCloseEdit).toHaveBeenCalledWith('note-1', 358);
     });
 
     it("an accepted save gives the field's width, where the bubble narrows from", async () => {
@@ -457,7 +457,7 @@ describe('LoveNoteMessage — editing', () => {
       });
 
       expect(onCloseEdit).toHaveBeenCalledTimes(1);
-      expect(onCloseEdit).toHaveBeenCalledWith(358);
+      expect(onCloseEdit).toHaveBeenCalledWith('note-1', 358);
     });
 
     it('a save answered after the field left the screen gives no width', async () => {
@@ -484,7 +484,8 @@ describe('LoveNoteMessage — editing', () => {
       });
 
       expect(onCloseEdit).toHaveBeenCalledTimes(1);
-      expect(onCloseEdit).toHaveBeenCalledWith(undefined);
+      // Naming its own note, so a field opened meanwhile on another note stays open
+      expect(onCloseEdit).toHaveBeenCalledWith('note-1', undefined);
     });
 
     it('closed, narrows from the field width to its own and says so once started', () => {

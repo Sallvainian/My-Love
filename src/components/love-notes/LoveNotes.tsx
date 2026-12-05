@@ -153,11 +153,14 @@ export function LoveNotes(): ReactElement {
     }
     setEditMenu(null);
   }, [editMenu]);
-  const closeEdit = useCallback((fromWidth?: number) => {
-    const noteId = editingNoteIdRef.current;
+  // Closes the field of `noteId` only while it is the open one: a save that
+  // answers after its note left the thread and another field opened must not
+  // close that field and drop its words
+  const closeEdit = useCallback((noteId: string, fromWidth?: number) => {
+    if (editingNoteIdRef.current !== noteId) return;
     setEditingNoteId(null);
     setEditFrom(null);
-    setShrinkFrom(noteId !== null && fromWidth !== undefined ? { noteId, width: fromWidth } : null);
+    setShrinkFrom(fromWidth !== undefined ? { noteId, width: fromWidth } : null);
   }, []);
   const widened = useCallback((noteId: string) => {
     setEditFrom((start) => (start?.noteId === noteId ? null : start));
