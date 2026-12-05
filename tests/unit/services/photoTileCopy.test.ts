@@ -50,6 +50,7 @@ import {
   deleteCachedImages,
   readCachedImageEntry,
   writeCachedImage,
+  writeCachedPhotoImage,
   writeCachedTile,
 } from '../../../src/services/imageCache';
 import { cachePhotoImage } from '../../../src/services/photoImageCache';
@@ -127,14 +128,22 @@ describe('a photo tile copy', () => {
       expect(await textOf(entry?.tile)).toBe('TILE');
     });
 
-    it('goes with its image: a new write of the image leaves no stale copy', async () => {
+    it('keeps its copy on a re-save of the same path', async () => {
+      await writeCachedPhotoImage(A, PATH, jpeg('ORIGINAL'));
+      await writeCachedTile(A, PATH, jpeg('TILE'));
+      await writeCachedPhotoImage(A, PATH, jpeg('SAVED AGAIN'));
+
+      const entry = await readCachedImageEntry(A, PATH);
+      expect(await textOf(entry?.blob)).toBe('SAVED AGAIN');
+      expect(await textOf(entry?.tile)).toBe('TILE');
+    });
+
+    it('is not kept by the shared image write, which love-note pictures use', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
       await writeCachedTile(A, PATH, jpeg('TILE'));
       await writeCachedImage(A, PATH, jpeg('REPLACED'));
 
-      const entry = await readCachedImageEntry(A, PATH);
-      expect(await textOf(entry?.blob)).toBe('REPLACED');
-      expect(entry?.tile).toBeNull();
+      expect((await readCachedImageEntry(A, PATH))?.tile).toBeNull();
     });
 
     it('is not saved for an image that is no longer cached', async () => {
@@ -442,6 +451,21 @@ describe('a photo tile copy', () => {
       expect(await cachePhotoImage(session, PATH, jpeg('ORIGINAL'))).toBe('cached');
       await tileCopiesSettled();
       expect(listener).toHaveBeenCalledWith(A, PATH, made);
+      expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
+    });
+
+    it('saved again after its copy is saved, keeps that copy and gets no other', async () => {
+      makeTile.mockResolvedValue(jpeg('MADE'));
+
+      await cachePhotoImage(session, PATH, jpeg('ORIGINAL'));
+      await tileCopiesSettled();
+      expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
+      // The background fill's save of the same photo lands after the copy
+      await cachePhotoImage(session, PATH, jpeg('ORIGINAL'));
+      await tileCopiesSettled();
+
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(tileWrites.count).toBe(1);
       expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
     });
 

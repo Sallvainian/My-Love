@@ -87,7 +87,7 @@ import {
   deleteCachedImages,
   isQuotaError,
   readCachedImage,
-  writeCachedImage,
+  writeCachedPhotoImage,
 } from './imageCache';
 import {
   type ConnectionInfo,
@@ -260,7 +260,7 @@ export async function cachePhotoImage(
     if (!session.photos().some((photo) => photo.storage_path === path)) return 'removed';
     const roomFreedBefore = roomFreed;
     try {
-      await writeCachedImage(session.userId, path, blob);
+      await writeCachedPhotoImage(session.userId, path, blob);
       forgetRefusal();
       holdIfOnFirstPage(session, path, blob);
       announceCached(session.userId, path);

@@ -34,7 +34,7 @@ vi.mock('../../../src/services/imageCache', async (importOriginal) => {
       }
       return cache.images.get(key(userId, path)) ?? null;
     },
-    writeCachedImage: async (userId: string, path: string, blob: Blob) => {
+    writeCachedPhotoImage: async (userId: string, path: string, blob: Blob) => {
       if (cache.failNextWrite) {
         const error = cache.failNextWrite;
         cache.failNextWrite = null;

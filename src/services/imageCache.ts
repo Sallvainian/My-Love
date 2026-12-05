@@ -23,6 +23,11 @@
  * - `writeCachedTile(userId, path, tile)` — save a photo's tile copy into the
  *   image's row; a no-op when the image is no longer cached. A
  *   `writeCachedImage` replaces the row, tile and all. Throws.
+ * - `writeCachedPhotoImage(userId, path, blob)` — cache a photo's image,
+ *   keeping the tile copy already saved for that path: the picture at a photo
+ *   path never changes (`${userId}/${uniqueId}.${ext}`, a fresh id per picked
+ *   file, and no update of a photo row), so a second save of it, such as a
+ *   tile's download beside the background fill, is the same picture. Throws.
  * - `deleteCachedImages(userId, paths)` — delete the listed images of one
  *   account (absent paths are a no-op). Throws.
  * - `deleteAccountImages(userId)` — delete every image cached for one account
@@ -116,6 +121,24 @@ export async function writeCachedTile(userId: string, path: string, tile: Blob):
   const tx = db.transaction(STORE_NAMES.IMAGE_CACHE, 'readwrite');
   const row = await tx.store.get([userId, path]);
   if (row?.blob instanceof Blob) await tx.store.put({ ...row, tile });
+  await tx.done;
+}
+
+/**
+ * Cache `blob` as the photo image at `path` for `userId`, keeping the tile
+ * copy already saved for that path. Read and written in one transaction, so a
+ * copy saved meanwhile is not lost. Throws on failure.
+ */
+export async function writeCachedPhotoImage(
+  userId: string,
+  path: string,
+  blob: Blob
+): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(STORE_NAMES.IMAGE_CACHE, 'readwrite');
+  const row = await tx.store.get([userId, path]);
+  const tile = row?.tile instanceof Blob ? row.tile : undefined;
+  await tx.store.put({ userId, path, blob, ...(tile ? { tile } : {}), savedAt: Date.now() });
   await tx.done;
 }
 
