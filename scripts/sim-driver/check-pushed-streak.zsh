@@ -104,6 +104,9 @@ STEP_LOG=$TMP/step.log
 
 cleanup() {
   [[ -n $WATCH_PID ]] && kill $WATCH_PID 2>/dev/null
+  # The runner kept between steps goes too, so it is not left holding the
+  # simulator for another checkout's driver.
+  [[ -n ${SIM_DEVICE:-} ]] && $SIM runner stop >/dev/null 2>&1
   if [[ -n $PROXY_PID ]]; then
     kill $PROXY_PID 2>/dev/null
     print -- "check-pushed-streak: stopped the proxy"

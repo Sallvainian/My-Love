@@ -1,8 +1,9 @@
 import XCTest
 
-// Notification steps for scripts/sim-driver/sim, one per run, against an app
-// and SpringBoard. ACTION comes from the environment (xcodebuild strips the
-// TEST_RUNNER_ prefix) as tab-separated fields, since an icon name can hold
+// Notification steps for scripts/sim-driver/sim, against an app and
+// SpringBoard. ACTION comes from the environment of a runner started for one
+// step (xcodebuild strips the TEST_RUNNER_ prefix), or from a request to the
+// runner kept running between steps (Serve.swift), as tab-separated fields, since an icon name can hold
 // spaces: STEP BUNDLE ICON [ARGS]. BUNDLE is the shell or the runner's host
 // app (`sim ... --host`), ICON its Home Screen name ("My Love" or "Runner").
 //   permission allow|deny   bring the app to the front (the host launched
@@ -46,8 +47,7 @@ final class Notify: XCTestCase {
     let host = "dev.sallvain.simdriver.runner"
 
     func say(_ s: String) {
-        print("NOTIFY " + s)
-        fflush(stdout)
+        StepOut.line("NOTIFY " + s)
     }
 
     func any(_ root: XCUIElement, _ format: String, _ args: Any...) -> XCUIElementQuery {
@@ -55,8 +55,11 @@ final class Notify: XCTestCase {
     }
 
     func testStep() throws {
-        let fields = (ProcessInfo.processInfo.environment["ACTION"] ?? "")
-            .split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        try run(ProcessInfo.processInfo.environment["ACTION"] ?? "")
+    }
+
+    func run(_ action: String) throws {
+        let fields = action.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard fields.count >= 3 else { return XCTFail("ACTION needs STEP, BUNDLE and ICON: \(fields)") }
         let (step, bundle, icon) = (fields[0], fields[1], fields[2])
         let args = Array(fields.dropFirst(3))
@@ -104,7 +107,9 @@ final class Notify: XCTestCase {
         guard isHost else { return }
         let status = any(app, "identifier == 'status'").firstMatch
         let decided = NSPredicate(format: "label IN %@", ["authorized", "denied", "provisional", "ephemeral"])
-        let wait = expectation(for: decided, evaluatedWith: status)
+        // Made directly, not with expectation(for:): under Serve this test case
+        // is not the one running, and only the running one may own expectations.
+        let wait = XCTNSPredicateExpectation(predicate: decided, object: status)
         if XCTWaiter.wait(for: [wait], timeout: 10) != .completed {
             return XCTFail("host status never settled: \(status.exists ? status.label : "no status line")")
         }
@@ -181,7 +186,10 @@ final class Notify: XCTestCase {
     // at the list's end can close Notification Center, and the read then
     // fails too (the list it snapshots is gone).
     func center(_ icon: String) throws {
-        skipIdleWaits()
+        // Put back when center ends: the runner kept running between steps
+        // must not skip idle waits in the steps after this one.
+        let restore = skipIdleWaits()
+        defer { restore() }
         let stacked = any(springboard, "identifier == 'NotificationShortLookView' AND label BEGINSWITH[c] %@", icon + ", Grouped,")
         let list = any(springboard, "identifier == 'combined-list-view'").firstMatch
         let screen = displayInUse()
@@ -349,28 +357,30 @@ final class Notify: XCTestCase {
     // XCUIApplicationProcess asks shouldSkipPre/PostEventQuiescence first;
     // answering yes skips those waits, and center pauses after each action
     // itself. A release without those methods brings the waits back, and
-    // this warns that it did.
-    func skipIdleWaits() {
+    // this warns that it did. It returns what puts the original methods back.
+    func skipIdleWaits() -> () -> Void {
         // IDLE_NAMES ("Class,method,method") replaces the names, so a check
         // can make them missing.
         var names = ["XCUIApplicationProcess", "shouldSkipPreEventQuiescence", "shouldSkipPostEventQuiescence"]
-        if let o = ProcessInfo.processInfo.environment["IDLE_NAMES"], !o.isEmpty {
+        if let o = StepOut.idleNames ?? ProcessInfo.processInfo.environment["IDLE_NAMES"], !o.isEmpty {
             names = o.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
         }
         let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
         // Each method found is patched; a missing class, a missing method or
         // fewer than three names warns.
         var missing = names.count < 3 || NSClassFromString(names[0]) == nil
+        var patched: [(Method, IMP)] = []
         if let process = names.first.flatMap({ NSClassFromString($0) }) {
             for name in names.dropFirst() {
                 if let method = class_getInstanceMethod(process, NSSelectorFromString(name)) {
-                    method_setImplementation(method, imp_implementationWithBlock(yes))
+                    patched.append((method, method_setImplementation(method, imp_implementationWithBlock(yes))))
                 } else {
                     missing = true
                 }
             }
         }
         if missing { say("warning: idle waits cannot be skipped on this Xcode; runs will be slow") }
+        return { for (method, original) in patched.reversed() { method_setImplementation(method, original) } }
     }
 
     // Drags the list's content BY points (down when positive) through its
@@ -453,9 +463,16 @@ final class Notify: XCTestCase {
     // A folded Duo reports the front app's orientation, and the folded Home
     // Screen is portrait only, so center brings this app back to restore a
     // folded landscape.
+    // An app that has just been sent home (sim background right before) can
+    // still read as in front for a moment, which a runner started for the
+    // step never saw, as its own start took longer; so an app in front is
+    // read again until it has stayed there 3 s, and the Home Screen is
+    // answered at once.
     func front(_ target: String) {
         let known = [target, "dev.sallvain.mylove", host, "com.apple.Preferences", "com.apple.mobilesafari"]
-        let hit = known.first { XCUIApplication(bundleIdentifier: $0).state == .runningForeground }
+        func inFront() -> String? { known.first { XCUIApplication(bundleIdentifier: $0).state == .runningForeground } }
+        var hit = inFront()
+        if hit != nil, until(3, { inFront() == nil }) { hit = nil }
         say("front: " + (hit ?? "none"))
     }
 
