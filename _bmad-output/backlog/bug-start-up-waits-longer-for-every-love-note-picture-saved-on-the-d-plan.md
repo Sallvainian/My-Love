@@ -76,7 +76,7 @@ closes_deferred: [DW-628]
 - `src/components/love-notes/__tests__/MessageList.offlineLoadMore.test.tsx` -- the offline-ask tests; add the saved-older case.
 - `tests/e2e/notes/love-notes-saved-pictures.spec.ts` -- 60-note fixture, pictures at 4/20/55; `prime`, `scrollThroughPictures`, `atThreadTop`, `expectPicturesShownAtOnce`. Its "reload with the reads aborted, then offline, then scrolled offline" test is BUG-03's offline proof.
 - `tests/e2e/notes/love-notes-back-to-reply.spec.ts`, `tests/e2e/notes/love-notes-first-frame.spec.ts`, `tests/e2e/offline/love-notes-offline-copy.spec.ts` -- must stay green.
-- `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 to close; next free id DW-724.
+- `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 to close; next free id DW-751 (DW-723 to DW-750 are taken by epic 18's run and main).
 
 ## Tasks & Acceptance
 
@@ -89,7 +89,7 @@ closes_deferred: [DW-628]
 - [x] `tests/e2e/notes/love-notes-saved-pictures.spec.ts` -- new test "[P0] a reload online, then scrolled up to the older page's picture": prime, reload, wait for the opening to settle and `notesIsLoading` false, check (premise) the store does not hold note 0, record frames, `scrollThroughPictures`, `expectPicturesShownAtOnce` for a, b, c. Update the header comment's list.
 - [x] Red checks -- with the older-page hold removed from the saved branch (one-page start-up kept), watch the new e2e test and the existing offline-scroll test fail; with `applySavedNotes` reverted to the whole copy, watch the BUG-01 unit test fail; record both in Implementation Notes.
 - [x] Measurement (BUG-02, BUG-06) -- uncommitted script in the scratchpad (Design Notes); record medians at 20, 50, 100, 300 and memory at 300 (and with nothing saved) in Implementation Notes.
-- [x] `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 `status: done 2026-12-04` + `resolution:` (what changed, the measured medians); append DW-724 (held pictures are never let go during a session, no cap) and DW-725 (a row that fetched its own picture makes a second blob URL for the same blob), each severity low, origin this build, location, reason from DW-628.
+- [x] `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 `status: done 2026-12-04` + `resolution:` (what changed, the measured medians); append DW-751 (held pictures are never let go during a session, no cap) and DW-752 (a row that fetched its own picture makes a second blob URL for the same blob), each severity low, origin this build, location, reason from DW-628.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN the app starts with saved picture notes older than the newest 50 saved notes, start-up shall hold no picture of those older notes.
@@ -173,7 +173,7 @@ Status: built
 - `src/components/love-notes/__tests__/MessageList.offlineLoadMore.test.tsx` -- offline ask with and without saved older notes.
 - `tests/unit/stores/signOutClearsAccountState.test.ts` -- the new field in the reset list (3 lines; the file was already over 1,000 lines and excluded until DW-603).
 - `tests/e2e/notes/love-notes-saved-pictures.spec.ts` -- new BUG-03 online test.
-- `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 done; DW-724 and DW-725 added for the ticket's two Out items.
+- `_bmad-output/initiative-my-love/deferred-work.md` -- DW-628 done; DW-751 and DW-752 added for the ticket's two Out items.
 
 **Review findings:** 4 findings, all patched (2 medium, 2 low); none deferred, none rejected. See Review Triage Log.
 
