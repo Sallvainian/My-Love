@@ -4821,7 +4821,9 @@ location: supabase/functions/send-push/handler.test.ts
 source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
 severity: low
 reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story. Count corrected 2026-12-03 (epic 16 retrospective): 1,628 lines at `loop/integration` `650e36ec` (`wc -l`), down from 1,792 after story 16.5; still past the limit.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-send-push-handler-test-split
+resolution-undo: 98f04117ef669205c61e9f71970bf194115762a8212e28cc3a3ef26ca9b92cf6 2026-12-05 7374617475733a206f70656e
 
 ### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
 origin: spec-deferred 321d844f48c5
