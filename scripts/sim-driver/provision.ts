@@ -25,6 +25,7 @@
 import { randomUUID } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { listFolderNames } from '../../tests/support/helpers/storage-list.ts';
 import { TEST_USER_PASSWORD } from '../../tests/support/test-credentials.ts';
 
 export const FIXTURE_PAIR = [
@@ -196,9 +197,10 @@ async function wipePair(admin: SupabaseClient, ids: readonly string[]) {
   check('wiping received notes', (await admin.from('love_notes').delete().in('to_user_id', ids)).error);
   check('wiping photo rows', (await admin.from('photos').delete().in('user_id', ids)).error);
   for (const id of ids) {
-    const { data, error } = await admin.storage.from('photos').list(id, { limit: 1000 });
-    check(`listing ${id}'s photo objects`, error);
-    const paths = (data ?? []).map((object) => `${id}/${object.name}`);
+    const names = await listFolderNames(admin.storage.from('photos'), id).catch((error: Error) => {
+      throw new Error(`listing ${id}'s photo objects: ${error.message}`);
+    });
+    const paths = names.map((name) => `${id}/${name}`);
     if (paths.length > 0) {
       check(`removing ${id}'s photo objects`, (await admin.storage.from('photos').remove(paths)).error);
     }

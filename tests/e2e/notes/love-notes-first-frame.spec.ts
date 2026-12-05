@@ -84,7 +84,7 @@ const test = base.extend<{ fixture: Fixture }>({
 });
 
 /** A note's send: the upsert into `love_notes` (the thread reads `love_notes_visible`). */
-const isNoteInsert = (url: URL) => url.pathname === '/rest/v1/love_notes';
+const isNoteInsert = (url: URL) => url.pathname === LOVE_NOTES_PATH;
 
 /** Saved notes as the `love-notes` copy holds them. */
 type SavedNote = { content: string; couple_day_id?: string; reply_day?: unknown };
@@ -378,7 +378,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
       return route.abort();
     });
     const unsent = `${fixture.stamp} unsent`;
-    await page.getByLabel('Love note message input').fill(unsent);
+    await composerInput(page).fill(unsent);
     await page.getByLabel('Send message').click();
     await expect.poll(() => sendsAborted, 'premise: the send was refused').toBeGreaterThan(0);
     const bubble = noteBubble(page, unsent);

@@ -7,7 +7,7 @@
  * Test IDs: 4.2-E2E-001, 4.2-E2E-002, 4.2-E2E-003
  */
 import { test, expect } from '../../support/merged-fixtures';
-import { deleteSentNote } from '../../support/helpers/love-notes';
+import { deleteSentNote, noteBubble } from '../../support/helpers/love-notes';
 
 test.describe('Love Notes', () => {
   /**
@@ -91,7 +91,7 @@ test.describe('Love Notes', () => {
     await page.getByLabel(/send message/i).click();
 
     // THEN: Message appears in the message list (optimistic update)
-    await expect(page.getByTestId('love-note-message').getByText(uniqueMessage)).toBeVisible();
+    await expect(noteBubble(page, uniqueMessage).getByText(uniqueMessage)).toBeVisible();
 
     // The POST call should complete successfully
     const { status } = await sendCall;

@@ -8,7 +8,7 @@ import {
   CHECK_ERROR_LEAK_FRAGMENTS,
   createCheckErrorPathData,
 } from '../../support/factories/check-error-path-data';
-import { NOTE_REFUSED_BANNER, noteBubble } from '../../support/helpers/love-notes';
+import { composerInput, NOTE_REFUSED_BANNER, noteBubble } from '../../support/helpers/love-notes';
 import { PARTNER_ID_READS } from '../../support/helpers/reads';
 
 test.describe('DW-38 CHECK error presentation', () => {
@@ -31,7 +31,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       await page.goto('/notes');
       await load;
       await log.step('Send a message that receives a CHECK failure');
-      await page.getByLabel('Love note message input').fill(content);
+      await composerInput(page).fill(content);
       await page.getByLabel('Send message', { exact: true }).click();
       const first = await firstSend;
       expect(first.status).toBe(400);

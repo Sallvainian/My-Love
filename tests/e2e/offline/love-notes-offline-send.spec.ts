@@ -24,7 +24,7 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { readStore, signedInUserId } from '../../support/helpers/indexed-db';
-import { noteBubble } from '../../support/helpers/love-notes';
+import { composerInput, noteBubble } from '../../support/helpers/love-notes';
 import { partnerRecordRead } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import type { TypedSupabaseClient } from '../../support/factories';
@@ -175,7 +175,7 @@ async function sendOffline(
   );
   await goOffline(page, true);
 
-  const input = page.getByLabel('Love note message input');
+  const input = composerInput(page);
   for (const content of contents) {
     await input.fill(content);
     await page.getByLabel('Send message', { exact: true }).click();

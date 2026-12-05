@@ -68,8 +68,9 @@ test.describe('Partner history page', () => {
     supabaseAdmin,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     const questions = await seedHistory({ supabaseAdmin, cleanup });
     expect(questions).toHaveLength(DAYS);
 
@@ -120,8 +121,9 @@ test.describe('Partner history page', () => {
     supabaseAdmin,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     await seedHistory({ supabaseAdmin, cleanup });
 
     const ownStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
@@ -152,8 +154,9 @@ test.describe('Partner history page', () => {
     supabaseAdmin,
     interceptNetworkCall,
     cleanup,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
+    await waitClearOfDailyTurns(testInfo);
     await seedHistory({ supabaseAdmin, cleanup });
 
     const ownStreak = interceptNetworkCall({ method: 'POST', url: COUPLE_STREAK_READ });
@@ -273,8 +276,9 @@ test.describe('Partner history page', () => {
       supabaseAdmin,
       interceptNetworkCall,
       cleanup,
-    }) => {
+    }, testInfo) => {
       test.setTimeout(120_000);
+      await waitClearOfDailyTurns(testInfo);
       await seedHistory({ supabaseAdmin, cleanup });
 
       if (form === 'column') {

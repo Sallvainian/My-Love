@@ -46,7 +46,7 @@ import {
   waitClearOfReminderTicks,
 } from '../../support/helpers/events';
 import { letFramesPass } from '../../support/helpers/first-frames';
-import { threadTexts } from '../../support/helpers/love-notes';
+import { noteBubble, threadTexts } from '../../support/helpers/love-notes';
 import { noteInStore, seedOwnNoteAt } from '../../support/helpers/love-notes-edit';
 import { noteText, openingSettled } from '../../support/helpers/love-notes-first-frame';
 import {
@@ -358,11 +358,7 @@ test.describe("The partner's thread shows an edit", () => {
         new URL(response.url()).pathname === '/rest/v1/love_note_removals' &&
         response.request().method() === 'POST'
     );
-    await partnerPage
-      .getByTestId('love-note-message')
-      .filter({ hasText: sent })
-      .getByTestId('note-remove-button')
-      .click();
+    await noteBubble(partnerPage, sent).getByTestId('note-remove-button').click();
     await partnerPage.getByTestId('note-remove-confirm').click();
     expect((await removed).ok(), "premise: the partner's removal is stored").toBe(true);
     await expect(noteText(partnerPage, sent)).toHaveCount(0);

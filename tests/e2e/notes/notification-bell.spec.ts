@@ -40,6 +40,7 @@ import {
   slowedCopyReads,
   slowLocalCopyRead,
 } from '../../support/helpers/local-copy';
+import { composerInput, noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
 import {
@@ -187,9 +188,9 @@ test.describe('Notification bell', () => {
     cleanup.defer('close the partner context', () => closeContext(partnerContext));
     const partnerPage = await partnerContext.newPage();
     await partnerPage.goto('/notes');
-    await partnerPage.getByLabel('Love note message input').fill(text);
+    await composerInput(partnerPage).fill(text);
     await partnerPage.getByLabel(/send message/i).click();
-    await expect(partnerPage.getByTestId('love-note-message').getByText(text)).toBeVisible();
+    await expect(noteBubble(partnerPage, text).getByText(text)).toBeVisible();
 
     // THEN: no reload, and the bell carries its dot.
     await expect(bellDot(page)).toBeVisible();
@@ -257,7 +258,7 @@ test.describe('Notification bell', () => {
 
     // THEN: the list closes, Love Notes opens, the dot is gone and the line is in Old, read.
     await expect(page.getByTestId('notifications-list')).toBeHidden();
-    await expect(page.getByLabel('Love note message input')).toBeVisible();
+    await expect(composerInput(page)).toBeVisible();
     await expect(bellDot(page)).toBeHidden();
     await navigateTo(page, 'home');
     await openBell(page);
@@ -315,7 +316,7 @@ test.describe('Notification bell', () => {
     // then one unread note, shown on Home.
     await page.goto('/');
     await navigateTo(page, 'notes');
-    await expect(page.getByLabel('Love note message input')).toBeVisible();
+    await expect(composerInput(page)).toBeVisible();
     await navigateTo(page, 'home');
     const before = await seedPartnerNote(supabaseAdmin, 'before the visit');
     await page.evaluate(() => window.__APP_STORE__?.getState().loadBellLines());
@@ -325,7 +326,7 @@ test.describe('Notification bell', () => {
     // WHEN: the user opens Love Notes with no connection and leaves.
     await goOffline(page, true);
     await navigateTo(page, 'notes');
-    await expect(page.getByLabel('Love note message input')).toBeVisible();
+    await expect(composerInput(page)).toBeVisible();
     await expect
       .poll(() => savedLocalCopy(page, BELL_PENDING_KIND), { message: 'the visit is kept' })
       .not.toBeNull();

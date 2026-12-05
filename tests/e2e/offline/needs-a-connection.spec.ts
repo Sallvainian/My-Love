@@ -52,6 +52,7 @@ import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import {
   attachPicture,
+  composerInput,
   noteBubble,
   PNG_BYTES,
   PNG_FILE,
@@ -462,7 +463,7 @@ test.describe('Love notes offline', () => {
       await openNotesWithPartner(page, supabaseAdmin, interceptNetworkCall);
       await goOffline(page, true);
       await attachPicture(page);
-      const input = page.getByLabel('Love note message input');
+      const input = composerInput(page);
       await input.fill(text);
 
       // Writes only: Love Notes has background reads (see the header).
@@ -498,7 +499,7 @@ test.describe('Love notes offline', () => {
       // playwright-utils deviation: the route must be installed before the send that calls the function and abort every upload attempt; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
       await page.route(UPLOAD_FUNCTION, (route) => route.abort());
       await attachPicture(page);
-      await page.getByLabel('Love note message input').fill(text);
+      await composerInput(page).fill(text);
       await page.getByLabel('Send message', { exact: true }).click();
       const retry = noteBubble(page, text).getByLabel('Retry sending message');
       await expect(retry).toBeVisible();

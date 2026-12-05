@@ -5714,7 +5714,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-638
 location: tests/e2e/partner/partner-history.spec.ts:66, :118, :150, :258 (seedHistory at :45)
 severity: low
 reason: These tests seed 35 days from the host date without calling waitClearOfDailyTurns, which AGENTS.md requires before a date-dependent seed; the test added for DW-638 at :178 calls it. A run that crosses midnight between the seed and the checks can fail on a working app.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-702: More copies of shared test helpers remain after the DW-571, DW-640, DW-641, DW-661 and DW-698 round.
 
@@ -5738,7 +5740,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-691
 location: tests/api/upload-love-note-image-limits.spec.ts:63; scripts/sim-driver/provision.ts:199
 severity: low
 reason: The same one-page read DW-691 fixed for photos: leftovers from failed runs past 1,000 files could hide a file a test expects. Both can use listFolderNames from tests/support/helpers/storage-list.ts.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-705: No test sends a love note successfully after the "This picture is too large to send" banner, so its clearing is unproven.
 
@@ -5867,7 +5871,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: tests/e2e/notes/love-notes-realtime.spec.ts:268, tests/e2e/notes/love-notes-read-marker.spec.ts:74, tests/e2e/notes/love-notes.spec.ts:94, tests/e2e/notes/notification-bell.spec.ts:192, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:371
 severity: low
 reason: Each writes `getByTestId('love-note-message').getByText(text)` (the text inside a bubble). `noteBubble(page, text).getByText(text)` from tests/support/helpers/love-notes.ts finds the same elements, and AGENTS.md asks for the shared helper; they were outside the finding the follow-up fixed, which named the bubble finder itself. 2026-12-04 dw-resolve follow-up: two more in-place copies of shared helpers are in tests/e2e/notes/love-notes-first-frame.spec.ts, in the "reload online with an unsent note" test: `isNoteInsert` (:87) types `/rest/v1/love_notes` where `LOVE_NOTES_PATH` (tests/support/helpers/reads.ts) holds it, and :381 types `page.getByLabel('Love note message input')` where `composerInput` (tests/support/helpers/love-notes.ts) finds it.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-721: The notifications-page harness error check in the push switches test can never fail.
 
@@ -5875,7 +5881,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: tests/e2e/settings/push-switches-daily.spec.ts:57, tests/support/harnesses/notifications-page.tsx:34-50
 severity: low
 reason: The test checks `window.__notificationsPageError` is undefined after `settings-notifications` is visible, but the harness draws the page only after every step of `mount()` that can throw, so a failed mount stops at the wait for the page with its cause unread and the check never sees an error. Read from the code, not run. The login-google-wait harness had the same shape and was fixed by deleting its catch, so the mount's error fails the test itself.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-722: The live-update code calls the updater plugin without checking that the installed iPhone app has it.
 
