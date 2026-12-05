@@ -5900,3 +5900,10 @@ source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-word
 severity: medium
 reason: usePressAndHold prevents only the context menu; nothing sets -webkit-user-select or -webkit-touch-callout on holdable bubbles, and every browser test drives the hold with a desktop mouse. Whether iOS Safari's long-press selection shows, or cancels the pointer press first, is UNVERIFIED. Settle it with a WebKit touch run or the simulator's Safari; story 18.3 adds the same suppression for the iPhone app (E18-REQ-28) and is the natural place. Found by review (intent alignment). (declared severity: medium (unverified))
 status: open
+
+### DW-750: logout.spec.ts:209 fails now and then on a 401 from `couple_settings` during sign-out ("Failed to load couple settings… Permission denied").
+origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation set
+location: tests/e2e/auth/logout.spec.ts:209
+severity: low
+reason: 1 failure in 80 runs of that test alone on origin/main (0ef3fa45), and 1 in 116 on the PR #591 branch, so it predates that PR. The same pattern, a read sent after the session ends and caught by the network-error monitor, was DW-642 for the test at :267 of the same spec, answered there with a watcher in that test only. Cause at :209 not traced.
+status: open

@@ -1,7 +1,6 @@
 import { CircleAlert, Camera, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { UNNAMED_PARTNER_NAME } from '../../api/partnerService';
-import { PHOTOS_PER_PAGE } from '../../services/photoImageCache';
 import { useAppStore } from '../../stores/useAppStore';
 import { PhotoGridItem } from './PhotoGridItem';
 import { PHOTO_GRID_CLASS, PhotoGridSkeletonGrid } from './PhotoGridSkeleton';
@@ -17,7 +16,8 @@ interface PhotoGalleryProps {
   uploadButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
-// AC-4.2.4: Tiles revealed per scroll step (`PHOTOS_PER_PAGE`)
+// AC-4.2.4: Tiles revealed per scroll step
+const PHOTOS_PER_PAGE = 20;
 const SCROLL_THRESHOLD = 200; // pixels from bottom to trigger the next step
 
 // Subtitle while there is no count to show (loading, empty, error)
@@ -41,18 +41,12 @@ function initialOf(name: string | null, fallback: string): string {
  *   local copy, spec-unified-data-storage story 10), revealing 20 more tiles
  *   per scroll step with an Intersection Observer. It never calls the photo
  *   service itself: opening the gallery asks the store for a fresh read.
- * - The first page's saved images are held in memory before the list shows
- *   (the store does it), and each next page is held before it is revealed, one
- *   reveal at a time, so a tile never shows grey or fades in a saved photo.
- *   The pages after the first are released when the gallery unmounts.
  */
 export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryProps) {
   const photos = useAppStore((state) => state.photos);
   const photosLoaded = useAppStore((state) => state.photosLoaded);
   const photosLoadError = useAppStore((state) => state.photosLoadError);
   const loadPhotos = useAppStore((state) => state.loadPhotos);
-  const holdPhotoPage = useAppStore((state) => state.holdPhotoPage);
-  const releasePhotoPages = useAppStore((state) => state.releasePhotoPages);
 
   // AC-4.2.4: how many tiles are shown; grows one step per scroll trigger.
   const [visibleCount, setVisibleCount] = useState(PHOTOS_PER_PAGE);
@@ -73,18 +67,6 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
 
   // Intersection Observer ref for infinite scroll
   const observerTarget = useRef<HTMLDivElement>(null);
-
-  // A reveal waits for its page's images to be held; only one is in flight, and
-  // none lands after the gallery unmounted.
-  const revealing = useRef(false);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      releasePhotoPages();
-    };
-  }, [releasePhotoPages]);
 
   const ownInitial = initialOf(ownName, 'Y');
   const partnerInitial = initialOf(partnerName, 'P');
@@ -110,18 +92,8 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
     const observer = new IntersectionObserver(
       (entries) => {
         // Reveal more when the scroll target is visible
-        if (entries[0].isIntersecting && !revealing.current) {
-          revealing.current = true;
-          void holdPhotoPage(visibleCount).finally(() => {
-            revealing.current = false;
-            if (mounted.current) {
-              setVisibleCount((count) => count + PHOTOS_PER_PAGE);
-            } else {
-              // The gallery closed while this page was being held, after its
-              // unmount release ran: let the page go again.
-              releasePhotoPages();
-            }
-          });
+        if (entries[0].isIntersecting) {
+          setVisibleCount((count) => count + PHOTOS_PER_PAGE);
         }
       },
       {
@@ -142,7 +114,7 @@ export function PhotoGallery({ onUploadClick, uploadButtonRef }: PhotoGalleryPro
       }
       observer.disconnect();
     };
-  }, [hasMore, visibleCount, holdPhotoPage, releasePhotoPages]);
+  }, [hasMore, visibleCount]);
 
   // Page header, shared by every state. The Upload pill replaces the old
   // floating FAB and only exists once there is a grid to add to -- the empty

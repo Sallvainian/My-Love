@@ -60,19 +60,16 @@ vi.mock('../../../src/services/photoService', () => ({
   photoService: { downloadPhoto: (path: string) => download(path) },
 }));
 
-import { heldImageUrl, releaseAllImages } from '../../../src/services/heldImages';
 import { setPhotosOverMobileData } from '../../../src/services/photoDownloadPreference';
 import {
   cachePhotoImage,
   deletePhotoImages,
   onPhotoImageCached,
-  PHOTOS_PER_PAGE,
   requestPhotoImageFill,
   type PhotoCacheSession,
   type PhotoImageRef,
 } from '../../../src/services/photoImageCache';
 import { setConnection, setOnline } from '../stores/navigatorFixtures';
-import { loadImages, stubImage } from './heldImagesFixture';
 
 const A = 'USER-A';
 
@@ -131,7 +128,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   setOnline(true);
-  releaseAllImages();
 });
 
 describe('the fill', () => {
@@ -765,96 +761,5 @@ describe('the cached notice', () => {
 
     expect(result).toBe('cached');
     expect(console.error).toHaveBeenCalledWith('[photoImageCache] A cached-image listener failed:', failure);
-  });
-});
-
-describe('the held first page', () => {
-  // A held image is answered only once it has loaded, and no test environment
-  // loads a blob: each test loads what was held before it reads `heldImageUrl`.
-  beforeEach(() => {
-    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:test/${Math.random()}`);
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    stubImage();
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('holds an image written for a photo on the first page, from the blob in hand', async () => {
-    const photos = list(PHOTOS_PER_PAGE + 2);
-
-    expect(await cachePhotoImage(session(() => photos), 'owner/p0.jpg', new Blob(['x']))).toBe(
-      'cached'
-    );
-    loadImages();
-
-    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
-  });
-
-  it('holds the last photo of the first page and none after it', async () => {
-    const photos = list(PHOTOS_PER_PAGE + 2);
-    const last = `owner/p${PHOTOS_PER_PAGE - 1}.jpg`;
-    const next = `owner/p${PHOTOS_PER_PAGE}.jpg`;
-
-    await cachePhotoImage(session(() => photos), last, new Blob(['x']));
-    await cachePhotoImage(session(() => photos), next, new Blob(['x']));
-    loadImages();
-
-    expect(heldImageUrl(A, last)).not.toBeNull();
-    expect(cached(next)).toBe(true);
-    expect(heldImageUrl(A, next)).toBeNull();
-  });
-
-  it('holds nothing when the write was refused, stale or removed', async () => {
-    const photos = list(2);
-    cache.capacity = 0;
-    await cachePhotoImage(session(() => photos), 'owner/p0.jpg', new Blob(['x']));
-    cache.capacity = Infinity;
-    await cachePhotoImage(session(() => photos, () => false), 'owner/p1.jpg', new Blob(['x']));
-    await cachePhotoImage(session(() => photos), 'owner/gone.jpg', new Blob(['x']));
-    loadImages();
-
-    expect(heldImageUrl(A, 'owner/p0.jpg')).toBeNull();
-    expect(heldImageUrl(A, 'owner/p1.jpg')).toBeNull();
-    expect(heldImageUrl(A, 'owner/gone.jpg')).toBeNull();
-  });
-
-  it('holds what the fill caches', async () => {
-    const photos = list(3);
-
-    await requestPhotoImageFill(session(() => photos));
-    loadImages();
-
-    for (const photo of photos) expect(heldImageUrl(A, photo.storage_path)).not.toBeNull();
-  });
-
-  it('releases the images a photo delete or a prune removes', async () => {
-    const photos = list(2);
-    await requestPhotoImageFill(session(() => photos));
-    loadImages();
-    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
-
-    await deletePhotoImages(A, ['owner/p0.jpg']);
-
-    expect(heldImageUrl(A, 'owner/p0.jpg')).toBeNull();
-    expect(heldImageUrl(A, 'owner/p1.jpg')).not.toBeNull();
-  });
-
-  it('releases the image an eviction drops', async () => {
-    const photos = list(3);
-    cache.capacity = 2;
-    await cachePhotoImage(session(() => photos), 'owner/p2.jpg', new Blob(['x']));
-    await cachePhotoImage(session(() => photos), 'owner/p1.jpg', new Blob(['x']));
-    loadImages();
-    expect(heldImageUrl(A, 'owner/p2.jpg')).not.toBeNull();
-
-    // A third image is refused, so the oldest cached photo's image goes.
-    await cachePhotoImage(session(() => photos), 'owner/p0.jpg', new Blob(['x']));
-    loadImages();
-
-    expect(cached('owner/p2.jpg')).toBe(false);
-    expect(heldImageUrl(A, 'owner/p2.jpg')).toBeNull();
-    expect(heldImageUrl(A, 'owner/p0.jpg')).not.toBeNull();
   });
 });

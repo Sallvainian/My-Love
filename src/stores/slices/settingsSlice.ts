@@ -149,7 +149,7 @@ export const createSettingsSlice: AppStateCreator<SettingsSlice> = (set, get, _a
         // reload on /notes, the dock right after). So are the saved day and
         // streak and past questions, so a reload onto Daily, Partner or Past
         // questions has no loading frame, and
-        // the saved photo list (its first page's images held), so a reload onto
+        // the saved photo list, so a reload onto
         // Photos opens on the grid and not the skeleton, and whether the saved
         // events hold no upcoming event, so a reload onto Home shows "No upcoming events yet"
         // on its first frame, and the saved anniversaries, which share that

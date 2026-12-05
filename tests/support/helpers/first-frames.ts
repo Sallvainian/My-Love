@@ -687,64 +687,6 @@ export function expectPicturesShownAtOnce(
 }
 
 /**
- * Photos opens with every saved photo showing (story 15.4). From the first
- * counted frame (the first frame after the action; the first frame with the dock
- * for `reload`; frame 0 for a recording with no action, a scroll), every frame
- * has the gallery's grid and no skeleton, no spinner and no loading screen, and
- * every tile in view is `shown` (a complete `<img>` with its natural size) at
- * opacity 1: no grey or pulsing box, no placeholder, no fade. Every frame before
- * the first counted one is the previous screen, with no spinner or loading
- * screen replacing it (except for `reload`, whose start-up is not under test).
- * Each caption in `captions` is in view in at least one counted frame.
- */
-export function expectTilesShownAtOnce(
-  recording: Recording,
-  options: { captions: string[]; reload?: boolean }
-): void {
-  const { frames, actionAt } = recording;
-  expect(options.captions.length, 'premise: captions are named').toBeGreaterThan(0);
-  let first: number;
-  if (options.reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else if (actionAt !== null) {
-    first = frames.findIndex((frame) => frame.t > actionAt);
-  } else {
-    first = 0;
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
-  const faults: string[] = [];
-  const seen = new Set<string>();
-  const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;
-  frames.forEach((frame, index) => {
-    if (index < first) {
-      if (!options.reload && (frame.spinner || frame.loadingScreen || frame.photoSkeleton)) {
-        const cover = 'a spinner, skeleton or loading screen replaces the previous screen';
-        faults.push(`${at(index)}: ${cover}`);
-      }
-      return;
-    }
-    if (frame.spinner) faults.push(`${at(index)}: a spinner is visible`);
-    if (frame.loadingScreen) faults.push(`${at(index)}: the ${frame.loadingScreen} shows`);
-    if (frame.photoSkeleton) faults.push(`${at(index)}: the skeleton grid shows`);
-    if (!frame.photoGrid) faults.push(`${at(index)}: the Photos grid is not shown`);
-    for (const tile of frame.tiles) {
-      seen.add(tile.caption);
-      if (tile.image !== 'shown') {
-        const shows = tile.image ?? 'no image';
-        faults.push(`${at(index)}: "${tile.caption}" shows ${shows}, not its photo`);
-      } else if (tile.opacity !== 1) {
-        faults.push(`${at(index)}: "${tile.caption}" is at opacity ${tile.opacity}`);
-      }
-    }
-  });
-  expect(faults, 'every tile in view shows its photo at opacity 1 in every frame').toEqual([]);
-  expect(
-    options.captions.filter((caption) => !seen.has(caption)),
-    'every named photo was in view in a counted frame'
-  ).toEqual([]);
-}
-
-/**
  * Photos opens with the saved names on it (story 15.5). From the first counted
  * frame (the first frame after the action; the first frame with the dock for
  * `reload`; frame 0 for a recording with no action), every frame shows
@@ -794,3 +736,4 @@ export function expectPhotoNamesAtOnce(
     'every named photo was in view in a counted frame'
   ).toEqual([]);
 }
+
