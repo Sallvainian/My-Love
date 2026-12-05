@@ -100,6 +100,42 @@ test.describe('Login Flow', () => {
     await expect(page.getByTestId('submit-button')).toBeEnabled();
   });
 
+  // DW-715: the screen's own sentence, not the browser's email-format bubble,
+  // whose wording differs in every browser. A picture of the red box is saved
+  // under the test's output folder, for the review to open.
+  test('[P1] should show its own message for a typed email with no @ and send nothing', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(PHONE_VIEWPORT);
+    // Counted from before the page loads, so no sign-in request can be missed.
+    const tokenRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/auth/v1/token')) tokenRequests.push(request.method());
+    });
+
+    // GIVEN: User is on login screen
+    await page.goto('/');
+    await expect(page.getByTestId('login-screen')).toBeVisible();
+
+    // WHEN: User types an email with no @ key by key, and a long-enough password
+    const email = page.getByRole('textbox', { name: 'Email' });
+    await email.pressSequentially('person.example.com');
+    await expect(email).toHaveValue('person.example.com');
+    await page.getByTestId('password-input').fill('secret-pass');
+    await page.getByTestId('submit-button').click();
+
+    // THEN: The red box shows the screen's sentence
+    const error = page.getByTestId('login-error');
+    await expect(error).toBeVisible();
+    await expect(error).toHaveText('Please enter a valid email address');
+    await page.screenshot({ path: testInfo.outputPath('email-without-at-message.png') });
+
+    // AND: Nothing was sent, checked only now that the click has been answered
+    expect(tokenRequests).toEqual([]);
+    await expect(page.getByTestId('submit-button')).toHaveText('Sign in');
+    await expect(page.getByTestId('submit-button')).toBeEnabled();
+  });
+
   test('[P0] should redirect to home after successful login', async ({
     page,
     interceptNetworkCall,

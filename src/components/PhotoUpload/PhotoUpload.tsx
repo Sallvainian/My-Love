@@ -397,11 +397,13 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                           data-testid="photo-upload-preview-image"
                         />
                       </div>
-                      <div className="mt-2 flex items-center justify-between text-sm text-muted">
-                        <span>
+                      {/* The compressed size wraps to its own line where the two
+                          do not fit side by side, as beside the side column */}
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted">
+                        <span data-testid="photo-upload-original-size">
                           Original size: {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
                         </span>
-                        <span>
+                        <span data-testid="photo-upload-compressed-size">
                           Will compress to ~{((selectedFile.size * 0.1) / 1024).toFixed(0)} KB
                         </span>
                       </div>

@@ -19,6 +19,7 @@ import {
   type PartnerRequestRow,
   type PhotoRow,
   type PushDb,
+  type PushKind,
   type PushPreference,
   type PushRequestRow,
 } from './handler.ts';
@@ -351,3 +352,34 @@ export async function postDaily(
 export const BOTH_POST = { kind: 'daily_both_answered', id: DAILY_PICK_ID };
 export const NUDGE_POST = { kind: 'daily_nudge', id: DAILY_NUDGE_ID };
 export const EVENING_POST = { kind: 'daily_reminder', id: DAILY_REMINDER_ID };
+
+/** One post per kind, with the rows that make `recipient` its receiver. */
+export const KIND_CASES: { kind: PushKind; body: Record<string, string>; rows: Parameters<typeof fakeDb>[0] }[] = [
+  { kind: 'love_note', body: { note_id: NOTE_ID }, rows: { note: textNote } },
+  { kind: 'mood', body: { kind: 'mood', id: MOOD_ID }, rows: { mood: happyGrateful } },
+  { kind: 'photo', body: { kind: 'photo', id: PHOTO_ID }, rows: { photo } },
+  { kind: 'interaction', body: { kind: 'interaction', id: INTERACTION_ID }, rows: { interaction: poke } },
+  {
+    kind: 'partner_request',
+    body: { kind: 'partner_request', id: PARTNER_REQUEST_ID },
+    rows: { partnerRequest: pendingRequest },
+  },
+  {
+    kind: 'partner_accept',
+    body: { kind: 'partner_accept', id: PARTNER_REQUEST_ID },
+    rows: { partnerRequest: acceptedRequest },
+  },
+  { kind: 'event', body: { kind: 'event', id: EVENT_ID }, rows: { event } },
+  { kind: 'anniversary', body: { kind: 'anniversary', id: ANNIVERSARY_ID }, rows: { anniversary } },
+  { kind: 'daily_nudge', body: { kind: 'daily_nudge', id: DAILY_NUDGE_ID }, rows: { dailyNudge } },
+  {
+    kind: 'daily_reminder',
+    body: { kind: 'daily_reminder', id: DAILY_REMINDER_ID },
+    rows: { dailyReminder: eveningSelf, partnerId: 'sender' },
+  },
+  {
+    kind: 'daily_both_answered',
+    body: { kind: 'daily_both_answered', id: DAILY_PICK_ID },
+    rows: { dailyPick: secondPick },
+  },
+];

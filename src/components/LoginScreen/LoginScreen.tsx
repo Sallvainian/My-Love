@@ -164,8 +164,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setNoticeDismissed(true);
     clearSignOutNotice();
 
-    // Client-side validation. An empty field never gets here: both inputs are
-    // required and the submit button is disabled until both are filled.
+    // Client-side validation, always this screen's own: the form is
+    // `noValidate`, so the browser's bubble never stops a submit first (DW-715).
+    // An empty field never gets here: the submit button is disabled until both
+    // are filled, which also blocks Enter's submit.
     if (!validateEmail(email)) {
       setError('Please enter a valid email address');
       return;
@@ -308,7 +310,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          <form className="grid gap-3.5" onSubmit={handleSubmit} data-testid="login-form">
+          <form
+            className="grid gap-3.5"
+            onSubmit={handleSubmit}
+            data-testid="login-form"
+            noValidate
+          >
             {error && (
               <div
                 className={`${FAILURE_BOX} flex items-start gap-2`}

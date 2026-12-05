@@ -26,6 +26,7 @@ import { appBaseUrl } from '../support/auth/worker-pool';
 import type { TypedSupabaseClient } from '../support/factories';
 import { closeContext } from '../support/fixtures/cleanup';
 import { resolveOwnPair } from '../support/helpers/events';
+import { listFolderNames } from '../support/helpers/storage-list';
 import { removeObjects } from '../support/helpers/storage-rules';
 import { test, expect } from '../support/merged-fixtures';
 
@@ -58,14 +59,9 @@ async function listOwnPrefix(
   supabaseAdmin: TypedSupabaseClient,
   userId: string
 ): Promise<string[]> {
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .list(userId, { limit: 1000, sortBy: { column: 'name', order: 'asc' } });
-
-  if (error) {
+  return listFolderNames(supabaseAdmin.storage.from(BUCKET), userId).catch((error: Error) => {
     throw new Error(`Failed to list ${BUCKET}/${userId}: ${error.message}`);
-  }
-  return (data ?? []).map((object) => object.name);
+  });
 }
 
 /**

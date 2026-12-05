@@ -5,7 +5,7 @@
  * Covers upload modal and file selection.
  *
  * Test IDs: 4.4-E2E-001, 4.4-E2E-002, DW-206-E2E-001, 17.9-E2E-001,
- * DW-671-E2E-001, DW-671-E2E-002, DW-671-E2E-003
+ * DW-671-E2E-001, DW-671-E2E-002, DW-671-E2E-003, DW-707-E2E-001
  */
 import { writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
@@ -28,10 +28,9 @@ const HINT_GAP_PX = 16;
 
 /**
  * Open the upload dialog, choose a picture and wait until the dialog has
- * settled (the preview decoded, the open animation over, the fonts in), then
- * measure the two hints under the caption box and the row they sit in.
+ * settled (the preview decoded, the open animation over, the fonts in).
  */
-async function measureCaptionHints(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
+async function openPreview(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
   await openGallery(page, interceptNetworkCall);
   await page
     .getByTestId('photo-gallery-upload-fab')
@@ -50,7 +49,15 @@ async function measureCaptionHints(page: Page, interceptNetworkCall: InterceptNe
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
+  return modal;
+}
 
+/**
+ * Open the preview step, then measure the two hints under the caption box and
+ * the row they sit in.
+ */
+async function measureCaptionHints(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
+  const modal = await openPreview(page, interceptNetworkCall);
   const hint = modal.getByText(CAPTION_HINT, { exact: true });
   const countdown = modal.getByText(CAPTION_COUNTDOWN, { exact: true });
   await countdown.scrollIntoViewIfNeeded();
@@ -84,6 +91,39 @@ async function measureCaptionHints(page: Page, interceptNetworkCall: InterceptNe
     },
     { hintText: CAPTION_HINT, countdownText: CAPTION_COUNTDOWN }
   );
+}
+
+/**
+ * Open the preview step, then measure the two parts of the size line under the
+ * preview ("Original size" and "Will compress to") and the row they sit in.
+ */
+async function measureSizeLine(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
+  const modal = await openPreview(page, interceptNetworkCall);
+  const original = modal.getByTestId('photo-upload-original-size');
+  const compressed = modal.getByTestId('photo-upload-compressed-size');
+  await compressed.scrollIntoViewIfNeeded();
+  await expect(original).toBeVisible();
+  await expect(compressed).toBeVisible();
+
+  return page.evaluate(() => {
+    const originalElement = document.querySelector('[data-testid="photo-upload-original-size"]')!;
+    const compressedElement = document.querySelector(
+      '[data-testid="photo-upload-compressed-size"]'
+    )!;
+    const part = (element: Element) => {
+      const { top, left, right, bottom, height } = element.getBoundingClientRect();
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+      return { top, left, right, bottom, height, lineHeight };
+    };
+    const { left, right } = compressedElement.parentElement!.getBoundingClientRect();
+    return {
+      viewWidth: window.innerWidth,
+      row: { left, right },
+      sameRow: originalElement.parentElement === compressedElement.parentElement,
+      original: part(originalElement),
+      compressed: part(compressedElement),
+    };
+  });
 }
 
 test.describe('Photo Upload', () => {
@@ -364,6 +404,39 @@ test.describe('Photo Upload', () => {
       expect(size.countdown.right).toBeLessThanOrEqual(size.row.right + 0.5);
     });
   }
+
+  test('[P1] DW-707-E2E-001 on a phone with the side column, each part of the size line under the preview is one line', async ({
+    page,
+    interceptNetworkCall,
+  }, testInfo) => {
+    // GIVEN: a phone-sized screen with the side column, too narrow for the two parts side by side
+    await emulateSideColumn(page);
+    await page.setViewportSize(PHONE_VIEWPORT);
+
+    // WHEN: a picture is chosen, which shows the preview and its size line
+    const size = await measureSizeLine(page, interceptNetworkCall);
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+    await page.screenshot({ path: testInfo.outputPath('size-line-390-side-column.png') });
+
+    // THEN: each part is one line of text
+    expect(size.viewWidth, 'premise: the page is at phone size').toBe(PHONE_VIEWPORT.width);
+    expect(size.sameRow, 'premise: the two parts share one row element').toBe(true);
+    expect(size.original.height, '"Original size" is one line').toBeLessThan(
+      size.original.lineHeight * 1.5
+    );
+    expect(size.compressed.height, '"Will compress to" is one line').toBeLessThan(
+      size.compressed.lineHeight * 1.5
+    );
+
+    // AND: "Will compress to" starts under "Original size", at the same left edge
+    expect(size.compressed.top).toBeGreaterThanOrEqual(size.original.bottom);
+    expect(Math.abs(size.compressed.left - size.original.left)).toBeLessThan(0.5);
+    expect(Math.abs(size.original.left - size.row.left)).toBeLessThan(0.5);
+
+    // AND: neither runs out of the row
+    expect(size.original.right).toBeLessThanOrEqual(size.row.right + 0.5);
+    expect(size.compressed.right).toBeLessThanOrEqual(size.row.right + 0.5);
+  });
 
   test('[P1] DW-671-E2E-003 on a wide screen, the two caption hints share one line', async ({
     page,

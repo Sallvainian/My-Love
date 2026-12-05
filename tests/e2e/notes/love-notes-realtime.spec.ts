@@ -34,6 +34,7 @@ import { log } from '@seontechnologies/playwright-utils';
 import { interceptNetworkCall } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
 import { resolveOwnPair } from '../../support/helpers/events';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { openPartnerNotes } from '../../support/helpers/love-notes-partner';
 
 /**
@@ -203,7 +204,7 @@ test.describe('Love notes realtime delivery', () => {
       expect(new URL(broadcastUrl).searchParams.get('private')).toBe('true');
 
       await log.step('The note reaches the partner live, with no reload and no re-navigation');
-      await expect(partnerPage.getByTestId('love-note-message').getByText(noteText)).toBeVisible();
+      await expect(noteBubble(partnerPage, noteText).getByText(noteText)).toBeVisible();
       expect(threadReads.started(), 'no thread read may deliver the note instead').toBe(
         threadReadsBeforeSend
       );

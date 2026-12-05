@@ -6,7 +6,9 @@
  *
  * The under-6-characters password message is the screen's own too (DW-675):
  * the password field carries no `minLength`, so the browser's bubble never
- * stops a typed short password before the screen's check runs.
+ * stops a typed short password before the screen's check runs. So is the
+ * invalid-email message (DW-715): the form is `noValidate`, so the email
+ * field's format check never stops a typed address with no @ first.
  */
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
@@ -108,6 +110,21 @@ describe('LoginScreen messages and controls', () => {
     await user.click(screen.getByTestId('submit-button'));
 
     expect(await shownError()).toBe('Password must be at least 6 characters');
+    expect(actions.signIn).not.toHaveBeenCalled();
+    const submit = screen.getByTestId('submit-button');
+    expect(submit).toHaveTextContent('Sign in');
+    expect(submit).toBeEnabled();
+  });
+
+  it('tells a typed email with no @ it is not valid and sends nothing', async () => {
+    const user = userEvent.setup();
+    render(<LoginScreen />);
+
+    await user.type(screen.getByRole('textbox', { name: 'Email' }), 'person.example.com');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByTestId('submit-button'));
+
+    expect(await shownError()).toBe('Please enter a valid email address');
     expect(actions.signIn).not.toHaveBeenCalled();
     const submit = screen.getByTestId('submit-button');
     expect(submit).toHaveTextContent('Sign in');

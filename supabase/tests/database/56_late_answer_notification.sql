@@ -77,6 +77,14 @@ create or replace function pg_temp.items(p_user uuid, p_kind text) returns text 
     from public.notifications n where n.user_id = p_user and n.kind = p_kind
 $$;
 
+-- This file's own items. A used local stack holds other accounts' rows (browser
+-- test runs leave them), so a count across accounts reads those too (DW-672).
+create or replace function pg_temp.own_notifications() returns setof public.notifications
+language sql as $$
+  select n.* from public.notifications n, t_ids
+   where n.user_id in (a_id, b_id, c_id, d_id)
+$$;
+
 -- dz is today in UTC-12, the earliest date anywhere.
 create temporary table t_days as
 select
@@ -131,7 +139,7 @@ select is(
 insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, utc_offset_minutes, effective_zone, is_second)
 select pg_temp.ab_day(1), a_id, 'this', now(), 'UTC', 0, 'UTC', false from t_ids;
 select is(
-  (select count(*)::int from public.notifications where kind = 'daily_late_answer'),
+  (select count(*)::int from pg_temp.own_notifications() where kind = 'daily_late_answer'),
   0,
   'NOTIF-LATE-003: a first pick adds no late-answer item'
 );
@@ -273,7 +281,7 @@ select tests.clear_jwt();
 -- ============================================
 -- A fault in the history never stops the pick
 -- ============================================
-create temporary table t_before_fault as select count(*)::int as c from public.notifications;
+create temporary table t_before_fault as select count(*)::int as c from pg_temp.own_notifications();
 grant select on t_before_fault to authenticated;
 
 insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, utc_offset_minutes, effective_zone, is_second)
@@ -295,7 +303,7 @@ select is(
   'NOTIF-LATE-021: and the pick is committed'
 );
 select is(
-  (select count(*)::int from public.notifications),
+  (select count(*)::int from pg_temp.own_notifications()),
   (select c from t_before_fault),
   'NOTIF-LATE-022: with no item'
 );

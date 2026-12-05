@@ -26,7 +26,6 @@ export type NotificationsPageBridge = {
 declare global {
   interface Window {
     __notificationsPage?: NotificationsPageBridge;
-    __notificationsPageError?: string;
   }
 }
 
@@ -46,6 +45,6 @@ async function mount(): Promise<void> {
   };
 }
 
-mount().catch((error: unknown) => {
-  window.__notificationsPageError = error instanceof Error ? error.message : String(error);
-});
+// Not caught: a failed mount is an unhandled page error, which push-switches-daily.spec.ts fails
+// on with this error's message, and the trace keeps.
+void mount();

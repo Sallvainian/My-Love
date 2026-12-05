@@ -52,6 +52,7 @@ import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   attachPicture,
+  composerInput,
   deleteNoteAndObject,
   fakeUpload,
   noteBubble,
@@ -234,7 +235,7 @@ async function startReply(page: Page): Promise<void> {
 
 /** Send `content` from the composer and wait until it is stored (or, offline, shown). */
 async function compose(page: Page, content: string): Promise<void> {
-  const input = page.getByLabel('Love note message input');
+  const input = composerInput(page);
   await input.fill(content);
   await page.getByLabel('Send message', { exact: true }).click();
   await expect(input).toHaveValue('');
@@ -496,7 +497,7 @@ function pictureReplyOn(page: Page) {
 /** Attach the picture, type `content` (if any) and send; the composer clears once the send settles. */
 async function sendPicture(page: Page, content: string): Promise<void> {
   await attachPicture(page);
-  if (content) await page.getByLabel('Love note message input').fill(content);
+  if (content) await composerInput(page).fill(content);
   await page.getByLabel('Send message', { exact: true }).click();
   await expect(page.getByAltText('Selected image preview')).toHaveCount(0);
 }
@@ -619,7 +620,7 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
     try {
       await goOffline(own, true);
       await attachPicture(own);
-      await own.getByLabel('Love note message input').fill(text);
+      await composerInput(own).fill(text);
       await own.getByLabel('Send message', { exact: true }).click();
 
       await expect(
@@ -628,7 +629,7 @@ test.describe('Love Notes: a picture reply from the reveal', () => {
           .filter({ hasText: 'You are offline. Notes with a picture need a connection to send.' })
       ).toBeVisible();
       await expect(own.getByTestId('note-reply-bar')).toBeVisible();
-      await expect(own.getByLabel('Love note message input')).toHaveValue(text);
+      await expect(composerInput(own)).toHaveValue(text);
       await expect(own.getByAltText('Selected image preview')).toBeVisible();
       await expect(noteBubble(own, text)).toHaveCount(0);
     } finally {

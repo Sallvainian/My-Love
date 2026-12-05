@@ -2,10 +2,11 @@
 # Checks badge's guard with no simulator: sim's functions are loaded with the
 # runner's steps stubbed, and cmd_badge runs once per case in a subshell.
 # The badge is read from the app's icon on the Home Screen. With an app in
-# front the icon is not on screen and has no value, which the runner's badge
-# step prints as "badge: none" whatever the badge is (seen 2026-12-04 with
-# the shell in front and badge 3). So badge asks the runner's front step
-# first and, with an app that step knows in front, reads nothing and exits 5.
+# front the runner's badge step finds no icon and fails (exit 1); before
+# 2026-12-05 it read the app switcher's card instead and printed "badge:
+# none" whatever the badge was (seen 2026-12-04 with the shell in front and
+# badge 3). badge asks the runner's front step first and, with an app that
+# step knows in front, reads nothing and exits 5 naming it.
 # Run: zsh scripts/sim-driver/test-badge-front.zsh
 emulate zsh
 SIM=${0:A:h}/sim

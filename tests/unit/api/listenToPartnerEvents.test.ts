@@ -1,8 +1,9 @@
 /**
  * listenToPartnerEvents: the one retry the four routed partner-channel
  * listeners share (DW-505). A rejected `subscribePartnerEvents` is retried on
- * the registry's bounded backoff; unmount, offline and the retry ceiling stop
- * it, and a subscription that lands after a cancel is handed straight back.
+ * the registry's doubling backoff and then at its capped delay with no ceiling
+ * (DW-719); unmount and offline stop it, and a subscription that lands after a
+ * cancel is handed straight back.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setOnline } from '../stores/navigatorFixtures';
@@ -82,17 +83,40 @@ describe('listenToPartnerEvents', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it('gives up after the retry ceiling and says so', async () => {
-    subscribe.mockRejectedValue(new Error('down'));
+  it('keeps retrying at the capped delay past the retry ceiling and subscribes once accepted', async () => {
+    // DW-719: it used to give up after `maxRetries` refusals and stay silent.
+    const release = vi.fn();
+    const failure = new Error('down');
+    const refusals = RETRY_CONFIG.maxRetries + 2;
+    for (let i = 0; i < refusals; i++) subscribe.mockRejectedValueOnce(failure);
+    subscribe.mockResolvedValue(release);
+    const onRetry = vi.fn();
 
-    listenToPartnerEvents({}, { failureMessage: FAILURE });
-    await vi.advanceTimersByTimeAsync(RETRY_CONFIG.maxDelay * (RETRY_CONFIG.maxRetries + 2));
-
-    // The first attempt and each retry, and none after.
+    const stop = listenToPartnerEvents({}, { failureMessage: FAILURE, onRetry });
+    await vi.advanceTimersByTimeAsync(0);
+    // The doubling backoff up to the ceiling.
+    for (let retry = 0; retry < RETRY_CONFIG.maxRetries; retry++) {
+      await vi.advanceTimersByTimeAsync(retryDelay(retry));
+    }
     expect(subscribe).toHaveBeenCalledTimes(RETRY_CONFIG.maxRetries + 1);
-    expect(errorSpy).toHaveBeenCalledWith(
-      `[listenToPartnerEvents] Max retries (${RETRY_CONFIG.maxRetries}) exceeded. Giving up.`
-    );
+
+    // Past it, each retry waits exactly the capped delay.
+    for (let attempt = RETRY_CONFIG.maxRetries + 2; attempt <= refusals + 1; attempt++) {
+      await vi.advanceTimersByTimeAsync(RETRY_CONFIG.maxDelay - 1);
+      expect(subscribe).toHaveBeenCalledTimes(attempt - 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(subscribe).toHaveBeenCalledTimes(attempt);
+    }
+    expect(errorSpy).toHaveBeenCalledTimes(refusals);
+    expect(errorSpy).toHaveBeenCalledWith(FAILURE, failure);
+    expect(onRetry).toHaveBeenCalledTimes(refusals);
+
+    // Subscribed now: nothing more is attempted, and stop releases it.
+    await vi.advanceTimersByTimeAsync(RETRY_CONFIG.maxDelay * 2);
+    expect(subscribe).toHaveBeenCalledTimes(refusals + 1);
+    expect(release).not.toHaveBeenCalled();
+    stop();
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
   it('stops retrying when cancelled', async () => {

@@ -52,6 +52,7 @@ import { clearPairDays, readPairDayWriter } from '../../support/factories/daily-
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { resolveOwnPair } from '../../support/helpers/events';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { DAILY_DAY_BY_ID_READ, DAILY_DAY_READ, DAILY_PICK_SEND } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
@@ -367,9 +368,7 @@ test.describe('Realtime recovery after the token renews', () => {
       expect(dailyReads.started(), 'no get_daily_day read may deliver the pick instead').toBe(
         dailyReadsBeforeSend
       );
-      await expect(
-        notes.page.getByTestId('love-note-message').getByText(noteText)
-      ).toBeVisible();
+      await expect(noteBubble(notes.page, noteText).getByText(noteText)).toBeVisible();
       noteRowCommitted = true;
       expect(noteReads.started(), 'no love-notes read may deliver the note instead').toBe(
         noteReadsBeforeSend

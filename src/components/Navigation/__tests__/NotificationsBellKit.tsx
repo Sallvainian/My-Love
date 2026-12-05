@@ -13,16 +13,13 @@ import type { ViewType } from '../../../stores/slices/navigationSlice';
 import { useAppStore } from '../../../stores/useAppStore';
 import { NotificationsBell } from '../NotificationsBell';
 
+export { setVisibility } from '../../../../tests/support/visibility';
+
 export const bell = () => screen.getByRole('button', { name: 'Notifications' });
 export const list = () => screen.queryByTestId('notifications-list');
 
 export function renderBell(currentView: ViewType = 'home') {
   return render(<NotificationsBell currentView={currentView} />);
-}
-
-export function setVisibility(state: DocumentVisibilityState) {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
-  document.dispatchEvent(new Event('visibilitychange'));
 }
 
 export const markBellKindRead = vi.fn(() => Promise.resolve());

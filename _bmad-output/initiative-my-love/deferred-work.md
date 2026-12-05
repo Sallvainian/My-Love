@@ -4803,7 +4803,9 @@ location: src/services/webUpdates.ts
 source_spec: `tickets/epic-backlog-fixes/tickets/bug-website-reloads-mid-use-on-update-plan.md`
 severity: low
 reason: `src/services/webUpdates.ts` asks from `onNeedRefresh`, which vite-plugin-pwa calls once per waiting worker (workbox-window `waiting`). When the worker refuses because a second window is open, and that window later closes, nothing asks again; the newer build's page stays under the older worker, whose precache lacks the newer build's lazy views, so opening one offline fails until the next refresh. Unverified half: whether an ask sent at the 15 s `MAX_WAIT_MS` cap on a page that never goes quiet also stays waiting for good, as an ask during the startup burst did in Playwright's Chromium.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-web-update-take-over-retry
+resolution-undo: d6f3185c459bb86b56eb47bb2e472887c8a357fbef2fe2cd56d65babaae3f120 2026-12-05 7374617475733a206f70656e
 
 ### DW-598: AGENTS.md's pointer to the push-presentation test sits inside the managed bmad:context block, so the next context refresh deletes it.
 
@@ -4819,7 +4821,9 @@ location: supabase/functions/send-push/handler.test.ts
 source_spec: `tickets/epic-backlog-fixes/tickets/story-pushes-play-a-sound-and-show-a-banner-in-the-app-plan.md`
 severity: low
 reason: The file was 1,786 lines at c82a9261670f2e6ebd9b4a2b952f3e5c1b9877c5, before story 13.2; the story's assertion updates added 6 lines. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Pre-existing, so not split in this story. Count corrected 2026-12-03 (epic 16 retrospective): 1,628 lines at `loop/integration` `650e36ec` (`wc -l`), down from 1,792 after story 16.5; still past the limit.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-send-push-handler-test-split
+resolution-undo: 98f04117ef669205c61e9f71970bf194115762a8212e28cc3a3ef26ca9b92cf6 2026-12-05 7374617475733a206f70656e
 
 ### DW-600: With Daily open, a partner's pick or nudge sends two get_daily_day_by_id reads, one from App's and one from Daily's useDailyPickListener.
 origin: spec-deferred 321d844f48c5
@@ -4911,6 +4915,7 @@ location: src/services/dbSchema.ts:569-681 (`onUpgradeBlocked`, the `blocking` h
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
 reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED. 2026-12-04 triage: the code half is read at `236fb147`, still not run in a browser. `blocking()` closes the older window's handle (`dbSchema.ts:681-683`); each holder drops its cached handle on `versionchange` and reopens through `openMyLoveDB()` at that window's own `DB_VERSION` (`:676`), which IndexedDB refuses once the stored version is higher, so every later open there rejects until a refresh. The older window gets no reload dialog: `onUpgradeBlocked` runs only in the window doing the upgrade. What each screen shows stays UNVERIFIED.
+decision: 2026-12-05 Show a refresh message in the older window — When the older window's database handle closes for a newer version, or a later open is refused for a higher stored version, show a small message that a newer version is open and offer Refresh; nothing reloads by itself, so typed text stays. Add a Playwright test with two windows across a DB_VERSION bump that the older window shows the message.
 status: done 2026-12-05
 resolution: The owner chose to build it. Run in Chromium: after the bump the older window's reads and saves fail with a `VersionError` (its console logs them), and with the fix reverted no message appears there (the spec below times out waiting for one). Now `openMyLoveDB` (`src/services/dbSchema.ts`) marks the new `src/services/newerVersionOpen.ts` flag both when its `blocking` handler closes the handle for a newer version (a delete of the database, version `null`, marks nothing) and when an open is refused with a `VersionError`, and `src/components/shared/NewerVersionToast.tsx`, mounted beside `UpdateToast` in `main.tsx` and styled and placed as it is, shows "A newer version of the app is open in another window." with Refresh, which reloads that window; nothing reloads by itself, so typed text stays. Proven by `tests/e2e/errors/newer-version-open.spec.ts`, "[P1] the older window says so and offers Refresh, and keeps its typed note" (a second page opens `my-love-db` one version up; the first window shows the message, keeps its half-typed note with no reload, and after Refresh shows it again because the dev server's older build is refused), which fails with either mark reverted (no toast after the bump with both reverted; no toast after Refresh with the `VersionError` mark reverted); by `tests/unit/services/dbSchema.newerVersionOpen.test.ts` ("marks it when another window upgrades past this build under an open handle", "marks it when a later open is refused because the stored version is higher", "leaves it unset when the database is deleted under an open handle", each red with its line reverted); and `src/components/shared/__tests__/NewerVersionToast.test.tsx`. Screenshots at 390x844, light and dark, on Love Notes and Home: `dw610-newer-version-{notes,home}-{light,dark}-390.png`, kept local.
 
@@ -5244,7 +5249,8 @@ location: supabase/functions/send-push/index.ts:183
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
 reason: By design a failed streak read is logged with console.error in the Edge Function's log and the push is sent as before, so a hosted failure (a grant or signature that differs from the local stack's) would show nowhere a person looks. Every check of story 16.5 ran against the local stack. Unverified: the hosted project has the same migration that grants couple_streak to service_role, so the read is expected to work. What would settle it: after the deploy, read the newest hosted push_requests row whose daily_pick_id is set and confirm its payload holds `streak` and aps['mutable-content']. (declared severity: medium (unverified))
-status: open
+status: done 2026-12-05
+resolution: already resolved: Hosted read 2026-12-05 (read-only, service key): the three newest hosted push_requests rows with daily_pick_id set (2026-12-03, 12-04, 12-05, after send-push 5f5f777a deployed) all carry payload.streak with answer.status 'ok' and aps['mutable-content'] 1, so the hosted send-push reads couple_streak; only the two rows before the deploy (12-01, 12-02) lack it.
 
 ### DW-649: AGENTS.md's new sandbox-push line forbids printing a device push token or passing it as an argument, but sim push-token prints it and --token passes it.
 
@@ -5260,7 +5266,9 @@ location: scripts/sim-driver/README.md
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
 reason: Seen on the iOS 27.2 simulator on 2026-12-02: when the shell's process ends, SpringBoard moves its push topic "from Enabled to Opportunistic", and about 18 s later the simulator's push service tells Apple. From then on Apple answers 200 and holds the push until the shell next runs (a push to a shell closed for 3 minutes did not arrive in 60 s and arrived within a second of `xcrun simctl launch`). The simulator proof therefore pushes within a second or two of closing the shell. If a real phone held a push for a closed app the same way, the banner would not show while the app is closed and the notification extension would run only after the app was opened, so the closed case of story 16.5 would do nothing there (the background case is not affected). Whether a phone does this is unverified; pushes to a closed phone are the app's existing feature, which suggests it does not. What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer (declared severity: medium (unverified)) 2026-12-04 triage: the reason above lost the end of its last sentence. The source plan (line 58) ends: What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer second, and see whether the banner arrives and the app opens on the orange fire.
-status: open
+status: done 2026-12-05
+resolution: closed by human decision: Pushes to a closed app are the app's existing feature on the real phones; the hold is the simulator's push service.
+decision: 2026-12-05 Close: simulator-only behaviour — Pushes to a closed app are the app's existing feature on the real phones; the hold is the simulator's push service.
 
 ### DW-651: PushedStreakStore.take reads streak.json and then deletes it, so a push the notification extension saves between the two steps is deleted unread.
 
@@ -5449,7 +5457,9 @@ location: supabase/tests/database/55_notification_kinds.sql:143
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-refuse-what-the-partner-request-bell-and-daily-plan.md`
 severity: medium
 reason: `supabase test db` (CLI 3.4.0) on the loop's shared local stack, 2026-12-03, with story 17.11's files in place: 44 of 46 files pass. `55_notification_kinds.sql` fails NOTIF-KIND-007 (have 1327, want 0), NOTIF-KIND-016 (have 426, want 0), NOTIF-KIND-019 (have 3, want 2) and NOTIF-KIND-020 (have 278, want 0), then stops at line 333 with "more than one row returned by a subquery used as an expression" after 23 of its 60 tests. `56_late_answer_notification.sql` fails NOTIF-LATE-003 (have 126, want 0). Cause, measured: `public.notifications` on that stack held 2,250 committed rows, the oldest from 2026-11-29, left by browser test runs. The failing checks count the table by kind with no account filter (55: lines 141-146, 218-222, 269-273 and 278-282, and line 333 reads "the" event row of every account; 56: line 134). With the table emptied inside the test's own transaction (`begin; delete from public.notifications; \i <file>`, rolled back, 2,250 rows still there afterwards) 55 passes 60 of 60 and 56 passes 26 of 26. Not caused by story 17.11: it changes neither file and commits no row. Not fixed here because INV-1 limits this story's diff to its three test files. A stack built fresh from the migrations has an empty table, so these checks pass there; that CI is green on them is UNVERIFIED (no CI run was read). A fix scopes each count to the file's own users, as line 153 of `56_late_answer_notification.sql` does. Reproduced 2026-12-04 on main at `2da62a63` with CLI 3.5.0 on the shared local stack: 45 of 47 files pass; 55 fails tests 7 (have 77), 16 (have 50), 19 (have 3, want 2) and 20 (have 300), then stops at line 333 after 23 of 60; 56 fails test 3 (have 92). CI's Database Tests job passes on a fresh stack (PR #579, head `0149551b`), so only local runs fail. Filed as backlog bug 10 (`_bmad-output/backlog/bug-database-tests-fail-on-a-local-stack-that-browser-tests-have-used.md`), 2026-12-04.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-notification-db-tests-own-rows
+resolution-undo: d314979995fefc300ba9144bf482a93fc11f8c92d81490aa2770df232eb8872a 2026-12-05 7374617475733a206f70656e
 
 ### DW-673: The Photos bucket has no list of accepted file types, so it stores a GIF, or a file of any type, sent straight to Storage; only the photo's album row refuses a type.
 origin: spec-deferred 85c8ad64dce9
@@ -5457,7 +5467,9 @@ location: supabase/migrations/20251203190800_create_photos_table.sql:85
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-accept-and-refuse-pictures-as-the-rules-say-plan.md`
 severity: low
 reason: Read on the local stack on 2026-12-03 (CLI 3.4.0, storage-api v1.98.8): `storage.buckets.allowed_mime_types` is NULL for `photos`; the bucket row carries only `file_size_limit` 10485760. No migration and no `supabase/config.toml` section sets a type list (`grep -rn allowed_mime_types supabase/migrations supabase/config.toml` finds only a commented-out sample). Measured the same day with a pool account signed in through supabase-js: `storage.from('photos').upload('<own id>/probe-<n>.gif', <14 bytes starting GIF89a>, { contentType: 'image/gif' })` answered with the stored path and no error, and the service client listed the file. The probe file was removed. The trace's PHOTO-10 recommendation and story 17.12's ticket say the bucket refuses a GIF. It does not: the type rule is the `valid_mime_type` check on `public.photos` (JPEG, PNG, WebP), which refuses the album ROW, already tested by `tests/api/check-constraint-error-mapping.spec.ts` (case `valid_mime_type`). Story 17.12 pins no acceptance of a GIF file, so the bucket can be given a type list without changing a test. Reach: the app itself never sends another type, since `imageCompressionService.ts:137` refuses a file outside `IMAGE_VALIDATION.ALLOWED_MIME_TYPES` before any upload and the file picker lists the same three types. A signed-in person calling Storage directly can store any file up to 10 MB in their own folder; it gets no album row, so the app never shows it, and only they and their partner can read it. UNVERIFIED: whether the hosted project's `photos` bucket has a type list (the hosted catalog was not read). Not fixed here: INV-1 keeps this story to test files and a fix is a migration (`update storage.buckets set allowed_mime_types = array['image/jpeg','image/png','image/webp'] where id = 'photos'`), with a test that a GIF file is then refused. `love-notes-images` has no type list and no size limit of its own either (both NULL on the local stack); its uploads go through the upload function, which checks both, but a direct upload to that bucket is held only to the file-name ending. 2026-12-04 dw-resolve: blocked — held out of the fix pull request until the live storage settings are read (side note of 2026-12-04); built, tested on the local stack and reviewed on branch fix/dw-upload-limits at 0bf5e85e, to merge as its own pull request after that look. What it does: `supabase/migrations/20261204191000_storage_bucket_upload_limits.sql` sets `allowed_mime_types` to JPEG, PNG and WebP on the `photos` bucket (its 10 MiB limit is untouched); proven by the new test "[P0] a GIF is refused by the bucket after a PNG from the same account is stored" in `tests/api/photos-bucket-rules.spec.ts`, whose header no longer says the bucket has no type list.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-storage-bucket-upload-limits
+resolution-undo: f36d117a00b58014d5feabad5b7011cf4dd1ea130d5f47a6dd8c2ca035bf572b 2026-12-05 7374617475733a206f70656e
 
 ### DW-674: The love-notes-images bucket has no size cap or type list, so a direct upload to Storage skips the upload function's 5 MB cap, 10-a-minute limit and content check.
 origin: spec-deferred 540bdf7d9ddf
@@ -5465,7 +5477,9 @@ location: supabase/migrations/20251205000001_add_love_notes_images.sql:12
 source_spec: `tickets/epic-test-review-fixes-2026-12/tickets/story-server-tests-accept-and-refuse-pictures-as-the-rules-say-plan.md`
 severity: medium
 reason: Read on the local stack on 2026-12-03 (CLI 3.4.0, storage-api v1.98.8): `storage.buckets.file_size_limit` and `allowed_mime_types` are both NULL for `love-notes-images`. `supabase/migrations/20251205000001_add_love_notes_images.sql:12-14` creates the bucket with `id, name, public` only and no later migration changes it (`grep -rn "storage.buckets" supabase/migrations`). The bucket's INSERT policy (`20251205000002_add_mime_validation.sql`) checks only that the folder is the caller's own id and that the file name ends in jpg, jpeg, png or webp. Seen working: `tests/api/love-note-picture-access.spec.ts` (story 17.12) stores its picture with the uploader's own signed-in client, `storage.from('love-notes-images').upload('<own id>/….png', …)`, with no call to the upload function, and Storage accepts it. Reach: the app always uploads through the `upload-love-note-image` function, which checks sign-in, the 5 MB cap, the shared 10-a-minute count and the file's real contents. A signed-in person calling Storage directly is held only to the file-name ending and the stack-wide 50 MiB limit (`supabase/config.toml:106`), in their own folder; only they and their partner can read the file. UNVERIFIED: whether the hosted project's bucket has a size cap or type list (the hosted catalog was not read), and whether sign-up is open on the hosted project (`enable_signup = true` in the local config). Found by story 17.12's review. Pre-existing and not fixed there: INV-1 keeps that story to test files. A fix is a migration (a `file_size_limit` of 5242880 and `allowed_mime_types` on the bucket, or an INSERT policy that only the service role passes, since the function uploads with the caller's token today), with a test that a direct upload over the cap is refused. Story 17.12's two picture tests upload a 70-byte PNG named .png directly, so a size cap and a type list that includes PNG change neither; an INSERT policy that refuses direct uploads would need them to seed through the service client. 2026-12-04 dw-resolve: blocked — held out of the fix pull request until the live storage settings are read (side note of 2026-12-04); built, tested on the local stack and reviewed on branch fix/dw-upload-limits at 0bf5e85e, to merge as its own pull request after that look. What it does: the same migration sets `file_size_limit` 5242880 and `allowed_mime_types` JPEG, PNG, WebP and GIF (the upload function's own four types) on `love-notes-images`; proven by the new file `tests/api/love-notes-bucket-rules.spec.ts`: "[P0] a picture of exactly 5 MiB is stored and one byte more is refused" and "[P0] the function's four picture types are stored and another type is refused". What it leaves, as triage said to state: a direct upload is still not counted against the function's 10 a minute and its contents are not looked at (Storage compares only the type the upload states), the same as the Photos bucket; closing that means refusing every direct upload, a larger change nobody asked for here.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-storage-bucket-upload-limits
+resolution-undo: f36d117a00b58014d5feabad5b7011cf4dd1ea130d5f47a6dd8c2ca035bf572b 2026-12-05 7374617475733a206f70656e
 
 ### DW-675: A typed password under 6 characters never shows the sign-in screen's own message: the field's minimum-length rule stops the form first, so the trace's AUTH-02 line stays open.
 origin: spec-deferred df697adf87e3
@@ -5695,7 +5709,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-677
 location: src/stores/slices/messagesSlice.ts:560-583 (navigateToPreviousMessage, navigateToNextMessage), :768-800 (deleteCustomMessage)
 severity: low
 reason: The remembered message id for a past day is used whenever one exists, and the not-found case sets nothing; deleteCustomMessage never removes the id from messageHistory.shownMessages. So the day counter moves and the message does not. Read at 3782f7ab, not run in the app. The same lookup also shows a message that is now a draft on the past day it was shown, which may be intended.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-message-history-deleted-message
+resolution-undo: addd047c33aa37235f00343228002bcb555796a14d19509cc1fdfcb3fd27d801 2026-12-05 7374617475733a206f70656e
 
 ### DW-701: Four older Past questions browser tests seed dates from the host clock without the day-change wait.
 
@@ -5703,7 +5719,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-638
 location: tests/e2e/partner/partner-history.spec.ts:66, :118, :150, :258 (seedHistory at :45)
 severity: low
 reason: These tests seed 35 days from the host date without calling waitClearOfDailyTurns, which AGENTS.md requires before a date-dependent seed; the test added for DW-638 at :178 calls it. A run that crosses midnight between the seed and the checks can fail on a working app.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-702: More copies of shared test helpers remain after the DW-571, DW-640, DW-641, DW-661 and DW-698 round.
 
@@ -5719,7 +5737,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-685
 location: scripts/sim-driver/RunnerUITests/Notify.swift:444, :456; scripts/sim-driver/sim:1252 (cmd_badge)
 severity: low
 reason: The runner's front step answers none for any app but the target, the shell, the host app, Settings and Safari, and cmd_badge then reads the off-screen icon. Read from the code, UNVERIFIED on a simulator. Closing it means the Swift badge step failing for an icon that is not on screen, which needs a runner rebuild and a simulator run on the plain iPhone and the Duo. sim help and the README state the limit.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-sim-badge-unknown-front-app
+resolution-undo: d5967af0846bed45c3a2dce13e79fbdf4379e0dbf341098dad03cec304d50d5f 2026-12-05 7374617475733a206f70656e
 
 ### DW-704: Two more helpers list a test account's stored files with a single request of 1,000 names.
 
@@ -5727,7 +5747,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-691
 location: tests/api/upload-love-note-image-limits.spec.ts:63; scripts/sim-driver/provision.ts:199
 severity: low
 reason: The same one-page read DW-691 fixed for photos: leftovers from failed runs past 1,000 files could hide a file a test expects. Both can use listFolderNames from tests/support/helpers/storage-list.ts.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-705: No test sends a love note successfully after the "This picture is too large to send" banner, so its clearing is unproven.
 
@@ -5743,6 +5765,7 @@ origin: dw-resolve 2026-12-04, found while fixing DW-692
 location: src/components/PhotoUpload/PhotoUpload.tsx:227
 severity: low
 reason: Retry runs the shrink again on the same file, which works only if the shrink's failure was passing; choosing another photo means Cancel, then Upload again. Seen in the fix run's screenshot photo-too-large-390.png. A product choice: whether the pop-up offers Choose another photo.
+decision: 2026-12-05 Add 'Choose another photo' — On the too-large error, offer a 'Choose another photo' button that opens the file picker and replaces the selected file (keeping Cancel), in place of or beside Retry; screenshot the error step at 390x844 and add a test that choosing another photo from the error reaches the preview with the new file.
 status: done 2026-12-05
 resolution: The owner chose to build it. On "This photo is too large to upload. Choose a smaller one." only, `PhotoUpload.tsx` shows a button labelled "Choose" in place of Retry, beside Cancel; it clears the file input and opens the picker, and the picked file goes through `handleFileSelect` (new upload key and preview; the previous preview URL is now revoked), with the typed caption kept. The file input, which rendered only on the select step, now renders on the select step and beside Choose. The offline refusal and a failed upload keep Retry. Choose rests on a `chooseOffered` state set with the too-large error and cleared by a successful pick, Retry or Cancel, so a pick rejected from Choose (wrong type, over 25 MB) shows its own message and keeps Choose (PR #608 review; "keeps Choose after a pick from it is rejected, and a valid pick then reaches the preview", red with Choose keyed on the message text). Proven by `PhotoUpload.realCheck.test.tsx`, "offers Choose in place of Retry, and a photo chosen there replaces the refused one" (real shrink service failing as with no canvas context: no Retry, Choose opens the picker, the new file's preview and size line show with the caption kept, and Upload sends the new file with the caption), red with the change reverted; and `PhotoUpload.offline.test.tsx`, "the offline refusal shows Retry, not Choose" and "a failed upload shows Retry, not Choose, and Retry keeps the same photo", which pass on the old code (Retry is kept behaviour) and go red, with "Retry after an offline refusal returns to the preview with the same photo", when Choose is shown on every error. Screenshots at 390x844 of the too-large step and of the preview after Choose, light and dark: `dw706-photo-too-large-choose-{light,dark}-390.png`, `dw706-photo-chosen-preview-{light,dark}-390.png`, kept local.
 
@@ -5752,7 +5775,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-671
 location: src/components/PhotoUpload/PhotoUpload.tsx:368
 severity: low
 reason: The same fault DW-671 fixed for the caption hints row below it; the triage left this row out of DW-671. Seen in the fix run's screenshot caption-hints-390-side-column.png.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-photo-upload-size-line-side-column
+resolution-undo: 68a13b7b22ce971266493469428bf2a711af801aba47a2878fdbc52e84cfa19f 2026-12-05 7374617475733a206f70656e
 
 ### DW-708: In the Love Notes thread, the "Uploading..." label over a picture note being sent is cut off on a narrow picture.
 
@@ -5809,7 +5834,9 @@ origin: dw-resolve 2026-12-04, named by the notes-thread-look triage, adjacent t
 location: src/hooks/useRealtimeMessages.ts; compare src/hooks/useBellListener.ts:54-62
 severity: low
 reason: The bell re-reads on return to the front because a phone suspends the socket in the background without a re-join; the thread has no such re-read, and DW-607's catch-up runs only on a re-join. UNVERIFIED on a device.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-love-notes-reread-on-return
+resolution-undo: de5cd3dfdb0c5d295d83252996f7864086ec93f58c0a0a23a774acf5d1fd5ff5 2026-12-05 7374617475733a206f70656e
 
 ### DW-715: On the sign-in page, an email typed with no @ gets the browser's own bubble instead of the app's red message.
 
@@ -5817,7 +5844,9 @@ origin: dw-resolve 2026-12-04, named by the web-and-signin triage, adjacent to D
 location: src/components/LoginScreen/LoginScreen.tsx:329 (the email box has type="email")
 severity: low
 reason: The same kind of gap DW-675 closed for the password length: the browser stops the form before the app's own check for trace line AUTH-02 can show its sentence. UNVERIFIED in a browser.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-login-email-own-message
+resolution-undo: 432d989d6317f439137003892e1eeac41649e8d827a916d0c2251a13726bed96 2026-12-05 7374617475733a206f70656e
 
 ### DW-716: A refresh that replaces every note of an open thread inside its first fifth of a second can still dim the notes once.
 
@@ -5849,7 +5878,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: src/api/listenToPartnerEvents.ts:71-76 (gives up), src/hooks/useDailyPickListener.ts:136 (restarted only by the effect's session and online dependencies), :97-108 (Daily's fallback)
 severity: low
 reason: `listenToPartnerEvents` stops retrying for good after `RETRY_CONFIG.maxRetries` failed subscribes, about half a minute, and nothing starts it again while the phone still counts as online and the session is unchanged. The follow-up gave Daily a fallback for a partner's pick only: while App's listener holds no subscription, Daily's own mount still does nothing for a nudge (`daily_nudge`), an accepted partner request (`partner_linked`) or a re-join (`SUBSCRIBED`), and the other routed listeners stay silent too. The owner would notice it only after the app started during a connection problem longer than that: live updates then wait until the app comes back to the front or the screen is opened again. The cause is the give-up, one layer above the hook.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-partner-events-listener-retry
+resolution-undo: adbee03acb6e10bb28f081c283f14c36153f0024415e201b9df783942f6af770 2026-12-05 7374617475733a206f70656e
 
 ### DW-720: Five browser tests still type the love-note test id in place instead of using the shared finder.
 
@@ -5857,7 +5888,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: tests/e2e/notes/love-notes-realtime.spec.ts:268, tests/e2e/notes/love-notes-read-marker.spec.ts:74, tests/e2e/notes/love-notes.spec.ts:94, tests/e2e/notes/notification-bell.spec.ts:192, tests/e2e/partner/realtime-recovery-after-renewal.spec.ts:371
 severity: low
 reason: Each writes `getByTestId('love-note-message').getByText(text)` (the text inside a bubble). `noteBubble(page, text).getByText(text)` from tests/support/helpers/love-notes.ts finds the same elements, and AGENTS.md asks for the shared helper; they were outside the finding the follow-up fixed, which named the bubble finder itself. 2026-12-04 dw-resolve follow-up: two more in-place copies of shared helpers are in tests/e2e/notes/love-notes-first-frame.spec.ts, in the "reload online with an unsent note" test: `isNoteInsert` (:87) types `/rest/v1/love_notes` where `LOVE_NOTES_PATH` (tests/support/helpers/reads.ts) holds it, and :381 types `page.getByLabel('Love note message input')` where `composerInput` (tests/support/helpers/love-notes.ts) finds it.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-721: The notifications-page harness error check in the push switches test can never fail.
 
@@ -5865,7 +5898,9 @@ origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
 location: tests/e2e/settings/push-switches-daily.spec.ts:57, tests/support/harnesses/notifications-page.tsx:34-50
 severity: low
 reason: The test checks `window.__notificationsPageError` is undefined after `settings-notifications` is visible, but the harness draws the page only after every step of `mount()` that can throw, so a failed mount stops at the wait for the page with its cause unread and the check never sees an error. Read from the code, not run. The login-google-wait harness had the same shape and was fixed by deleting its catch, so the mount's error fails the test itself.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-e2e-test-hygiene
+resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a9434 2026-12-05 7374617475733a206f70656e
 
 ### DW-722: The live-update code calls the updater plugin without checking that the installed iPhone app has it.
 
@@ -5873,7 +5908,9 @@ origin: bmad-project-context refresh 2026-12-04, found while checking AGENTS.md 
 location: src/services/nativeUpdates.ts:66, :144-150, :184
 severity: low
 reason: AGENTS.md (Maintained by hand, the iOS shell paragraph) has web code check `Capacitor.isNativePlatform()` and then `Capacitor.isPluginAvailable()` before calling a plugin, because an older installed shell may lack one. `nativeUpdates.ts` checks only `isNativePlatform()` (:144) before importing `@capgo/capacitor-updater` and calling `notifyAppReady`, `list`, `download`, `next` and `reload`; every other plugin caller checks both. Low: every shell built since live updates shipped carries the plugin, so no installed app is known to lack it. Read from the code, not run.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-native-updates-plugin-check
+resolution-undo: 3f5f1385327050f2d1af030ddd850c0f957b55276387abdbbdb9170abf185367 2026-12-05 7374617475733a206f70656e
 
 ### DW-723: A thread read sent before an accepted edit and answered after it puts the note's old words back.
 origin: spec-deferred 25e5a92a8f6e
@@ -6035,4 +6072,28 @@ location: tests/support/helpers/first-frames.ts:41-43 (header comment), :86-94 (
 source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
 severity: low
 reason: Dead test code, found in the epic 15 retrospective (G8). f7bd4bee added these fields for expectTilesShownAtOnce; 20864cfb removed that check and photos-saved-tiles.spec.ts but kept the recording, so every recorded frame still computes them. A grep of tests/ finds no reader; only the tiles' caption and initial are still read. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-764: UNVERIFIED: a web take-over ask sent at the 15 s MAX_WAIT_MS cap, on a page that never goes quiet, may stay waiting for good.
+origin: spec-deferred e353c0c60128
+location: src/services/webUpdates.ts
+source_spec: `plan-dw-web-update-take-over-retry.md`
+severity: low
+reason: Carried over from DW-597's unverified half, which this build (re-ask on return to the front or focus) does not settle. Measured with Playwright's Chromium, an ask sent during the start-up request burst stayed waiting for good (src/services/webUpdates.ts header); whether an ask forced at the MAX_WAIT_MS cap on a page that keeps loading does the same is untested. Since this build, a later return to the front or focus re-asks, so the page is stuck only while it stays in front and busy. What would settle it: a Playwright run in Chromium that keeps the page loading past 15 s with a worker waiting and one window open, then checks whether the waiting worker activates. (declared severity: low (unverified))
+status: open
+
+### DW-765: Deleting the custom message Home's card shows on a past day sends the card back to today, while switching it off keeps the card on that day.
+origin: spec-deferred 5103bbafdbc4
+location: src/stores/slices/messagesSlice.ts:299-338
+source_spec: `plan-dw-message-history-deleted-message.md`
+severity: low
+reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home.
+status: open
+
+### DW-766: Five unit test files still keep a local copy of setVisibility instead of importing tests/support/visibility.ts.
+origin: spec-deferred 31ec6de65725
+location: tests/support/visibility.ts
+source_spec: `plan-dw-love-notes-reread-on-return.md`
+severity: low
+reason: DW-714's review moved the NotificationsBell kit's setVisibility into tests/support/visibility.ts and imported it from the new useRealtimeMessages.return.test.ts. These pre-existing files still define their own copy, against AGENTS.md's "Shared test helpers" rule (import, don't copy): src/components/Settings/__tests__/NotificationsPage.test.tsx:89, src/hooks/__tests__/useLoveNotesReadMarker.test.ts:38, src/hooks/__tests__/useBellVisitReads.test.ts:32, src/hooks/__tests__/useDailyDayRereads.test.ts:50, tests/unit/stores/dateRemindersAtLaunch.triggers.test.ts:158. Some differ (getter vs value, a narrower state type), so each needs a check that its restore still works once it imports the shared one.
 status: open

@@ -17,6 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../../support/merged-fixtures';
 import { resolveOwnPair } from '../../support/helpers/events';
+import { noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
@@ -71,7 +72,7 @@ test.describe('Love Notes read marker', () => {
     const thread = interceptNetworkCall({ method: 'GET', url: LOVE_NOTES_READ });
     await page.goto('/notes');
     await thread;
-    await expect(page.getByTestId('love-note-message').getByText(firstText)).toBeVisible();
+    await expect(noteBubble(page, firstText).getByText(firstText)).toBeVisible();
 
     // THEN: the server holds a marker later than that note.
     await recurseUntil(readMarker, (marker) => {

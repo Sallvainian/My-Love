@@ -74,6 +74,14 @@ create or replace function pg_temp.items(p_user uuid, p_kind text) returns text 
     from public.notifications n where n.user_id = p_user and n.kind = p_kind
 $$;
 
+-- This file's own items. A used local stack holds other accounts' rows (browser
+-- test runs leave them), so a count across accounts reads those too (DW-672).
+create or replace function pg_temp.own_notifications() returns setof public.notifications
+language sql as $$
+  select n.* from public.notifications n, t_ids
+   where n.user_id in (a_id, b_id, c_id, d_id, e_id)
+$$;
+
 -- ============================================
 -- Structure and grants
 -- ============================================
@@ -139,7 +147,7 @@ select is(
   'NOTIF-KIND-006: each photo adds one item for the owner''s partner, from the owner'
 );
 select is(
-  (select count(*)::int from public.notifications
+  (select count(*)::int from pg_temp.own_notifications()
     where kind = 'photo' and user_id <> (select a_id from t_ids)),
   0,
   'NOTIF-KIND-007: the owner gets no item, and a photo from an unlinked account adds none'
@@ -193,9 +201,10 @@ select is(
   'NOTIF-KIND-013: each new pending request adds its own item'
 );
 
-update public.partner_requests set status = 'accepted' where status = 'accepted';
+update public.partner_requests set status = 'accepted'
+ where status = 'accepted' and from_user_id = (select c_id from t_ids);
 select is(
-  (select count(*)::int from public.notifications where kind = 'partner_accept'),
+  (select count(*)::int from pg_temp.own_notifications() where kind = 'partner_accept'),
   1,
   'NOTIF-KIND-014: a repeat update adds no second acceptance item'
 );
@@ -216,7 +225,7 @@ select is(
   'NOTIF-KIND-015: an event and an anniversary add the partner''s item with the title as detail'
 );
 select is(
-  (select count(*)::int from public.notifications where kind in ('event', 'anniversary') and user_id <> (select a_id from t_ids)),
+  (select count(*)::int from pg_temp.own_notifications() where kind in ('event', 'anniversary') and user_id <> (select a_id from t_ids)),
   0,
   'NOTIF-KIND-016: the owner gets no item, and a date from an unlinked account adds none'
 );
@@ -258,16 +267,17 @@ select is(
   'NOTIF-KIND-017: a nudge that is not held adds an item at insert, and a held one adds none'
 );
 
-update public.daily_nudges set released_at = now() where held;
+update public.daily_nudges set released_at = now() where held and to_user = (select a_id from t_ids);
 select is(
   pg_temp.items((select a_id from t_ids), 'daily_nudge'),
   'Bravo,Bravo',
   'NOTIF-KIND-018: releasing the held nudge adds its item'
 );
 
-update public.daily_nudges set released_at = now() + interval '1 second' where held;
+update public.daily_nudges set released_at = now() + interval '1 second'
+ where held and to_user = (select a_id from t_ids);
 select is(
-  (select count(*)::int from public.notifications where kind = 'daily_nudge'),
+  (select count(*)::int from pg_temp.own_notifications() where kind = 'daily_nudge'),
   2,
   'NOTIF-KIND-019: a second change of released_at adds nothing'
 );
@@ -276,7 +286,7 @@ select is(
 insert into public.daily_picks (day_id, user_id, choice, picked_at, time_zone, utc_offset_minutes, effective_zone, is_second)
 select pg_temp.day_of(0), a_id, 'this', now(), 'UTC', 0, 'UTC', false from t_ids;
 select is(
-  (select count(*)::int from public.notifications where kind = 'daily_both_answered'),
+  (select count(*)::int from pg_temp.own_notifications() where kind = 'daily_both_answered'),
   0,
   'NOTIF-KIND-020: a first pick adds no item'
 );
@@ -329,8 +339,8 @@ select a_id, c_id, 'photo', gen_random_uuid() from t_ids;
 -- Ids the visits below read, taken before any role is assumed.
 create temporary table t_items as
 select
-  (select n.id from public.notifications n where n.kind = 'event') as event_id,
-  (select n.id from public.notifications n where n.kind = 'love_note') as note_id;
+  (select n.id from pg_temp.own_notifications() n where n.kind = 'event') as event_id,
+  (select n.id from pg_temp.own_notifications() n where n.kind = 'love_note') as note_id;
 grant select on t_items to authenticated;
 
 select tests.authenticate_as((select a_id from t_ids));
@@ -502,7 +512,7 @@ select throws_ok(
 -- ============================================
 -- A fault in the history never stops a source row
 -- ============================================
-create temporary table t_before_fault as select count(*)::int as c from public.notifications;
+create temporary table t_before_fault as select count(*)::int as c from pg_temp.own_notifications();
 grant select on t_before_fault to authenticated;
 
 alter table public.notifications add constraint t_reject_every_row check (false) not valid;
@@ -542,7 +552,7 @@ select lives_ok(
 alter table public.notifications drop constraint t_reject_every_row;
 
 select is(
-  (select count(*)::int from public.notifications),
+  (select count(*)::int from pg_temp.own_notifications()),
   (select c from t_before_fault),
   'NOTIF-KIND-066: and none of those inserts left an item'
 );

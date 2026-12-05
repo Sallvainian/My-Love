@@ -14,6 +14,8 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
 
 const HARNESS = '/tests/support/harnesses/notifications-page.html';
+/** The harness's script, as it appears in the stack of an error its `mount()` throws. */
+const HARNESS_MODULE = '/tests/support/harnesses/notifications-page.tsx';
 
 const DAILY_SWITCHES = [
   ['settings-push-nudges', 'Nudges', 'dailyNudge'],
@@ -51,10 +53,19 @@ test.describe('Settings > Notifications: the daily switches', () => {
       }
     });
 
+    // A harness mount that throws never draws the page: fail on its error, not the wait's
+    // timeout. Only an error raised in the harness's own module counts, since the app can raise
+    // unrelated page errors (a ResizeObserver loop) while the page draws.
+    const mountFailed = new Promise<never>((_, reject) => {
+      page.on('pageerror', (error) => {
+        if (error.stack?.includes(HARNESS_MODULE)) reject(error);
+      });
+    });
+    mountFailed.catch(() => {});
+
     await page.goto(HARNESS);
     const notificationsPage = page.getByTestId('settings-notifications');
-    await expect(notificationsPage).toBeVisible();
-    expect(await page.evaluate(() => window.__notificationsPageError)).toBeUndefined();
+    await Promise.race([expect(notificationsPage).toBeVisible(), mountFailed]);
     const notifyGroup = page.getByRole('region', { name: 'Notify me about' });
     await expect(notifyGroup).toBeVisible();
 

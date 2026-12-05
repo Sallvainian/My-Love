@@ -567,8 +567,11 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
       // Check if message for target date is cached
       let messageId = updatedShownMessages.get(dateString);
 
-      // If not cached, calculate and cache it (use filtered pool)
-      if (!messageId) {
+      // If not cached, calculate and cache it (use filtered pool). A remembered id
+      // that is no longer loaded (a deleted custom message: deleteCustomMessage
+      // leaves its id in shownMessages) is a miss too, or the day changes while
+      // the card keeps the previous day's message.
+      if (!messageId || !messages.some((m) => m.id === messageId)) {
         const message = getDailyMessage(rotationPool, targetDate);
         messageId = message.id;
         updatedShownMessages.set(dateString, messageId);
@@ -625,7 +628,8 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
       const updatedShownMessages = new Map(messageHistory.shownMessages);
       let messageId = updatedShownMessages.get(dateString);
 
-      if (!messageId) {
+      // A remembered id that is no longer loaded is a miss, as in navigateToPreviousMessage.
+      if (!messageId || !messages.some((m) => m.id === messageId)) {
         const message = getDailyMessage(rotationPool, targetDate);
         messageId = message.id;
         updatedShownMessages.set(dateString, messageId);

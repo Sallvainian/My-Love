@@ -1,7 +1,7 @@
 /**
  * Story 16.5: the couple's streak the both-answered push carries for the iOS shell. The fake
- * database and fixtures are `handlerTestKit.ts`'s, shared with `handler.test.ts`, which holds the
- * exact both-answered payload and the "same whatever the streak" check.
+ * database and fixtures are `handlerTestKit.ts`'s, shared with `handler.daily.test.ts`, which holds
+ * the exact both-answered payload and the "same whatever the streak" check.
  *
  * `both-answered-push.fixture.json` is that push as the handler builds it for the kit's rows. The
  * shell's own check (`scripts/pushed-streak/test.zsh`, run on a Mac, not by CI) feeds the same
