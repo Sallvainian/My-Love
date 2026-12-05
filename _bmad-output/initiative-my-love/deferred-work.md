@@ -5982,7 +5982,8 @@ location: tests/e2e/notes/love-notes-saved-pictures.spec.ts:81 (1280x1200); test
 source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
 severity: low
 reason: Found in the epic 15 retrospective (S4): every first-frame screenshot the epic's specs save under test-results/ is 1280 px wide. AGENTS.md (Maintained by hand) asks for a Playwright screenshot of each changed state at a phone size (390x844), so a layout fault at phone width would not show in the screenshots the review opens. The retrospective opened all 18 screenshots of stories 15.2 and 15.6 and found the saved data on each first frame, at desktop width only. Line numbers at `4e3d9d88`.
-status: open
+status: closed
+resolution: won't fix. 2026-12-05 (owner) the desktop-width screenshots are accepted for epic 15's closure; no phone-width pass is required.
 
 ### DW-758: Several of epic 15's first-frame proofs cannot catch the fault they name, or skip a way in.
 origin: epic 15 retrospective, 2026-12-05
