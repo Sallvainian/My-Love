@@ -6,9 +6,12 @@
  * (`fetchOlderNotes`) hold the pictures of the notes they bring
  * (`services/heldImages.ts`) before those notes are `set`, so no row draws a
  * loading box; `removeNote` releases the held picture once the removal is
- * confirmed. `heldImages` is faked here: what is under test is the order and
- * the guards, which a hold held open by hand makes observable. The module's own
- * behaviour is in `src/services/__tests__/heldImages.test.ts`.
+ * confirmed. Start-up puts only the saved copy's newest page in the thread and
+ * holds only its pictures (ticket 12, DW-628); the older saved notes wait and
+ * join a page at a time, each page's pictures held before it joins.
+ * `heldImages` is faked here: what is under test is the order and the guards,
+ * which a hold held open by hand makes observable. The module's own behaviour
+ * is in `src/services/__tests__/heldImages.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,8 +21,16 @@ const held = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
+/** Every table this test's store has asked the server for, in order. */
+const asked = vi.hoisted(() => ({ tables: [] as string[] }));
+
 vi.mock('../../../src/api/supabaseClient', () => ({
-  supabase: { from: (table: string) => fakeFrom(table) },
+  supabase: {
+    from: (table: string) => {
+      asked.tables.push(table);
+      return fakeFrom(table);
+    },
+  },
   getPartnerId: () => getPartnerId(),
   lookupPartnerId: () => lookupPartnerId(),
 }));
@@ -84,6 +95,7 @@ import {
   createTestStore,
   row,
   stateIds,
+  savedIds,
   deferred,
 } from './notesSliceCopyFixture';
 
@@ -109,11 +121,28 @@ function openHold(store: ReturnType<typeof createTestStore>) {
   return { asked, release: () => gate.resolve() };
 }
 
+/** Note ids `from` to `to - 1`, oldest first. */
+const ids = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, index) => String(from + index));
+
+/** Rows `from` to `to - 1`, oldest first, with a picture at the notes `pictures` names. */
+const rows = (from: number, to: number, pictures: Record<number, string> = {}) =>
+  ids(from, to).map((id) => row(id, { image_url: pictures[Number(id)] ?? null }));
+
+/** Save a copy of notes 0 to `count - 1`, oldest first, as the `love-notes` copy holds them. */
+function savedThread(count: number, pictures: Record<number, string> = {}) {
+  savedCopies.set(`${USER_A}|${LOVE_NOTES_COPY_KIND}`, rows(0, count, pictures));
+}
+
+/** Whether the store has asked the server for a page of notes. */
+const readAThreadPage = () => asked.tables.includes('love_notes_visible');
+
 describe('notesSlice holds the saved pictures of the notes it brings', () => {
   beforeEach(async () => {
     await resetCopyFixture();
     held.paths.clear();
     held.hold.mockResolvedValue(undefined);
+    asked.tables.length = 0;
   });
 
   describe('showSavedNotes', () => {
@@ -140,6 +169,25 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       hold.release();
       await shown;
       expect(stateIds(store)).toEqual(['1', '2', '3']);
+      // A copy shorter than a page leaves nothing waiting
+      expect(store.getState().notesOlderSaved).toBe(false);
+    });
+
+    it('holds only the newest page’s pictures when the copy is longer than a page', async () => {
+      // Notes 0-59: the newest page is 10-59; a picture each side of its edge
+      savedThread(60, { 5: OLDER_PIC, 30: PIC });
+      const store = createTestStore();
+      const hold = openHold(store);
+
+      const shown = store.getState().showSavedNotes();
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      hold.release();
+      await shown;
+
+      expect(hold.asked).toHaveLength(1);
+      expect(hold.asked[0].paths).toEqual([PIC]);
+      expect(stateIds(store)).toEqual(ids(10, 60));
+      expect(store.getState().notesOlderSaved).toBe(true);
     });
 
     it('shows the notes with no wait when no picture needs holding', async () => {
@@ -328,6 +376,211 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       // The page has landed (note 2 shows) and nothing was asked of the hold.
       expect(stateIds(store)).toEqual(['2']);
       expect(held.hold).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('saved notes older than the newest page', () => {
+    /**
+     * Start-up on a copy of notes 0-59 with a picture at 5 (the older page) and
+     * 30 (the newest page): the thread is 10-59 and 0-9 wait on the device.
+     */
+    async function startUpOnLongCopy() {
+      savedThread(60, { 5: OLDER_PIC, 30: PIC });
+      const store = createTestStore();
+      await store.getState().showSavedNotes();
+      expect(stateIds(store), 'premise: the newest page shows').toEqual(ids(10, 60));
+      held.hold.mockClear();
+      writeLocalCopy.mockClear();
+      return store;
+    }
+
+    it('an older saved page joins offline with no server read, its pictures held before it does', async () => {
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        const store = await startUpOnLongCopy();
+        const hold = openHold(store);
+
+        const older = store.getState().fetchOlderNotes(5);
+        await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+
+        // The page is the newest five of the waiting notes (5-9), and holding
+        // its picture comes first: the thread is as it was, with no spinner
+        expect(hold.asked[0].paths).toEqual([OLDER_PIC]);
+        expect(hold.asked[0].threadThen).toEqual(ids(10, 60));
+        expect(stateIds(store)).toEqual(ids(10, 60));
+        expect(store.getState().notesIsLoading).toBe(false);
+
+        hold.release();
+        await older;
+        expect(stateIds(store)).toEqual(ids(5, 60));
+        expect(store.getState().notesOlderSaved).toBe(true);
+
+        // The next page is the rest of the waiting notes, with no picture to hold
+        await store.getState().fetchOlderNotes(5);
+
+        expect(stateIds(store)).toEqual(ids(0, 60));
+        expect(store.getState().notesOlderSaved).toBe(false);
+        expect(held.hold).toHaveBeenCalledTimes(1);
+        expect(readAThreadPage()).toBe(false);
+        expect(store.getState().notesIsLoading).toBe(false);
+      } finally {
+        offline.mockRestore();
+      }
+    });
+
+    it('online, the waiting notes join a page at a time before the server is asked', async () => {
+      const store = await startUpOnLongCopy();
+      server.rows = rows(0, 60);
+
+      await store.getState().fetchOlderNotes();
+
+      // Up to a page: all ten waiting notes, and no read for them
+      expect(stateIds(store)).toEqual(ids(0, 60));
+      expect(store.getState().notesOlderSaved).toBe(false);
+      expect(held.hold).toHaveBeenCalledTimes(1);
+      expect(held.hold.mock.calls[0][1]).toEqual([OLDER_PIC]);
+      expect(readAThreadPage()).toBe(false);
+    });
+
+    it.each([
+      ['the account signs out', (store: ReturnType<typeof createTestStore>) =>
+        store.setState({ authSessionVersion: 2 })],
+      ['a reply’s box keeps the thread’s place', (store: ReturnType<typeof createTestStore>) =>
+        store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 400 })],
+      ['the thread is replaced', (store: ReturnType<typeof createTestStore>) =>
+        store.getState().setNotes([row('77')])],
+    ])('drops the saved page when %s while its pictures are held', async (_case, interrupt) => {
+      const store = await startUpOnLongCopy();
+      const hold = openHold(store);
+
+      const older = store.getState().fetchOlderNotes();
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      interrupt(store);
+      const interrupted = stateIds(store);
+      hold.release();
+      await older;
+
+      expect(stateIds(store)).toEqual(interrupted);
+      expect(stateIds(store).includes('0')).toBe(false);
+    });
+
+    it('a place kept while a page was held leaves the notes waiting for the next ask', async () => {
+      const store = await startUpOnLongCopy();
+      const hold = openHold(store);
+
+      const older = store.getState().fetchOlderNotes();
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      store.getState().keepNoteThreadPlace({ ranges: [], scrollTop: 400 });
+      hold.release();
+      await older;
+      expect(stateIds(store)).toEqual(ids(10, 60));
+      expect(store.getState().notesOlderSaved).toBe(true);
+
+      held.hold.mockResolvedValue(undefined);
+      await store.getState().fetchOlderNotes();
+      expect(stateIds(store)).toEqual(ids(0, 60));
+    });
+
+    it('a refresh that leaves the waiting notes as they were, landing while a page is held, lets the page join', async () => {
+      const store = await startUpOnLongCopy();
+      const hold = openHold(store);
+
+      const older = store.getState().fetchOlderNotes();
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      // A reconnect's refresh brings the newest page again; its picture is held
+      held.paths.add(PIC);
+      server.rows = rows(10, 60, { 30: PIC });
+      await store.getState().fetchNotes(50, { keepOlder: true });
+      expect(store.getState().notesOlderSaved, 'premise: the notes still wait').toBe(true);
+      expect(stateIds(store)).toEqual(ids(10, 60));
+      hold.release();
+      await older;
+
+      expect(stateIds(store)).toEqual(ids(0, 60));
+      expect(store.getState().notesOlderSaved).toBe(false);
+    });
+
+    it('a server answer that joins keeps the waiting notes, and the copy keeps them all', async () => {
+      const store = await startUpOnLongCopy();
+      server.rows = rows(10, 60);
+
+      await store.getState().fetchNotes(50, { keepOlder: true });
+
+      expect(stateIds(store)).toEqual(ids(10, 60));
+      expect(store.getState().notesOlderSaved).toBe(true);
+      expect(savedIds()).toEqual(ids(0, 60));
+    });
+
+    it('a server page reaching into the waiting notes takes those it holds off the list', async () => {
+      const store = await startUpOnLongCopy();
+      // Note 30 was removed on the account's other device: the newest page now
+      // reaches note 9, the newest of those waiting
+      server.rows = rows(9, 60).filter((note) => note.id !== '30');
+
+      await store.getState().fetchNotes(50, { keepOlder: true });
+
+      const without30 = (list: string[]) => list.filter((id) => id !== '30');
+      expect(stateIds(store)).toEqual(without30(ids(9, 60)));
+      expect(savedIds()).toEqual(without30(ids(0, 60)));
+
+      await store.getState().fetchOlderNotes();
+      expect(stateIds(store)).toEqual(without30(ids(0, 60)));
+      expect(store.getState().notesOlderSaved).toBe(false);
+      expect(readAThreadPage()).toBe(true);
+      // Only the refresh read: the waiting notes joined from the device
+      expect(asked.tables.filter((table) => table === 'love_notes_visible')).toHaveLength(1);
+    });
+
+    it.each([
+      ['a short page', () => rows(40, 60), { keepOlder: true }],
+      [
+        'a full page that overlaps nothing',
+        () => ids(10, 60).map((id) => row(`new-${id}`)),
+        { keepOlder: true },
+      ],
+      ['the read Love Notes sends as it opens', () => rows(10, 60), undefined],
+    ] as const)('a server answer that does not join drops the waiting notes: %s', async (
+      _case,
+      page,
+      options
+    ) => {
+      const store = await startUpOnLongCopy();
+      server.rows = page();
+
+      await store.getState().fetchNotes(50, options);
+
+      expect(store.getState().notesOlderSaved).toBe(false);
+      expect(savedIds()).toEqual(server.rows.map((note) => note.id));
+      expect(stateIds(store).includes('0')).toBe(false);
+    });
+
+    it('a removal keeps the waiting notes in the copy', async () => {
+      const store = await startUpOnLongCopy();
+
+      await store.getState().removeNote('30');
+
+      expect(savedIds()).toEqual(ids(0, 60).filter((id) => id !== '30'));
+      expect(store.getState().notesOlderSaved).toBe(true);
+    });
+
+    it('a removal that empties the thread joins the next saved page instead of a server read', async () => {
+      const store = await startUpOnLongCopy();
+      for (const id of ids(10, 59)) await store.getState().removeNote(id);
+      expect(stateIds(store), 'premise: one note left').toEqual(['59']);
+      const hold = openHold(store);
+
+      const removing = store.getState().removeNote('59');
+      await vi.waitFor(() => expect(hold.asked).toHaveLength(1));
+      expect(hold.asked[0].paths).toEqual([OLDER_PIC]);
+      expect(hold.asked[0].threadThen).toEqual([]);
+      // The flag stays up over the empty thread until the page has joined
+      expect(store.getState().notesIsLoading).toBe(true);
+      hold.release();
+      await removing;
+
+      expect(stateIds(store)).toEqual(ids(0, 10));
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(readAThreadPage()).toBe(false);
     });
   });
 });

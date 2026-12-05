@@ -26,8 +26,11 @@
  * 2. The dock, the first time since the page loaded and again later.
  * 3. Back from Daily and from Past questions (the reply above which the
  *    picture sits stays unmoved: DW-619).
- * 4. A reload online; a reload with the thread's reads aborted, then offline,
- *    then scrolled offline.
+ * 4. A reload online; a reload online with the thread's reads failing, then
+ *    scrolled up to the older page's picture (start-up puts only the newest
+ *    page in the thread and the older saved page joins from the device:
+ *    ticket 12); a reload with the thread's reads aborted, then offline, then
+ *    scrolled offline.
  * 5. An older page from the server (the copy forgotten, a reload, a scroll to
  *    the top).
  * 6. A picture that is not saved shows the loading box until its download
@@ -291,6 +294,51 @@ test.describe('A saved love-note picture shows at its final size on the first fr
       reload: true,
       pictures: [c.content],
     });
+  });
+
+  test("[P0] a reload online with the reads failing, then scrolled up to the older page's picture", async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    const { a, b, c } = picturesOf(fixture);
+    await prime(page, fixture);
+    // The thread's reads fail, so no server answer replaces the saved notes
+    // waiting below the newest page: the scroll up gets them from the device
+    const reads = await abortReads(page, LOVE_NOTES_READ);
+
+    await page.reload();
+    await expect(noteText(page, fixture.newest)).toBeVisible();
+    await expect.poll(reads.count, 'premise: the thread read was aborted').toBeGreaterThan(0);
+    await expect
+      .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
+      .toBe(false);
+    // Online: the browser says so, and no network status (Offline) shows
+    expect(await page.evaluate(() => navigator.onLine), 'premise: online').toBe(true);
+    await expect(page.getByTestId('network-status-label'), 'premise: online').toHaveCount(0);
+    expect(
+      await page.evaluate(() => window.__APP_STORE__?.getState().notesOlderSaved),
+      'premise: the older saved notes wait on the device'
+    ).toBe(true);
+    const hasOldest = () =>
+      page.evaluate(
+        (content) =>
+          window.__APP_STORE__?.getState().notes.some((note) => note.content === content) ?? false,
+        `${fixture.stamp} note 0`
+      );
+    expect(await hasOldest(), 'premise: the older page is not in the thread yet').toBe(false);
+
+    // WHEN: the reader scrolls up to the older page's picture and back down
+    await startFrames(page);
+    const recording = await scrollThroughPictures(
+      page,
+      testInfo,
+      fixture,
+      'reload-reads-failing-scroll'
+    );
+
+    // THEN: every picture, the older page's included, shows at once
+    expect(await hasOldest(), 'the older page joined').toBe(true);
+    expectPicturesShownAtOnce(recording, { pictures: [a.content, b.content, c.content] });
   });
 
   test("[P0] a reload with the reads aborted, then offline, then scrolled offline", async ({

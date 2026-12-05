@@ -5066,8 +5066,9 @@ location: src/services/heldImages.ts; src/stores/slices/notesSlice.ts (applySave
 source_spec: `tickets/epic-saved-data-on-the-first-frame/tickets/bug-a-love-note-s-picture-shows-a-spinner-box-and-changes-the-row-s-plan.md`
 severity: low
 reason: Found in story 15.2's review. `applySavedNotes` holds every picture in the `love-notes` copy, which keeps the whole confirmed thread (older pages included, `saveNotesCopy`); `heldImages.ts` never evicts before sign-out, and each entry keeps a blob URL and a loaded `HTMLImageElement` (pictures up to 2048 px). Start-up waits for the loads, bounded at 2 s (`HOLD_TIMEOUT_MS`). A row that fetched its picture itself makes a second URL for the same blob. Rare: it matters only for a thread with hundreds of saved pictures; for tens it costs milliseconds. A fix (hold only the newest page at start-up and the rest as their page draws, or an LRU cap) is more than a direct correction. 2026-12-04 measured (the run in DW-633's resolution): on a production-optimised build with the CPU slowed 4x, start-up's wait for the saved note pictures (2048x1536 JPEGs, about 450 KB each) added a median 15 ms at 20 pictures, 326 ms at 100 and 1,091 ms at 300 to the time from reload to the first frame with the dock (299 against 284 ms, 702 against 376, 1,621 against 530; 30 reloads each). At 300 the hold ran 1,458 ms at the median and 1,637 ms at most, 73 to 82% of the 2 s cap, which was never reached. With 20 photos and 100 note pictures saved, removing only the notes wait gave back 392 of the 419 ms. The renderer's resident memory at 300 pictures was about 480 to 490 MB against about 183 MB with nothing saved (`ps`, fresh browser; decoded bitmaps not counted, as Home draws none). So past a few tens of pictures the cost is not milliseconds: about 3.5 ms a picture, growing with the thread. Same limits as DW-633's measurement (desktop Chromium, not Safari or the iOS shell).
-status: open
+status: done 2026-12-04
 decision: 2026-12-04 to-po — as recommended (answer 2: As recommended.)
+resolution: Backlog bug 12 (`_bmad-output/backlog/bug-start-up-waits-longer-for-every-love-note-picture-saved-on-the-d-plan.md`). Start-up (`applySavedNotes` in `src/stores/slices/notesSlice.ts`) now puts only the newest page (50 notes) of the `love-notes` copy in the thread and holds only that page's pictures. The older saved notes wait in the slice (`savedOlder`, mirrored as `notesOlderSaved`) and join the thread a page at a time when the list asks for older notes, online or offline, with no server read (`joinSavedPage`); each page's pictures are held before it joins, and the page is dropped if the session, the thread or the kept place changed meanwhile. `saveNotesCopy` writes the waiting notes below the thread, so the copy still keeps every confirmed note; a removal that empties the thread joins the next saved page; the message list asks offline while saved notes wait. Measured on this build with the same method (production build at the local stack, headless Chromium, CPU slowed 4x, 3 warm-ups then 30 reloads on Home): medians 161 ms at 20 saved pictures, 188 at 50, 188 at 100 and 185 at 300; renderer memory about 177 MB at 300 against about 187 MB with nothing saved. A build with only the start-up change reverted gave 191 ms at 50 and 440 at 300 (15 reloads), and about 301 MB at 300. The two Out items still open are DW-724 (no cap on held pictures during a session) and DW-725 (a row's own second URL).
 
 ### DW-629: A removed note's picture can be held again, until sign-out, when a page's picture read was already running as the removal confirmed.
 origin: spec-deferred 2bb98080c4f6
@@ -5874,4 +5875,18 @@ origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation
 location: tests/e2e/auth/logout.spec.ts:209
 severity: low
 reason: 1 failure in 80 runs of that test alone on origin/main (0ef3fa45), and 1 in 116 on the PR #591 branch, so it predates that PR. The same pattern, a read sent after the session ends and caught by the network-error monitor, was DW-642 for the test at :267 of the same spec, answered there with a watcher in that test only. Cause at :209 not traced.
+status: open
+
+### DW-724: Held love-note pictures are never let go during a session: no cap or eviction before sign-out.
+origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
+location: src/services/heldImages.ts:64 (`held`); src/stores/slices/notesSlice.ts (holdPicturesOf, joinSavedPage)
+severity: low
+reason: From DW-628. Bug 12 stopped start-up from holding every saved picture, but each page that joins the thread (from the server or from the saved copy) still holds its pictures, and `heldImages.ts` keeps every held blob URL and loaded `HTMLImageElement` until sign-out or the note's removal. A reader who scrolls back through hundreds of picture notes in one session ends holding them all, as start-up used to. The ticket kept a cap or eviction out of scope (an evicted picture's row would draw the loading box again unless it is held again before it draws).
+status: open
+
+### DW-725: A love-note row that fetched its own picture shows it through a second blob URL for the same blob.
+origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
+location: src/components/love-notes/LoveNoteMessage.tsx:233-238 (`showBlob`)
+severity: low
+reason: From DW-628. A row whose picture was not held reads it itself and shows it through a URL of its own (`URL.createObjectURL`, revoked when the row unmounts), then also holds the same blob (`holdImage`), which makes a second URL that the held entry keeps. Two URLs for one blob while the row is mounted. Read from the code, not measured. Left out of bug 12 by its ticket.
 status: open

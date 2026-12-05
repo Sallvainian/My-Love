@@ -204,6 +204,8 @@ export function signedOutState() {
     noteComposerSending: false,
     // The thread's place points into this account's notes.
     noteThreadPlace: null,
+    // Whether this account's saved older notes wait to join the thread.
+    notesOlderSaved: false,
 
     // messagesSlice — a custom message is one account's private writing, and
     // the AdminPanel lists `customMessages` directly. `customMessagesLoaded` is

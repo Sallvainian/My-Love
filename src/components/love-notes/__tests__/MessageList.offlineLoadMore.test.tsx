@@ -7,6 +7,9 @@
  * load in flight settles. It asks once: a later scroll at the same top, or
  * another load settling, asks for nothing more.
  *
+ * Older notes saved on the device (`olderSaved`) join with no connection, so
+ * offline the list still asks for them (ticket 12).
+ *
  * The real component runs; Virtuoso is stood in for by the kit's, and a scroll
  * is a `rangeChanged` report.
  */
@@ -54,7 +57,12 @@ function OnlineProbe() {
   return <span data-testid="network">{isOnline ? 'online' : 'offline'}</span>;
 }
 
-function list(onLoadMore: () => void, isLoading = false, shown: LoveNote[] = notes) {
+function list(
+  onLoadMore: () => void,
+  isLoading = false,
+  shown: LoveNote[] = notes,
+  olderSaved = false
+) {
   return (
     <>
       <OnlineProbe />
@@ -65,6 +73,7 @@ function list(onLoadMore: () => void, isLoading = false, shown: LoveNote[] = not
         userName="Me"
         isLoading={isLoading}
         hasMore
+        olderSaved={olderSaved}
         onLoadMore={onLoadMore}
       />
     </>
@@ -177,6 +186,30 @@ describe('MessageList load-more across a reconnect', () => {
     rerender(list(onLoadMore, false, [...olderPage, ...notes]));
     expect(firstItemIndex()).toBe(indexBefore - olderPage.length);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('offline with older notes saved on the device, asks for them at the top', () => {
+    online = false;
+    const onLoadMore = vi.fn();
+    render(list(onLoadMore, false, notes, true));
+    reportAtBottom(true);
+    expect(screen.getByTestId('network')).toHaveTextContent('offline');
+
+    reportRange(0);
+
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('offline with no older notes saved on the device, asks for nothing at the top', () => {
+    online = false;
+    const onLoadMore = vi.fn();
+    render(list(onLoadMore, false, notes, false));
+    reportAtBottom(true);
+    expect(screen.getByTestId('network')).toHaveTextContent('offline');
+
+    reportRange(0);
+
+    expect(onLoadMore).not.toHaveBeenCalled();
   });
 
   it('online, loads the older page as before', () => {
