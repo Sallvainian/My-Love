@@ -52,6 +52,19 @@
  *   note keeps its id, `created_at` and place and gains `edited_at`, which the
  *   copy keeps. Known offline it is refused before any request and never
  *   queued; the server's too-late refusal (`LN001`) goes to `notesError`.
+ *   Once accepted it is broadcast to the note's receiver as `note_edited`
+ *   (`{ edit: { id, content, edited_at } }`) on their `love-notes:<id>`
+ *   topic, best effort and never holding the save; no push, no bell poke.
+ * - `applyPartnerEdit` takes the partner's broadcast edit: it changes only the
+ *   words and `edited_at` of a confirmed note the thread shows whose stored
+ *   sender is the partner and receiver the signed-in user, only for a later
+ *   `edited_at`, and rewrites the copy. An edit of a note the thread does not
+ *   show is handed to every `fetchNotes` read that is out (`editsOut`), so a
+ *   read answered with the row as it was before the edit shows it edited;
+ *   otherwise it is dropped (its page brings it edited). A thread read sent
+ *   before an edit never moves the note's `edited_at` back: a row
+ *   older than the note on screen (null or an earlier `edited_at`) keeps the
+ *   screen's words (DW-723); a read sent after it has the last word.
  *
  * Sending:
  * - Every text-only note goes into the per-account send queue
@@ -156,6 +169,7 @@ import { sendEphemeralBroadcast } from '../../api/ephemeralBroadcast';
 import { moodSyncService } from '../../api/moodSyncService';
 import { lookupPartnerId, supabase } from '../../api/supabaseClient';
 import type { PartnerLookup } from '../../api/supabaseClient';
+import { LOVE_NOTE_EDITED_EVENT } from '../../api/validation/broadcastSchemas';
 import { fetchDailyDayById } from '../../api/dailyQuestionApi';
 import { IMAGE_UPLOAD_LIMITS, NOTES_CONFIG } from '../../config/images';
 import {
@@ -185,6 +199,13 @@ import type { AppStateCreator } from '../types';
 export interface NoteComposerSendToken {
   userId: string | null;
   authSessionVersion: number;
+}
+
+/** An accepted edit of a note: its id, new words and the server's time of the edit. */
+export interface NoteEdit {
+  id: string;
+  content: string;
+  edited_at: string;
 }
 
 export interface NotesSlice {
@@ -257,6 +278,15 @@ export interface NotesSlice {
    * the new words; rejects with `NotesEditError` otherwise (see its `kind`).
    */
   editNote: (noteId: string, content: string) => Promise<void>;
+  /**
+   * Apply the partner's live edit (`note_edited`): the words and `edited_at`
+   * of a confirmed note the thread shows, sent by `partnerId` (the channel's
+   * snapshot) to the signed-in user, when `edited_at` is later than the
+   * note's; then rewrite the copy. Returns whether the thread changed. An
+   * edit of a note not shown is handed to the thread reads that are out and
+   * changes nothing else. Never throws, never alerts.
+   */
+  applyPartnerEdit: (edit: NoteEdit, partnerId: string) => boolean;
   cleanupPreviewUrls: () => void;
   /** Throws unless the note is still failed and no Retry is in flight. */
   removeFailedMessage: (tempId: string) => void;
@@ -529,6 +559,19 @@ interface SavedLoveNote {
 /** A confirmed server row: not optimistic, not sending, not failed. */
 function isConfirmedNote(note: LoveNote): boolean {
   return !note.tempId && !note.sending && !note.error;
+}
+
+/**
+ * `edited` is a later edit than `than` holds: `than` has no edited time, or an
+ * earlier one. Every edited time the device holds came from a server answer
+ * (the RPC's row, a read, or the partner's broadcast of the RPC's row), so the
+ * later one is the newer words.
+ */
+function isLaterEdit(edited: string | null | undefined, than: string | null | undefined): boolean {
+  if (!edited) return false;
+  const at = Date.parse(edited);
+  if (Number.isNaN(at)) return false;
+  return !than || at > Date.parse(than);
 }
 
 function toSavedNote(note: LoveNote): SavedLoveNote {
@@ -1135,6 +1178,46 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * One map per `fetchNotes` read that is out, keyed by the id of a note the
+   * partner edited since it was sent while the thread did not show that note
+   * (the mount read, a re-join catch-up): the edit's words and time, and the
+   * partner the channel held. The read may have been answered with the row as
+   * it was before the edit; when it lands, a row with that id, sent by that
+   * partner to this account, whose `edited_at` is older or null takes the
+   * held words. Dropped when its read settles. Per slice instance.
+   */
+  const editsOut = new Set<Map<string, NoteEdit & { partnerId: string }>>();
+
+  /**
+   * One set per `fetchNotes` read that is out: the ids of the notes the thread
+   * shows whose words changed since it was sent (this account's accepted
+   * edit, the partner's applied edit). Only for those may the shown words win
+   * over the read's row (DW-723); a read sent after the edit has the last
+   * word, so a wrong live edit is corrected by the next read. Dropped when its
+   * read settles. Per slice instance.
+   */
+  const editedWhileOut = new Set<Set<string>>();
+  /** A shown note's words changed: tell every read that is out. */
+  const noteEdited = (noteId: string) => {
+    for (const edited of editedWhileOut) edited.add(noteId);
+  };
+
+  /**
+   * Tell the note's receiver about an accepted edit, on their `love-notes:<id>`
+   * topic (`note_edited`), through the queued one-shot sender. Never rejects:
+   * a refused or failed send is logged and the edit stays saved; the
+   * receiver's next thread read brings it.
+   */
+  const broadcastEdit = async (receiverId: string, edit: NoteEdit) => {
+    try {
+      await sendEphemeralBroadcast(`love-notes:${receiverId}`, LOVE_NOTE_EDITED_EVENT, { edit });
+    } catch (broadcastError) {
+      // Non-fatal: the edit is saved, only the live update failed
+      console.warn('[NotesSlice] Edit broadcast failed (non-fatal):', broadcastError);
+    }
+  };
+
+  /**
    * Swap the note composed as `tempId` for its confirmed row
    * (`confirmOptimisticNote`), with `also` in the same write. A note the
    * thread does not show changes nothing there: its row goes to the reads that
@@ -1505,9 +1588,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const staleLoad = current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError;
         return startedOffline && !staleLoad ? current : null;
       };
-      // Opened before the read goes out: see `readsOut`.
+      // Opened before the read goes out: see `readsOut` and `editsOut`.
       const arrivedSince = new Map<string, LoveNote | null>();
       readsOut.add(arrivedSince);
+      const editedSince = new Map<string, NoteEdit & { partnerId: string }>();
+      editsOut.add(editedSince);
+      const shownEditedSince = new Set<string>();
+      editedWhileOut.add(shownEditedSince);
 
       try {
         set({ notesIsLoading: true, notesError: keptError() });
@@ -1594,6 +1681,36 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             .filter((note) => note.couple_day_id && note.replyDay !== undefined)
             .map((note) => [note.id, note] as const)
         );
+        // A read sent before an edit never moves the note's words back
+        // (DW-723): for a note edited while this read was out
+        // (`editedWhileOut`), a row whose `edited_at` is older than the note
+        // on screen, or null, was written before that edit, so the newer
+        // words and time stay; likewise against a partner's edit held for
+        // this read (`editsOut`). Any other row has the last word.
+        const shownById = new Map(
+          current.filter(isConfirmedNote).map((note) => [note.id, note] as const)
+        );
+        const withNewestWords = (row: LoveNote): LoveNote => {
+          let newest: { content: string; edited_at: string } | null = null;
+          const shown = shownById.get(row.id);
+          if (
+            shown?.edited_at &&
+            shownEditedSince.has(row.id) &&
+            isLaterEdit(shown.edited_at, row.edited_at)
+          ) {
+            newest = { content: shown.content, edited_at: shown.edited_at };
+          }
+          const held = editedSince.get(row.id);
+          if (
+            held &&
+            row.from_user_id === held.partnerId &&
+            row.to_user_id === userId &&
+            isLaterEdit(held.edited_at, newest?.edited_at ?? row.edited_at)
+          ) {
+            newest = { content: held.content, edited_at: held.edited_at };
+          }
+          return newest ? { ...row, ...newest } : row;
+        };
         const notesInChatOrder = rows
           .filter((note) => !pendingRemoval.includes(note.id))
           .reverse()
@@ -1605,7 +1722,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             return known && known.couple_day_id === row.couple_day_id
               ? { ...row, replyDay: known.replyDay }
               : row;
-          });
+          })
+          .map(withNewestWords);
 
         // A note still sending, or failed and offered for retry, has no server
         // row yet: a refresh (reconnect, signed-in start) must not drop it.
@@ -1731,6 +1849,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         });
       } finally {
         readsOut.delete(arrivedSince);
+        editsOut.delete(editedSince);
+        editedWhileOut.delete(shownEditedSince);
       }
     },
 
@@ -2767,7 +2887,67 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       set((state) => ({
         notes: state.notes.map((note) => (note.id === noteId ? { ...note, ...edited } : note)),
       }));
-      await saveNotesCopy(userId, authSessionVersion);
+      noteEdited(noteId);
+      const copySaved = saveNotesCopy(userId, authSessionVersion);
+
+      // The receiver's open thread shows the edit live (epic 18, story 2). The
+      // session was re-checked above, after the RPC's await, so the account
+      // that saved the edit is the one whose partner link authorizes the send.
+      // Best effort: not awaited, and a refused or failed send never fails a
+      // save the server has accepted. No push and no bell poke: an edit
+      // announces nothing (INV-4).
+      void broadcastEdit(target.to_user_id, { id: noteId, ...edited });
+
+      await copySaved;
+    },
+
+    applyPartnerEdit: (edit, partnerId) => {
+      // Captured now, synchronously: the copy is written for this session only.
+      const { userId, authSessionVersion } = get();
+      if (!userId) {
+        logger.debug('[NotesSlice] Ignored a partner edit: nobody is signed in');
+        return false;
+      }
+
+      const shown = get().notes.find((note) => note.id === edit.id && isConfirmedNote(note));
+      if (!shown) {
+        // A read that is out may answer with the row as it was before the
+        // edit: it takes the held words when it lands (`editsOut`). No read
+        // out: its page brings the note edited when it loads.
+        for (const editedSince of editsOut) {
+          const earlier = editedSince.get(edit.id);
+          if (!earlier || isLaterEdit(edit.edited_at, earlier.edited_at)) {
+            editedSince.set(edit.id, { ...edit, partnerId });
+          }
+        }
+        logger.debug('[NotesSlice] A partner edit names a note the thread does not show:', edit.id);
+        return false;
+      }
+
+      // The stored note decides, never the wire: only the partner's note to
+      // this account.
+      if (shown.from_user_id !== partnerId || shown.to_user_id !== userId) {
+        logger.debug('[NotesSlice] Ignored an edit of a note the partner did not send:', edit.id);
+        return false;
+      }
+
+      if (!isLaterEdit(edit.edited_at, shown.edited_at)) {
+        logger.debug('[NotesSlice] Ignored an edit no newer than the words shown:', edit.id);
+        return false;
+      }
+
+      // The words and the edited time only (INV-2): id, sender, receiver,
+      // picture, times, reply day and place stay.
+      set((state) => ({
+        notes: state.notes.map((note) =>
+          note.id === shown.id && isConfirmedNote(note)
+            ? { ...note, content: edit.content, edited_at: edit.edited_at }
+            : note
+        ),
+      }));
+      noteEdited(edit.id);
+      void saveNotesCopy(userId, authSessionVersion);
+      return true;
     },
 
     /**

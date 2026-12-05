@@ -13,8 +13,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DAILY_NUDGE_EVENT,
   DAILY_PICK_EVENT,
+  LOVE_NOTE_EDITED_EVENT,
   PARTNER_EVENTS,
   parseLoveNoteBroadcast,
+  parseLoveNoteEditBroadcast,
   parseMoodBroadcast,
   parsePartnerEvent,
 } from '@/api/validation/broadcastSchemas';
@@ -208,6 +210,73 @@ describe('parseLoveNoteBroadcast', () => {
     expect(parseLoveNoteBroadcast(note(), identity)).toEqual(
       parseLoveNoteBroadcast(note(), identity)
     );
+  });
+});
+
+function edit(overrides: Record<string, unknown> = {}) {
+  return {
+    id: NOTE_ID,
+    content: 'the words, corrected',
+    edited_at: '2026-12-04T21:05:00.123456+00:00',
+    ...overrides,
+  };
+}
+
+describe('parseLoveNoteEditBroadcast (epic 18, story 2)', () => {
+  it('is the note_edited event', () => {
+    expect(LOVE_NOTE_EDITED_EVENT).toBe('note_edited');
+  });
+
+  it('accepts an edit and gives exactly its id, words and edited time', () => {
+    expect(parseLoveNoteEditBroadcast(edit(), identity)).toEqual(edit());
+  });
+
+  it('accepts words at both ends of the range', () => {
+    expect(parseLoveNoteEditBroadcast(edit({ content: 'x' }), identity)?.content).toBe('x');
+    expect(parseLoveNoteEditBroadcast(edit({ content: 'x'.repeat(1000) }), identity)?.content).toBe(
+      'x'.repeat(1000)
+    );
+  });
+
+  it('INV-2: strips every other key: a sender, a receiver, a picture, the times, a reply day', () => {
+    const parsed = parseLoveNoteEditBroadcast(
+      edit({
+        from_user_id: OUTSIDER,
+        to_user_id: OUTSIDER,
+        image_url: `${OUTSIDER}/forged.jpg`,
+        imagePreviewUrl: 'https://attacker.example/x.png',
+        created_at: '2020-01-01T00:00:00.000Z',
+        written_at: '2020-01-01T00:00:00.000Z',
+        couple_day_id: MOOD_ID,
+      }),
+      identity
+    );
+    expect(parsed).toEqual(edit());
+  });
+
+  it.each([
+    ['no id', edit({ id: undefined })],
+    ['an id that is not a uuid', edit({ id: 'note-1' })],
+    ['empty words', edit({ content: '' })],
+    ['words of spaces only', edit({ content: '   ' })],
+    ['words of newlines and tabs only', edit({ content: '\n\t \n' })],
+    ['1,001 characters', edit({ content: 'x'.repeat(1001) })],
+    ['words that are not a string', edit({ content: 42 })],
+    ['no edited time', edit({ edited_at: undefined })],
+    ['an edited time that is not a time', edit({ edited_at: 'yesterday' })],
+    ['an edited time of an impossible date', edit({ edited_at: '2026-13-45T25:61:00Z' })],
+    ['a null body', null],
+    ['a string body', 'note_edited'],
+    ['a number body', 7],
+  ])('drops an edit with %s', (_name, raw) => {
+    expect(parseLoveNoteEditBroadcast(raw, identity)).toBeNull();
+  });
+
+  it.each([
+    ['no signed-in user', { currentUserId: null, partnerId: PARTNER }],
+    ['no partner snapshot', { currentUserId: ME, partnerId: null }],
+  ])('drops a well-formed edit with %s', (_name, who) => {
+    expect(parseLoveNoteEditBroadcast(edit(), who)).toBeNull();
   });
 });
 

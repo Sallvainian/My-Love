@@ -5875,7 +5875,9 @@ location: src/stores/slices/notesSlice.ts (fetchNotes replaces the thread and th
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
 severity: low
 reason: editNote patches the note and rewrites the love-notes copy once edit_love_note answers. A thread read already out (the mount fetch, the refresher on reconnect) was answered from a row written before the edit, and when it lands it replaces the thread and the copy with the note's old words and no edited_at, until the next read. readsOut keeps notes that arrived while a read was out, not edits. Needs a thread read in flight while the save is answered. Read from the code, UNVERIFIED in a run. A merge that never moves a note's edited_at back would close it; story 18.2 changes how an edit reaches a thread and is the natural place.
-status: open
+status: done 2026-12-04
+resolution: resolved by story 18.2
+resolution-undo: 08a513de3e5cba55ae9d866c23afa534965b5c2650e4ec3b6b394dc33ae74b6c 2026-12-04 7374617475733a206f70656e
 
 ### DW-724: The open edit field keeps its typed words and saving flag only while its row stays mounted, so scrolling it away loses them.
 origin: spec-deferred c5db59497853
@@ -5906,4 +5908,20 @@ origin: PR #591 review, 2026-12-04, seen while running the Photos and navigation
 location: tests/e2e/auth/logout.spec.ts:209
 severity: low
 reason: 1 failure in 80 runs of that test alone on origin/main (0ef3fa45), and 1 in 116 on the PR #591 branch, so it predates that PR. The same pattern, a read sent after the session ends and caught by the network-error monitor, was DW-642 for the test at :267 of the same spec, answered there with a watcher in that test only. Cause at :209 not traced.
+status: open
+
+### DW-727: A note above the partner's view that grows with an edit while it straddles the top of the thread pushes the note the partner was reading down by the whole growth.
+origin: spec-deferred 2adfb9c35981
+location: src/components/love-notes/MessageList.tsx (Virtuoso config); tests/e2e/notes/love-notes-partner-edit-place.spec.ts (case "mounted")
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
+severity: low
+reason: love-notes-partner-edit-place.spec.ts, case "mounted": the edited note half above the view, the partner stopped scrolling for 12 frames, the sender's edit makes it about 147px taller; the first note wholly in view moved down 147px (TOLERANCE 2px). Virtuoso 4.18.24 corrects a size change above the reader only through its "upward scrolling compensation", which runs only while scrollDirection is "up" (node_modules/react-virtuoso/dist/index.mjs, the `w === de` filter in the upward-scroll system; the direction falls back to "none" 50ms after the last scroll), and no prop turns it on for a reader who has stopped; the list sets overflow-anchor: none, so the browser's own anchoring is off too. The plan allows only a Virtuoso prop as a fix (epic 14 R4, no height or scroll code in MessageList), so the case is kept as test.fail and turns red the day the list keeps the reader still. The case where the edited note is wholly above the view (no row drawn) holds and is tested.
+status: open
+
+### DW-728: A partner edit that lands while an older page of the thread is being fetched leaves that page's note showing the old words until the next thread read.
+origin: spec-deferred b28bd6ccb42b
+location: src/stores/slices/notesSlice.ts (fetchOlderNotes; applyPartnerEdit, editsOut)
+source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
+severity: low
+reason: Held edits (editsOut) are handed only to fetchNotes reads. When a fetchOlderNotes read answered before the edit carries the edited note, the page lands with the old words and no "Edited"; applyPartnerEdit already returned false (note not shown), so the next fetchNotes corrects it. Rare: an edit names a note stored under 15 minutes ago, which sits on an older page only after more than a page of notes in those 15 minutes, and the older read must be in flight at that moment. Found by review (quick lens), read from the code, not run.
 status: open

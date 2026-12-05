@@ -56,6 +56,16 @@ export const DATES_CHANGED_EVENT = 'dates_changed';
  */
 export const NOTIFICATIONS_CHANGED_EVENT = 'notifications_changed';
 
+/**
+ * Sent on `love-notes:<receiverId>` by the sender's `notesSlice.editNote` once
+ * `edit_love_note` has accepted an edit, beside `new_message` on the same
+ * topic. The body is `{ edit: { id, content, edited_at } }` and nothing else:
+ * the wire names the note and its new words, and the receiver's stored note
+ * decides whether the partner may change it (`applyPartnerEdit`). See
+ * `parseLoveNoteEditBroadcast`.
+ */
+export const LOVE_NOTE_EDITED_EVENT = 'note_edited';
+
 /** Every event the `mood-updates:<uuid>` channel binds, once each, when it is created. */
 export const PARTNER_EVENTS = [
   PARTNER_LINKED_EVENT,
@@ -81,7 +91,10 @@ export type PartnerEvent =
  * Wire validation for the two couple broadcast topics
  *
  * `love-notes:<uuid>` and `mood-updates:<uuid>` carry client-to-client
- * Realtime broadcasts. `mood-updates:<uuid>` carries one registry of partner
+ * Realtime broadcasts. `love-notes:<uuid>` carries a new note (`new_message`,
+ * `parseLoveNoteBroadcast`) and an accepted edit of one (`note_edited`,
+ * `parseLoveNoteEditBroadcast`: id, words and edited time only, every other
+ * key stripped). `mood-updates:<uuid>` carries one registry of partner
  * events (`PartnerEvent`: `partner_linked`, `daily_pick`, `daily_nudge`,
  * `new_mood`, `dates_changed`, `notifications_changed`), and
  * `parsePartnerEvent` is the one door each of them passes through.
@@ -178,6 +191,30 @@ export const LoveNoteBroadcastSchema = z.object({
 );
 
 /**
+ * An accepted edit of a love note, as `editNote` broadcasts it: the note's id,
+ * its new words and the server's time of the edit, and nothing else. Zod
+ * strips every other key (a sender, a picture, a stored time, a reply day), so
+ * an edit can carry no change but the words and edited time (INV-2). The words
+ * follow `edit_love_note`'s own rule: 1 to 1,000 characters, not only
+ * whitespace.
+ */
+export const LoveNoteEditBroadcastSchema = z.object({
+  id: UUIDSchema,
+  content: z
+    .string()
+    .min(1)
+    .max(1000)
+    .refine((content) => content.trim().length > 0, { message: 'An edit needs words' }),
+  // An ordering key and the caption's trigger: it must parse as a time.
+  edited_at: TimestampSchema.refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: 'An edit needs a readable time',
+  }),
+});
+
+/** A validated edit: which note, its new words, and when the server accepted them. */
+export type LoveNoteEdit = z.infer<typeof LoveNoteEditBroadcastSchema>;
+
+/**
  * Mood wire schema: the validated mood row, minus `updated_at`.
  *
  * `moodSyncService.broadcastMoodToPartner` sends six fields and no
@@ -239,6 +276,39 @@ export function parseLoveNoteBroadcast(
   }
 
   return note;
+}
+
+/**
+ * Parse one love-note edit broadcast body.
+ *
+ * The wire carries no sender or receiver to check: the receiver checks the
+ * note it holds (from the partner snapshot, to the signed-in user) before it
+ * changes anything. Here the identity only has to exist, as for a new note: no
+ * signed-in user or no partner snapshot means nothing can be trusted.
+ *
+ * @param raw - The broadcast payload's `edit` value, unvalidated
+ * @param identity - Who this subscriber is, and who its partner was at join
+ * @returns `{ id, content, edited_at }` with every other key stripped, or
+ *   `null` if it is malformed or arrived while no partner was known
+ */
+export function parseLoveNoteEditBroadcast(
+  raw: unknown,
+  identity: LoveNoteBroadcastIdentity
+): LoveNoteEdit | null {
+  if (!identity.currentUserId || !identity.partnerId) {
+    logger.debug(
+      '[BroadcastValidation] Dropped a love note edit: no partner identity to check against'
+    );
+    return null;
+  }
+
+  const result = LoveNoteEditBroadcastSchema.safeParse(raw);
+  if (!result.success) {
+    logger.debug('[BroadcastValidation] Dropped a malformed love note edit broadcast');
+    return null;
+  }
+
+  return result.data;
 }
 
 /**

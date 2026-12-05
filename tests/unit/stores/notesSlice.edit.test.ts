@@ -8,6 +8,10 @@
  * too-late refusal (`LN001`) goes to `notesError`; any other failure is
  * thrown with the field's sentence; an answer for a session that ended writes
  * nothing. A copy saved before `edited_at` existed still parses.
+ *
+ * Story 2: an accepted edit is broadcast once to the note's receiver as
+ * `note_edited` with its id, words and edited time, never held by the save
+ * and never failing it; nothing is broadcast for an edit that did not save.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -33,6 +37,7 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
+import { sendEphemeralBroadcast } from '../../../src/api/ephemeralBroadcast';
 import {
   NOTE_EDIT_FAILED_MESSAGE,
   NOTE_EDIT_NEEDS_CONNECTION,
@@ -110,6 +115,8 @@ async function editError(promise: Promise<void>): Promise<NotesEditError> {
   expect(error).toBeInstanceOf(NotesEditError);
   return error as NotesEditError;
 }
+
+const broadcast = vi.mocked(sendEphemeralBroadcast);
 
 describe('notesSlice.editNote', () => {
   beforeEach(async () => {
@@ -260,5 +267,105 @@ describe('notesSlice.editNote', () => {
     expect(stateIds(store)).toEqual(['1', '2']);
     expect(store.getState().notes[0].edited_at).toBeUndefined();
     expect(store.getState().notes[1].edited_at).toBe(EDITED_AT);
+  });
+
+  describe("the partner's live update (story 2)", () => {
+    it('broadcasts the accepted edit once, to the note\'s receiver, with its id, words and edited time only', async () => {
+      const store = await threadOfThree();
+
+      await store.getState().editNote('2', 'new words');
+
+      // Once: no `notifications_changed` poke goes out beside it (INV-4)
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(broadcast).toHaveBeenCalledWith(`love-notes:${PARTNER}`, 'note_edited', {
+        edit: { id: '2', content: 'new words', edited_at: EDITED_AT },
+      });
+    });
+
+    it('sends it only once the server has accepted the edit', async () => {
+      const store = await threadOfThree();
+      const held = deferred();
+      server.editHold = held.promise;
+
+      const edit = store.getState().editNote('2', 'new words');
+      await vi.waitFor(() => expect(server.editCalls).toHaveLength(1));
+      expect(broadcast).not.toHaveBeenCalled();
+
+      held.resolve();
+      await edit;
+      expect(broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['offline', () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)],
+      [
+        'refused as too late',
+        () => {
+          server.editError = { code: 'LN001', message: 'love note can no longer be edited' };
+        },
+      ],
+      [
+        'failed',
+        () => {
+          server.editError = SCHEMA_CACHE_FAILURE;
+        },
+      ],
+    ])('broadcasts nothing for an edit %s', async (_name, arrange) => {
+      const store = await threadOfThree();
+      arrange();
+
+      await editError(store.getState().editNote('2', 'new words'));
+
+      expect(broadcast).not.toHaveBeenCalled();
+    });
+
+    it('broadcasts nothing when the session ended while the answer was out', async () => {
+      const store = await threadOfThree();
+      const held = deferred();
+      server.editHold = held.promise;
+
+      const edit = store.getState().editNote('2', 'new words');
+      await vi.waitFor(() => expect(server.editCalls).toHaveLength(1));
+      store.setState({ userId: 'USER-B-ID', authSessionVersion: 2 });
+      held.resolve();
+      await edit;
+
+      expect(broadcast).not.toHaveBeenCalled();
+    });
+
+    it('resolves the save while the broadcast is still out: the save is not held for it', async () => {
+      const store = await threadOfThree();
+      const held = deferred();
+      broadcast.mockReturnValueOnce(held.promise);
+
+      await store.getState().editNote('2', 'new words');
+
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(store.getState().notes[1].content).toBe('new words');
+      expect(savedNote('2')?.content).toBe('new words');
+      // A send that succeeds logs nothing, so nothing is left to log after this test
+      held.resolve();
+      await held.promise;
+    });
+
+    it('a refused broadcast still resolves the save, and is logged as non-fatal', async () => {
+      const store = await threadOfThree();
+      const refusal = new Error('Unauthorized');
+      broadcast.mockRejectedValueOnce(refusal);
+
+      await expect(store.getState().editNote('2', 'new words')).resolves.toBeUndefined();
+
+      expect(store.getState().notes[1]).toMatchObject({
+        content: 'new words',
+        edited_at: EDITED_AT,
+      });
+      expect(savedNote('2')?.content).toBe('new words');
+      await vi.waitFor(() =>
+        expect(console.warn).toHaveBeenCalledWith(
+          '[NotesSlice] Edit broadcast failed (non-fatal):',
+          refusal
+        )
+      );
+    });
   });
 });

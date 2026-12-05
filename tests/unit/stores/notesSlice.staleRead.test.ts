@@ -69,32 +69,10 @@ import {
   savedIds,
   stateIds,
   deferred,
+  holdRead,
   readsHeld,
   READS,
 } from './notesSliceCopyFixture';
-
-/**
- * A read of `store`'s thread, parked on the server. The function it answers
- * with lands the read on the rows the server held when it was sent, or on
- * `rows`.
- */
-async function holdRead(
-  store: ReturnType<typeof createTestStore>,
-  limit?: number,
-  options?: { keepOlder?: boolean }
-) {
-  const answer = deferred();
-  server.hold = answer.promise;
-  const reading = store.getState().fetchNotes(limit, options);
-  await readsHeld(1);
-  const whenSent = [...server.rows];
-  return async (rows = whenSent) => {
-    server.rows = rows;
-    answer.resolve();
-    await reading;
-    expect(store.getState().notesIsLoading).toBe(false);
-  };
-}
 
 /**
  * A thread showing `shown`, with a second read parked on the server. `land`

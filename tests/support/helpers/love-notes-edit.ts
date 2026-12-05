@@ -1,7 +1,9 @@
 /**
  * Helpers for the specs of a love note's edit (epic 18, story 1):
  * `love-notes-edit`, `love-notes-edit-refusals`, `love-notes-edit-layout` and
- * `love-notes-edit-first-frame`.
+ * `love-notes-edit-first-frame`; and of the partner's side of it (story 2):
+ * `love-notes-partner-edit`, `love-notes-partner-edit-place` and
+ * `love-notes-partner-edit-first-frame`.
  *
  * Import by this deep path: `tests/support/helpers` has no barrel.
  *
@@ -21,6 +23,7 @@ import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
+import { firstCountedFrame, type Recording } from './first-frames';
 import { noteBubble } from './love-notes';
 
 export { HOLD_MS };
@@ -136,4 +139,39 @@ export function noteInStore(page: Page, id: string) {
     const note = window.__APP_STORE__?.getState().notes.find((n) => n.id === noteId);
     return note ? { content: note.content, edited_at: note.edited_at ?? null } : null;
   }, id);
+}
+
+/**
+ * Every counted frame of a reload (from the first with the dock) that shows
+ * the note shows it edited: its text is `edited` and its caption ends
+ * "· Edited"; no frame shows `sent`, the words before the edit; and the first
+ * counted frame shows the note.
+ */
+export function expectEditedOnEveryFrame(recording: Recording, sent: string, edited: string) {
+  const first = firstCountedFrame(recording, true);
+  const faults: string[] = [];
+  recording.frames.slice(first).forEach((frame, index) => {
+    for (const note of frame.notes) {
+      if (note.text === sent) faults.push(`frame ${first + index}: the words before the edit`);
+      if (note.text === edited && !note.caption.endsWith(' · Edited')) {
+        faults.push(`frame ${first + index}: caption "${note.caption}" has no "Edited"`);
+      }
+    }
+  });
+  expect(faults, 'every frame shows the edited note as edited').toEqual([]);
+  expect(
+    recording.frames[first].notes.some((note) => note.drawn && note.text === edited),
+    'the first frame after start-up shows the edited note'
+  ).toBe(true);
+}
+
+/** The edit shows on screen: the words, and "Edited" in the caption. */
+export async function expectEditShown(page: Page, edited: string) {
+  await expect(page.getByTestId('love-note-text').filter({ hasText: edited })).toBeVisible();
+  await expect(
+    page
+      .getByTestId('love-note-message')
+      .filter({ hasText: edited })
+      .getByTestId('love-note-caption')
+  ).toHaveText(/ · Edited$/);
 }

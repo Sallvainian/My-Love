@@ -21,6 +21,15 @@
  * refreshes. So every payload is also parsed and identity-checked by
  * `parseLoveNoteBroadcast` before it reaches the store — which is what strips a
  * forged `imagePreviewUrl` off the wire.
+ *
+ * Events handled on the one channel:
+ * - `new_message`: the partner's new note, added through `addNote`, with a
+ *   haptic and `onNewMessage`.
+ * - `note_edited` (`LOVE_NOTE_EDITED_EVENT`): the partner's accepted edit of a
+ *   note, parsed by `parseLoveNoteEditBroadcast` (id, words, edited time; every
+ *   other key stripped) and handed to `applyPartnerEdit` with the partner
+ *   snapshot, which changes the words only of a note the partner sent to this
+ *   account. No haptic, no `onNewMessage`: an edit alerts nobody (INV-4).
  */
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -31,7 +40,11 @@ import {
   resolvePartnerLookupForDelivery,
   supabase,
 } from '../api/supabaseClient';
-import { parseLoveNoteBroadcast } from '../api/validation/broadcastSchemas';
+import {
+  LOVE_NOTE_EDITED_EVENT,
+  parseLoveNoteBroadcast,
+  parseLoveNoteEditBroadcast,
+} from '../api/validation/broadcastSchemas';
 import { refreshLocalCopy } from '../services/localCopy';
 import { LOVE_NOTES_COPY_KIND } from '../stores/slices/notesSlice';
 import { useAppStore } from '../stores/useAppStore';
@@ -161,6 +174,12 @@ function unwrapMessage(raw: unknown): unknown {
   return (raw as { message?: unknown }).message;
 }
 
+/** Pull the `edit` field out of an edit broadcast body without trusting its shape. */
+function unwrapEdit(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  return (raw as { edit?: unknown }).edit;
+}
+
 export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
   const { onNewMessage, enabled = true } = options;
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -210,6 +229,7 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
     );
   }, []);
   const addNote = useAppStore((state) => state.addNote);
+  const applyPartnerEdit = useAppStore((state) => state.applyPartnerEdit);
   const userId = useAppStore((state) => state.userId);
   // The partner the store holds, from a successful server read or the saved
   // copy. Only a trigger here: the snapshot itself is always re-read below.
@@ -244,6 +264,24 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
       onNewMessage?.(message);
     },
     [addNote, onNewMessage]
+  );
+
+  const handleNoteEdited = useCallback(
+    (raw: unknown, currentUserId: string) => {
+      // Read once: the snapshot can be refreshed between the parse and the apply.
+      const partnerId = partnerIdRef.current;
+      const edit = parseLoveNoteEditBroadcast(unwrapEdit(raw), { currentUserId, partnerId });
+      if (!edit || !partnerId) {
+        logger.debug('[useRealtimeMessages] Dropped an unauthorized or malformed edit');
+        return;
+      }
+      // The store checks the note it holds: the partner's, to this account.
+      // No haptic and no `onNewMessage`: an edit is not news (INV-4).
+      if (!applyPartnerEdit(edit, partnerId)) {
+        logger.debug('[useRealtimeMessages] Ignored an edit the thread cannot apply:', edit.id);
+      }
+    },
+    [applyPartnerEdit]
   );
 
   useEffect(() => {
@@ -658,6 +696,10 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
         .on('broadcast', { event: 'new_message' }, (payload) => {
           if (!subscriptionActive) return;
           handleNewMessage((payload as { payload?: unknown })?.payload, currentUserId);
+        })
+        .on('broadcast', { event: LOVE_NOTE_EDITED_EVENT }, (payload) => {
+          if (!subscriptionActive) return;
+          handleNoteEdited((payload as { payload?: unknown })?.payload, currentUserId);
         });
 
       channelRef.current = channel;
@@ -771,7 +813,7 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
     };
     // `setReport` is `useCallback`-stable with an empty dependency list, so
     // listing it satisfies the exhaustive-deps rule without adding a re-run.
-  }, [enabled, userId, handleNewMessage, setReport]);
+  }, [enabled, userId, handleNewMessage, handleNoteEdited, setReport]);
 
   // A partner linked (or unlinked) while this channel is up. The snapshot is
   // otherwise re-taken only on a re-join, and a healthy socket reports

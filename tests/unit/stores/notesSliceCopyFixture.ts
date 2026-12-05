@@ -1,7 +1,8 @@
 /**
  * Shared fakes and helpers for the notesSlice `love-notes` local-copy specs
  * (`notesSlice.localCopy.test.ts`, `notesSlice.localCopyWrites.test.ts`,
- * `notesSlice.edit.test.ts`): the fake server behind `supabase.from` and
+ * `notesSlice.edit.test.ts`, `notesSlice.staleRead.test.ts`,
+ * `notesSlice.partnerEdit.test.ts`): the fake server behind `supabase.from` and
  * `supabase.rpc('edit_love_note')`, the `vi.fn`s the per-file mocks of
  * `supabaseClient` and `localCopy` delegate to, the saved-copy map, and the
  * store and assertion helpers. The mocks themselves stay in each test file.
@@ -245,6 +246,29 @@ export const READS = [
 
 /** Waits until `n` page reads in this test are parked on `server.hold`. */
 export const readsHeld = (n: number) => vi.waitFor(() => expect(server.heldReads).toBe(n));
+
+/**
+ * A read of `store`'s thread, parked on the server. The function it answers
+ * with lands the read on the rows the server held when it was sent, or on
+ * `rows`.
+ */
+export async function holdRead(
+  store: ReturnType<typeof createTestStore>,
+  limit?: number,
+  options?: { keepOlder?: boolean }
+) {
+  const answer = deferred();
+  server.hold = answer.promise;
+  const reading = store.getState().fetchNotes(limit, options);
+  await readsHeld(1);
+  const whenSent = [...server.rows];
+  return async (rows = whenSent) => {
+    server.rows = rows;
+    answer.resolve();
+    await reading;
+    expect(store.getState().notesIsLoading).toBe(false);
+  };
+}
 
 /**
  * The server cannot be reached while `navigator.onLine` stays true: the

@@ -951,10 +951,13 @@ describe('useRealtimeMessages', () => {
       let subscribeCallback: ((status: string, err?: Error) => void) | null = null;
       let broadcastHandler: ((payload: unknown) => void) | null = null;
       const mockChannel = {
-        on: vi.fn((_event: string, _filter: unknown, handler: (payload: unknown) => void) => {
-          broadcastHandler = handler;
-          return mockChannel;
-        }),
+        on: vi.fn(
+          (_event: string, filter: { event?: string }, handler: (payload: unknown) => void) => {
+            // The new-note handler: the channel also binds the edit event
+            if (filter?.event === 'new_message') broadcastHandler = handler;
+            return mockChannel;
+          }
+        ),
         subscribe: vi.fn((callback?) => {
           if (callback) subscribeCallback = callback;
           return mockChannel;
