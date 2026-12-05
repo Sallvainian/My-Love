@@ -602,13 +602,15 @@ function LoveNoteMessageComponent({
         </span>
 
         {/* The question a reply answers: above the bubble, on its side. A note
-            whose day is unread or gone shows none. */}
+            whose day is unread or gone shows none; while the note's field is
+            open, a tap on it does nothing. */}
         {message.replyDay && (
           <NoteReplyBox
             replyDay={message.replyDay}
             partnerName={partnerName}
             dayId={message.couple_day_id}
             noteId={message.id}
+            disabled={editing}
           />
         )}
 
