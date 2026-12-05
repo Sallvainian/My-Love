@@ -308,8 +308,8 @@
       "sourceType": "github"
     },
     "bmod-method": {
-      "commit": "3c8dddea4d6e5fe684b59194ed61cf0cb66f3482",
-      "computedHash": "fb6454de03f73a2b7ed6d795ddbdfd6cb17a7158b89d4451a4744baf2ac48bbe",
+      "commit": "5d749398de717af3523106996b64502c953e6006",
+      "computedHash": "1182f16cb404e3b701a6b81fd0bbebbb5c6a52f91e93db24e4d95390d0be0071",
       "ref": "dev",
       "skillPath": "skills/method/bmod-method/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
