@@ -60,6 +60,15 @@ export interface SeededPhoto {
   deletedInTest?: boolean;
 }
 
+/** A picture to seed photos with: the 2x2 PNG unless a spec gives another. */
+export interface SeedImage {
+  bytes: Buffer;
+  contentType: string;
+  extension: string;
+}
+
+const TINY_PNG: SeedImage = { bytes: PNG_BYTES, contentType: 'image/png', extension: 'png' };
+
 /**
  * Seed `count` photos, newest first: the first is the worker's partner's, the
  * rest the worker user's own, each a minute older than the one before. Each
@@ -71,21 +80,22 @@ export async function seedPhotos(
   supabaseAdmin: TypedSupabaseClient,
   cleanup: Cleanup,
   count: number,
-  label: string
+  label: string,
+  image: SeedImage = TINY_PNG
 ): Promise<SeededPhoto[]> {
   const { userId, partnerId } = await resolveOwnPair(supabaseAdmin);
   const stamp = Date.now();
   const seeded: SeededPhoto[] = [];
   for (let i = 0; i < count; i++) {
     const owner = i === 0 ? partnerId : userId;
-    const path = `${owner}/e2e-offline-${label}-${stamp}-${i}.png`;
+    const path = `${owner}/e2e-offline-${label}-${stamp}-${i}.${image.extension}`;
     cleanup.defer(`remove photo object ${i}`, async () => {
       const { error } = await supabaseAdmin.storage.from(PHOTOS_BUCKET).remove([path]);
       if (error) throw error;
     });
     const upload = await supabaseAdmin.storage
       .from(PHOTOS_BUCKET)
-      .upload(path, PNG_BYTES, { contentType: 'image/png', upsert: true });
+      .upload(path, image.bytes, { contentType: image.contentType, upsert: true });
     expect(upload.error).toBeNull();
     const caption = `E2E offline ${label} ${stamp} #${i}`;
     const { data, error } = await supabaseAdmin
@@ -94,8 +104,9 @@ export async function seedPhotos(
         createPhotoInsert({
           user_id: owner,
           storage_path: path,
-          file_size: PNG_BYTES.length,
-          filename: `offline-${i}.png`,
+          file_size: image.bytes.length,
+          filename: `offline-${i}.${image.extension}`,
+          mime_type: image.contentType,
           caption,
           created_at: new Date(stamp - i * 60_000).toISOString(),
         })

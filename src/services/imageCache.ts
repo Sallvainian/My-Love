@@ -18,6 +18,11 @@
  * - `writeCachedImage(userId, path, blob)` — cache (or replace) one image.
  *   Throws. A caller that is showing the image logs the failure and still
  *   shows it.
+ * - `readCachedImageEntry(userId, path)` — the cached Blob and, for a photo,
+ *   its saved tile copy (`tile`, `null` when none), or `null` as above.
+ * - `writeCachedTile(userId, path, tile)` — save a photo's tile copy into the
+ *   image's row; a no-op when the image is no longer cached. A
+ *   `writeCachedImage` replaces the row, tile and all. Throws.
  * - `deleteCachedImages(userId, paths)` — delete the listed images of one
  *   account (absent paths are a no-op). Throws.
  * - `deleteAccountImages(userId)` — delete every image cached for one account
@@ -80,6 +85,38 @@ export async function readCachedImage(userId: string, path: string): Promise<Blo
     console.error('[imageCache] Failed to read a cached image:', error);
     return null;
   }
+}
+
+/**
+ * The cached image at `path` for `userId` with its saved tile copy, or `null`
+ * when absent or unreadable.
+ */
+export async function readCachedImageEntry(
+  userId: string,
+  path: string
+): Promise<{ blob: Blob; tile: Blob | null } | null> {
+  try {
+    const db = await getDb();
+    const row = await db.get(STORE_NAMES.IMAGE_CACHE, [userId, path]);
+    if (!(row?.blob instanceof Blob)) return null;
+    return { blob: row.blob, tile: row.tile instanceof Blob ? row.tile : null };
+  } catch (error) {
+    console.error('[imageCache] Failed to read a cached image:', error);
+    return null;
+  }
+}
+
+/**
+ * Save `tile` as the tile copy of the image cached at `path` for `userId`.
+ * Read and written in one transaction, so an image deleted meanwhile is not
+ * put back. Throws on failure.
+ */
+export async function writeCachedTile(userId: string, path: string, tile: Blob): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(STORE_NAMES.IMAGE_CACHE, 'readwrite');
+  const row = await tx.store.get([userId, path]);
+  if (row?.blob instanceof Blob) await tx.store.put({ ...row, tile });
+  await tx.done;
 }
 
 /** Cache `blob` as the image at `path` for `userId`. Throws on failure. */
