@@ -5842,7 +5842,9 @@ origin: dw-resolve 2026-12-04, named by the web-and-signin triage, adjacent to D
 location: src/components/LoginScreen/LoginScreen.tsx:329 (the email box has type="email")
 severity: low
 reason: The same kind of gap DW-675 closed for the password length: the browser stops the form before the app's own check for trace line AUTH-02 can show its sentence. UNVERIFIED in a browser.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-login-email-own-message
+resolution-undo: 432d989d6317f439137003892e1eeac41649e8d827a916d0c2251a13726bed96 2026-12-05 7374617475733a206f70656e
 
 ### DW-716: A refresh that replaces every note of an open thread inside its first fifth of a second can still dim the notes once.
 
