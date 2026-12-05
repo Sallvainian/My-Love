@@ -1,5 +1,5 @@
 /**
- * Held images — the love-note and Photos pictures kept loaded in memory.
+ * Held images — the love-note pictures kept loaded in memory for the session.
  *
  * A picture note's row used to start with no image, show a 192 px loading box,
  * read the blob from the image cache (IndexedDB), make a fresh blob URL and let
@@ -24,8 +24,8 @@
  * - `holdSavedImages(userId, paths, isCurrent)` — read the image cache for the
  *   unheld `paths` and hold what it has, waiting for the loads under one
  *   timeout. `isCurrent(path)` says whether the caller's session is still the
- *   signed-in one and `path` is still wanted: the photo still in the list
- *   (`photosSlice.ts`), the note not removed (`notesSlice.ts`). Never throws.
+ *   signed-in one and `path` is still wanted: the note not removed
+ *   (`notesSlice.ts`). Never throws.
  * - `releaseImages(userId, paths)` — revoke and forget those pictures.
  * - `releaseAllImages()` — revoke and forget every picture, whatever the
  *   account: sign-out and account switch (`discardAccountState`).
@@ -35,18 +35,16 @@
  * - IDENTITY. An entry is keyed by `userId` and path, and a row reads only the
  *   signed-in `userId`'s. `holdSavedImages` re-checks `isCurrent(path)` after
  *   its cache read and before every hold, so a read that settles after a
- *   sign-out, or for a photo that has left the list, holds nothing.
+ *   sign-out, or for a note that has been removed, holds nothing.
  * - LOADED. A picture is held from the moment its blob is read, but its URL is
- *   answered only once its `Image` has loaded. A row or a tile that mounts
- *   while it loads (a batch that passed `HOLD_TIMEOUT_MS`, or a hold nothing
- *   waited on) would otherwise start on an empty picture with no loading box
- *   and no fade; it takes its own path instead, as for a picture not held.
+ *   answered only once its `Image` has loaded. A row that mounts while it
+ *   loads (a batch that passed `HOLD_TIMEOUT_MS`, or a hold nothing waited on)
+ *   would otherwise start on an empty picture with no loading box and no fade;
+ *   it takes its own path instead, as for a picture not held.
  * - OWNERSHIP. This module owns every URL it makes (see `imageCache.ts`'s
  *   rule): a row never revokes one. They are revoked by `releaseImages` and
  *   `releaseAllImages`, and when the warm-up load of a blob fails.
- * - PHOTOS. Photos' tiles use it too, for the gallery's first page and each
- *   page it reveals (`photosSlice.ts`); `photoImageCache.ts` holds a first-page
- *   image as it is cached and releases it with the cache entry.
+ * - Photos' tiles do not use this module (`photoImageCache.ts`).
  */
 import { logger } from '../utils/logger';
 import { readCachedImage } from './imageCache';
