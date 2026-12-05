@@ -1,12 +1,12 @@
 {
   "schema_version": "0.3.0",
-  "snapshot_at": "2026-12-03T21:00:18.715Z",
+  "snapshot_at": "2026-12-05T21:00:34.983Z",
   "repo": "My-Love",
   "collection_mode": "contract_static",
   "collection_status": "COLLECTED",
   "inventory_basis": "synthetic_requirements",
   "gate_basis": "priority_thresholds",
-  "source_sha": "546866c6c17ec220286add173fd62ba66ed4306c",
+  "source_sha": "4e3d9d88431a6a573367d7ddec2b248e749832c8",
   "target": {
     "type": "story",
     "id": null,
@@ -14,16 +14,17 @@
   },
   "decision_mode": "deterministic",
   "evaluator": "unknown",
-  "confidence": "high",
+  "confidence": "medium",
   "oracle": {
     "resolution_mode": "synthetic_source",
-    "confidence": "high",
+    "confidence": "medium",
     "sources": [
       "src/",
       "supabase/migrations/",
       "supabase/functions/",
       "ios/App/",
-      "owner approval of the full list, 2026-12-03"
+      "owner approval of the 169-line list, 2026-12-03",
+      "refresh against 4e3d9d88, 2026-12-05"
     ],
     "external_pointer_status": "not_used",
     "synthetic": true,
@@ -31,85 +32,96 @@
   },
   "coverage": {
     "inventory": {
-      "covered": 87,
-      "total": 169,
-      "pct": 51
+      "covered": 138,
+      "total": 186,
+      "pct": 74
     },
     "priority_breakdown": {
       "P0": {
-        "total": 27,
-        "covered": 9,
-        "pct": 33
+        "total": 28,
+        "covered": 25,
+        "pct": 89
       },
       "P1": {
-        "total": 88,
-        "covered": 45,
-        "pct": 51
+        "total": 91,
+        "covered": 72,
+        "pct": 79
       },
       "P2": {
-        "total": 53,
-        "covered": 32,
+        "total": 63,
+        "covered": 38,
         "pct": 60
       },
       "P3": {
-        "total": 1,
-        "covered": 1,
-        "pct": 100
+        "total": 4,
+        "covered": 3,
+        "pct": 75
       }
     },
     "by_level": {
       "e2e": {
-        "tests": 211,
-        "criteria_covered": 130
+        "tests": 278,
+        "criteria_covered": 148
       },
       "api": {
-        "tests": 106,
-        "criteria_covered": 49
+        "tests": 195,
+        "criteria_covered": 54
       },
       "component": {
-        "tests": 344,
-        "criteria_covered": 122
+        "tests": 505,
+        "criteria_covered": 138
       },
       "unit": {
-        "tests": 225,
-        "criteria_covered": 92
+        "tests": 321,
+        "criteria_covered": 108
       },
       "live": {
         "tests": 0,
         "criteria_covered": 0
       },
       "other": {
-        "tests": 0,
-        "criteria_covered": 0
+        "tests": 19,
+        "criteria_covered": 6
       }
     }
   },
+  "original_list_2026_12_03": {
+    "P0": {
+      "total": 27,
+      "covered": 24
+    },
+    "P1": {
+      "total": 88,
+      "covered": 71
+    },
+    "notes15_original_parts": "FULL"
+  },
   "tests": {
-    "files": 290,
-    "cases": 886,
+    "files": 350,
+    "cases": 1318,
     "skipped_cases": 0,
     "fixme_cases": 0,
     "pending_cases": 0
   },
   "risk_summary": {
-    "critical_open": 18,
+    "critical_open": 3,
     "high_open": 0,
     "medium_open": 1,
     "low_open": 0
   },
   "heuristics": {
-    "endpoint_gaps": 3,
-    "auth_negative_path_status": "partial",
+    "endpoint_gaps": 0,
+    "auth_negative_path_status": "present",
     "error_path_status": "none",
     "ui_journey_status": "none",
     "ui_state_status": "none"
   },
   "live_evidence": {
     "present": false,
-    "results_file": "_bmad-output/test-artifacts/live-verification-results.json",
+    "results_file": "/Users/sallvain/Projects/My-Love/_bmad-output/test-artifacts/live-verification-results.json",
     "freshness": "not_present",
     "recorded_source_sha": "",
-    "current_source_sha": "546866c6c17ec220286add173fd62ba66ed4306c",
+    "current_source_sha": "4e3d9d88431a6a573367d7ddec2b248e749832c8",
     "producer": "",
     "counted": 0,
     "stale": 0,
@@ -126,22 +138,67 @@
   "blockers": [],
   "rejected_evidence": [
     {
+      "requirement_id": "AUTH-02",
+      "test_id": "tests/e2e/auth/login.spec.ts:37",
+      "file": "tests/e2e/auth/login.spec.ts",
+      "line": 37,
+      "level": "e2e",
+      "title": "[P0] should show error message for invalid credentials",
+      "reason": "It checks only that the error box appears (line 64), not its words, so it does not establish the \"Invalid email or password. Please try again.\" message; the component tests do."
+    },
+    {
+      "requirement_id": "AUTH-02",
+      "test_id": "tests/e2e/auth/login.spec.ts:37",
+      "file": "tests/e2e/auth/login.spec.ts",
+      "line": 37,
+      "level": "e2e",
+      "title": "[P0] should show error message for invalid credentials",
+      "reason": "Line 64 checks only that the error box is visible, not its words, so it does not establish \"Invalid email or password. Please try again.\""
+    },
+    {
+      "requirement_id": "AUTH-02",
+      "test_id": "src/components/LoginScreen/__tests__/LoginScreen.messages.test.tsx:145",
+      "file": "src/components/LoginScreen/__tests__/LoginScreen.messages.test.tsx",
+      "line": 145,
+      "level": "component",
+      "title": "shows the unexpected-error message and frees Sign in when sign-in throws",
+      "reason": "It makes the sign-in step fail outright (line 149, mockRejectedValue), which the real sign-in step never does: src/api/auth/actionService.ts:11-46 catches every fault and hands it back as an error, and the test's own comment at lines 146-147 says so. The real way into this message is a failure that arrives with no text, which makes the check at src/components/LoginScreen/LoginScreen.tsx:186 fail and fall into the catch at :214-216. A change that broke that route (for example tolerating a missing text so that nothing is shown) would leave line 156 passing."
+    },
+    {
       "requirement_id": "AUTH-09",
       "test_id": "tests/e2e/home/welcome-splash.spec.ts:9",
       "file": "tests/e2e/home/welcome-splash.spec.ts",
       "line": 9,
       "level": "e2e",
       "title": "Welcome Splash",
-      "reason": "The file header says the splash must \"respect timer\", but neither test in the describe reads or moves the 60-minute time: both only remove the saved time and check the screen shows and closes."
+      "reason": "The file header says the splash must \"respect timer\", but neither test in the group reads or moves the 60-minute time: both only remove the saved time and check the screen shows and closes."
     },
     {
       "requirement_id": "AUTH-15",
-      "test_id": "tests/e2e/auth/logout.spec.ts:301",
+      "test_id": "tests/e2e/auth/logout.spec.ts:380",
       "file": "tests/e2e/auth/logout.spec.ts",
-      "line": 301,
+      "line": 380,
       "level": "e2e",
       "title": "[P0] should clear session data on logout",
-      "reason": "The title reads like data deletion, but its one assertion (line 322) is that a reload shows the sign-in screen: it proves the stored sign-in is gone, not that any account data was deleted."
+      "reason": "The title reads like data deletion, but its one assertion (line 393) is that a reload shows the sign-in screen: it proves the stored sign-in is gone, not that any account data was deleted."
+    },
+    {
+      "requirement_id": "AUTH-16",
+      "test_id": "tests/unit/stores/dailyQuestionSlice.pickQueue.test.ts:832",
+      "file": "tests/unit/stores/dailyQuestionSlice.pickQueue.test.ts",
+      "line": 832,
+      "level": "unit",
+      "title": "keeps the rows on disk and clears the view's copy",
+      "reason": "Line 841 reads the pick queue straight after clearAuth() (line 838) without waiting for the deletes clearAuth starts in the background (deleteAccountData), so if those deletes ever removed the queued picks the read would still find them and pass. The love-notes test (tests/unit/stores/signOutKeepsUnsentAndDevice.test.ts:148-150) shows the right pattern: it waits for the deletes to be called and finish before checking."
+    },
+    {
+      "requirement_id": "AUTH-16",
+      "test_id": "tests/unit/stores/dailyQuestionSlice.pickQueue.retry.test.ts:291",
+      "file": "tests/unit/stores/dailyQuestionSlice.pickQueue.retry.test.ts",
+      "line": 291,
+      "level": "unit",
+      "title": "sends the row the sign-out kept",
+      "reason": "Accepted only for \"a pick still queued is sent at the next sign-in\" (lines 302-303). As proof that sign-out keeps the pick (line 296) it has the same flaw: nothing waits for the sign-out's background deletes to finish before the queue is read."
     },
     {
       "requirement_id": "AUTH-20",
@@ -150,7 +207,7 @@
       "line": 65,
       "level": "unit",
       "title": "shows the plain connection sentence for a thrown fetch failure, keeping it as the cause",
-      "reason": "It tests the shared error mapper under another feature's name and compares the result with the imported constant, so it neither exercises a profile save nor pins the sentence itself."
+      "reason": "It tests the shared error mapper under another feature's name (Daily history) and compares with the imported constant, so it neither runs a profile save nor shows the sentence on the Name or Birthday page."
     },
     {
       "requirement_id": "AUTH-20",
@@ -168,7 +225,7 @@
       "line": 137,
       "level": "unit",
       "title": "rejects a duplicate request with \"You already have a pending request to this user\"",
-      "reason": "The duplicate error is faked by the test's own stand-in for the server, so it shows how the app words the refusal, not that the database refuses a second pending request."
+      "reason": "The duplicate error is faked by the test's own stand-in for the server, so it shows how the app words the refusal, not that the database refuses a second pending request (that is now REQ-RULE-005)."
     },
     {
       "requirement_id": "AUTH-29",
@@ -186,7 +243,7 @@
       "line": 199,
       "level": "unit",
       "title": "rejects with the explanation as an Error",
-      "reason": "The 'One or both users already have a partner' refusal is supplied by the test's stand-in for the server, so the server rule itself is not exercised."
+      "reason": "The 'One or both users already have a partner' refusal is supplied by the test's stand-in for the server, so the server rule itself is not exercised (that is now REQ-RULE-022/023)."
     },
     {
       "requirement_id": "HOME-01",
@@ -196,6 +253,24 @@
       "level": "unit",
       "title": "keeps the rotation identical: same pool order, same message every day",
       "reason": "Its comment speaks of inactive custom rows being filtered out, but the test applies that filter itself (lines 261 and 268); the app code that leaves drafts out of the pick is never run."
+    },
+    {
+      "requirement_id": "HOME-01",
+      "test_id": "tests/unit/utils/messageRotation.test.ts:76",
+      "file": "tests/unit/utils/messageRotation.test.ts",
+      "line": 76,
+      "level": "unit",
+      "title": "is deterministic — same date always returns same message",
+      "reason": "Kept for \"the same day gives the same message\", but rejected for \"picked from the calendar date alone\": both picks at line 79-80 use the same Date object, so a pick that also used the time of day would still pass line 81."
+    },
+    {
+      "requirement_id": "HOME-01",
+      "test_id": "tests/e2e/account-data/account-data.spec.ts:183",
+      "file": "tests/e2e/account-data/account-data.spec.ts",
+      "line": 183,
+      "level": "e2e",
+      "title": "[P1] favorites stay separate across A/B/A: B sees none of A's, and B's changes leave A's alone",
+      "reason": "Line 208 shows the second account gets the same message id the same day, but the device's remembered pick for today survives sign-out for built-in messages, so this does not show the pick comes from the date alone."
     },
     {
       "requirement_id": "HOME-03",
@@ -216,13 +291,22 @@
       "reason": "It makes a favourite fail for a reason other than offline, but only checks nothing was written and the error was logged; it never checks the reason is shown."
     },
     {
+      "requirement_id": "HOME-06",
+      "test_id": "tests/e2e/offline/account-data-offline-copy.spec.ts:186",
+      "file": "tests/e2e/offline/account-data-offline-copy.spec.ts",
+      "line": 186,
+      "level": "e2e",
+      "title": "[P1] a favorite added on the server while offline appears after reconnect",
+      "reason": "Cited for 'a failed read leaves the copy as it was', but the device is offline at line 181, so no server read is sent and none fails; the check also runs right after going offline with no sign that anything was attempted. It still stands as the offline 'before' state for the reconnect check at line 192."
+    },
+    {
       "requirement_id": "HOME-12",
-      "test_id": "src/components/RelationshipTimers/__tests__/CountdownCards.test.tsx:117",
+      "test_id": "src/components/RelationshipTimers/__tests__/CountdownCards.test.tsx:120",
       "file": "src/components/RelationshipTimers/__tests__/CountdownCards.test.tsx",
-      "line": 117,
+      "line": 120,
       "level": "component",
       "title": "highlights a celebrating anniversary with Sparkles and \"Today!\"",
-      "reason": "For the sparkle animation only: it checks the card's sparkle icon and highlight, not that the animation plays for 3 seconds once. The only checks of the animation (lines 240 and 254) are that it is absent before the day."
+      "reason": "For the sparkle animation only: it checks the sparkle icon in the tile (line 128) and the highlight, not that the animation shows, lasts 3 seconds and plays once; motion is replaced by plain tags in this file."
     },
     {
       "requirement_id": "HOME-15",
@@ -243,6 +327,15 @@
       "reason": "Proves only the sending half, with the announcement itself replaced by a spy; no message is actually sent or received."
     },
     {
+      "requirement_id": "HOME-15",
+      "test_id": "tests/e2e/notes/notification-bell-kinds.spec.ts:172",
+      "file": "tests/e2e/notes/notification-bell-kinds.spec.ts",
+      "line": 172,
+      "level": "e2e",
+      "title": "[P0] 12.2-E2E-001 the partner adds an event: the line arrives live, wraps whole at 360px, opening Home leaves it unread and a tap moves it to Old",
+      "reason": "Two signed-in sessions, and the partner really adds an event, but its assertions are about the header bell's line (lines 220-226); it never checks that the receiver's Upcoming list re-reads or shows the new event, and it covers neither an edit nor a delete."
+    },
+    {
       "requirement_id": "HOME-21",
       "test_id": "tests/unit/services/accountDataApis.test.ts:263",
       "file": "tests/unit/services/accountDataApis.test.ts",
@@ -252,31 +345,148 @@
       "reason": "Its assertions call the custom-messages delete, not the anniversary delete."
     },
     {
+      "requirement_id": "HOME-24",
+      "test_id": "src/components/Settings/__tests__/Settings.datePages.test.tsx:689",
+      "file": "src/components/Settings/__tests__/Settings.datePages.test.tsx",
+      "line": 689,
+      "level": "component",
+      "title": "shows the service's message and stays when the save fails",
+      "reason": "It hands the Wedding page a mocked refusal carrying a wedding-date sentence; it does not run the real save and is not the Together since sentence."
+    },
+    {
+      "requirement_id": "HOME-29",
+      "test_id": "src/services/__tests__/dateReminders.schedule.test.ts:81",
+      "file": "src/services/__tests__/dateReminders.schedule.test.ts",
+      "line": 81,
+      "level": "unit",
+      "title": "cancels every reminder id and any other pending one, then schedules the list numbered from 1",
+      "reason": "Asserts the call made to a mocked @capacitor/local-notifications plugin; a stand-in for the phone cannot show what the iPhone holds."
+    },
+    {
+      "requirement_id": "HOME-29",
+      "test_id": "tests/unit/stores/dateRemindersAtLaunch.test.ts:151",
+      "file": "tests/unit/stores/dateRemindersAtLaunch.test.ts",
+      "line": 151,
+      "level": "unit",
+      "title": "schedules one date of each kind from the five saved copies, not the store",
+      "reason": "Its numbering (line 178) and 9:00 trigger (line 179) checks read a mocked local-notifications plugin, not the phone; its titles (line 162) do support the wording behaviours, which unit planner tests already establish."
+    },
+    {
+      "requirement_id": "HOME-29",
+      "test_id": "scripts/sim-driver/check-sign-out.zsh:604",
+      "file": "scripts/sim-driver/check-sign-out.zsh",
+      "line": 604,
+      "level": "other",
+      "title": "signout: reminders",
+      "reason": "Runs the real shell, but for this item it only shows reminders are pending after sign-in (some_pending, line 439, N > 0); the titles it prints (line 287) are not compared with anything, and ids and times are never read."
+    },
+    {
       "requirement_id": "HOME-29",
       "test_id": "scripts/sim-driver/test-pending.zsh:2",
       "file": "scripts/sim-driver/test-pending.zsh",
       "line": 2,
-      "level": "unit",
+      "level": "other",
       "title": "Checks `sim pending`'s decoder (pending.py) and `sim schedule`'s validation",
-      "reason": "It checks the simulator tool that reads scheduled notifications against saved fixtures, not the app's reminders; it is also not run by CI."
+      "reason": "Checks the simulator tool that reads scheduled notifications against saved fixtures, not the app's reminders."
+    },
+    {
+      "requirement_id": "HOME-30",
+      "test_id": "src/services/__tests__/dateReminders.schedule.test.ts:141",
+      "file": "src/services/__tests__/dateReminders.schedule.test.ts",
+      "line": 141,
+      "level": "unit",
+      "title": "cancels pending reminders but schedules nothing and never prompts when permission is %s",
+      "reason": "The permission answer and the schedule call are a mocked @capacitor/local-notifications plugin; it shows the web decision, not what the iPhone schedules."
+    },
+    {
+      "requirement_id": "HOME-30",
+      "test_id": "tests/unit/stores/dateRemindersAtLaunch.test.ts:446",
+      "file": "tests/unit/stores/dateRemindersAtLaunch.test.ts",
+      "line": 446,
+      "level": "unit",
+      "title": "cancels every reminder, even one the pending list misses, and schedules nothing when the saved row has it off",
+      "reason": "Asserts a cancel call on a mocked plugin; that the iPhone's reminders are gone is not shown."
+    },
+    {
+      "requirement_id": "HOME-30",
+      "test_id": "src/services/__tests__/dateReminders.schedule.test.ts:415",
+      "file": "src/services/__tests__/dateReminders.schedule.test.ts",
+      "line": 415,
+      "level": "unit",
+      "title": "routes a warm tap to Home for every onPushTap handler",
+      "reason": "The tap is fired by hand through a mocked plugin listener; the shell's native handling of a date-reminder tap is never run."
+    },
+    {
+      "requirement_id": "HOME-30",
+      "test_id": "tests/unit/stores/signOutCancelsDateReminders.test.ts:58",
+      "file": "tests/unit/stores/signOutCancelsDateReminders.test.ts",
+      "line": 58,
+      "level": "unit",
+      "title": "sign-out (clearAuth) cancels once",
+      "reason": "Counts calls to a mocked cancel function; the sign-out behaviour is instead established by scripts/sim-driver/check-sign-out.zsh, which reads the real simulator."
+    },
+    {
+      "requirement_id": "HOME-32",
+      "test_id": "tests/unit/App.eventsSession.test.tsx:849",
+      "file": "tests/unit/App.eventsSession.test.tsx",
+      "line": 849,
+      "level": "component",
+      "title": "shows an anniversary in Upcoming instead of the empty placeholder, and not below the daily message",
+      "reason": "Shows an anniversary card replacing the empty line, but asserts only after Home's events load has answered (line 859), with no saved empty events copy; it says nothing about Home's first frame after a reload."
     },
     {
       "requirement_id": "DAILY-08",
-      "test_id": "src/components/DailyQuestion/__tests__/DailyQuestion.test.tsx:65",
+      "test_id": "src/components/DailyQuestion/__tests__/DailyQuestion.test.tsx:75",
       "file": "src/components/DailyQuestion/__tests__/DailyQuestion.test.tsx",
-      "line": 65,
+      "line": 75,
       "level": "component",
-      "title": "mounts the listener that shows the partner's pick without a reload",
-      "reason": "The listener hook is replaced by a mock and the only assertion is that the mock was called; nothing about a pick showing is established."
+      "title": "mounts the partner-pick listener in its callback-only form: App's mount does the re-reads (DW-600)",
+      "reason": "The listener hook is replaced by a mock and the test only asserts the mock was called with the callback-only option; nothing about a pick showing or a re-read is established."
+    },
+    {
+      "requirement_id": "DAILY-09",
+      "test_id": "src/components/DailyQuestion/__tests__/DailyQuestion.dayChanged.test.tsx:75",
+      "file": "src/components/DailyQuestion/__tests__/DailyQuestion.dayChanged.test.tsx",
+      "line": 75,
+      "level": "component",
+      "title": "device date past the shown day: no request, the new question, and the notice above it",
+      "reason": "Cited for the notice wording, but it compares with DAY_CHANGED_MESSAGE imported from src/api/dailyQuestionApi.ts, so it still passes if the sentence changes. It stays accepted for \"a notice shows\"."
+    },
+    {
+      "requirement_id": "DAILY-09",
+      "test_id": "tests/unit/stores/dailyQuestionSlice.submit.test.ts:276",
+      "file": "tests/unit/stores/dailyQuestionSlice.submit.test.ts",
+      "line": 276,
+      "level": "unit",
+      "title": "refuses a pick on a day the device no longer shows: no request, a re-read, day-changed",
+      "reason": "Cited for the notice wording, but the message is matched against the same imported constant (line 279), not the quoted sentence. It stays accepted for the refusal."
     },
     {
       "requirement_id": "DAILY-28",
-      "test_id": "src/components/DailyQuestion/__tests__/DailyQuestion.celebration.test.tsx:947",
-      "file": "src/components/DailyQuestion/__tests__/DailyQuestion.celebration.test.tsx",
-      "line": 947,
-      "level": "component",
-      "title": "plays with motion components by default",
-      "reason": "Asserts only that at least one motion element exists (line 955); it does not show the flame turning orange or the number rolling up."
+      "test_id": "tests/unit/services/dailyCelebrated.test.ts:207",
+      "file": "tests/unit/services/dailyCelebrated.test.ts",
+      "line": 207,
+      "level": "unit",
+      "title": "two claims at once: exactly one plays",
+      "reason": "Runs in happy-dom, where navigator.locks is missing, so withWaitingLock falls back to an in-page promise chain (src/services/syncLock.ts:129-135). It proves one claim plays within one tab, not across two tabs; removing the cross-tab lock would not fail it."
+    },
+    {
+      "requirement_id": "DAILY-31",
+      "test_id": "tests/unit/services/pushedStreak.test.ts:179",
+      "file": "tests/unit/services/pushedStreak.test.ts",
+      "line": 179,
+      "level": "unit",
+      "title": "leaves the copy unchanged for a streak pushed to another account, and logs nothing",
+      "reason": "It replaces the PushedStreak iPhone plugin with a stand-in, so it cannot prove the iPhone app keeps a push only for the signed-in account; that rule is accepted from scripts/pushed-streak/main.swift and the simulator check instead."
+    },
+    {
+      "requirement_id": "DAILY-31",
+      "test_id": "tests/unit/services/pushedStreak.test.ts:362",
+      "file": "tests/unit/services/pushedStreak.test.ts",
+      "line": 362,
+      "level": "unit",
+      "title": "empties the shell's store",
+      "reason": "It checks that the web code calls a stand-in of the iPhone plugin's clear; it does not run the shell's own clear, which the Mac script and the simulator logout case prove."
     },
     {
       "requirement_id": "NOTES-02",
@@ -288,22 +498,31 @@
       "reason": "Line 46 accepts either the list or the \"No messages to show\" heading, so it proves neither the empty text nor the spinner rule."
     },
     {
+      "requirement_id": "NOTES-06",
+      "test_id": "src/components/love-notes/__tests__/MessageInput.test.tsx:192",
+      "file": "src/components/love-notes/__tests__/MessageInput.test.tsx",
+      "line": 192,
+      "level": "component",
+      "title": "should show error message when over 1000 characters",
+      "reason": "toHaveTextContent with a string matches a part of the text: it checks \"Message is too long\" only, so the \"(max 1000 characters)\" half of the stated sentence is never checked. Accepted for the alert appearing, not for its wording."
+    },
+    {
       "requirement_id": "NOTES-11",
-      "test_id": "src/services/__tests__/loveNoteImageService.test.ts:182",
+      "test_id": "src/services/__tests__/loveNoteImageService.test.ts:183",
       "file": "src/services/__tests__/loveNoteImageService.test.ts",
-      "line": 182,
+      "line": 183,
       "level": "unit",
       "title": "should throw error for invalid file",
-      "reason": "The file check is replaced by a mock that is told to answer invalid (line 185), so the type list and the 25 MB limit are never run."
+      "reason": "The file check is replaced by a mock told to answer invalid (line 186), so the type list and the 25 MB limit are never run."
     },
     {
       "requirement_id": "NOTES-12",
-      "test_id": "src/services/__tests__/loveNoteImageService.test.ts:135",
+      "test_id": "src/services/__tests__/loveNoteImageService.test.ts:136",
       "file": "src/services/__tests__/loveNoteImageService.test.ts",
-      "line": 135,
+      "line": 136,
       "level": "unit",
       "title": "should compress and upload image via Edge Function successfully",
-      "reason": "The shrinking service is a mock (lines 88-90); line 160 only checks it was called with the file, so the 2048-pixel size, the JPEG format and the 80% quality are never produced or checked."
+      "reason": "The shrinking service is a mock; line 161 only checks it was called with the file, so the 2048-pixel size, the JPEG format and the 80% quality are never produced or checked."
     },
     {
       "requirement_id": "NOTES-15",
@@ -312,7 +531,7 @@
       "line": 23,
       "level": "api",
       "title": "LN-DB-POL: love_notes carries exactly the two expected policies",
-      "reason": "It compares policy names only. It never attempts an update of a note, so it does not show an edit being refused."
+      "reason": "It compares policy names only and never attempts a change of a note, so it does not show who may or may not change one."
     },
     {
       "requirement_id": "NOTES-15",
@@ -321,7 +540,7 @@
       "line": 17,
       "level": "api",
       "title": "PH-DB-001: storage.objects carries exactly the nine expected policies",
-      "reason": "It lists the four love-note picture policies by name only. No statement tries to read or delete a picture as a third person or as the partner."
+      "reason": "It lists the love-note picture policies by name only; no statement reads or deletes a picture as a third person or as the partner."
     },
     {
       "requirement_id": "NOTES-16",
@@ -330,7 +549,25 @@
       "line": 203,
       "level": "unit",
       "title": "plays each feel as its iPhone haptic and never calls the Vibration API",
-      "reason": "Line 213 calls the vibration helper directly with the arrival pattern. It shows what the helper does, not that a note arriving in Love Notes triggers it; no test of the receiving hook checks the vibration."
+      "reason": "It calls the vibration helper directly with the arrival pattern; it shows what the helper does, not that a note arriving in Love Notes triggers it (the hook test at useRealtimeMessages.messages.test.ts:210 now does that)."
+    },
+    {
+      "requirement_id": "NOTES-21",
+      "test_id": "src/services/__tests__/loveNotesReadService.test.ts:37",
+      "file": "src/services/__tests__/loveNotesReadService.test.ts",
+      "line": 37,
+      "level": "unit",
+      "title": "clears the badge and writes the marker",
+      "reason": "The iPhone badge plugin is a mock (@capacitor/core mocked at line 16); it shows the mock was called, not that the native badge clears."
+    },
+    {
+      "requirement_id": "NOTES-21",
+      "test_id": "src/hooks/__tests__/useLoveNotesReadMarker.test.ts:162",
+      "file": "src/hooks/__tests__/useLoveNotesReadMarker.test.ts",
+      "line": 162,
+      "level": "unit",
+      "title": "clears the badge once more after a foreground push, once iOS has set it",
+      "reason": "clearBadge is a stand-in; no native badge code runs."
     },
     {
       "requirement_id": "NOTES-22",
@@ -342,22 +579,13 @@
       "reason": "FullScreenImageViewer is replaced by a mock in this file (line 81), so it shows only that the tap sets the open flag, not that the viewer shows."
     },
     {
-      "requirement_id": "NOTES-23",
-      "test_id": "tests/unit/stores/notesSlice.queueStaleSession.test.ts:124",
-      "file": "tests/unit/stores/notesSlice.queueStaleSession.test.ts",
-      "line": 124,
-      "level": "unit",
-      "title": "account switch: B never sees or sends A's queued rows",
-      "reason": "The switch is made with setState (line 117), so sign-out's deletes (deleteAccountData) never run; it shows another account leaves the rows alone, not that sign-out keeps them."
-    },
-    {
       "requirement_id": "PHOTO-03",
-      "test_id": "src/components/PhotoUpload/__tests__/PhotoUpload.validation.test.tsx:72",
+      "test_id": "src/components/PhotoUpload/__tests__/PhotoUpload.validation.test.tsx:77",
       "file": "src/components/PhotoUpload/__tests__/PhotoUpload.validation.test.tsx",
-      "line": 72,
+      "line": 77,
       "level": "component",
       "title": "says why a picked file was rejected and stays on the select step",
-      "reason": "validateImageFile is mocked to return the rejection (line 65), so the test shows the dialog prints whatever the validator says, not that the JPEG/PNG/WebP or 25 MB rule exists. No test calls the real imageCompressionService."
+      "reason": "validateImageFile is mocked to return the rejection (line 70), so it shows the dialog prints whatever the check says, not which types or sizes the check refuses."
     },
     {
       "requirement_id": "PHOTO-03",
@@ -369,13 +597,22 @@
       "reason": "compressImage is a mock (line 95); line 116 shows it is called once, not that the photo is made smaller."
     },
     {
+      "requirement_id": "PHOTO-03",
+      "test_id": "src/components/shared/__tests__/photoDialogsA11y.test.tsx:384",
+      "file": "src/components/shared/__tests__/photoDialogsA11y.test.tsx",
+      "line": 384,
+      "level": "component",
+      "title": "ignores an outside tap while the upload is in flight",
+      "reason": "The absence check at line 393 runs with no positive signal that the upload is in flight (no wait for the uploading step), so it could pass before the upload starts."
+    },
+    {
       "requirement_id": "PHOTO-05",
       "test_id": "src/components/PhotoGallery/__tests__/PhotoViewer.focus.test.tsx:119",
       "file": "src/components/PhotoGallery/__tests__/PhotoViewer.focus.test.tsx",
       "line": 119,
       "level": "component",
       "title": "suspends arrow-key navigation while the delete confirmation is open",
-      "reason": "It only shows the arrow key does nothing while the dialog is open (lines 132-133); no test shows an arrow key or button moving to another photo."
+      "reason": "It only shows an arrow key does nothing while the delete dialog is open (lines 132-133); no test shows an arrow key moving to another photo."
     },
     {
       "requirement_id": "PHOTO-05",
@@ -384,7 +621,7 @@
       "line": 283,
       "level": "component",
       "title": "makes the viewer controls inert while the delete confirmation is open",
-      "reason": "Asserts Close, Previous and Next are disabled under the dialog (lines 297-304); none of them is pressed to close or move."
+      "reason": "Asserts Close, Previous and Next are disabled under the dialog (lines 297-299); none is pressed to close or move."
     },
     {
       "requirement_id": "PHOTO-10",
@@ -393,159 +630,149 @@
       "line": 17,
       "level": "api",
       "title": "PH-DB-001: storage.objects carries exactly the nine expected policies",
-      "reason": "Compares policy names only; it does not show that the upload, read or delete rules limit a file to its uploader's folder."
+      "reason": "Compares policy names only; it does not show that the upload, read or delete rules limit a file to its uploader's folder (photos-bucket-rules.spec.ts now does)."
+    },
+    {
+      "requirement_id": "SHELL-18",
+      "test_id": "src/hooks/__tests__/useBellListener.test.ts:212",
+      "file": "src/hooks/__tests__/useBellListener.test.ts",
+      "line": 212,
+      "level": "unit",
+      "title": "re-reads on a push that arrives in front, linked or not, and not when signed out",
+      "reason": "The push arriving is a hand-made call on a faked push service (lines 17-23, called at 218). Whether the iPhone app actually passes a push it receives while open to the web code is iPhone-app behaviour, and no simulator check shows it."
+    },
+    {
+      "requirement_id": "SHELL-18",
+      "test_id": "src/hooks/__tests__/useBellListener.test.ts:231",
+      "file": "src/hooks/__tests__/useBellListener.test.ts",
+      "line": 231,
+      "level": "unit",
+      "title": "re-reads every 30 seconds while the page is visible, linked or not, and not while hidden",
+      "reason": "Accepted for visible-only. Rejected for the 30-second value: the clock moves by the app's own constant (lines 238, 242, 246), so the test still passes whatever period that constant holds."
+    },
+    {
+      "requirement_id": "SHELL-19",
+      "test_id": "supabase/tests/database/55_notification_kinds.sql:80",
+      "file": "supabase/tests/database/55_notification_kinds.sql",
+      "line": 80,
+      "level": "api",
+      "title": "NOTIF-KIND-001: one notification trigger beside each push trigger, named <table>_notification_after_<insert|accept|release>",
+      "reason": "It checks only the names of triggers matching '_notification_after_'; a mood, poke/kiss or reminder line added by a trigger or function with any other name would still pass, so it does not prove those add no line."
+    },
+    {
+      "requirement_id": "SHELL-19",
+      "test_id": "supabase/tests/database/55_notification_kinds.sql:80",
+      "file": "supabase/tests/database/55_notification_kinds.sql",
+      "line": 80,
+      "level": "api",
+      "title": "NOTIF-KIND-001: one notification trigger beside each push trigger, named <table>_notification_after_<insert|accept|release>",
+      "reason": "It checks only the names of triggers matching '_notification_after_'; a mood, poke/kiss or reminder line added by a trigger or function with any other name would still pass, so it does not prove those add no line."
     },
     {
       "requirement_id": "SHELL-23",
-      "test_id": "supabase/tests/database/49_daily_pick_pushes.sql:150",
+      "test_id": "supabase/tests/database/49_daily_pick_pushes.sql:202",
       "file": "supabase/tests/database/49_daily_pick_pushes.sql",
-      "line": 150,
+      "line": 202,
       "level": "api",
       "title": "DAILY-PICK-011: with no settings row both picks land",
-      "reason": "With no settings row the trigger makes no push call at all, so this does not show an answer surviving a push call that fails."
+      "reason": "With no settings row the trigger makes no push call at all, so it does not show an answer surviving a failed push call (now covered by DAILY-PICK-017/018 instead)."
+    },
+    {
+      "requirement_id": "SHELL-23",
+      "test_id": "supabase/functions/send-push/handler.test.ts:341",
+      "file": "supabase/functions/send-push/handler.test.ts",
+      "line": 341,
+      "level": "unit",
+      "title": "a stale registration is neither claimed nor sent, is deleted at now minus 30 days and counts gone",
+      "reason": "Accepted for 'not sent to' and the 30-day cutoff. Rejected as proof that the row leaves the database: line 367 checks only what a fake database recorded, not the real delete in index.ts:212-219."
+    },
+    {
+      "requirement_id": "SHELL-23",
+      "test_id": "supabase/functions/send-push/handler.test.ts:244",
+      "file": "supabase/functions/send-push/handler.test.ts",
+      "line": 244,
+      "level": "unit",
+      "title": "a 410 deletes that registration, sends the others and counts it gone",
+      "reason": "Accepted for the sender's decision. Rejected as proof that the row leaves the database: line 264 checks only what a fake database recorded."
     }
   ],
   "recommendations": [
     {
       "priority": "URGENT",
-      "action": "Run /bmad-tea-automate for 18 P0 requirements: red mode where behavior is missing; expand mode where behavior exists but tests are incomplete",
+      "action": "Run /bmad-tea-automate for 3 P0 requirements: expand mode, since the behaviour exists and the tests are incomplete",
       "requirements": [
-        "AUTH-01",
-        "AUTH-04",
-        "AUTH-11",
-        "AUTH-13",
-        "AUTH-15",
         "AUTH-16",
-        "AUTH-17",
-        "AUTH-29",
         "AUTH-30",
-        "HOME-07",
-        "DAILY-11",
-        "NOTES-14",
-        "NOTES-15",
-        "NOTES-23",
-        "PHOTO-10",
-        "SHELL-12",
-        "SHELL-23",
-        "SHELL-25"
+        "SHELL-23"
       ]
     },
     {
       "priority": "MEDIUM",
-      "action": "Complete coverage for 80 partially covered requirements",
+      "action": "Complete coverage for 44 partially covered requirements",
       "requirements": [
-        "AUTH-01",
         "AUTH-02",
-        "AUTH-04",
         "AUTH-05",
+        "AUTH-07",
         "AUTH-09",
-        "AUTH-11",
-        "AUTH-13",
-        "AUTH-15",
         "AUTH-16",
-        "AUTH-17",
         "AUTH-20",
-        "AUTH-21",
-        "AUTH-22",
-        "AUTH-23",
         "AUTH-24",
         "AUTH-26",
         "AUTH-27",
-        "AUTH-29",
         "AUTH-30",
         "HOME-01",
         "HOME-02",
         "HOME-04",
-        "HOME-07",
-        "HOME-08",
-        "HOME-11",
         "HOME-12",
-        "HOME-13",
         "HOME-15",
-        "HOME-18",
-        "HOME-20",
-        "HOME-21",
         "HOME-23",
-        "HOME-24",
         "HOME-29",
         "HOME-30",
-        "DAILY-02",
-        "DAILY-04",
-        "DAILY-06",
-        "DAILY-07",
-        "DAILY-11",
-        "DAILY-14",
+        "DAILY-09",
         "DAILY-28",
         "DAILY-30",
-        "NOTES-02",
+        "DAILY-41",
         "NOTES-06",
-        "NOTES-11",
-        "NOTES-12",
-        "NOTES-13",
-        "NOTES-14",
-        "NOTES-15",
-        "NOTES-16",
-        "NOTES-20",
         "NOTES-21",
         "NOTES-22",
-        "NOTES-23",
-        "PHOTO-01",
-        "PHOTO-02",
-        "PHOTO-03",
-        "PHOTO-04",
+        "NOTES-24",
+        "NOTES-25",
+        "NOTES-30",
         "PHOTO-05",
         "PHOTO-06",
-        "PHOTO-07",
-        "PHOTO-10",
-        "SHELL-03",
-        "SHELL-05",
-        "SHELL-10",
-        "SHELL-12",
         "SHELL-17",
         "SHELL-18",
         "SHELL-19",
         "SHELL-23",
         "SHELL-24",
-        "SHELL-25",
         "SHELL-26",
         "SHELL-27",
         "SHELL-31",
+        "SHELL-32",
         "SHELL-33",
         "SHELL-34",
         "SHELL-35",
-        "SHELL-36"
-      ]
-    },
-    {
-      "priority": "HIGH",
-      "action": "Add API tests for 3 uncovered endpoint(s)",
-      "requirements": [
-        "AUTH-26",
-        "PHOTO-03",
-        "PHOTO-04"
-      ]
-    },
-    {
-      "priority": "HIGH",
-      "action": "Add negative-path auth/authz tests for 1 requirement(s)",
-      "requirements": [
-        "PHOTO-07"
+        "SHELL-36",
+        "SHELL-37"
       ]
     },
     {
       "priority": "MEDIUM",
-      "action": "Add error/edge scenario tests for 5 happy-path-only criterion/criteria",
+      "action": "Add error/offline-path coverage for 8 happy-path-only criterion/criteria",
       "requirements": [
-        "AUTH-04",
         "AUTH-24",
-        "AUTH-30",
         "HOME-02",
-        "HOME-05"
+        "HOME-04",
+        "HOME-05",
+        "HOME-23",
+        "SHELL-24",
+        "SHELL-27",
+        "SHELL-38"
       ]
     },
     {
       "priority": "HIGH",
-      "action": "Add E2E or component coverage for 21 inferred UI journey(s)",
+      "action": "Add E2E or component coverage for 27 inferred UI journey(s)",
       "requirements": [
         "AUTH-05",
         "AUTH-08",
@@ -554,38 +781,38 @@
         "HOME-02",
         "HOME-03",
         "HOME-05",
+        "HOME-15",
         "HOME-28",
         "HOME-30",
+        "HOME-32",
         "DAILY-09",
         "NOTES-06",
         "NOTES-08",
         "NOTES-10",
-        "NOTES-20",
-        "NOTES-22",
-        "PHOTO-02",
-        "PHOTO-03",
-        "PHOTO-05",
-        "PHOTO-07",
-        "SHELL-27",
-        "SHELL-34"
+        "NOTES-11",
+        "NOTES-28",
+        "NOTES-29",
+        "NOTES-30",
+        "PHOTO-11",
+        "SHELL-24",
+        "SHELL-26",
+        "SHELL-29",
+        "SHELL-31",
+        "SHELL-32",
+        "SHELL-34",
+        "SHELL-38"
       ]
     },
     {
       "priority": "MEDIUM",
-      "action": "Add loading/empty/error/permission state coverage for 12 UI journey(s)",
+      "action": "Add loading/empty/error state coverage for 6 UI journey(s)",
       "requirements": [
-        "AUTH-02",
-        "AUTH-04",
-        "AUTH-11",
-        "AUTH-13",
-        "AUTH-23",
         "AUTH-24",
-        "HOME-03",
+        "HOME-04",
         "HOME-05",
-        "PHOTO-05",
-        "SHELL-03",
+        "HOME-32",
         "SHELL-17",
-        "SHELL-18"
+        "SHELL-38"
       ]
     },
     {
@@ -595,182 +822,30 @@
     },
     {
       "priority": "MEDIUM",
-      "action": "Promote inferred journeys into formal acceptance criteria when the team confirms they reflect intended behavior",
+      "action": "Promote inferred journeys into formal acceptance criteria when the team confirms they reflect intended behavior (the 17 lines added on 2026-12-05 first)",
       "requirements": [
-        "AUTH-01",
-        "AUTH-02",
-        "AUTH-03",
-        "AUTH-04",
-        "AUTH-05",
-        "AUTH-06",
-        "AUTH-07",
-        "AUTH-08",
-        "AUTH-09",
-        "AUTH-10",
-        "AUTH-11",
-        "AUTH-12",
-        "AUTH-13",
-        "AUTH-14",
-        "AUTH-15",
-        "AUTH-16",
-        "AUTH-17",
-        "AUTH-18",
-        "AUTH-19",
-        "AUTH-20",
-        "AUTH-21",
-        "AUTH-22",
-        "AUTH-23",
-        "AUTH-24",
-        "AUTH-25",
-        "AUTH-26",
-        "AUTH-27",
-        "AUTH-28",
-        "AUTH-29",
-        "AUTH-30",
-        "HOME-01",
-        "HOME-02",
-        "HOME-03",
-        "HOME-04",
-        "HOME-05",
-        "HOME-06",
-        "HOME-07",
-        "HOME-08",
-        "HOME-09",
-        "HOME-10",
-        "HOME-11",
-        "HOME-12",
-        "HOME-13",
-        "HOME-14",
-        "HOME-15",
-        "HOME-16",
-        "HOME-17",
-        "HOME-18",
-        "HOME-19",
-        "HOME-20",
-        "HOME-21",
-        "HOME-22",
-        "HOME-23",
-        "HOME-24",
-        "HOME-25",
-        "HOME-26",
-        "HOME-27",
-        "HOME-28",
-        "HOME-29",
-        "HOME-30",
-        "DAILY-01",
-        "DAILY-02",
-        "DAILY-03",
-        "DAILY-04",
-        "DAILY-05",
-        "DAILY-06",
-        "DAILY-07",
-        "DAILY-08",
-        "DAILY-09",
-        "DAILY-10",
-        "DAILY-11",
-        "DAILY-12",
-        "DAILY-13",
-        "DAILY-14",
-        "DAILY-15",
-        "DAILY-16",
-        "DAILY-17",
-        "DAILY-18",
-        "DAILY-19",
-        "DAILY-20",
-        "DAILY-21",
-        "DAILY-22",
-        "DAILY-23",
-        "DAILY-24",
-        "DAILY-25",
-        "DAILY-26",
-        "DAILY-27",
-        "DAILY-28",
-        "DAILY-29",
-        "DAILY-30",
-        "DAILY-31",
-        "DAILY-32",
-        "DAILY-33",
-        "DAILY-34",
-        "DAILY-35",
-        "DAILY-36",
-        "DAILY-37",
-        "DAILY-38",
-        "DAILY-39",
-        "DAILY-40",
-        "NOTES-01",
-        "NOTES-02",
-        "NOTES-03",
-        "NOTES-04",
-        "NOTES-05",
-        "NOTES-06",
-        "NOTES-07",
-        "NOTES-08",
-        "NOTES-09",
-        "NOTES-10",
-        "NOTES-11",
-        "NOTES-12",
-        "NOTES-13",
-        "NOTES-14",
-        "NOTES-15",
-        "NOTES-16",
-        "NOTES-17",
-        "NOTES-18",
-        "NOTES-19",
-        "NOTES-20",
-        "NOTES-21",
-        "NOTES-22",
-        "NOTES-23",
-        "PHOTO-01",
-        "PHOTO-02",
-        "PHOTO-03",
-        "PHOTO-04",
-        "PHOTO-05",
-        "PHOTO-06",
-        "PHOTO-07",
-        "PHOTO-08",
-        "PHOTO-09",
-        "PHOTO-10",
-        "SHELL-01",
-        "SHELL-02",
-        "SHELL-03",
-        "SHELL-04",
-        "SHELL-05",
-        "SHELL-06",
-        "SHELL-07",
-        "SHELL-08",
-        "SHELL-09",
-        "SHELL-10",
-        "SHELL-11",
-        "SHELL-12",
-        "SHELL-13",
-        "SHELL-14",
-        "SHELL-15",
-        "SHELL-16",
-        "SHELL-17",
-        "SHELL-18",
-        "SHELL-19",
-        "SHELL-20",
-        "SHELL-21",
-        "SHELL-22",
-        "SHELL-23",
-        "SHELL-24",
-        "SHELL-25",
-        "SHELL-26",
-        "SHELL-27",
-        "SHELL-28",
-        "SHELL-29",
-        "SHELL-30",
-        "SHELL-31",
-        "SHELL-32",
-        "SHELL-33",
-        "SHELL-34",
-        "SHELL-35",
-        "SHELL-36"
+        "AUTH-31",
+        "HOME-31",
+        "HOME-32",
+        "DAILY-41",
+        "DAILY-42",
+        "DAILY-43",
+        "NOTES-24",
+        "NOTES-25",
+        "NOTES-26",
+        "NOTES-27",
+        "NOTES-28",
+        "NOTES-29",
+        "NOTES-30",
+        "NOTES-31",
+        "PHOTO-11",
+        "SHELL-37",
+        "SHELL-38"
       ]
     }
   ],
   "links": {
-    "trace_report_path": "_bmad-output/test-artifacts/trace/traceability-matrix-system.md",
+    "trace_report_path": "/Users/sallvain/Projects/My-Love/_bmad-output/test-artifacts/trace/traceability-matrix-system.md",
     "trace_report_url": "",
     "artifact_url": "",
     "journey_evidence_url": ""
@@ -790,14 +865,14 @@
   },
   "gate_criteria": {
     "p0_coverage_required": "100%",
-    "p0_coverage_actual": "33%",
+    "p0_coverage_actual": "89%",
     "p0_status": "NOT_MET",
     "p1_coverage_target": "90%",
     "p1_coverage_minimum": "80%",
-    "p1_coverage_actual": "51%",
+    "p1_coverage_actual": "79%",
     "p1_status": "NOT_MET",
     "overall_coverage_minimum": "80%",
-    "overall_coverage_actual": "51%",
+    "overall_coverage_actual": "74%",
     "overall_status": "NOT_MET"
   }
 }
