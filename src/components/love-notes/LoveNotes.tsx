@@ -115,7 +115,11 @@ export function LoveNotes(): ReactElement {
   // The edit of a note's words: the menu a press and hold opens, and the one
   // note whose bubble is the edit field. Here for the same reason as the
   // removal dialog: the menu is a fixed overlay a row would trap.
-  const [editMenu, setEditMenu] = useState<{ noteId: string; rect: DOMRect } | null>(null);
+  const [editMenu, setEditMenu] = useState<{
+    noteId: string;
+    rect: DOMRect;
+    words: string;
+  } | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   // Where the open field widens from (the held bubble's width), and where the
   // bubble narrows from once the field closes (the field's width then). Each
@@ -137,7 +141,7 @@ export function LoveNotes(): ReactElement {
     if (editingNoteIdRef.current !== null) return false;
     // Its 15 minutes, at the hold
     if (!editWindowOpen(note.created_at, Date.now())) return false;
-    setEditMenu({ noteId: note.id, rect });
+    setEditMenu({ noteId: note.id, rect, words: note.content });
     return true;
   }, []);
   const closeEditMenu = useCallback(() => setEditMenu(null), []);
@@ -417,7 +421,12 @@ export function LoveNotes(): ReactElement {
       <MessageInput replyPartnerName={replyPartnerName} />
 
       {editMenu && (
-        <NoteEditMenu rect={editMenu.rect} onEdit={chooseEdit} onClose={closeEditMenu} />
+        <NoteEditMenu
+          rect={editMenu.rect}
+          words={editMenu.words}
+          onEdit={chooseEdit}
+          onClose={closeEditMenu}
+        />
       )}
 
       {notePendingRemoval && (

@@ -1,6 +1,11 @@
 /**
  * NoteEditMenu: the menu press and hold opens on a note the person sent
- * (epic 18, story 1). Its one item is Edit.
+ * (epic 18, story 1). Its items are Copy, then Edit. Copy puts the note's
+ * words on the clipboard and closes the menu, with nothing shown, as Apple
+ * Messages does: a bubble that offers Edit has the system's text selection
+ * off (story 3), so this is how its words are copied. The web clipboard is
+ * written inside the tap, the user gesture Safari and the iOS shell's web view
+ * require.
  *
  * Rendered by LoveNotes outside the thread's rows, as the removal dialog is:
  * a row sits in Virtuoso's overflow-hidden list under a Motion transform,
@@ -22,6 +27,8 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 export interface NoteEditMenuProps {
   /** The held bubble's box, in viewport px */
   rect: DOMRect;
+  /** The held note's words, as Copy puts them on the clipboard */
+  words: string;
   onEdit: () => void;
   onClose: () => void;
 }
@@ -41,7 +48,11 @@ const CLEAR_BOX_STYLE = {
   bottom: 'max(env(safe-area-inset-bottom), var(--dock-top))',
 } as const;
 
-export function NoteEditMenu({ rect, onEdit, onClose }: NoteEditMenuProps): ReactElement {
+/** The classes of each item: a row at least 44px tall. */
+const ITEM_CLASS =
+  'flex h-11 w-full cursor-pointer items-center px-4 text-left text-[15px] text-ink hover:bg-card2 focus:outline-hidden focus-visible:bg-card2';
+
+export function NoteEditMenu({ rect, words, onEdit, onClose }: NoteEditMenuProps): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
@@ -96,9 +107,23 @@ export function NoteEditMenu({ rect, onEdit, onClose }: NoteEditMenuProps): Reac
           <button
             type="button"
             role="menuitem"
+            onClick={() => {
+              navigator.clipboard?.writeText(words).catch((error: unknown) => {
+                console.warn('[NoteEditMenu] Copy failed:', error);
+              });
+              onClose();
+            }}
+            data-testid="note-edit-menu-copy"
+            className={ITEM_CLASS}
+          >
+            Copy
+          </button>
+          <button
+            type="button"
+            role="menuitem"
             onClick={onEdit}
             data-testid="note-edit-menu-edit"
-            className="flex h-11 w-full cursor-pointer items-center px-4 text-left text-[15px] text-ink hover:bg-card2 focus:outline-hidden focus-visible:bg-card2"
+            className={ITEM_CLASS}
           >
             Edit
           </button>

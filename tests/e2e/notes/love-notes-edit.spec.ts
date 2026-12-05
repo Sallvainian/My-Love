@@ -3,7 +3,7 @@
  * story 1).
  *
  * 1. E18-REQ-01, E18-REQ-04: press and hold on an own note stored a minute ago
- *    opens a menu whose one item is Edit; a tap outside closes it, the note is
+ *    opens a menu whose items are Copy, then Edit; a tap outside closes it, the note is
  *    unchanged and no edit is sent.
  * 2. E18-REQ-02, E18-REQ-03: no menu on the partner's note, a note stored 16
  *    minutes ago, a note not yet stored (its send refused, so it waits on the
@@ -24,6 +24,8 @@
  *    stays; holding it opens no picture viewer.
  * 9. E18-REQ-12: a save offline shows the needs-a-connection sentence, keeps
  *    the field open with the typed words and sends nothing.
+ * 10. The owner's request on PR #595: Copy in the menu puts the note's words on
+ *    the clipboard and closes the menu; no field opens and no edit is sent.
  *
  * The server's refusals (too late, any other failure) are in
  * `love-notes-edit-refusals.spec.ts`; sizes and places in
@@ -51,6 +53,7 @@ import { clockAnchor } from '../../support/helpers/events';
 import {
   bubbleOf,
   cancelEdit,
+  copyMenuItem,
   EDIT_OFFLINE,
   editField,
   editMenu,
@@ -124,9 +127,9 @@ test.describe('Editing a love note', () => {
     // WHEN: the note is pressed and held
     await pressAndHold(page, bubbleOf(page, content));
 
-    // THEN: a menu with the one item Edit
+    // THEN: a menu with the items Copy, then Edit
     await expect(editMenu(page)).toBeVisible();
-    await expect(editMenu(page).getByRole('menuitem')).toHaveText(['Edit']);
+    await expect(editMenu(page).getByRole('menuitem')).toHaveText(['Copy', 'Edit']);
 
     // WHEN: the person taps outside it
     await page.mouse.click(10, 300);
@@ -140,6 +143,37 @@ test.describe('Editing a love note', () => {
     );
     expect(edits()).toBe(0);
     expect((await storedNote(supabaseAdmin, id)).edited_at).toBeNull();
+  });
+
+  test("[P1] PR #595 owner request: Copy puts the note's words on the clipboard and closes the menu", async ({
+    page,
+    context,
+    supabaseAdmin,
+    cleanup,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const content = `${stamp} copy these words`;
+    await seedOwnNoteAt(supabaseAdmin, cleanup, {
+      content,
+      createdAt: new Date(anchor.getTime() - MINUTE),
+    });
+    const edits = countEdits(page);
+    await openThread(page, content);
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await page.evaluate(() => navigator.clipboard.writeText('before the copy'));
+    expect(await clipboard(), 'premise: the clipboard holds other words').toBe('before the copy');
+
+    // WHEN: the note is pressed and held, and Copy chosen
+    await pressAndHold(page, bubbleOf(page, content));
+    await expect(editMenu(page)).toBeVisible();
+    await copyMenuItem(page).click();
+
+    // THEN: the menu closes and the clipboard holds the note's words
+    await expect(editMenu(page)).toHaveCount(0);
+    await expect.poll(clipboard, { message: "the clipboard holds the note's words" }).toBe(content);
+    // AND: no field opened and no edit was sent
+    await expect(editField(page)).toHaveCount(0);
+    expect(edits()).toBe(0);
   });
 
   test("[P0] E18-REQ-02/03: no menu on the partner's note, a note stored 16 minutes ago, a note not yet stored, or a picture with no words", async ({

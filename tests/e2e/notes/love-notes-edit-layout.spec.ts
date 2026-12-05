@@ -6,7 +6,7 @@
  * sides (set through the browser's emulation, as an iPhone reports them), in
  * light and in dark:
  *
- * 1. E18-REQ-34: the menu's Edit item is at least 44px tall, and the menu is
+ * 1. E18-REQ-34: the menu's Copy and Edit items are at least 44px tall, and the menu is
  *    inside the screen, clear of all four safe areas and above the dock.
  * 2. E18-REQ-23, E18-REQ-24: the open field's two buttons are 44px round, its
  *    text is at least 16px, and field and buttons are inside the screen, clear
@@ -37,6 +37,7 @@ import {
   bubbleOf,
   bubbleSettled,
   cancelEdit,
+  copyMenuItem,
   editField,
   editingBubble,
   editMenu,
@@ -131,6 +132,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       // The menu
       await pressAndHold(page, bubbleOf(page, content));
       await expect(editMenu(page)).toBeVisible();
+      const copy = await boxOf(copyMenuItem(page));
+      expect(copy.height, 'Copy is at least 44px tall').toBeGreaterThanOrEqual(TOUCH - TOLERANCE);
       const item = await boxOf(editMenuItem(page));
       expect(item.height, 'Edit is at least 44px tall').toBeGreaterThanOrEqual(TOUCH - TOLERANCE);
       expectClear('the menu', await boxOf(editMenu(page)), PHONE, INSETS, dockTop);

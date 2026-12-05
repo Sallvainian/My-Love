@@ -33,8 +33,9 @@ import { noteBubble } from './love-notes';
 
 export { HOLD_MS };
 
-/** The menu a hold opens, its one item, and the field an Edit opens. */
+/** The menu a hold opens, its items (Copy, then Edit), and the field an Edit opens. */
 export const editMenu = (page: Page) => page.getByRole('menu', { name: 'Note actions' });
+export const copyMenuItem = (page: Page) => page.getByRole('menuitem', { name: 'Copy' });
 export const editMenuItem = (page: Page) => page.getByRole('menuitem', { name: 'Edit' });
 export const editField = (page: Page) => page.getByTestId('love-note-edit-field');
 export const saveEdit = (page: Page) => page.getByRole('button', { name: 'Save edit' });
