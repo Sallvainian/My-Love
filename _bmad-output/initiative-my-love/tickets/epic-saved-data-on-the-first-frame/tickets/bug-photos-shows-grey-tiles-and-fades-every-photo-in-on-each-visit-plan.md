@@ -39,6 +39,8 @@ deferred:
     severity: low (unverified)
 ---
 
+> **Withdrawn 2026-12-04 (owner).** `20864cfb` reverted this story's held photo tiles: holding the first page's full-size photos and drawing them with `decoding="sync"` made a Photos dock tap wait in the iPhone app, and AGENTS.md's first-frame rule now exempts the Photos grid's pictures. R4 is withdrawn in the epic file's Notes. This plan is history, not a template; only start-up laying the saved photo list survives.
+
 <intent-contract>
 
 ## Intent

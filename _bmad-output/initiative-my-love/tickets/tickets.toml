@@ -142,5 +142,5 @@ after = [{ epic = 6, needs = "Daily in the dock slot Mood held" }, { epic = 7, n
 id = 15
 slug = "epic-saved-data-on-the-first-frame"
 title = "Saved Data on the First Frame"
-description = "Back lands on the tapped reply when older notes were loading at the tap, and every screen named in its stories shows the data saved on the device on its first frame, with no spinner, placeholder, fallback or fade."
+description = "Back lands on the tapped reply when older notes were loading at the tap, and every screen named in its stories shows the data saved on the device on its first frame, with no spinner, placeholder, fallback or fade (Photos' tile pictures excepted: R4 withdrawn by the owner on 2026-12-04)."
 covers = []
