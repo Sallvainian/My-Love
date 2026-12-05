@@ -1,5 +1,5 @@
 /**
- * Held images (src/services/heldImages.ts): the love-note and Photos pictures kept loaded
+ * Held images (src/services/heldImages.ts): the love-note pictures kept loaded
  * in memory, one blob URL per account and storage path.
  *
  * `Image` is stubbed, because no test environment loads a blob: each stub

@@ -61,20 +61,6 @@
  * `error`) reads the cache again as soon as the fill — or another display of
  * the same photo — has stored it.
  *
- * ## Held first page
- *
- * The gallery's first page (`PHOTOS_PER_PAGE` tiles, newest first) is kept
- * loaded in memory (`heldImages.ts`), so its tiles draw their photos in their
- * first frame. A successful write of an image that is on that page holds it
- * from the blob in hand (the fill and a tile's download both end here), and
- * `deletePhotoImages` releases what it deletes. `photosSlice` holds the
- * saved images before a list enters the store, and each next page before the
- * gallery reveals it; a write never holds a path outside the first page.
- *
- * A photo is held as its tile copy (`photoTileCopy.ts`), never the original: a
- * first-page write holds the original at once and queues its copy, which is
- * saved beside the image and swapped in while the gallery is closed.
- *
  * ## Identity
  *
  * Every read, write and delete runs under the session's CAPTURED `userId`, and
@@ -82,12 +68,11 @@
  * one account's images are never written or dropped under another.
  */
 import { logger } from '../utils/logger';
-import { holdImage, releaseImages } from './heldImages';
 import {
   deleteCachedImages,
   isQuotaError,
   readCachedImage,
-  writeCachedPhotoImage,
+  writeCachedImage,
 } from './imageCache';
 import {
   type ConnectionInfo,
@@ -97,10 +82,6 @@ import {
   subscribePhotosOverMobileData,
 } from './photoDownloadPreference';
 import { photoService, type SupabasePhoto } from './photoService';
-import { forgetTileRefusals, queueTileCopy } from './photoTileCopy';
-
-/** Tiles the gallery shows on opening and reveals per scroll step. */
-export const PHOTOS_PER_PAGE = 20;
 
 /** The fields of a photo row this module needs. */
 export type PhotoImageRef = Pick<SupabasePhoto, 'id' | 'storage_path'>;
@@ -194,7 +175,6 @@ let roomFreed = 0;
 function forgetRefusal(): void {
   refused = null;
   roomFreed += 1;
-  forgetTileRefusals();
 }
 
 /** Whether storage refused the image at `path` for this session's account. */
@@ -215,31 +195,8 @@ function isRefused(session: PhotoCacheSession, path: string): boolean {
  */
 export async function deletePhotoImages(userId: string, paths: readonly string[]): Promise<void> {
   if (paths.length === 0) return;
-  releaseImages(userId, paths);
   await deleteCachedImages(userId, paths);
   forgetRefusal();
-}
-
-const onFirstPage = (session: PhotoCacheSession, path: string) =>
-  session
-    .photos()
-    .slice(0, PHOTOS_PER_PAGE)
-    .some((photo) => photo.storage_path === path);
-
-/**
- * Hold a just-cached image that is on the gallery's first page, so a tile that
- * mounts later draws it in its first frame: the original at once, and its tile
- * copy, made in the one-at-a-time queue, swapped in later (`photosSlice.ts`,
- * while the gallery is closed). Never throws.
- */
-function holdIfOnFirstPage(session: PhotoCacheSession, path: string, blob: Blob): void {
-  try {
-    if (!session.isCurrent() || !onFirstPage(session, path)) return;
-    holdImage(session.userId, path, blob);
-    queueTileCopy(session.userId, path, () => session.isCurrent() && onFirstPage(session, path));
-  } catch (error) {
-    logger.debug('[photoImageCache] Could not hold a cached photo image', error);
-  }
 }
 
 /**
@@ -260,9 +217,8 @@ export async function cachePhotoImage(
     if (!session.photos().some((photo) => photo.storage_path === path)) return 'removed';
     const roomFreedBefore = roomFreed;
     try {
-      await writeCachedPhotoImage(session.userId, path, blob);
+      await writeCachedImage(session.userId, path, blob);
       forgetRefusal();
-      holdIfOnFirstPage(session, path, blob);
       announceCached(session.userId, path);
       return 'cached';
     } catch (error) {
@@ -281,7 +237,6 @@ export async function cachePhotoImage(
         return 'refused';
       }
       if (!session.isCurrent()) return 'stale';
-      releaseImages(session.userId, [victim]);
       try {
         await deleteCachedImages(session.userId, [victim]);
       } catch (deleteError) {

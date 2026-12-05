@@ -52,7 +52,7 @@ type TestState = SettingsSlice & {
   showSavedStreak: () => Promise<void>;
   /** Stands in for the history slice's action (Partner's past questions). */
   showSavedDailyHistory: () => Promise<void>;
-  /** Stands in for the photos slice's action (the saved list, its first page held). */
+  /** Stands in for the photos slice's action (the saved photo list). */
   showSavedPhotos: () => Promise<void>;
   /** Stands in for the events slice's action (Home's empty events line). */
   showSavedEvents: () => Promise<void>;
@@ -744,3 +744,4 @@ describe('createSettingsSlice initializeApp', () => {
   });
 
 });
+
