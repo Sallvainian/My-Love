@@ -160,10 +160,13 @@ describe('LoveNoteMessage held pictures', () => {
 
     render(<LoveNoteMessage message={imageMessage} isOwnMessage={false} senderName="Partner" />);
 
-    // Synchronously, before any effect or promise has settled
+    // Synchronously, before any effect or promise has settled: the held URL, not
+    // deferred, and decoded off the frame, never synchronously: a held picture is
+    // the full-size original, and WebKit decodes a `decoding="sync"` one on the
+    // main thread inside the frame that draws it, so a tap waited for it
     const picture = screen.getByRole('img', { name: /image from partner/i });
     expect(picture).toHaveAttribute('src', 'blob:http://localhost/cached-image');
-    expect(picture).toHaveAttribute('decoding', 'sync');
+    expect(picture).toHaveAttribute('decoding', 'async');
     expect(picture).not.toHaveAttribute('loading');
     expect(screen.queryByTestId('love-note-image-loading')).not.toBeInTheDocument();
 

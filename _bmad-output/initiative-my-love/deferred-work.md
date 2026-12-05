@@ -5942,7 +5942,7 @@ status: open
 origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
 location: src/services/heldImages.ts:64 (`held`); src/stores/slices/notesSlice.ts (holdPicturesOf, joinSavedPage)
 severity: low
-reason: From DW-628. Bug 12 stopped start-up from holding every saved picture, but each page that joins the thread (from the server or from the saved copy) still holds its pictures, and `heldImages.ts` keeps every held blob URL and loaded `HTMLImageElement` until sign-out or the note's removal. A reader who scrolls back through hundreds of picture notes in one session ends holding them all, as start-up used to. The ticket kept a cap or eviction out of scope (an evicted picture's row would draw the loading box again unless it is held again before it draws).
+reason: From DW-628. Bug 12 stopped start-up from holding every saved picture, but each page that joins the thread (from the server or from the saved copy) still holds its pictures, and `heldImages.ts` keeps every held blob URL and loaded `HTMLImageElement` until sign-out or the note's removal. A reader who scrolls back through hundreds of picture notes in one session ends holding them all, as start-up used to. The ticket kept a cap or eviction out of scope (an evicted picture's row would draw the loading box again unless it is held again before it draws). Added 2026-12-05 (epic 15 retrospective, A2): a page that never joins holds its pictures too. `fetchOlderNotes` holds an older page's pictures (src/stores/slices/notesSlice.ts:2124-2127), then drops the page when a reply's box was tapped meanwhile (`notesPlaceGen` moved) or the thread was replaced (`notesThreadGen`), at :2161-2164, and releases nothing; `joinSavedPage` does the same at :1179-1195. Those pictures belong to no note on screen and stay held until sign-out. A fix would release, on the drop path, the paths this call newly held that no note in the thread or the saved older notes uses. Line numbers at `4e3d9d88`.
 status: open
 
 ### DW-752: A love-note row that fetched its own picture shows it through a second blob URL for the same blob.
@@ -5959,7 +5959,88 @@ source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-back-returns-to-t
 reason: Seen once while building story 18.6 (4 Playwright workers): a thread of 30 long notes opened on the unfolded Duo (962x677) at its newest note, then `page.setViewportSize` to the folded size (476x693) with Love Notes still open; the screenshot showed notes n27 and n28 with the newest (n29) below the composer, and the newest note's row was no longer in the list for 15 s. The list was not restored (a fresh load), so story 18.6's Back opening plays no part. Cause not traced: `totalListHeightChanged` calls `autoscrollToBottom` only while the list is not holding a place, and a width change grows every row at once. The new spec no longer resizes with Love Notes open, so nothing tests this today. UNVERIFIED how often, or on a real Duo fold.
 status: open
 
-### DW-754: UNVERIFIED: a web take-over ask sent at the 15 s MAX_WAIT_MS cap, on a page that never goes quiet, may stay waiting for good.
+### DW-754: No test removes a love note while a server page's pictures are being held, so a removed note could come back into the thread unnoticed.
+origin: epic 15 retrospective, 2026-12-05
+location: src/stores/slices/notesSlice.ts:1818-1830 (fetchNotes waits on holdPicturesOf, then reads notesPendingRemoval), :1871-1872 (the filter); tests/unit/stores/notesSlice.heldImages.test.ts
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Test gap, read from the code (epic 15 retrospective, A3). Story 15.2 made fetchNotes wait for a page's pictures to be held before the page joins; only reading notesPendingRemoval after that wait keeps a note removed during it out of the thread and out of the saved love-notes copy. notesSlice.heldImages.test.ts has two fetchNotes cases (order, sign-out) and notesSlice.removal.test.ts:421 holds the server answer before the wait, so moving the read above the await fails nothing. A test: hold the pictures, start fetchNotes with rows 1 (with a picture) and 2, remove 2 while held, release, expect 2 absent from the thread and the copy; revert once to watch it fail. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-755: No test checks that start-up lays queued offline picks beside the saved daily question.
+origin: epic 15 retrospective, 2026-12-05
+location: src/stores/slices/dailyDaySlice.ts:570-584 (showSavedDayStep, showQueuedPicks at :581), called by showSavedDailyDay at :720-733; tests/unit/stores/savedDailyDayAndStreak.test.ts
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Test gap, read from the code (epic 15 retrospective, A4). Story 15.3 made start-up lay the saved day before the start-up screen clears, with the queued picks beside it. No showSavedDailyDay test queues a pick (no match for dailyQueuedPicks or pick-queue in savedDailyDayAndStreak.test.ts), and settingsSlice.initializeApp.test.ts stubs the step. If the step were split to read only the day, a reload with a pick queued offline would show the bell's "question waiting" line and dot, and Daily's options and Send, until the refresher lays the picks, and no test would fail. A test: save today's day in state none, queue a pick for its day_id, call showSavedDailyDay, expect the pick in dailyQueuedPicks and isTodayUnanswered false. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-756: The photo upload sheet still loads its code lazily, so going offline before that code arrives replaces the app with the error screen.
+origin: epic 15 retrospective, 2026-12-05
+location: src/App.tsx:86 (`const PhotoUpload = lazy(...)`)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low (unverified on a device)
+reason: Pre-existing, seen in epic 15 (retrospective, A7). Story 15.3 made the dock's views load with the app, but PhotoUpload stayed lazy. PR #561's CI went offline before its chunk had arrived and the error boundary replaced the app; `5398a5d2` and `304fd42f` made the offline tests wait for start-up's last code ("this PR's longer start-up widened the window"). Both commits call it test-only. UNVERIFIED whether a real device meets it: it depends on whether the service worker's precache holds the chunk. Would settle: an offline reload of a production build with a fresh service worker, then opening the upload sheet. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-757: Epic 15's first-frame screenshots are taken at desktop sizes, not the 390x844 phone size the screenshot rule asks for.
+origin: epic 15 retrospective, 2026-12-05
+location: tests/e2e/notes/love-notes-saved-pictures.spec.ts:81 (1280x1200); tests/e2e/partner/partner-past-questions-first-frame.spec.ts and the other first-frame specs (default 1280x720)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Found in the epic 15 retrospective (S4): every first-frame screenshot the epic's specs save under test-results/ is 1280 px wide. AGENTS.md (Maintained by hand) asks for a Playwright screenshot of each changed state at a phone size (390x844), so a layout fault at phone width would not show in the screenshots the review opens. The retrospective opened all 18 screenshots of stories 15.2 and 15.6 and found the saved data on each first frame, at desktop width only. Line numbers at `4e3d9d88`.
+status: closed
+resolution: won't fix. 2026-12-05 (owner) the desktop-width screenshots are accepted for epic 15's closure; no phone-width pass is required.
+
+### DW-758: Several of epic 15's first-frame proofs cannot catch the fault they name, or skip a way in.
+origin: epic 15 retrospective, 2026-12-05
+location: tests/e2e/photos/photos-saved-names.spec.ts; tests/e2e/settings/profile-email-first-frame.spec.ts (the two offline cases); tests/e2e/notes/love-notes-saved-pictures.spec.ts; tests/e2e/navigation/views-first-frame.spec.ts (Photos case)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Found in the epic 15 retrospective (S8). (1) R5: both test accounts' names start with "T", so the browser test cannot catch the two initials swapped; only PhotoGallery.kit.test.tsx can. (2) R8: the two offline browser cases pass on the old code too (15.8's plan, lines 110-111, moved that check to unit tests). (3) R2: no case opens Love Notes from the dock, or by Back, while offline; offline is covered only by a reload then a scroll. (4) R3: the Photos case runs only with an empty album. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-759: Photos' "lay the saved list" step is written twice since the revert of story 15.4 removed its shared helper.
+origin: epic 15 retrospective, 2026-12-05
+location: src/stores/slices/photosSlice.ts:357-373 (loadPhotos) and :430-440 (showSavedPhotos)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Duplication found in the epic 15 retrospective (G3). Both read the photos copy, parse it, log a malformed copy and lay it only over an empty list. At the merge they shared applySavedPhotos (f7bd4bee); 20864cfb removed it with the held tiles and left two copies, which can drift. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-760: eventsSlice types the saved-events read inline twice beside readSavedEvents, which does exactly that.
+origin: epic 15 retrospective, 2026-12-05
+location: src/stores/slices/eventsSlice.ts:158 (readSavedEvents), :484 (loadEvents), :553 (showSavedEvents)
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Duplication found in the epic 15 retrospective (G4): both call sites write `parseSavedEvents(await readLocalCopy<unknown>(userId, EVENTS_COPY_KIND))` instead of calling the exported helper in the same file. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-761: First-frame specs each define their own screenshot helper, openingSettled means two things, and homeShown lives in a Love Notes helper file.
+origin: epic 15 retrospective, 2026-12-05
+location: tests/support/helpers/love-notes-first-frame.ts:134 (homeShown), :141 (firstFrameShot), :150 (openingSettled); tests/e2e/navigation/views-first-frame.spec.ts:182; tests/e2e/partner/partner-past-questions-first-frame.spec.ts:127; tests/e2e/home/events-empty-first-frame.spec.ts:143; tests/e2e/photos/photos-saved-names.spec.ts:141, :147; tests/e2e/notes/love-notes-saved-pictures.spec.ts:158
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Test-only, found in the epic 15 retrospective (G6), beyond DW-702 item 3. The shared firstFrameShot works only for Love Notes, so five specs wrote their own (three named firstFrameShot, plus firstShot and pictureShot). openingSettled exists shared and locally in photos-saved-names.spec.ts with the same name and a different meaning. homeShown is used by 17 specs across Home, Photos, Partner and Settings but sits in a file named for Love Notes. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-762: Two Supabase read globs live in tests/support/helpers/photos.ts instead of reads.ts.
+origin: epic 15 retrospective, 2026-12-05
+location: tests/support/helpers/photos.ts:33-34 (PHOTOS_REST, STORAGE); tests/support/helpers/reads.ts:42, :64, :67
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Test-only, found in the epic 15 retrospective (G7). AGENTS.md: Supabase read globs are the `*_READ` and `*_READS` constants in reads.ts. PHOTOS_REST and STORAGE came with f7bd4bee and stayed after the revert; three specs import them (among them photo-upload-flow.spec.ts:52 and photo-delete-file-failure.spec.ts:30), while reads.ts already holds PHOTOS_LIST_READ, PHOTOS_PATH and PHOTO_FILES_PATH. DW-702 item 7 covers paths typed into specs, not this second home for globs. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-763: The frame recorder still records Photos tiles' image state, opacity, grid and skeleton, which no test reads since story 15.4's revert.
+origin: epic 15 retrospective, 2026-12-05
+location: tests/support/helpers/first-frames.ts:41-43 (header comment), :86-94 (FrameTile.image, .opacity), :114-116 (photoGrid, photoSkeleton), :322-329
+source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
+severity: low
+reason: Dead test code, found in the epic 15 retrospective (G8). f7bd4bee added these fields for expectTilesShownAtOnce; 20864cfb removed that check and photos-saved-tiles.spec.ts but kept the recording, so every recorded frame still computes them. A grep of tests/ finds no reader; only the tiles' caption and initial are still read. Line numbers at `4e3d9d88`.
+status: open
+
+### DW-764: UNVERIFIED: a web take-over ask sent at the 15 s MAX_WAIT_MS cap, on a page that never goes quiet, may stay waiting for good.
 origin: spec-deferred e353c0c60128
 location: src/services/webUpdates.ts
 source_spec: `plan-dw-web-update-take-over-retry.md`
