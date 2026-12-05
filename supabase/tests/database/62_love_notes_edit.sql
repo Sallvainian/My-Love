@@ -13,6 +13,8 @@
 --          receiver, the picture, the stored time or the reply's day changes
 --          nothing; words only of whitespace (spaces, newlines, tabs) or over
 --          1,000 characters are refused
+--          a picture sent with no words is refused new words, and stays as
+--          stored (20261205020000_love_note_edit_needs_stored_words.sql)
 --   INV-3  15 minutes from `created_at`: +14:59 accepted, +15:01 refused;
 --          edits at +5 and +10 minutes stored, then +15:01 refused (the window
 --          never restarts); the sender's own insert naming a `created_at` a
@@ -36,7 +38,7 @@ begin;
 create schema if not exists tests;
 grant usage on schema tests to authenticated, anon;
 
-select plan(34);
+select plan(36);
 
 create or replace function tests.create_test_user(test_email text)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -371,6 +373,29 @@ select is(
   (tests.note_row('62000000-0000-4000-8000-000000000006') ->> 'created_at')::timestamptz,
   timestamptz '2030-01-01 12:00:00+00',
   'LNED-DB-034: the service role''s insert keeps the created_at it names'
+);
+
+-- ---------------------------------------------------------------------------
+-- INV-2: a picture sent with no words gains none
+-- ---------------------------------------------------------------------------
+insert into public.love_notes (id, from_user_id, to_user_id, content, image_url, created_at)
+values ('62000000-0000-4000-8000-000000000007', current_setting('tests.sender')::uuid,
+        current_setting('tests.recipient')::uuid, '', 'lned/sender/alone.jpg', now());
+select set_config('tests.picture_before', tests.note_row('62000000-0000-4000-8000-000000000007')::text, false);
+
+select tests.authenticate_as(current_setting('tests.sender')::uuid);
+select throws_ok(
+  $$select * from public.edit_love_note('62000000-0000-4000-8000-000000000007', 'words added later')$$,
+  '22023',
+  'A love note sent without words cannot be edited',
+  'LNED-DB-035: the sender''s edit giving words to a picture sent with none is refused'
+);
+
+reset role;
+select is(
+  tests.note_row('62000000-0000-4000-8000-000000000007'),
+  current_setting('tests.picture_before')::jsonb,
+  'LNED-DB-036: and the picture note is as stored'
 );
 
 select * from finish();
