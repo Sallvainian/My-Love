@@ -49,17 +49,28 @@ usage() {
 usage: sim [--device UDID|NAME] COMMAND [ARGS]
 
 Shell:
-  build [--from REV] [--readout] [--update-port N]
+  build [--from REV] [--readout] [--update-port N] [--fresh]
                          Build the shell from the working tree (or REV) in a
                          stage outside the repo, uninstall the old one, install
                          and launch. --readout adds story 7's readout;
                          --update-port points its live-update check at
                          http://127.0.0.1:N (else nothing answers it).
+                         When nothing that goes into the app changed since the
+                         last build (the files it copies, these options, the
+                         local stack's address, node, npm, Xcode, the
+                         simulator and its runtime) and that build is still
+                         the one installed, it only relaunches the shell,
+                         keeping its data and sign-in. --fresh (or
+                         SIM_FRESH_BUILD=1) always rebuilds and reinstalls,
+                         and so does --update-port.
   serve-update [--port N] [--readout]
                          Package the working tree as a live update and serve it
                          on 127.0.0.1:N (default 8790) in the background.
   serve-update --stop    Stop that server.
   launch                 Launch the shell, or bring it to the front.
+  runner stop            Stop the runner kept running for the device between
+                         runner steps (it also ends by itself after
+                         SIM_RUNNER_IDLE seconds, default 300, with no step).
   background             Press Home (axe button home).
   uninstall              Remove the shell and its data.
 
@@ -185,9 +196,10 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          and "banner at" with the time, so a check shows the
                          watch spanned the due time; no banner prints "no
                          banner" (exit 1). Start it a minute or more before
-                         the due time: the runner takes 6-12 s to start and
-                         first waits up to 20 s for an earlier banner to
-                         clear, and a banner in that window is missed.
+                         the due time: the runner can take 6-12 s to start
+                         (when no runner is kept running) and first waits up
+                         to 20 s for an earlier banner to clear, and a banner
+                         in that window is missed.
   center [--host]        The app's Notification Center groups as one JSON
                          line: each group's text (its newest notification's
                          title and body) and notification count.
@@ -212,6 +224,18 @@ Notifications (the shell, or with --host the runner's host app, "Runner"):
                          after a boot the state can say "orientation:
                          unknown": center waits up to 10 s for a known one
                          and, when none comes, exits 5 with nothing moved.
+  center --stored [--host]
+                         The same JSON line, read from the simulator's own
+                         UserNotifications files (DeliveredNotifications.plist)
+                         instead of the screen: no runner step, nothing moved,
+                         under a second. Groups are threads (those with no
+                         thread form the app's own group), newest first, each
+                         with its newest notification's title and body. One
+                         Notification Center does not list, or with neither
+                         title nor body, is left out with a note on stderr; a
+                         record it does not recognise exits 1 naming it. It
+                         reads what iOS has stored, which is what the screen
+                         shows; a check still reads the screen once.
   badge [--host]         The app icon's badge ("3 new items"), or none. It is
                          read from the icon on the Home Screen, so press
                          Home first (sim background): with the app, the
@@ -250,6 +274,13 @@ the driver's own reads and for the shell build makes (a local address only,
 such as hold-proxy.mjs's).
 SIM_IDLE_NAMES="Class,method,method" replaces the private XCUITest names the
 center patches to skip idle waits (to check the warning).
+Runner steps go to one runner per device kept running between commands, so
+only the first step pays xcodebuild's start; one that is gone, hangs or runs
+an older runner build is replaced. SIM_RUNNER_IDLE (seconds, default 300) is
+how long it waits for a step before it ends (or sim runner stop);
+SIM_RUNNER_ONCE=1 runs each step in its own xcodebuild instead. Its log:
+$SIM_DRIVER_WORK/logs/runner-server.log.
+SIM_FRESH_BUILD=1 makes every build rebuild and reinstall (build --fresh).
 Work dir: $SIM_DRIVER_WORK, default ~/Library/Caches/my-love-sim-driver/
 <checkout name>-<hash of its path>, one per checkout.
 EOF
@@ -444,6 +475,7 @@ ensure_runner() {
     return
   fi
   say "runner sources changed since the last build; regenerating"
+  stop_all_servers
   rm -rf $RUNNER/src
   mkdir -p $RUNNER/src
   # Stamped before the copy, so an edit made during it still counts as newer.
@@ -455,12 +487,219 @@ ensure_runner() {
   mv $RUNNER/building.stamp $stamp
 }
 
-# Starts one runner step, Drive/testDrive or Notify/testStep, with ACTION
-# in its environment and its output in $WORK/logs/<class>.log; with BG=1 in
-# the background, its pid in $STEP_PID.
+# ---- the runner kept running ---------------------------------------------------
+
+# Steps go to one runner per device that stays running between sim commands
+# (RunnerUITests/Serve.swift), so a check pays xcodebuild's start, about 4 s,
+# once instead of for every step. Its state is in $WORK/serve/<udid>/:
+# "current" names the folder of the runner now serving, which holds xpid
+# (its xcodebuild), stamp (the runner build it runs), ready (written by the
+# runner once it waits for steps, with its pid) and heartbeat (rewritten every
+# second), and the requests and answers Serve.swift describes. A runner that is
+# gone, silent (its heartbeat 15 s old), from an older runner build, or that
+# does not take a request within 10 s is stopped and a new one started in
+# its place, which gets the request; one that stops during a step, or whose
+# step runs past its limit (STEP_LIMIT, default 600 s; watch's is its
+# seconds plus 300), fails that step, as a runner that crashed did before,
+# and the next step starts a new one. One step runs at a time on a device:
+# the others wait on its lock. A runner ends by itself after SIM_RUNNER_IDLE
+# seconds (default 300) with no step, or with sim runner stop, which the
+# checks run at their end: while it runs, another checkout's runner on the
+# same simulator cannot start (the second runner app ends the first).
+# SIM_RUNNER_ONCE=1 runs each step in its own xcodebuild, as the driver did
+# before.
+zmodload zsh/system zsh/datetime zsh/stat zsh/zselect
+SERVE_ROOT=$WORK/serve
+SERVE_LOCK_FD=
+
+# Waits CENTISECONDS without starting a process (zselect returns 1 when its
+# time runs out, which errexit would take for a failure).
+nap() { zselect -t $1 || true; }
+
+# The runner build a runner runs: the stamp ensure_runner writes after each
+# build.
+runner_stamp() {
+  local -A st
+  zstat -H st $RUNNER/built.stamp 2>/dev/null && print -r -- "$st[mtime] $st[inode]" || true
+}
+
+# The folder of the runner serving $UDID, or nothing.
+serve_current() {
+  local f=$SERVE_ROOT/$UDID/current
+  [[ -f $f ]] && print -r -- "$(<$f)" || true
+}
+
+# The pid in DIR's ready file: the runner app's, a Mac process. xcodebuild
+# starts the runner again after it crashes, and the new one writes its own.
+serve_runner_pid() { head -n 1 $1/ready 2>/dev/null || true; }
+
+# True when the runner in DIR is up: its xcodebuild runs, it said it was
+# ready, the runner app that said so (RPID, when given) still runs, and its
+# heartbeat is at most 15 s old.
+serve_alive() {
+  local dir=$1 rpid=${2:-}
+  local -a beat
+  [[ -f $dir/xpid && -s $dir/ready ]] || return 1
+  kill -0 $(<$dir/xpid) 2>/dev/null || return 1
+  [[ -z $rpid ]] || { [[ $(serve_runner_pid $dir) == $rpid ]] && kill -0 $rpid 2>/dev/null; } || return 1
+  zstat -A beat +mtime $dir/heartbeat 2>/dev/null || return 1
+  (( EPOCHSECONDS - beat[1] <= 15 ))
+}
+
+# Stops the runner in DIR: the folder goes first, which ends a runner app
+# that outlived its xcodebuild at its next look, then xcodebuild (INT, then
+# KILL after 5 s), then the runner app itself if it still runs.
+stop_serve_dir() {
+  local dir=$1 xpid= rpid= i
+  [[ -n $dir && -d $dir ]] || return 0
+  xpid=$(cat $dir/xpid 2>/dev/null || true)
+  rpid=$(head -n 1 $dir/ready 2>/dev/null || true)
+  rm -rf $dir
+  # Checked by its command line, so a pid the system has since given to
+  # another process is left alone.
+  if [[ $xpid == <-> && $(ps -p $xpid -o command= 2>/dev/null) == *xcodebuild*test-without-building* ]]; then
+    kill -INT $xpid 2>/dev/null || true
+    for i in {1..20}; do
+      kill -0 $xpid 2>/dev/null || break
+      nap 25
+    done
+    kill -KILL $xpid 2>/dev/null || true
+  fi
+  # The runner app is a Mac process too, checked by name the same way.
+  if [[ $rpid == <-> && $(ps -p $rpid -o comm= 2>/dev/null) == *RunnerUITests* ]]; then
+    kill -KILL $rpid 2>/dev/null || true
+  fi
+  return 0
+}
+
+stop_server() {
+  stop_serve_dir "$(serve_current)"
+  rm -f $SERVE_ROOT/$UDID/current
+}
+
+# Every device's runner, before the runner is rebuilt.
+stop_all_servers() {
+  local cur
+  for cur in $SERVE_ROOT/*/current(N); do
+    stop_serve_dir "$(<$cur)"
+    rm -f $cur
+  done
+}
+
+# Starts a runner for $UDID and waits up to 120 s for it to say it is ready.
+# Its xcodebuild gets none of this process's open files (the lock, a
+# caller's pipe), so it holds nothing once sim exits.
+start_server() {
+  local dir=$SERVE_ROOT/$UDID/s-$EPOCHSECONDS-$$ log=$WORK/logs/runner-server.log
+  mkdir -p $dir $WORK/logs
+  runner_stamp >$dir/stamp
+  local -a cmd=(xcodebuild test-without-building
+    -project $RUNNER/src/SimDriver.xcodeproj -scheme RunnerUITests
+    -destination "id=$UDID" -derivedDataPath $RUNNER/dd
+    -only-testing:RunnerUITests/Serve/testServe)
+  say "starting the runner, kept for the steps after this one"
+  (
+    [[ -n $SERVE_LOCK_FD ]] && exec {SERVE_LOCK_FD}>&-
+    TEST_RUNNER_CHANNEL=$dir TEST_RUNNER_IDLE=${SIM_RUNNER_IDLE:-300} exec nohup $cmd >$log 2>&1 </dev/null
+  ) &!
+  print -- $! >$dir/xpid
+  print -r -- $dir >$SERVE_ROOT/$UDID/current
+  local deadline=$(( EPOCHSECONDS + 120 ))
+  until [[ -s $dir/ready ]]; do
+    kill -0 $(<$dir/xpid) 2>/dev/null || return 1
+    (( EPOCHSECONDS < deadline )) || return 1
+    nap 10
+  done
+}
+
+# server_step CLASS ACTION LOG: runs one step on the device's runner,
+# starting one when none is up, with its lines appended to LOG; returns 0, or
+# 1 when the step failed or the runner stopped during it (said in LOG on an
+# "error:" line, which finish_step prints).
+server_step() {
+  local code=0
+  mkdir -p $SERVE_ROOT/$UDID
+  # zsystem flock opens the file without creating it.
+  : >>$SERVE_ROOT/$UDID/lock
+  zsystem flock -f SERVE_LOCK_FD $SERVE_ROOT/$UDID/lock ||
+    { print -r -- "error: could not take the runner's lock" >>$3; return 1; }
+  server_step_locked "$@" || code=$?
+  # Released here, not at exit: badge runs two steps in one process, and a
+  # second lock on the same file from it would wait on the first.
+  zsystem flock -u $SERVE_LOCK_FD
+  SERVE_LOCK_FD=
+  return $code
+}
+
+server_step_locked() {
+  local class=$1 action=$2 log=$3 limit=${STEP_LIMIT:-600}
+  local id=$$-${EPOCHREALTIME/./-} dir= try ready= rpid=
+  for try in 1 2; do
+    dir=$(serve_current)
+    if [[ -z $dir ]] || ! serve_alive $dir || [[ "$(cat $dir/stamp 2>/dev/null)" != "$(runner_stamp)" ]]; then
+      stop_server
+      if ! start_server; then
+        { print -r -- "error: the runner did not start (log: $WORK/logs/runner-server.log)"
+          tail -n 15 $WORK/logs/runner-server.log 2>/dev/null || true; } >>$log
+        stop_server
+        return 1
+      fi
+      dir=$(serve_current)
+    fi
+    # The runner that will take the step, read before it can take it: if it
+    # crashes, xcodebuild starts another, which never finishes this step, so
+    # the step fails at once rather than at its limit.
+    rpid=$(serve_runner_pid $dir)
+    print -rl -- $id $class $log "${SIM_IDLE_NAMES:-}" "$action" >$dir/request.tmp
+    mv $dir/request.tmp $dir/request
+    local deadline=$(( EPOCHSECONDS + 10 ))
+    until [[ -e $dir/ack-$id ]] || (( EPOCHSECONDS >= deadline )); do nap 5; done
+    [[ -e $dir/ack-$id ]] && { ready=1; break; }
+    # Not taken in 10 s: this runner hangs, so a new one gets the request.
+    say "the runner did not take the step in 10 s; starting a new one"
+    stop_server
+  done
+  [[ -n $ready ]] || { print -r -- "error: no runner took the step" >>$log; return 1; }
+  local deadline=$(( EPOCHSECONDS + limit ))
+  until [[ -e $dir/done-$id ]]; do
+    if ! serve_alive $dir $rpid; then
+      # It may have finished just before it stopped.
+      [[ -e $dir/done-$id ]] && break
+      print -r -- "error: the runner stopped during the step (log: $WORK/logs/runner-server.log)" >>$log
+      stop_server
+      return 1
+    fi
+    if (( EPOCHSECONDS >= deadline )); then
+      print -r -- "error: the step did not end in $limit s, so its runner was stopped" >>$log
+      stop_server
+      return 1
+    fi
+    nap 5
+  done
+  local code=$(<$dir/done-$id)
+  rm -f $dir/ack-$id $dir/done-$id
+  return $(( code ))
+}
+
+# Starts one runner step, Drive/testDrive or Notify/testStep, with its output
+# in $WORK/logs/<class>.log: on the device's runner kept running (above), or
+# with SIM_RUNNER_ONCE=1 in its own xcodebuild with ACTION in its environment.
+# With BG=1 in the background, its pid in $STEP_PID; a TERM to that pid
+# stops the runner too, since the step would otherwise run on.
 STEP_PID=
 start_step() {
   local class=$1 action=$2 log=$WORK/logs/${(L)1}.log
+  if [[ ${SIM_RUNNER_ONCE:-} != 1 ]]; then
+    mkdir -p $WORK/logs
+    : >$log
+    if [[ ${BG:-} == 1 ]]; then
+      ( trap 'stop_server; exit 143' TERM; server_step $class "$action" $log ) &
+      STEP_PID=$!
+    else
+      server_step $class "$action" $log
+    fi
+    return
+  fi
   local method=testStep
   [[ $class == Drive ]] && method=testDrive
   local -a cmd=(xcodebuild test-without-building
@@ -550,6 +789,12 @@ cmd_swipe_hold() {
 
 # ---- stage and build ---------------------------------------------------------
 
+# Every file a stage of the working tree gets: tracked and untracked, not
+# ignored, NUL-separated. build_fingerprint hashes the same list.
+tree_files() {
+  git -C $REPO ls-files -co --exclude-standard -z
+}
+
 # Fills a stage with the working tree (no REV) or REV, keeping its
 # node_modules, and runs npm ci only when package-lock.json changed.
 sync_stage() {
@@ -559,7 +804,7 @@ sync_stage() {
   if [[ -n $rev ]]; then
     git -C $REPO archive $rev | tar -x -C $dir
   else
-    git -C $REPO ls-files -co --exclude-standard -z |
+    tree_files |
       rsync -a --from0 --files-from=- --ignore-missing-args $REPO/ $dir/
   fi
   local lock=$(shasum -a 256 $dir/package-lock.json | cut -d' ' -f1)
@@ -600,13 +845,97 @@ build_web() {
   fi
 }
 
+# ---- build fingerprint -------------------------------------------------------
+
+# What the installed shell was built from, as one sha256, so build can tell
+# whether a rebuild would make the same app: the content of every file the
+# stage gets (tree_files, or REV's tree), the driver's own build code (sim and
+# readout.html, which a --from build takes from the working tree), the
+# options and the local stack's address that go into the bundle, the node
+# and npm that install and build it, Xcode and its simulator SDK, and the
+# simulator, its device type and its runtime build. A listed file that is
+# gone counts as absent, as rsync skips it; a file's executable bit and a
+# symlink's target count. Anything else the build reads (environment
+# variables other than the ones build sets, files outside the checkout such
+# as ~/.npmrc or Swift package caches, a hand-edited stage) is not in it:
+# sim build --fresh rebuilds whatever this says.
+FINGERPRINT_JS='
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const root = process.argv[1];
+const sum = crypto.createHash("sha256");
+const rels = [...new Set(fs.readFileSync(0, "utf8").split("\0").filter(Boolean))].sort();
+for (const rel of rels) {
+  const at = path.join(root, rel);
+  let st;
+  try { st = fs.lstatSync(at); } catch { continue; }
+  if (st.isSymbolicLink()) sum.update("link\0" + rel + "\0" + fs.readlinkSync(at) + "\0");
+  else if (st.isFile())
+    sum.update("file\0" + rel + "\0" + (st.mode & 0o111 ? "x" : "-") + "\0" +
+      crypto.createHash("sha256").update(fs.readFileSync(at)).digest("hex") + "\0");
+  else if (st.isDirectory()) sum.update("dir\0" + rel + "\0");
+}
+console.log(sum.digest("hex"));
+'
+
+# The simulator's device type, runtime and the runtime's build, one line.
+device_build() {
+  local devices runtimes
+  devices=$(xcrun simctl list devices -j) || return 1
+  runtimes=$(xcrun simctl list runtimes -j) || return 1
+  node -e '
+    const [udid, devices, runtimes] = process.argv.slice(1);
+    for (const [runtime, list] of Object.entries(JSON.parse(devices).devices))
+      for (const d of list)
+        if (d.udid === udid) {
+          const r = JSON.parse(runtimes).runtimes.find((x) => x.identifier === runtime) || {};
+          console.log([d.deviceTypeIdentifier, runtime, r.version, r.buildversion].join(" "));
+          process.exit(0);
+        }
+    process.exit(1);
+  ' $UDID "$devices" "$runtimes"
+}
+
+# build_fingerprint REV READOUT UPDATE_URL: the sha256 described above.
+build_fingerprint() {
+  local rev=$1 readout=$2 update_url=$3 content driver tools xcode sdk device
+  if [[ -n $rev ]]; then
+    content=tree:$(git -C $REPO rev-parse "$rev^{tree}") || return 1
+  else
+    content=files:$(tree_files | node -e "$FINGERPRINT_JS" $REPO) || return 1
+  fi
+  driver=$(cat $TOOL/sim $TOOL/readout.html | shasum -a 256) || return 1
+  tools="node $(node --version) npm $(npm --version)" || return 1
+  xcode="$(xcode-select -p) ${DEVELOPER_DIR:-} $(xcodebuild -version | tr '\n' ' ')" || return 1
+  sdk="$(xcrun --sdk iphonesimulator --show-sdk-version) $(xcrun --sdk iphonesimulator --show-sdk-build-version)" || return 1
+  device="$UDID $(device_build)" || return 1
+  print -rl -- "sim build fingerprint 1" "content $content" "driver $driver" "readout $readout" \
+    "update-url $update_url" "supabase-url $(supabase_url)" "$tools" "xcode $xcode" "sdk $sdk" \
+    "device $device" | shasum -a 256 | cut -d' ' -f1
+}
+
+# The fingerprint of the build that is installed, written once it is
+# installed and launched, and removed before a build starts changing things.
+INSTALLED_STAMP=$WORK/installed.fingerprint
+APP_BUILT=$WORK/derived/app/Build/Products/Debug-iphonesimulator/App.app
+
+# True when the shell installed on the device is, file for file, the App.app
+# the last build made: another checkout's build, or one an uninstall removed,
+# is not.
+installed_is_ours() {
+  local installed
+  [[ -d $APP_BUILT ]] || return 1
+  installed=$(xcrun simctl get_app_container $UDID $BUNDLE app 2>/dev/null) || return 1
+  [[ -d $installed ]] && diff -rq $installed $APP_BUILT >/dev/null 2>&1
+}
+
 cmd_build() {
-  local rev= readout=0 port=
+  local rev= readout=0 port= fresh=${SIM_FRESH_BUILD:-}
   while (( $# )); do
     case $1 in
       --from) rev=${2:?--from needs a revision}; shift 2 ;;
       --readout) readout=1; shift ;;
       --update-port) port=${2:?--update-port needs a port}; shift 2 ;;
+      --fresh) fresh=1; shift ;;
       *) die 2 "build: unknown option $1" ;;
     esac
   done
@@ -628,6 +957,26 @@ cmd_build() {
     id=sim-tree-$(date +%s)
   fi
   [[ -n $port ]] && update_url=http://127.0.0.1:$port/updates/latest.json
+  # A live-update test needs an install with no downloaded bundle in its data,
+  # which only a reinstall gives, so --update-port always rebuilds.
+  local fp why=
+  fp=$(build_fingerprint "$rev" $readout $update_url) || die 1 "build: could not fingerprint the build's inputs"
+  if [[ -n $fresh && $fresh != 0 ]]; then
+    why="a fresh build was asked for"
+  elif [[ -n $port ]]; then
+    why="--update-port always rebuilds and reinstalls"
+  elif [[ $(cat $INSTALLED_STAMP 2>/dev/null) != $fp ]]; then
+    why="something that goes into the app changed since the last build"
+  elif ! installed_is_ours; then
+    why="the last build is no longer the shell installed on $UDID"
+  fi
+  if [[ -z $why ]]; then
+    stage simctl-launch xcrun simctl launch --terminate-running-process $UDID $BUNDLE
+    say "nothing that goes into the app changed since the last build, which is still installed on $UDID: relaunched it, keeping its data and sign-in (sim build --fresh rebuilds and reinstalls)"
+    return 0
+  fi
+  say "rebuilding: $why"
+  rm -f $INSTALLED_STAMP
   say "staging ${rev:-the working tree} in $dir"
   sync_stage $dir $rev
   build_web $dir $id $update_url $readout
@@ -646,13 +995,14 @@ cmd_build() {
   fi
   stage xcodebuild xcodebuild -project $dir/ios/App/App.xcodeproj -scheme App \
     -configuration Debug -destination "id=$UDID" -derivedDataPath $WORK/derived/app build
-  local app=$WORK/derived/app/Build/Products/Debug-iphonesimulator/App.app
+  local app=$APP_BUILT
   [[ -d $app ]] || die 1 "xcodebuild: no App.app at $app"
   # A reinstall keeps the data container, and with it any bundle the updater
   # downloaded earlier, so the old shell goes first.
   stage simctl-uninstall xcrun simctl uninstall $UDID $BUNDLE
   stage simctl-install xcrun simctl install $UDID $app
   stage simctl-launch xcrun simctl launch $UDID $BUNDLE
+  print -r -- $fp >$INSTALLED_STAMP
   say "installed $id on $UDID (readout: $readout, update URL: $update_url)"
 }
 
@@ -1022,7 +1372,8 @@ cmd_sandbox_push() {
 }
 
 # The watch must run before the push, since a banner lasts seconds and a
-# runner step takes 6-12 s to start: the step goes to the background, its
+# runner step can take 6-12 s to start (the first, which starts the runner
+# kept running): the step goes to the background, its
 # log is polled for "watching", then the push goes, then the step ends.
 cmd_banner() {
   target_args "$@"
@@ -1126,7 +1477,7 @@ cmd_watch() {
     esac
   done
   [[ $seconds == <1-3600> ]] || die 2 "watch: --for takes whole seconds from 1 to 3600"
-  notify watch $seconds ${front:+$front}
+  STEP_LIMIT=$(( seconds + 300 )) notify watch $seconds ${front:+$front}
 }
 
 # Turns the device a quarter turn at a time (cmd_rotate: right on the Duo,
@@ -1202,7 +1553,11 @@ center_restore() {
 # runner reads that one screen only and fails when more is there.
 cmd_center() {
   target_args "$@"
-  (( $#REST == 0 )) || die 2 "center takes only --host"
+  if [[ ${REST[1]:-} == --stored ]] && (( $#REST == 1 )); then
+    cmd_center_stored
+    return
+  fi
+  (( $#REST == 0 )) || die 2 "center takes only --stored and --host"
   require_axe
   ensure_runner
   # Just after a boot the state says "orientation: unknown" for a moment
@@ -1316,6 +1671,16 @@ data_path() {
 # exit code is the result (1: a record it does not recognise).
 read_pending() {
   python3 -I $TOOL/pending.py $1 $2
+}
+
+# center --stored: the app's delivered notifications, grouped as center
+# prints them, read from the simulator's own UserNotifications files with no
+# runner step and nothing moved on screen (pending.py --delivered).
+cmd_center_stored() {
+  resolve_device
+  local dir
+  dir=$(data_path) || exit $?
+  python3 -I $TOOL/pending.py --delivered $dir/Library/UserNotifications $TARGET
 }
 
 cmd_pending() {
@@ -1523,6 +1888,9 @@ case $cmd in
   readout) cmd_readout ;;
   background) require_axe; axe button home --udid $UDID >/dev/null; say "pressed Home" ;;
   launch) require_booted; xcrun simctl launch $UDID $BUNDLE >/dev/null; say "launched $BUNDLE" ;;
+  runner)
+    [[ $# == 1 && $1 == stop ]] || die 2 "runner takes stop"
+    resolve_device; stop_server; say "stopped the runner kept for $UDID, if one ran" ;;
   screenshot) cmd_screenshot "$@" ;;
   uninstall) require_booted; xcrun simctl uninstall $UDID $BUNDLE; say "uninstalled $BUNDLE" ;;
   permission) cmd_permission "$@" ;;

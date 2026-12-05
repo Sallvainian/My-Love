@@ -1,8 +1,9 @@
 import XCTest
 
-// Drives the installed shell for scripts/sim-driver/sim, one step per run.
-// ACTION comes from the environment (xcodebuild strips the TEST_RUNNER_
-// prefix) and picks the step:
+// Drives the installed shell for scripts/sim-driver/sim. A runner started for
+// one step takes ACTION from the environment (xcodebuild strips the
+// TEST_RUNNER_ prefix); the runner kept running between steps (Serve.swift)
+// passes each request's ACTION to run(_:). ACTION picks the step:
 //   tap X Y                 tap at page point X,Y, offset from the web view's
 //                           origin (never the app frame, which XCUITest
 //                           reports as portrait on the unfolded display)
@@ -38,8 +39,7 @@ final class Drive: XCTestCase {
     // Flushed: `sim swipe back --hold` reads "holding" from the log while the
     // step still runs, and a redirected stdout is block-buffered.
     func say(_ s: String) {
-        print("DRIVE " + s)
-        fflush(stdout)
+        StepOut.line("DRIVE " + s)
     }
 
     func webView() -> XCUIElement {
@@ -49,8 +49,11 @@ final class Drive: XCTestCase {
     }
 
     func testDrive() throws {
-        let words = (ProcessInfo.processInfo.environment["ACTION"] ?? "")
-            .split(separator: " ").map(String.init)
+        try run(ProcessInfo.processInfo.environment["ACTION"] ?? "")
+    }
+
+    func run(_ action: String) throws {
+        let words = action.split(separator: " ").map(String.init)
         guard let verb = words.first else { return XCTFail("ACTION is empty") }
         app.activate()
         if !app.wait(for: .runningForeground, timeout: 15) { return XCTFail("shell not in front") }
@@ -58,17 +61,19 @@ final class Drive: XCTestCase {
         case ("tap", 3):
             guard let x = Double(words[1]), let y = Double(words[2]) else { return XCTFail("tap X Y takes numbers") }
             let web = webView()
+            let before = pageState(web)
             web.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
-            sleep(1)
+            settle(web, from: before)
             say("tapped \(words[1]),\(words[2]) webView=\(rect(web.frame))")
         case ("scroll", 2):
             let web = webView()
+            let before = pageState(web)
             switch words[1] {
             case "down": web.swipeUp()
             case "up": web.swipeDown()
             default: return XCTFail("scroll takes up or down")
             }
-            sleep(1)
+            settle(web, from: before)
             say("scrolled \(words[1])")
         case ("swipe", 2) where words[1] == "back":
             // An edge pan from the web view's left edge to past its middle, at
@@ -182,7 +187,9 @@ final class Drive: XCTestCase {
         // Before any other query of the app: the first interaction after the
         // alert shows would make XCUITest answer it Allow.
         if declinePush { declineNotificationAlert() }
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: secret)
+        // Made directly, not with expectation(for:): under Serve this test case
+        // is not the one running, and only the running one may own expectations.
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: secret)
         if XCTWaiter.wait(for: [gone], timeout: 20) != .completed {
             let texts = app.webViews.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label)
             return XCTFail("still on the login form: " + texts.joined(separator: " | "))
@@ -240,6 +247,30 @@ final class Drive: XCTestCase {
         let texts = web.staticTexts.allElementsBoundByIndex.map(\.label)
             .filter { $0.rangeOfCharacter(from: .decimalDigits) == nil }
         return Array(texts.prefix(3))
+    }
+
+    // What the web view shows, as a picture: comparing two tells whether the
+    // page moved between them. A picture, not the element tree, because a
+    // snapshot of the tree takes about a second and a picture a fraction of it.
+    func pageState(_ web: XCUIElement) -> Data {
+        web.screenshot().pngRepresentation
+    }
+
+    // After a tap or a scroll, waits for the page to settle rather than a fixed
+    // second: it returns once the web view's picture differs from BEFORE and
+    // the last two pictures, taken one after the other, match; or after 1 s
+    // when it still matches BEFORE (a tap that changes nothing, or one whose
+    // change has not begun, waits the second it always did). A page that
+    // never stops moving ends the wait at 3 s.
+    func settle(_ web: XCUIElement, from before: Data) {
+        let start = Date()
+        var last = pageState(web)
+        while Date().timeIntervalSince(start) < 3 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            let now = pageState(web)
+            if now != before ? now == last : Date().timeIntervalSince(start) >= 1 { return }
+            last = now
+        }
     }
 
     // An empty web field may report its placeholder as its value.
