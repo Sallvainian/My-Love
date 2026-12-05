@@ -9,7 +9,7 @@
  *   starts making the copies asked for, one at a time, and each saved copy is
  *   handed to `onTileSaved`. A read that lands after `holdEnded()` (the hold
  *   timed out) starts its copy at once.
- * - `queueTileCopy(userId, path, original, isCurrent)` — make the copy of an
+ * - `queueTileCopy(userId, path, isCurrent)` — make the copy of an
  *   image just cached in the same one-at-a-time queue (`photoImageCache.ts`, a
  *   first-page write, which holds the original at once) and hand it to the
  *   listener `setTileCopyListener` registered (`photosSlice.ts`, which swaps
@@ -132,19 +132,20 @@ export function setTileCopyListener(listener: TileCopyListener | null): void {
 }
 
 /**
- * Make the copy of `original`, the image just cached at `path`, in the queue,
- * and hand it to the listener while `isCurrent()`. Never throws.
+ * Make, in the queue, the copy of the image just cached at `path` (read from
+ * its row when the job's turn comes, and skipped if the row already has a
+ * copy), and hand it to the listener while `isCurrent()`. Never throws.
  */
-export function queueTileCopy(
-  userId: string,
-  path: string,
-  original: Blob,
-  isCurrent: () => boolean
-): void {
+export function queueTileCopy(userId: string, path: string, isCurrent: () => boolean): void {
   const gen = generation;
   enqueue(async () => {
     if (gen !== generation || !isCurrent()) return;
-    const tile = await saveTileImage(userId, path, original, isCurrent);
+    // Read the row again when its turn comes: the same image cached twice (a
+    // tile's download and the background fill) queues two jobs, and the first
+    // has saved the copy by now, which the swap has already been handed.
+    const entry = await readCachedImageEntry(userId, path);
+    if (!entry || entry.tile || gen !== generation || !isCurrent()) return;
+    const tile = await saveTileImage(userId, path, entry.blob, isCurrent);
     if (tile && gen === generation && isCurrent()) tileCopyListener?.(userId, path, tile);
   });
 }

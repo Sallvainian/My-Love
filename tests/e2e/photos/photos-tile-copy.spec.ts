@@ -190,6 +190,21 @@ async function dropSavedTileCopy(page: Page, path: string) {
 }
 
 /**
+ * Take the photo's saved copy out, as on a device that cached the photo before
+ * copies existed, with nothing left to write it back: the copy is saved, and a
+ * reload that starts on it (so no copy is asked for, and the cached image is not
+ * downloaded or written again) has drawn it.
+ */
+async function dropCopyWhileIdle(page: Page, photo: { path: string; caption: string }) {
+  await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
+  await page.reload();
+  expect(await drawnSize(page, photo.caption), 'premise: started on the saved copy').toEqual(
+    TILE_COPY
+  );
+  await dropSavedTileCopy(page, photo.path);
+}
+
+/**
  * Seed one 2048 x 1536 JPEG photo and open Photos online until its original
  * is saved on the device; the tile, with nothing saved yet, draws the
  * original it downloaded.
@@ -284,8 +299,7 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
   }) => {
     await recordBlobUrls(page);
     const { photo, original } = await seedAndPrime(page, supabaseAdmin, cleanup);
-    await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
-    await dropSavedTileCopy(page, photo.path);
+    await dropCopyWhileIdle(page, photo);
     expect(await savedTileCopyBytes(page, photo.path), 'premise: no copy saved').toBeNull();
 
     // WHEN: the app starts on Home: the original is held, its copy made after
@@ -306,8 +320,7 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
   }) => {
     await recordBlobUrls(page);
     const { photo, original } = await seedAndPrime(page, supabaseAdmin, cleanup);
-    await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
-    await dropSavedTileCopy(page, photo.path);
+    await dropCopyWhileIdle(page, photo);
 
     // GIVEN: the app starts on Photos, which draws the original while the copy
     // is made; the list read is held so that its answer, which redraws the

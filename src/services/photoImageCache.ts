@@ -236,12 +236,7 @@ function holdIfOnFirstPage(session: PhotoCacheSession, path: string, blob: Blob)
   try {
     if (!session.isCurrent() || !onFirstPage(session, path)) return;
     holdImage(session.userId, path, blob);
-    queueTileCopy(
-      session.userId,
-      path,
-      blob,
-      () => session.isCurrent() && onFirstPage(session, path)
-    );
+    queueTileCopy(session.userId, path, () => session.isCurrent() && onFirstPage(session, path));
   } catch (error) {
     logger.debug('[photoImageCache] Could not hold a cached photo image', error);
   }

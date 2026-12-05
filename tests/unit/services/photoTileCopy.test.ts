@@ -276,6 +276,23 @@ describe('a photo tile copy', () => {
       expect(makeTile).toHaveBeenCalledTimes(2);
     });
 
+    it('makes a new copy for the same account signed back in, not joining the old one', async () => {
+      await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
+      const old = deferredTile();
+      makeTile.mockReturnValueOnce(old.promise).mockResolvedValueOnce(jpeg('NEW'));
+      const before = saveTileImage(A, PATH, jpeg('ORIGINAL'), () => true);
+
+      // Signed out and the same account back in, with no reload
+      forgetTileCopies();
+      const again = saveTileImage(A, PATH, jpeg('ORIGINAL'), () => true);
+      old.resolve(jpeg('OLD'));
+
+      expect(await before).toBeNull();
+      expect(await textOf(await again)).toBe('NEW');
+      expect(makeTile).toHaveBeenCalledTimes(2);
+      expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('NEW');
+    });
+
     it('tries again after sign-out has forgotten the session', async () => {
       await writeCachedImage(A, PATH, jpeg('ORIGINAL'));
       makeTile.mockResolvedValue(null);
@@ -426,6 +443,21 @@ describe('a photo tile copy', () => {
       await tileCopiesSettled();
       expect(listener).toHaveBeenCalledWith(A, PATH, made);
       expect(await textOf((await readCachedImageEntry(A, PATH))?.tile)).toBe('MADE');
+    });
+
+    it('cached twice (its download and the fill), gets one copy and one copy save', async () => {
+      makeTile.mockResolvedValue(jpeg('MADE'));
+      const listener = vi.fn<(userId: string, path: string, tile: Blob) => void>();
+      setTileCopyListener(listener);
+
+      // Both writes land before the first copy is made: each queues a copy
+      await cachePhotoImage(session, PATH, jpeg('ORIGINAL'));
+      await cachePhotoImage(session, PATH, jpeg('ORIGINAL'));
+      await tileCopiesSettled();
+
+      expect(makeTile).toHaveBeenCalledTimes(1);
+      expect(tileWrites.count).toBe(1);
+      expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it('has its copy made one at a time with the others', async () => {
