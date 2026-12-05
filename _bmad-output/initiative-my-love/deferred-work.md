@@ -4914,6 +4914,7 @@ source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
 reason: Reported by the PR #549 review and not re-checked. Since story 13.1 an open page stays on its build, so a second window on a newer build with a higher `DB_VERSION` makes the older window close its handle (`blocking`), after which its reads and writes fail until a refresh. What the person sees in that window is UNVERIFIED. 2026-12-04 triage: the code half is read at `236fb147`, still not run in a browser. `blocking()` closes the older window's handle (`dbSchema.ts:681-683`); each holder drops its cached handle on `versionchange` and reopens through `openMyLoveDB()` at that window's own `DB_VERSION` (`:676`), which IndexedDB refuses once the stored version is higher, so every later open there rejects until a refresh. The older window gets no reload dialog: `onUpgradeBlocked` runs only in the window doing the upgrade. What each screen shows stays UNVERIFIED.
 status: open
+decision: 2026-12-05 Show a refresh message in the older window — When the older window's database handle closes for a newer version, or a later open is refused for a higher stored version, show a small message that a newer version is open and offer Refresh; nothing reloads by itself, so typed text stays. Add a Playwright test with two windows across a DB_VERSION bump that the older window shows the message.
 
 ### DW-611: Scrolling up for an older Love Notes page no longer retries failed question-box reads elsewhere in the thread.
 
@@ -5262,7 +5263,9 @@ location: scripts/sim-driver/README.md
 source_spec: `tickets/epic-screens-show-the-truth-the-moment-they-open/tickets/story-your-partner-s-answer-reaches-the-dock-fire-in-the-backgroun-plan.md`
 severity: medium
 reason: Seen on the iOS 27.2 simulator on 2026-12-02: when the shell's process ends, SpringBoard moves its push topic "from Enabled to Opportunistic", and about 18 s later the simulator's push service tells Apple. From then on Apple answers 200 and holds the push until the shell next runs (a push to a shell closed for 3 minutes did not arrive in 60 s and arrived within a second of `xcrun simctl launch`). The simulator proof therefore pushes within a second or two of closing the shell. If a real phone held a push for a closed app the same way, the banner would not show while the app is closed and the notification extension would run only after the app was opened, so the closed case of story 16.5 would do nothing there (the background case is not affected). Whether a phone does this is unverified; pushes to a closed phone are the app's existing feature, which suggests it does not. What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer (declared severity: medium (unverified)) 2026-12-04 triage: the reason above lost the end of its last sentence. The source plan (line 58) ends: What would settle it: after the reinstall, close the app on the owner's phone for a minute, have the partner answer second, and see whether the banner arrives and the app opens on the orange fire.
-status: open
+status: done 2026-12-05
+resolution: closed by human decision: Pushes to a closed app are the app's existing feature on the real phones; the hold is the simulator's push service.
+decision: 2026-12-05 Close: simulator-only behaviour — Pushes to a closed app are the app's existing feature on the real phones; the hold is the simulator's push service.
 
 ### DW-651: PushedStreakStore.take reads streak.json and then deletes it, so a push the notification extension saves between the two steps is deleted unread.
 
@@ -5746,6 +5749,7 @@ location: src/components/PhotoUpload/PhotoUpload.tsx:227
 severity: low
 reason: Retry runs the shrink again on the same file, which works only if the shrink's failure was passing; choosing another photo means Cancel, then Upload again. Seen in the fix run's screenshot photo-too-large-390.png. A product choice: whether the pop-up offers Choose another photo.
 status: open
+decision: 2026-12-05 Add 'Choose another photo' — On the too-large error, offer a 'Choose another photo' button that opens the file picker and replaces the selected file (keeping Cancel), in place of or beside Retry; screenshot the error step at 390x844 and add a test that choosing another photo from the error reaches the preview with the new file.
 
 ### DW-707: With the Duo side column, the upload pop-up's size line ("Original size" / "Will compress to") breaks into two cramped two-line columns.
 
