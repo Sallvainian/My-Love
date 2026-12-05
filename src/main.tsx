@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { Capacitor } from '@capacitor/core';
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
+import { NewerVersionToast } from './components/shared/NewerVersionToast';
 import { UpdateConfirmDialog } from './components/shared/UpdateConfirmDialog';
 import { UpdateToast } from './components/shared/UpdateToast';
 import './index.css';
@@ -41,6 +42,7 @@ createRoot(document.getElementById('root')!).render(
         {/* Outside App so they show on every screen, sign-in included. */}
         <UpdateToast />
         <UpdateConfirmDialog />
+        <NewerVersionToast />
       </ErrorBoundary>
     </LazyMotion>
   </StrictMode>

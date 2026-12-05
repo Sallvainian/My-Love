@@ -3,6 +3,7 @@ import { openDB, unwrap } from 'idb';
 import type { Message, MoodEntry } from '../types';
 import type { NoteReplyDay } from '../types/models';
 import { logger } from '../utils/logger';
+import { isVersionError, markNewerVersionOpen } from './newerVersionOpen';
 
 /**
  * Auth token stored for Background Sync SW access
@@ -666,6 +667,12 @@ function onUpgradeBlocked(): void {
  *
  * `blocking` closes this live handle when a newer version wants the database.
  * Holders that do not close still hit `blocked: onUpgradeBlocked`.
+ *
+ * A newer version here is another window on a newer build (DW-610): once it
+ * has upgraded, this window's later opens are refused with a `VersionError`.
+ * Both the close and a refused open mark `newerVersionOpen`, which shows that
+ * window a message with Refresh (`NewerVersionToast`); `onUpgradeBlocked`
+ * runs only in the window doing the upgrade, so it cannot tell the older one.
  */
 export function openMyLoveDB(): Promise<IDBPDatabase<MyLoveDBSchema>> {
   return new Promise((resolve, reject) => {
@@ -678,8 +685,10 @@ export function openMyLoveDB(): Promise<IDBPDatabase<MyLoveDBSchema>> {
         upgradeDb(db, oldVersion, newVersion, transaction);
       },
       blocked: onUpgradeBlocked,
-      blocking() {
+      blocking(_currentVersion, blockedVersion) {
         liveDb?.close();
+        // A null version is a delete of the database, not a newer build.
+        if (blockedVersion !== null) markNewerVersionOpen();
       },
     });
 
@@ -695,6 +704,7 @@ export function openMyLoveDB(): Promise<IDBPDatabase<MyLoveDBSchema>> {
         resolve(db);
       },
       (error: unknown) => {
+        if (isVersionError(error)) markNewerVersionOpen();
         removePending(pending);
         if (pending.settled) return;
         pending.settled = true;

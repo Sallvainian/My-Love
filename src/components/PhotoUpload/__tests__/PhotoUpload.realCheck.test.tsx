@@ -9,7 +9,9 @@
  * countdown, and the storage warning the store holds, are read off the dialog.
  * The real shrink runs too: with a canvas that gives no drawing context it
  * answers the chosen file, and Upload refuses that file when it is over the 10
- * MB the Photos bucket stores, before anything is sent (DW-692).
+ * MB the Photos bucket stores, before anything is sent (DW-692). That error
+ * offers Choose in place of Retry, and a photo chosen from it replaces the
+ * refused one with the caption kept (DW-706).
  *
  * Every expected figure is written out (25 MB as `25 * 1024 * 1024`, 10 MB as
  * `10 * 1024 * 1024`, the cap as 500), never read from the app's constants,
@@ -210,6 +212,87 @@ describe('PhotoUpload: a picture the shrink left over the size the Photos bucket
       '[Compression] Using fallback - returning original file'
     );
     expect(store.uploadPhoto).not.toHaveBeenCalled();
+  });
+
+  it('offers Choose in place of Retry, and a photo chosen there replaces the refused one', async () => {
+    URL.createObjectURL = vi.fn((file: Blob | MediaSource) => `blob:${(file as File).name}`);
+    const refused = picture('over-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES + 1);
+    const { user, dialog } = await choose(refused);
+    await user.type(dialog.getByTestId('photo-upload-caption-input'), 'Our trip');
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LARGE_TO_UPLOAD);
+
+    // The too-large error: Cancel and Choose, no Retry.
+    const chooseButton = dialog.getByRole('button', { name: 'Choose' });
+    expect(chooseButton).toBeVisible();
+    expect(chooseButton).toHaveAttribute('data-testid', 'photo-upload-choose');
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-retry')).toBeNull();
+
+    // Choose opens the file picker.
+    const input = dialog.getByTestId('photo-upload-file-input') as HTMLInputElement;
+    const opened = vi.spyOn(input, 'click');
+    await user.click(chooseButton);
+    expect(opened).toHaveBeenCalledTimes(1);
+
+    // The person picks a smaller photo: the preview shows it, the caption stays.
+    const smaller = picture('smaller.jpg', 'image/jpeg', 1024 * 1024);
+    await user.upload(input, smaller);
+
+    expect(dialog.queryByRole('alert')).toBeNull();
+    expect(dialog.getByText('Add details and upload')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-preview-image')).toHaveAttribute('src', 'blob:smaller.jpg');
+    expect(dialog.getByText('Original size: 1.00 MB')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-caption-input')).toHaveValue('Our trip');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:over-bucket.jpg');
+
+    // Upload now sends the new photo, with the caption.
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+    await waitFor(() => expect(store.uploadPhoto).toHaveBeenCalledTimes(1));
+    expect(store.uploadPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ file: smaller, filename: 'smaller.jpg', caption: 'Our trip' })
+    );
+    expect(await dialog.findByText('Photo uploaded!')).toBeInTheDocument();
+  });
+
+  it('keeps Choose after a pick from it is rejected, and a valid pick then reaches the preview', async () => {
+    URL.createObjectURL = vi.fn((file: Blob | MediaSource) => `blob:${(file as File).name}`);
+    const { user, dialog } = await choose(
+      picture('over-bucket.jpg', 'image/jpeg', PHOTO_MAX_BYTES + 1)
+    );
+    await user.type(dialog.getByTestId('photo-upload-caption-input'), 'Our trip');
+    await user.click(dialog.getByTestId('photo-upload-submit-button'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LARGE_TO_UPLOAD);
+
+    // A GIF picked from Choose is rejected with its own reason.
+    await user.click(dialog.getByRole('button', { name: 'Choose' }));
+    await user.upload(
+      dialog.getByTestId('photo-upload-file-input'),
+      picture('scan.gif', 'image/gif', 1024)
+    );
+    expect(dialog.getByRole('alert').textContent).toBe(UNSUPPORTED);
+
+    // Choose stays, so the person can pick again; Retry does not come back.
+    const chooseAgain = dialog.getByRole('button', { name: 'Choose' });
+    expect(chooseAgain).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(dialog.queryByTestId('photo-upload-retry')).toBeNull();
+
+    // A valid photo picked then reaches the preview, with the caption kept.
+    await user.click(chooseAgain);
+    await user.upload(
+      dialog.getByTestId('photo-upload-file-input'),
+      picture('smaller.jpg', 'image/jpeg', 1024 * 1024)
+    );
+
+    expect(dialog.queryByRole('alert')).toBeNull();
+    expect(dialog.getByText('Add details and upload')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-preview-image')).toHaveAttribute('src', 'blob:smaller.jpg');
+    expect(dialog.getByText('Original size: 1.00 MB')).toBeInTheDocument();
+    expect(dialog.getByTestId('photo-upload-caption-input')).toHaveValue('Our trip');
+    expect(dialog.getByTestId('photo-upload-submit-button')).toBeVisible();
   });
 
   it('uploads one of exactly 10 MB as it is', async () => {
