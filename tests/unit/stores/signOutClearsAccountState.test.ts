@@ -86,6 +86,7 @@ const EXPECTED_RESET: Record<string, unknown> = {
   noteComposerImage: null,
   noteComposerSending: false,
   noteThreadPlace: null,
+  notesOlderSaved: false,
   customMessages: [],
   customMessagesLoaded: false,
   favoriteError: null,
@@ -250,6 +251,8 @@ function seedSignedInSession(): void {
     noteComposerSending: true,
     // The thread's place points into the previous account's notes.
     noteThreadPlace: { ranges: [{ startIndex: 0, endIndex: 9, size: 80 }], scrollTop: 640 },
+    // Saved older notes waiting to join point into the previous account's thread.
+    notesOlderSaved: true,
 
     // A scroll target names the previous couple's day.
     partnerHistoryTarget: { dayId: 'day-1', day: '2026-11-05' },

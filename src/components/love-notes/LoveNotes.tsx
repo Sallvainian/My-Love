@@ -56,6 +56,7 @@ export function LoveNotes(): ReactElement {
     isLoading,
     error,
     hasMore,
+    olderSaved,
     fetchOlderNotes,
     clearError,
     retryFailedMessage,
@@ -328,6 +329,7 @@ export function LoveNotes(): ReactElement {
           isLoading={isLoading}
           onLoadMore={fetchOlderNotes}
           hasMore={hasMore}
+          olderSaved={olderSaved}
           onRetry={retryFailedMessage}
           onRequestRemove={setNotePendingRemoval}
           restoreFrom={restoreFrom}
