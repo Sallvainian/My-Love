@@ -65,6 +65,7 @@ import {
 } from '../../services/photoImageCache';
 import {
   photoTileReader,
+  setTileCopyListener,
   takeWaitingTiles,
   waitForGalleryToClose,
 } from '../../services/photoTileCopy';
@@ -330,6 +331,14 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
       photos: () => get().photos,
     });
   };
+
+  // A first-page image cached as it downloads is held as its original at once;
+  // its copy, made in the background, is swapped in like any other. Setting it
+  // again (a second store in tests) replaces it.
+  setTileCopyListener((userId, path, tile) => {
+    if (get().userId !== userId) return;
+    swapInTile(userId, get().authSessionVersion, path, tile);
+  });
 
   // The kind's refresher for signed-in start and reconnect. Re-registering (a
   // second store in tests) replaces it.

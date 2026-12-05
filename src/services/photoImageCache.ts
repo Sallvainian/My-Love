@@ -72,9 +72,8 @@
  * gallery reveals it; a write never holds a path outside the first page.
  *
  * A photo is held as its tile copy (`photoTileCopy.ts`), never the original: a
- * first-page write makes the copy, saves it beside the image and holds it,
- * after the write has answered, so a tile that downloaded the image shows it
- * at once.
+ * first-page write holds the original at once and queues its copy, which is
+ * saved beside the image and swapped in while the gallery is closed.
  *
  * ## Identity
  *
@@ -98,7 +97,7 @@ import {
   subscribePhotosOverMobileData,
 } from './photoDownloadPreference';
 import { photoService, type SupabasePhoto } from './photoService';
-import { saveTileImage } from './photoTileCopy';
+import { forgetTileRefusals, queueTileCopy } from './photoTileCopy';
 
 /** Tiles the gallery shows on opening and reveals per scroll step. */
 export const PHOTOS_PER_PAGE = 20;
@@ -195,6 +194,7 @@ let roomFreed = 0;
 function forgetRefusal(): void {
   refused = null;
   roomFreed += 1;
+  forgetTileRefusals();
 }
 
 /** Whether storage refused the image at `path` for this session's account. */
@@ -227,19 +227,21 @@ const onFirstPage = (session: PhotoCacheSession, path: string) =>
     .some((photo) => photo.storage_path === path);
 
 /**
- * Hold a just-cached image that is on the gallery's first page, as its tile
- * copy, so a tile that mounts later draws it in its first frame. Never throws.
+ * Hold a just-cached image that is on the gallery's first page, so a tile that
+ * mounts later draws it in its first frame: the original at once, and its tile
+ * copy, made in the one-at-a-time queue, swapped in later (`photosSlice.ts`,
+ * while the gallery is closed). Never throws.
  */
-async function holdIfOnFirstPage(
-  session: PhotoCacheSession,
-  path: string,
-  blob: Blob
-): Promise<void> {
+function holdIfOnFirstPage(session: PhotoCacheSession, path: string, blob: Blob): void {
   try {
     if (!session.isCurrent() || !onFirstPage(session, path)) return;
-    const wanted = () => session.isCurrent() && onFirstPage(session, path);
-    const tile = await saveTileImage(session.userId, path, blob, wanted);
-    if (wanted()) holdImage(session.userId, path, tile ?? blob);
+    holdImage(session.userId, path, blob);
+    queueTileCopy(
+      session.userId,
+      path,
+      blob,
+      () => session.isCurrent() && onFirstPage(session, path)
+    );
   } catch (error) {
     logger.debug('[photoImageCache] Could not hold a cached photo image', error);
   }
@@ -265,8 +267,7 @@ export async function cachePhotoImage(
     try {
       await writeCachedImage(session.userId, path, blob);
       forgetRefusal();
-      // Not awaited: the copy is made and saved after the image is shown.
-      void holdIfOnFirstPage(session, path, blob);
+      holdIfOnFirstPage(session, path, blob);
       announceCached(session.userId, path);
       return 'cached';
     } catch (error) {

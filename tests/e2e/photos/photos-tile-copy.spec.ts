@@ -245,16 +245,18 @@ test.describe('A Photos tile draws its photo from a reduced copy', () => {
     cleanup,
   }) => {
     await recordBlobUrls(page);
-    // GIVEN: Photos was opened online, so the original is saved on the device,
-    // and its copy is made, saved and held after the tile showed the original
-    const { photo } = await seedAndPrime(page, supabaseAdmin, cleanup);
+    // GIVEN: Photos was opened online, so the original is saved on the device
+    // and held; its copy is made, saved and loaded after the tile showed the
+    // original, and takes the original's place once Photos closes
+    const { photo, original } = await seedAndPrime(page, supabaseAdmin, cleanup);
     await expect.poll(() => savedTileCopyBytes(page, photo.path)).toBeGreaterThan(0);
     const copyBytes = (await savedTileCopyBytes(page, photo.path))!;
     await expect.poll(() => heldPictureLoaded(page, copyBytes)).toBe(true);
-
-    // WHEN: the dock opens Photos from Home
     await navigateTo(page, 'home');
     await homeShown(page);
+    await expect.poll(() => urlsOfSizeRevoked(page, original.length)).toBe(true);
+
+    // WHEN: the dock opens Photos from Home
     await startFrames(page);
     await navigateTo(page, 'photos');
 

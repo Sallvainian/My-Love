@@ -9,23 +9,36 @@
  *   starts making the copies asked for, one at a time, and each saved copy is
  *   handed to `onTileSaved`. A read that lands after `holdEnded()` (the hold
  *   timed out) starts its copy at once.
+ * - `queueTileCopy(userId, path, original, isCurrent)` — make the copy of an
+ *   image just cached in the same one-at-a-time queue (`photoImageCache.ts`, a
+ *   first-page write, which holds the original at once) and hand it to the
+ *   listener `setTileCopyListener` registered (`photosSlice.ts`, which swaps
+ *   it in while the gallery is closed).
  * - `saveTileImage(userId, path, original, isCurrent)` — make the copy of an
- *   image and save it in its row (also `photoImageCache.ts`, a first-page
- *   write). Resolves the copy, or `null` when the original is to be used.
+ *   image and save it in its row. Resolves the copy, or `null` when the
+ *   original is to be used. A second ask joins the copy being made, which is
+ *   saved if any of the askers still wants it.
+ * - `forgetTileRefusals()` — storage may have room again (`photoImageCache.ts`:
+ *   a photo image deleted, evicted or written): copies whose save storage
+ *   refused are tried again.
  * - `waitForGalleryToClose(userId, path, tile)` / `takeWaitingTiles(userId)` —
  *   copies made while the gallery was open, kept until it closes.
  * - `forgetTileCopies()` — sign-out (`discardAccountState`): drop the waiting
- *   copies and what this session learned.
+ *   copies and what this session learned; nothing a copy started before it
+ *   finishes afterwards is kept.
  * - `tileCopiesSettled()` — resolves once the copies started so far are made
  *   (for tests).
  *
  * A copy is never made while a hold waits: making twenty of them took over a
  * second in WebKit on a Mac, and a page's hold, start-up's included, waits for
  * its pictures. Copies are made after it, for photos cached before copies
- * existed. One copy is made per photo at a time, however many ask. A photo
- * whose copy is not needed (not a JPEG, already small) or could not be made or
- * saved is not tried again until the next start or sign-in, so a small or
- * broken picture is not decoded on every hold. Where there is no copy the
+ * existed, and for each first-page image as it is cached: one copy at a time,
+ * so the first online opening never decodes twenty originals at once, and one
+ * per photo however many ask. A photo whose copy is not needed (not a JPEG,
+ * already small) or could not be made is not tried again until the next start
+ * or sign-in, so a small or broken picture is not decoded on every hold; one
+ * whose save storage refused is tried again once room may have been freed.
+ * Where there is no copy the
  * original stays held, as before. The copy goes with its row: a new write of
  * the image, a prune, a delete, an eviction and sign-out need nothing more.
  */
@@ -35,11 +48,23 @@ import { makeTileImage } from './photoTileImage';
 
 const keyOf = (userId: string, path: string) => `${userId}\u0000${path}`;
 
-/** Copies being made, by account and path: a second ask joins the first. */
-const making = new Map<string, Promise<Blob | null>>();
+/**
+ * Copies being made, by account and path: a second ask joins the first and
+ * adds its own "still wanted?" check, and the copy is saved if any says yes.
+ */
+const making = new Map<string, { copy: Promise<Blob | null>; wanted: Array<() => boolean> }>();
 
-/** Photos tried this session whose copy is not needed or could not be made or saved. */
+/** Photos tried this session whose copy is not needed or could not be made. */
 const noCopy = new Set<string>();
+
+/** Photos whose copy's save storage refused, tried again once room may be freed. */
+const refused = new Set<string>();
+
+/** Bumped by `forgetTileCopies`: work started before it keeps nothing after it. */
+let generation = 0;
+
+type TileCopyListener = (userId: string, path: string, tile: Blob) => void;
+let tileCopyListener: TileCopyListener | null = null;
 
 /** Copies made while the gallery was open, by account and path. */
 const waiting = new Map<string, { userId: string; path: string; tile: Blob }>();
@@ -59,9 +84,10 @@ function enqueue(job: () => Promise<void>): void {
 
 /**
  * Make the tile copy of `original`, the image cached at `path`, and save it in
- * that image's row while `isCurrent()`. Resolves the copy, or `null` when the
- * original is to be used (no copy needed, or none could be made). A copy whose
- * save fails is still answered, and not made again this session.
+ * that image's row while `isCurrent()`, or any other asker's check, says it is
+ * still wanted. Resolves the copy, or `null` when the original is to be used
+ * (no copy needed, or none could be made). A copy whose save fails is still
+ * answered, and made again only once storage may have room.
  */
 export function saveTileImage(
   userId: string,
@@ -70,28 +96,57 @@ export function saveTileImage(
   isCurrent: () => boolean
 ): Promise<Blob | null> {
   const key = keyOf(userId, path);
-  if (noCopy.has(key)) return Promise.resolve(null);
+  if (noCopy.has(key) || refused.has(key)) return Promise.resolve(null);
   const inFlight = making.get(key);
-  if (inFlight) return inFlight;
-  const job = (async () => {
+  if (inFlight) {
+    inFlight.wanted.push(isCurrent);
+    return inFlight.copy;
+  }
+  const gen = generation;
+  const entry = { copy: Promise.resolve<Blob | null>(null), wanted: [isCurrent] };
+  entry.copy = (async () => {
     const tile = await makeTileImage(original);
+    if (gen !== generation) return null;
     if (!tile || tile === original) {
       noCopy.add(key);
       return null;
     }
-    if (!isCurrent()) return tile;
+    if (!entry.wanted.some((wanted) => wanted())) return tile;
     try {
       await writeCachedTile(userId, path, tile);
     } catch (error) {
-      noCopy.add(key);
+      if (gen === generation) refused.add(key);
       logger.debug('[photoTileCopy] Could not save a tile image', error);
     }
     return tile;
   })().finally(() => {
-    making.delete(key);
+    if (making.get(key) === entry) making.delete(key);
   });
-  making.set(key, job);
-  return job;
+  making.set(key, entry);
+  return entry.copy;
+}
+
+/** The listener each copy made by `queueTileCopy` is handed to; a later call replaces it. */
+export function setTileCopyListener(listener: TileCopyListener | null): void {
+  tileCopyListener = listener;
+}
+
+/**
+ * Make the copy of `original`, the image just cached at `path`, in the queue,
+ * and hand it to the listener while `isCurrent()`. Never throws.
+ */
+export function queueTileCopy(
+  userId: string,
+  path: string,
+  original: Blob,
+  isCurrent: () => boolean
+): void {
+  const gen = generation;
+  enqueue(async () => {
+    if (gen !== generation || !isCurrent()) return;
+    const tile = await saveTileImage(userId, path, original, isCurrent);
+    if (tile && gen === generation && isCurrent()) tileCopyListener?.(userId, path, tile);
+  });
 }
 
 export interface PhotoTileReader {
@@ -114,16 +169,18 @@ export function photoTileReader(
 ): PhotoTileReader {
   let ended = false;
   const asked: Array<() => Promise<void>> = [];
+  const gen = generation;
+  const live = (path: string) => gen === generation && isCurrent(path);
 
   const copyLater = (path: string) => {
     const job = async () => {
-      if (!isCurrent(path)) return;
+      if (!live(path)) return;
       // Read again: a first-page write may have saved the copy meanwhile.
       const entry = await readCachedImageEntry(userId, path);
-      if (!entry || !isCurrent(path)) return;
+      if (!entry || !live(path)) return;
       const tile =
         entry.tile ?? (await saveTileImage(userId, path, entry.blob, () => isCurrent(path)));
-      if (tile && isCurrent(path)) onTileSaved(path, tile);
+      if (tile && live(path)) onTileSaved(path, tile);
     };
     if (ended) enqueue(job);
     else asked.push(job);
@@ -134,7 +191,8 @@ export function photoTileReader(
       const entry = await readCachedImageEntry(userId, path);
       if (!entry) return null;
       if (entry.tile) return entry.tile;
-      if (!noCopy.has(keyOf(userId, path))) copyLater(path);
+      const key = keyOf(userId, path);
+      if (!noCopy.has(key) && !refused.has(key)) copyLater(path);
       return entry.blob;
     },
     holdEnded: () => {
@@ -160,8 +218,19 @@ export function takeWaitingTiles(userId: string): Array<{ path: string; tile: Bl
   return taken;
 }
 
-/** Sign-out: forget the waiting copies and the photos tried this session. */
+/** Storage may have room again: copies whose save it refused are tried again. */
+export function forgetTileRefusals(): void {
+  refused.clear();
+}
+
+/**
+ * Sign-out: forget the waiting copies and the photos tried this session. A
+ * copy still being made keeps nothing it finds afterwards and hands nothing on.
+ */
 export function forgetTileCopies(): void {
+  generation += 1;
+  making.clear();
   waiting.clear();
   noCopy.clear();
+  refused.clear();
 }
