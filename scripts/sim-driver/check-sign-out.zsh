@@ -10,8 +10,8 @@
 #       [--only signout|unreachable|switch]
 #
 # Needs: the local stack (supabase start), a booted plain iPhone simulator
-# (--device, else the only booted one), Device Hub open with the Mac unlocked
-# (sim center and the Home press before sim badge go through it), the internet
+# (--device, else the only booted one), axe (sim center and the Home press
+# before sim badge go through it), the internet
 # (the simulator gets its push token from Apple at sign-in), and everything
 # `sim build` and `sim signin` need. No Apple key: the push it sends goes
 # through `simctl push`, so it runs without fnox exec.

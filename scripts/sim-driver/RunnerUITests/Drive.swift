@@ -30,7 +30,7 @@ import XCTest
 //                           login form
 // Every step brings the shell to the front first. Backgrounding is not a
 // step: XCUIDevice's Home press leaves the shell in front on the Duo
-// simulator, so `sim background` presses Device Hub's Home through ax.
+// simulator, so `sim background` presses Home through axe (AXe).
 // Lines meant for the caller start with "DRIVE ".
 final class Drive: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "dev.sallvain.mylove")
