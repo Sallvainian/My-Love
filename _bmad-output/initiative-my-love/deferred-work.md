@@ -5704,7 +5704,9 @@ origin: dw-resolve 2026-12-04, found while fixing DW-677
 location: src/stores/slices/messagesSlice.ts:560-583 (navigateToPreviousMessage, navigateToNextMessage), :768-800 (deleteCustomMessage)
 severity: low
 reason: The remembered message id for a past day is used whenever one exists, and the not-found case sets nothing; deleteCustomMessage never removes the id from messageHistory.shownMessages. So the day counter moves and the message does not. Read at 3782f7ab, not run in the app. The same lookup also shows a message that is now a draft on the past day it was shown, which may be intended.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-message-history-deleted-message
+resolution-undo: addd047c33aa37235f00343228002bcb555796a14d19509cc1fdfcb3fd27d801 2026-12-05 7374617475733a206f70656e
 
 ### DW-701: Four older Past questions browser tests seed dates from the host clock without the day-change wait.
 
@@ -6050,4 +6052,12 @@ location: src/services/webUpdates.ts
 source_spec: `plan-dw-web-update-take-over-retry.md`
 severity: low
 reason: Carried over from DW-597's unverified half, which this build (re-ask on return to the front or focus) does not settle. Measured with Playwright's Chromium, an ask sent during the start-up request burst stayed waiting for good (src/services/webUpdates.ts header); whether an ask forced at the MAX_WAIT_MS cap on a page that keeps loading does the same is untested. Since this build, a later return to the front or focus re-asks, so the page is stuck only while it stays in front and busy. What would settle it: a Playwright run in Chromium that keeps the page loading past 15 s with a worker waiting and one window open, then checks whether the waiting worker activates. (declared severity: low (unverified))
+status: open
+
+### DW-755: Deleting the custom message Home's card shows on a past day sends the card back to today, while switching it off keeps the card on that day.
+origin: spec-deferred 5103bbafdbc4
+location: src/stores/slices/messagesSlice.ts:299-338
+source_spec: `plan-dw-message-history-deleted-message.md`
+severity: low
+reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home.
 status: open

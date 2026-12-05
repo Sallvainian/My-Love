@@ -27,6 +27,9 @@
  * from another device. The server is faked; the bundled rows and the account's
  * message-data copy are real (fake-indexeddb). Its last test leaves the app open
  * past midnight first, so nothing is remembered for the day the switch is made on.
+ * Its nested describe deletes the custom message remembered for yesterday, then
+ * swipes the card back or forward to that day (DW-700), and checks that one made
+ * a draft instead still shows there.
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -324,5 +327,124 @@ describe("today's custom message made a draft while the app is open", () => {
     // The card is not thrown back to today, and today's message is the same one.
     expect(messageHistory.currentIndex).toBe(1);
     expect(messageHistory.shownMessages.get(TODAY)).toBe(todays.id);
+  });
+
+  describe('swiping to a day whose remembered message was deleted (DW-700)', () => {
+    // deleteCustomMessage leaves the deleted id remembered in shownMessages.
+    const YESTERDAY = '2026-09-21';
+    const DAY_BEFORE = '2026-09-20';
+    // The date navigateToPreviousMessage and navigateToNextMessage pick for yesterday.
+    const YESTERDAY_DATE = new Date(2026, 8, 21, 12);
+
+    /** Yesterday's pick once MINE is gone, and a bundled message that is not it. */
+    const picks = () => {
+      const pool = useAppStore.getState().messages.filter((m) => m.id !== MINE);
+      const expected = getDailyMessage(pool, YESTERDAY_DATE);
+      const other = pool.find((m) => m.id !== expected.id)!;
+      return { expected, other };
+    };
+
+    it('shows the day\'s pick when the card is swiped back to it', async () => {
+      const { expected, other } = picks();
+      seed(
+        useAppStore.getState().messages,
+        new Map([
+          [TODAY, other.id],
+          [YESTERDAY, MINE],
+        ])
+      );
+      useAppStore.getState().updateCurrentMessage();
+      expect(useAppStore.getState().currentMessage?.id).toBe(other.id);
+
+      await useAppStore.getState().deleteCustomMessage(MINE);
+      const before = useAppStore.getState();
+      // The delete landed, Home still shows today's message, and MINE is still
+      // remembered for yesterday.
+      expect(before.messages.some((m) => m.id === MINE)).toBe(false);
+      expect(before.messageHistory.currentIndex).toBe(0);
+      expect(before.currentMessage?.id).toBe(other.id);
+      expect(before.messageHistory.shownMessages.get(YESTERDAY)).toBe(MINE);
+
+      useAppStore.getState().navigateToPreviousMessage();
+
+      const { currentMessage, messageHistory } = useAppStore.getState();
+      expect(messageHistory.currentIndex).toBe(1);
+      // Not the message that was on screen before the swipe.
+      expect(currentMessage?.id).not.toBe(other.id);
+      expect(currentMessage?.id).toBe(expected.id);
+      // The pick replaces MINE for yesterday, so going back there shows it again.
+      expect(messageHistory.shownMessages.get(YESTERDAY)).toBe(expected.id);
+    });
+
+    it('shows the day\'s pick when the card is swiped forward to it', async () => {
+      const { expected, other } = picks();
+      seed(
+        useAppStore.getState().messages,
+        new Map([
+          [TODAY, other.id],
+          [YESTERDAY, MINE],
+          [DAY_BEFORE, other.id],
+        ])
+      );
+      useAppStore.getState().updateCurrentMessage();
+      useAppStore.getState().navigateToPreviousMessage();
+      expect(useAppStore.getState().currentMessage?.id).toBe(MINE);
+      useAppStore.getState().navigateToPreviousMessage();
+      expect(useAppStore.getState().messageHistory.currentIndex).toBe(2);
+      expect(useAppStore.getState().currentMessage?.id).toBe(other.id);
+
+      await useAppStore.getState().deleteCustomMessage(MINE);
+      const before = useAppStore.getState();
+      // The delete landed, the card is still two days back on the same message,
+      // and MINE is still remembered for yesterday.
+      expect(before.messages.some((m) => m.id === MINE)).toBe(false);
+      expect(before.messageHistory.currentIndex).toBe(2);
+      expect(before.currentMessage?.id).toBe(other.id);
+      expect(before.messageHistory.shownMessages.get(YESTERDAY)).toBe(MINE);
+
+      useAppStore.getState().navigateToNextMessage();
+
+      const { currentMessage, messageHistory } = useAppStore.getState();
+      expect(messageHistory.currentIndex).toBe(1);
+      // Not the message that was on screen before the swipe.
+      expect(currentMessage?.id).not.toBe(other.id);
+      expect(currentMessage?.id).toBe(expected.id);
+      expect(messageHistory.shownMessages.get(YESTERDAY)).toBe(expected.id);
+    });
+
+    it('keeps showing a message remembered for the day that is now a draft', async () => {
+      // Only a deleted message is re-picked: one still loaded, even as a draft,
+      // stays the message of the past day it was shown on.
+      const { other } = picks();
+      seed(
+        useAppStore.getState().messages,
+        new Map([
+          [TODAY, other.id],
+          [YESTERDAY, MINE],
+          [DAY_BEFORE, other.id],
+        ])
+      );
+      useAppStore.getState().updateCurrentMessage();
+
+      await useAppStore.getState().updateCustomMessage({ id: MINE, active: false });
+      const before = useAppStore.getState();
+      // The switch-off landed while Home was on today's message.
+      expect(before.messages.find((m) => m.id === MINE)).toMatchObject({ active: false });
+      expect(before.messageHistory.currentIndex).toBe(0);
+      expect(before.currentMessage?.id).toBe(other.id);
+
+      useAppStore.getState().navigateToPreviousMessage();
+      expect(useAppStore.getState().messageHistory.currentIndex).toBe(1);
+      expect(useAppStore.getState().currentMessage?.id).toBe(MINE);
+
+      useAppStore.getState().navigateToPreviousMessage();
+      expect(useAppStore.getState().currentMessage?.id).toBe(other.id);
+
+      useAppStore.getState().navigateToNextMessage();
+      const { currentMessage, messageHistory } = useAppStore.getState();
+      expect(messageHistory.currentIndex).toBe(1);
+      expect(currentMessage?.id).toBe(MINE);
+      expect(messageHistory.shownMessages.get(YESTERDAY)).toBe(MINE);
+    });
   });
 });
