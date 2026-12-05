@@ -69,6 +69,11 @@ export interface MessageListProps {
   onLoadMore?: () => void;
   /** Whether there are more messages to load */
   hasMore?: boolean;
+  /**
+   * Whether older notes saved on the device wait to join the thread. They join
+   * with no connection, so a scroll to the top asks for them even offline.
+   */
+  olderSaved?: boolean;
   /** Callback when user clicks retry on a failed message (Story 2.2) */
   onRetry?: (tempId: string) => void;
   /** Callback when the user asks to remove a message from their own history */
@@ -311,6 +316,7 @@ export function MessageList({
   isLoading,
   onLoadMore,
   hasMore = false,
+  olderSaved = false,
   onRetry,
   onRequestRemove,
   restoreFrom,
@@ -418,9 +424,11 @@ export function MessageList({
   // Calculate whether to show "Beginning of conversation"
   const showBeginning = !hasMore && notes.length > 0;
 
-  // Offline, an older page cannot load and nothing is asked for. Back online,
-  // one ask is made with no scroll (the effect below `askForOlderNotes`), and
-  // after it the next report of the visible range asks as before.
+  // Offline, an older page cannot load from the server and nothing is asked
+  // for, unless older notes saved on the device wait to join (`olderSaved`),
+  // which need no connection. Back online, one ask is made with no scroll (the
+  // effect below `askForOlderNotes`), and after it the next report of the
+  // visible range asks as before.
   const { isOnline } = useNetworkStatus();
   // The first note the last older page was asked from. Asked again from the
   // same note, not loading and with more to come, that request came back
@@ -441,7 +449,7 @@ export function MessageList({
     if (askWhenLoaded.current) return;
     if (
       hasShownEnd.current &&
-      isOnline &&
+      (isOnline || olderSaved) &&
       !isLoading &&
       hasMore &&
       onLoadMore &&

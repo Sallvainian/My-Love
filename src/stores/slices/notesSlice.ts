@@ -37,13 +37,22 @@
  *   the same rules; the app's start-up (`initializeApp`) awaits it, so the
  *   thread is in the store before the start-up screen ends and Love Notes opens
  *   on its saved and unsent notes.
+ * - Applying the copy puts only its newest page (`NOTES_CONFIG.PAGE_SIZE`
+ *   notes) in the thread. The older saved notes wait outside it, for this
+ *   session only (`savedOlder`, mirrored for the list as `notesOlderSaved`),
+ *   and join it a page at a time when the list asks for older notes, online
+ *   or offline, with no server read (`joinSavedPage`). A server page that
+ *   joins onto the thread keeps them waiting; one that does not (a short page,
+ *   a full page overlapping nothing, the mount fetch without `keepOlder`)
+ *   drops them, as it drops the thread's older pages.
  * - `fetchNotes` is also the kind's refresher, so the thread refreshes on
  *   signed-in start and on reconnect, not only when the Notes screen mounts.
  *   The refresher keeps the older pages its page joins onto; the mount
  *   fetch replaces the thread with the newest page.
  * - Every confirmed change to the thread — an accepted Realtime note, a
  *   confirmed send or resend, a confirmed removal, an accepted edit, an older
- *   page — rewrites the copy from the whole confirmed list.
+ *   page — rewrites the copy from the whole confirmed list, with the saved
+ *   older notes still waiting below it, so the copy keeps every confirmed note.
  *
  * Editing:
  * - `editNote` changes the words of a confirmed note the account sent, only
@@ -125,7 +134,10 @@
  *   `LoveNoteMessage` through `services/imageCache.ts`, and held loaded in
  *   memory by `services/heldImages.ts`. A note's saved picture is held before
  *   the note enters the thread (`applySavedNotes`, a server page, an older
- *   page), so its row draws the picture at its final size in its first frame.
+ *   page, a saved older page), so its row draws the picture at its final size
+ *   in its first frame. Start-up holds only the newest page's pictures, so its
+ *   wait does not grow with the saved thread; a saved older page's pictures
+ *   are held as that page joins.
  *   A confirmed `removeNote` deletes that note's cached image and releases the
  *   held one, and no page holds it again (`holdPicturesOf`); sign-out releases
  *   them all (`discardAccountState`).
@@ -227,6 +239,12 @@ export interface NotesSlice {
   noteComposerSending: boolean;
   /** Virtuoso's snapshot of the thread, kept when a reply's box is tapped; null opens at the newest note. Never persisted. */
   noteThreadPlace: StateSnapshot | null;
+  /**
+   * True while saved notes older than the thread's oldest note wait on the
+   * device to join it (start-up shows only the copy's newest page), so the list
+   * asks for them even offline. Never persisted.
+   */
+  notesOlderSaved: boolean;
 
   // Actions
   /** Start replying to a day: the bar shows above the composer until a note (text or picture) is sent, X, or sign-out. */
@@ -851,19 +869,49 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     get().userId === userId && get().authSessionVersion === authSessionVersion;
 
   /**
+   * The saved notes older than the thread's oldest note, in chat order: the
+   * copy's notes start-up left out of the thread (`applySavedNotes`), waiting
+   * to join it a page at a time (`joinSavedPage`). Belongs to one session and
+   * is read only through `savedOlderOf`. Set only through `waitingOlder`,
+   * whose answer goes into the caller's `set`, so `notesOlderSaved` always
+   * says whether any wait. Per slice instance.
+   */
+  let savedOlder: { userId: string; authSessionVersion: number; notes: LoveNote[] } | null = null;
+  const savedOlderOf = (userId: string, authSessionVersion: number) =>
+    savedOlder?.userId === userId && savedOlder.authSessionVersion === authSessionVersion
+      ? savedOlder
+      : null;
+  /** Let `notes` wait for the session, or none; returns the state to `set` with it. */
+  const waitingOlder = (
+    userId: string | null,
+    authSessionVersion: number,
+    notes: LoveNote[]
+  ): Pick<NotesSlice, 'notesOlderSaved'> => {
+    savedOlder = userId && notes.length > 0 ? { userId, authSessionVersion, notes } : null;
+    return { notesOlderSaved: savedOlder !== null };
+  };
+  const noneWaiting = () => waitingOlder(null, 0, []);
+
+  /**
    * After a server answer or confirmed change for `userId` in
    * `authSessionVersion` has been set into state: mark the session fresh and
-   * save the thread's confirmed rows as the copy, under the captured `userId`.
-   * Re-checks the identity first; a failed save is logged and changes nothing.
+   * save the thread's confirmed rows as the copy, under the captured `userId`,
+   * below the saved older notes still waiting to join the thread
+   * (`savedOlder`), so the copy keeps them. Re-checks the identity first; a
+   * failed save is logged and changes nothing.
    */
   const saveNotesCopy = async (userId: string, authSessionVersion: number) => {
     if (!ownsSession(userId, authSessionVersion)) return;
     notesFreshFor = { userId, authSessionVersion };
+    const removed = get().notesPendingRemoval;
+    const waiting = (savedOlderOf(userId, authSessionVersion)?.notes ?? []).filter(
+      (note) => !removed.includes(note.id)
+    );
     try {
       await writeLocalCopy(
         userId,
         LOVE_NOTES_COPY_KIND,
-        get().notes.filter(isConfirmedNote).map(toSavedNote)
+        [...waiting, ...get().notes.filter(isConfirmedNote)].map(toSavedNote)
       );
     } catch (error) {
       console.error('[NotesSlice] Failed to save the love-notes copy:', error);
@@ -1073,6 +1121,90 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   let notesPlaceGen = 0;
 
   /**
+   * The saved older page joining the thread, if one is, and the session it
+   * joins for: one at a time per session. Per slice instance.
+   */
+  let savedJoin: { userId: string; authSessionVersion: number; join: Promise<void> } | null =
+    null;
+  /** The join in flight for this session, if any. */
+  const savedJoinFor = (userId: string, authSessionVersion: number) =>
+    savedJoin?.userId === userId && savedJoin.authSessionVersion === authSessionVersion
+      ? savedJoin.join
+      : null;
+
+  /**
+   * Join the newest `limit` of the saved older notes (`savedOlder`) onto the
+   * top of the thread, from the device: no server read, and the loading flag
+   * stays down, so no spinner shows over saved notes. As for a server page,
+   * the page's question boxes are read (none offline) and its saved pictures
+   * held first, so each row draws at its final size in its first frame. The
+   * page lands only while the session, the thread's oldest note
+   * (`notesThreadGen`) and the kept place (`notesPlaceGen`) are as they were
+   * when it was taken, and the session's waiting notes still end with the
+   * page's notes (a refresh that kept them unchanged meanwhile does not drop
+   * it); otherwise it is dropped and nothing is set. A call while a page is
+   * joining for the same session waits for that one. Used by
+   * `fetchOlderNotes` and a removal's refill. Never rejects.
+   */
+  const joinSavedPage = (userId: string, authSessionVersion: number, limit: number) => {
+    const pending = savedJoinFor(userId, authSessionVersion);
+    if (pending) return pending;
+    const waiting = savedOlderOf(userId, authSessionVersion);
+    if (!waiting) return Promise.resolve();
+    // Taken before any await: the page joins onto the thread as it is now.
+    const threadGen = notesThreadGen;
+    const placeGen = notesPlaceGen;
+    const page = waiting.notes.slice(-limit);
+    // Made before the page starts, so its `finally` can tell whether it is still the pending join.
+    const entry = { userId, authSessionVersion, join: Promise.resolve() };
+    entry.join = (async () => {
+      try {
+        const [replyDays] = await Promise.all([
+          readReplyDaysOf(page, userId, authSessionVersion),
+          holdPicturesOf(page, userId, authSessionVersion),
+        ]);
+        // The waiting notes now: a refresh may have rebuilt the list meanwhile.
+        const now = savedOlderOf(userId, authSessionVersion)?.notes ?? [];
+        const tail = now.slice(now.length - page.length);
+        const stillEndsWithPage =
+          now.length >= page.length && tail.every((note, index) => note.id === page[index].id);
+        if (
+          !ownsSession(userId, authSessionVersion) ||
+          notesThreadGen !== threadGen ||
+          notesPlaceGen !== placeGen ||
+          !stillEndsWithPage
+        ) {
+          return;
+        }
+        // Re-read after the awaits: a removal may have started meanwhile.
+        const removed = get().notesPendingRemoval;
+        let filledBox = false;
+        const joining = page
+          .filter((note) => !removed.includes(note.id))
+          .map((note) => {
+            const dayId = note.couple_day_id;
+            if (!dayId || note.replyDay !== undefined || !replyDays.has(dayId)) return note;
+            filledBox = true;
+            return { ...note, replyDay: replyDays.get(dayId) };
+          });
+        set({
+          notes: [...joining, ...get().notes],
+          ...waitingOlder(userId, authSessionVersion, now.slice(0, now.length - page.length)),
+        });
+        if (joining.length > 0) notesThreadGen += 1;
+        // The copy holds these notes already; only a box filled in is new.
+        if (filledBox) await saveNotesCopy(userId, authSessionVersion);
+      } catch (error) {
+        console.error('[NotesSlice] Failed to show older saved love notes:', error);
+      } finally {
+        if (savedJoin === entry) savedJoin = null;
+      }
+    })();
+    savedJoin = entry;
+    return entry.join;
+  };
+
+  /**
    * The auth lifetime whose `notesHasMore` was last set by a server read, not
    * guessed from the saved copy's length. Only a server answer is kept when a
    * refresh keeps older pages. Per slice instance.
@@ -1087,6 +1219,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
    * into an empty thread, and only until this session has a server answer or
    * a confirmed change (`isFresh`), so it is never laid over a thread on
    * screen or a newer answer. `notesHasMore` is guessed from its length.
+   * Only its newest page goes in the thread, and only that page's pictures are
+   * held, so the wait does not grow with the saved thread; the older saved
+   * notes wait outside the thread (`savedOlder`) to join it a page at a time.
    * readLocalCopy answers null on failure; a malformed copy parses to null and
    * is ignored whole. Used by `fetchNotes` and `showSavedNotes`.
    */
@@ -1101,18 +1236,22 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     }
     const canApply = () => !isFresh(userId, authSessionVersion) && get().notes.length === 0;
     if (saved && canApply()) {
-      // The pictures are held before their notes show, so no row draws a
-      // loading box. Re-checked after the wait: a server answer, a confirmed
-      // change or a sign-out may have come first.
-      const holding = holdPicturesOf(saved, userId, authSessionVersion);
+      const visible = saved.filter((note) => !get().notesPendingRemoval.includes(note.id));
+      const shown = visible.slice(-NOTES_PAGE_SIZE);
+      const older = visible.slice(0, visible.length - shown.length);
+      // The newest page's pictures are held before its notes show, so no row
+      // draws a loading box. Re-checked after the wait: a server answer, a
+      // confirmed change or a sign-out may have come first.
+      const holding = holdPicturesOf(shown, userId, authSessionVersion);
       if (holding) {
         await holding;
         if (!ownsSession(userId, authSessionVersion) || !canApply()) return;
       }
       const pendingRemoval = get().notesPendingRemoval;
       set({
-        notes: saved.filter((note) => !pendingRemoval.includes(note.id)),
+        notes: shown.filter((note) => !pendingRemoval.includes(note.id)),
         notesHasMore: saved.length >= NOTES_PAGE_SIZE,
+        ...waitingOlder(userId, authSessionVersion, older),
       });
       // A guess from the copy's length, not a server answer.
       hasMoreFromServerFor = null;
@@ -1494,6 +1633,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     noteComposerImage: null,
     noteComposerSending: false,
     noteThreadPlace: null,
+    notesOlderSaved: false,
 
     // Actions
 
@@ -1743,14 +1883,22 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // toISOString ('...Z') and a server row '+00:00', which do not collate.
         // A short page is the whole thread; a full page that overlaps nothing
         // means more than a page arrived, so the thread is replaced.
+        // The saved older notes waiting below the thread (`savedOlder`) count
+        // as its oldest part: those older than the page stay waiting, those the
+        // page holds (a note above them removed elsewhere) leave the list, and
+        // an answer that does not join drops them with the thread's older pages.
         const pageIds = new Set(rows.map((note) => note.id));
+        const waiting = savedOlderOf(userId, requestedInSession)?.notes ?? [];
         let olderKept: LoveNote[] = [];
+        let stillWaiting: LoveNote[] = [];
         if (options?.keepOlder && rows.length === limit) {
-          const firstOverlap = current.findIndex((note) => pageIds.has(note.id));
+          const joined = [...waiting, ...current];
+          const firstOverlap = joined.findIndex((note) => pageIds.has(note.id));
           if (firstOverlap > 0) {
-            olderKept = current
-              .slice(0, firstOverlap)
-              .filter((note) => isConfirmedNote(note) && !pendingRemoval.includes(note.id));
+            const kept = (note: LoveNote) =>
+              isConfirmedNote(note) && !pendingRemoval.includes(note.id);
+            stillWaiting = waiting.slice(0, firstOverlap).filter(kept);
+            olderKept = current.slice(0, Math.max(0, firstOverlap - waiting.length)).filter(kept);
           }
         }
 
@@ -1792,7 +1940,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // them: a server answer from an earlier read stands, but the copy's
         // guess does not, so the list may ask once more. One empty page ends it.
         let hasMore = rows.length === limit;
-        if (olderKept.length > 0) {
+        if (olderKept.length > 0 || stillWaiting.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
         // Each added row takes its place among the notes kept from the thread:
@@ -1810,7 +1958,12 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         const notes = [...olderKept, ...notesInChatOrder, ...keptWithUnshown];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
-        set({ notes, notesIsLoading: false, notesHasMore: hasMore });
+        set({
+          notes,
+          notesIsLoading: false,
+          notesHasMore: hasMore,
+          ...waitingOlder(userId, requestedInSession, stillWaiting),
+        });
         // A row another read still holds for a note confirmed before this read
         // was sent is let go: this answer has had its say about that note,
         // whether it brought it or not (removed on the account's other device),
@@ -1857,8 +2010,19 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
     /**
      * Fetch older notes for infinite scroll / pagination
      * Appends to beginning of notes array (older messages)
+     *
+     * Saved older notes waiting on the device (`savedOlder`) join first, a page
+     * at a time, online or offline, with no server read (`joinSavedPage`); the
+     * server is asked only once none wait.
      */
     fetchOlderNotes: async (limit = NOTES_PAGE_SIZE) => {
+      const { userId: savedFor, authSessionVersion: savedIn } = get();
+      const pendingJoin = savedFor ? savedJoinFor(savedFor, savedIn) : null;
+      if (pendingJoin) return pendingJoin;
+      if (savedFor && savedOlderOf(savedFor, savedIn)) {
+        return joinSavedPage(savedFor, savedIn, limit);
+      }
+
       const { notes, notesIsLoading, notesHasMore } = get();
 
       // Don't fetch if already loading or no more to load
@@ -2060,8 +2224,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Cleanup preview URLs from existing notes before replacing
       const { notes: existingNotes } = get();
       revokePreviewUrlsFromNotes(existingNotes);
-      set({ notes });
-      // A replaced thread: an older page in flight no longer joins onto it.
+      // A replaced thread: an older page in flight, and the saved older notes,
+      // no longer join onto it.
+      set({ notes, ...noneWaiting() });
       notesThreadGen += 1;
     },
 
@@ -2737,6 +2902,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       });
       // This removal owns the flag now: a dropped older page must not lower it.
       if (willEmptyWindow) notesLoadTicket += 1;
+      const removalTicket = notesLoadTicket;
 
       const forgetPending = () =>
         get().notesPendingRemoval.filter((id) => id !== noteId);
@@ -2810,7 +2976,18 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // MessageList early-returns its empty state before the virtualized list
       // whose onRowsRendered is the only caller of onLoadMore, so an emptied
       // window would strand the user on an empty thread with history behind it.
-      if (get().notes.length === 0 && get().notesHasMore) {
+      // Saved older notes waiting on the device join instead of a server read.
+      if (get().notes.length === 0 && savedOlderOf(userId, requestedInSession)) {
+        await joinSavedPage(userId, requestedInSession, NOTES_PAGE_SIZE);
+        // Lowered only while this session and this removal still own the flag.
+        if (
+          willEmptyWindow &&
+          ownsSession(userId, requestedInSession) &&
+          notesLoadTicket === removalTicket
+        ) {
+          set({ notesIsLoading: false });
+        }
+      } else if (get().notes.length === 0 && get().notesHasMore) {
         await get().fetchNotes();
       } else if (willEmptyWindow) {
         set({ notesIsLoading: false });

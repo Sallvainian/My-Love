@@ -39,6 +39,8 @@ interface UseLoveNotesResult {
   error: string | null;
   /** Whether there are more notes to load */
   hasMore: boolean;
+  /** Whether older notes saved on the device wait to join the thread (asked for even offline) */
+  olderSaved: boolean;
   /** Fetch initial notes (refreshes the list) */
   fetchNotes: () => Promise<void>;
   /** Fetch older notes for pagination */
@@ -88,6 +90,7 @@ export function useLoveNotes(autoFetch = true, keepOlder = false): UseLoveNotesR
   const isLoading = useAppStore((state) => state.notesIsLoading);
   const error = useAppStore((state) => state.notesError);
   const hasMore = useAppStore((state) => state.notesHasMore);
+  const olderSaved = useAppStore((state) => state.notesOlderSaved);
 
   // Get actions from store
   const fetchNotesAction = useAppStore((state) => state.fetchNotes);
@@ -180,6 +183,7 @@ export function useLoveNotes(autoFetch = true, keepOlder = false): UseLoveNotesR
     isLoading,
     error,
     hasMore,
+    olderSaved,
     fetchNotes,
     fetchOlderNotes,
     clearError,
