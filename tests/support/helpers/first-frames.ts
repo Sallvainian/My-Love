@@ -9,9 +9,11 @@
  * navigation. `startFrames` starts a recording before the action (the tap,
  * the Back press), and the recorder notes when that action's event (a click,
  * a `popstate`) arrives; a reload is recorded with `startFramesOnNextLoad`,
- * from the new document's start. Each frame, sampled in
- * `requestAnimationFrame` once the DOM holds the frame's content (computed
- * styles force the frame's style), holds:
+ * from the new document's start. Each frame is sampled as it is about to be
+ * painted: after the frame's `requestAnimationFrame` callbacks and layout, and
+ * after the page's own `ResizeObserver` callbacks, in which react-virtuoso
+ * moves its scroll position when a row has changed height (`sampleFrame`).
+ * Each frame holds:
  *  - whether the Love Notes view and the dock are in the page;
  *  - the start-up screen showing, if any (`auth-loading-screen`,
  *    `app-data-loading-screen`);
@@ -156,6 +158,9 @@ const ON_LOAD_KEY = 'e2e-first-frames-on-load';
 /** At most this many frames are kept per recording (about 30 s at 60 fps). */
 const MAX_FRAMES = 1800;
 
+/** How many elements deep the recorder's probe is nested (`frameProbe`). */
+const PROBE_DEPTH = 256;
+
 /**
  * Install the recorder in every document this page loads. `watch`: test ids
  * each frame reports in `present` when an element carrying one is drawn
@@ -167,7 +172,7 @@ export async function installFirstFrames(
   options: { watch?: string[] } = {}
 ): Promise<void> {
   await page.addInitScript(
-    ({ onLoadKey, maxFrames, watch }) => {
+    ({ onLoadKey, maxFrames, probeDepth, watch }) => {
       if (window.__firstFrames) return;
       // Keep each closed shadow root on its host, for the recorder alone
       const attachShadow = Element.prototype.attachShadow;
@@ -343,13 +348,56 @@ export async function installFirstFrames(
           ),
         };
       };
+      /**
+       * A hidden 1px element nested `probeDepth` deep, for `sampleFrame` to
+       * observe. The browser lets a frame's later rounds of `ResizeObserver`
+       * callbacks reach only elements deeper than the shallowest one the round
+       * before reported, so a shallow probe would let the page's own observers
+       * hear in this frame what they otherwise hear in the next.
+       */
+      let probe: HTMLElement | null = null;
+      const frameProbe = (): HTMLElement => {
+        if (probe?.isConnected) return probe;
+        const outer = document.createElement('div');
+        outer.setAttribute('aria-hidden', 'true');
+        outer.style.cssText =
+          'position:fixed;top:0;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
+        let inner = outer;
+        for (let depth = 0; depth < probeDepth; depth++) {
+          const child = document.createElement('div');
+          child.style.cssText = 'width:1px;height:1px';
+          inner.appendChild(child);
+          inner = child;
+        }
+        (document.body ?? document.documentElement).appendChild(outer);
+        probe = inner;
+        return inner;
+      };
+      /**
+       * Sample this frame as it is about to be painted. Called from
+       * `requestAnimationFrame`, which runs before the frame's layout and
+       * before the page's `ResizeObserver` callbacks: a sample taken there
+       * holds what scripts changed since the last frame, not yet what those
+       * callbacks do about it. react-virtuoso moves its scroll position in one
+       * when a row has changed height (`skipAnimationFrameInResizeObserver`),
+       * so a note whose row a question box had just pushed down was sampled
+       * below the thread's view in a frame that was painted with it in place.
+       * A `ResizeObserver` made now reports its target once, in this frame,
+       * after every observer made before it: the sample is taken there. What
+       * a later round of callbacks changes in the same frame is not seen.
+       */
+      const sampleFrame = () => {
+        const observer = new ResizeObserver(() => {
+          observer.disconnect();
+          if (!recording) return;
+          frames.push(sample());
+          if (frames.length >= maxFrames) recording = false;
+        });
+        observer.observe(frameProbe());
+      };
       const tick = () => {
         if (!recording) return;
-        frames.push(sample());
-        if (frames.length >= maxFrames) {
-          recording = false;
-          return;
-        }
+        sampleFrame();
         requestAnimationFrame(tick);
       };
       const api: FirstFramesApi = {
@@ -371,7 +419,12 @@ export async function installFirstFrames(
         api.start();
       }
     },
-    { onLoadKey: ON_LOAD_KEY, maxFrames: MAX_FRAMES, watch: options.watch ?? [] }
+    {
+      onLoadKey: ON_LOAD_KEY,
+      maxFrames: MAX_FRAMES,
+      probeDepth: PROBE_DEPTH,
+      watch: options.watch ?? [],
+    }
   );
 }
 
