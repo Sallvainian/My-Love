@@ -45,6 +45,10 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [caption, setCaption] = useState('');
   const [error, setError] = useState<string>('');
+  // Set while the too-large refusal stands: from that error until a photo is
+  // picked, Retry or Cancel. A pick rejected from Choose keeps it, so Choose
+  // stays beside the rejection's message.
+  const [chooseOffered, setChooseOffered] = useState(false);
   const [warning, setWarning] = useState<string>('');
 
   const maxCaptionLength = 500;
@@ -74,7 +78,13 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     }
 
     setSelectedFile(file);
+    setChooseOffered(false);
     uploadKeyRef.current = crypto.randomUUID();
+
+    // A photo chosen from the too-large error replaces one already previewed.
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
 
     // Create preview URL - safe from XSS as it's a browser-generated blob URL
     const url = URL.createObjectURL(file);
@@ -126,6 +136,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
       // bucket would refuse it, so the reason is given before anything is sent.
       if (result.blob.size > IMAGE_UPLOAD_LIMITS.PHOTO_MAX_BYTES) {
         setError(PHOTO_TOO_LARGE);
+        setChooseOffered(true);
         setStep('error');
         return;
       }
@@ -160,6 +171,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
     setCaption('');
     setError('');
     setWarning('');
+    setChooseOffered(false);
 
     // Reset file input
     if (fileInputRef.current) {
@@ -226,7 +238,34 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
 
   const handleRetry = () => {
     setError('');
+    setChooseOffered(false);
     setStep('preview');
+  };
+
+  // The too-large error offers Choose in place of Retry: Retry would shrink the
+  // same file again, which fails the same way unless the shrink's failure was
+  // passing. The picked file replaces this one through handleFileSelect (new
+  // upload key and preview); the caption stays. Clearing the input first lets
+  // the same file be picked again. A pick rejected from here (wrong type, over
+  // 25 MB) shows its own message and keeps Choose, so the person picks again.
+  const offerChoose = step === 'error' && chooseOffered;
+  // The picker's input, on the select step and beside Choose: the steps are
+  // exclusive, so it renders once.
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      onChange={handleFileSelect}
+      className="hidden"
+      data-testid="photo-upload-file-input"
+    />
+  );
+  const handleChooseAnother = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    fileInputRef.current?.click();
   };
 
   // One error block, placed by step: a rejected pick leaves the dialog on the
@@ -330,14 +369,7 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                     <p className="mb-6 max-w-md text-center text-sm text-muted">
                       Select a JPEG, PNG, or WebP image to upload. We'll compress it to save space.
                     </p>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleFileSelect}
-                      className="hidden"
-                      data-testid="photo-upload-file-input"
-                    />
+                    {fileInput}
                     <button
                       onClick={() => fileInputRef.current?.click()}
                       className="flex h-12 items-center gap-2 rounded-full bg-fill px-6 text-[15px] font-semibold text-white transition-opacity hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
@@ -430,7 +462,18 @@ export function PhotoUpload({ isOpen, onClose, fallbackFocusRef }: PhotoUploadPr
                       >
                         Cancel
                       </button>
-                      {step === 'error' && (
+                      {offerChoose && (
+                        <button
+                          ref={retryRef}
+                          onClick={handleChooseAnother}
+                          className="h-12 rounded-full bg-fill px-6 text-[15px] font-semibold text-white transition-opacity hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+                          data-testid="photo-upload-choose"
+                        >
+                          Choose
+                        </button>
+                      )}
+                      {offerChoose && fileInput}
+                      {step === 'error' && !offerChoose && (
                         <button
                           ref={retryRef}
                           onClick={handleRetry}

@@ -358,6 +358,8 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
       let saved: boolean;
       try {
         saved = await serializeAccountDataWrite(async () => {
+          // The queue may have held this read past a sign-out (DW-750).
+          if (!stillCurrent()) return false;
           const [customRows, favoriteKeys] = await Promise.all([
             customMessagesApi.fetchCustomMessages(requestedBy),
             messageFavoritesApi.fetchFavoriteKeys(requestedBy),

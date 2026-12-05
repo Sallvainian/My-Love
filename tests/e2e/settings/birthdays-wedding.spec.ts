@@ -400,9 +400,8 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
     await selfPage.getByRole('textbox', { name: 'Email' }).fill(self.email);
     await selfPage.getByTestId('password-input').fill(TEST_USER_PASSWORD);
     // Signing in starts its own couple_settings read (refreshLocalCopies,
-    // App.tsx). Consume it here, or the observer below can match it and lose
-    // it when goto('/settings') replaces the page. Signed out, the read is
-    // never sent, so arming before the click cannot match anything earlier.
+    // App.tsx), checked here. Signed out, the read is never sent, so arming
+    // before the click cannot match anything earlier.
     const signInRead = observeOn({
       page: selfPage,
       method: 'GET',
@@ -412,11 +411,9 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
     await selfPage.getByTestId('submit-button').click();
     await expect(selfPage.getByTestId('app-container')).toBeVisible();
     expect((await signInRead).status).toBe(200);
-    const settingsRead = observeOn({
-      page: selfPage,
+    const settingsRead = observeReadAfterNavigation(selfPage, {
       method: 'GET',
       url: COUPLE_SETTINGS_READ,
-      timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await selfPage.goto('/settings');
     const read = await settingsRead;
