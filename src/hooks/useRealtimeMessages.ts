@@ -30,6 +30,11 @@
  *   other key stripped) and handed to `applyPartnerEdit` with the partner
  *   snapshot, which changes the words only of a note the partner sent to this
  *   account. No haptic, no `onNewMessage`: an edit alerts nobody (INV-4).
+ *
+ * A return to the front (`visibilitychange` to `visible`) re-reads the thread
+ * through the same `refreshLocalCopy` catch-up a re-join runs: a phone suspends
+ * the socket in the background without a re-join, so a note broadcast meanwhile
+ * would otherwise wait for the next load (DW-714).
  */
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -814,6 +819,19 @@ export function useRealtimeMessages(options: UseRealtimeMessagesOptions = {}) {
     // `setReport` is `useCallback`-stable with an empty dependency list, so
     // listing it satisfies the exhaustive-deps rule without adding a re-run.
   }, [enabled, userId, handleNewMessage, handleNoteEdited, setReport]);
+
+  // Back to the front: a note broadcast while the socket was suspended in the
+  // background is never re-sent, and no re-join runs the catch-up above, so
+  // read the thread again. The refresher merges by id, so nothing shows twice.
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refreshLocalCopy(LOVE_NOTES_COPY_KIND);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [enabled, userId]);
 
   // A partner linked (or unlinked) while this channel is up. The snapshot is
   // otherwise re-taken only on a re-join, and a healthy socket reports

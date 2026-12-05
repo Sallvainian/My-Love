@@ -5832,7 +5832,9 @@ origin: dw-resolve 2026-12-04, named by the notes-thread-look triage, adjacent t
 location: src/hooks/useRealtimeMessages.ts; compare src/hooks/useBellListener.ts:54-62
 severity: low
 reason: The bell re-reads on return to the front because a phone suspends the socket in the background without a re-join; the thread has no such re-read, and DW-607's catch-up runs only on a re-join. UNVERIFIED on a device.
-status: open
+status: done 2026-12-05
+resolution: resolved by sweep bundle dw-love-notes-reread-on-return
+resolution-undo: de5cd3dfdb0c5d295d83252996f7864086ec93f58c0a0a23a774acf5d1fd5ff5 2026-12-05 7374617475733a206f70656e
 
 ### DW-715: On the sign-in page, an email typed with no @ gets the browser's own bubble instead of the app's red message.
 
@@ -6078,4 +6080,12 @@ location: src/stores/slices/messagesSlice.ts:299-338
 source_spec: `plan-dw-message-history-deleted-message.md`
 severity: low
 reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home.
+status: open
+
+### DW-756: Five unit test files still keep a local copy of setVisibility instead of importing tests/support/visibility.ts.
+origin: spec-deferred 31ec6de65725
+location: tests/support/visibility.ts
+source_spec: `plan-dw-love-notes-reread-on-return.md`
+severity: low
+reason: DW-714's review moved the NotificationsBell kit's setVisibility into tests/support/visibility.ts and imported it from the new useRealtimeMessages.return.test.ts. These pre-existing files still define their own copy, against AGENTS.md's "Shared test helpers" rule (import, don't copy): src/components/Settings/__tests__/NotificationsPage.test.tsx:89, src/hooks/__tests__/useLoveNotesReadMarker.test.ts:38, src/hooks/__tests__/useBellVisitReads.test.ts:32, src/hooks/__tests__/useDailyDayRereads.test.ts:50, tests/unit/stores/dateRemindersAtLaunch.triggers.test.ts:158. Some differ (getter vs value, a narrower state type), so each needs a check that its restore still works once it imports the shared one.
 status: open
