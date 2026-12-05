@@ -24,7 +24,7 @@ vi.mock('../../../services/imageCache', async (importOriginal) => {
   return {
     isQuotaError: original.isQuotaError,
     readCachedImage: async (userId: string, path: string) => images.get(`${userId}|${path}`) ?? null,
-    writeCachedImage: async (userId: string, path: string, blob: Blob) => {
+    writeCachedPhotoImage: async (userId: string, path: string, blob: Blob) => {
       images.set(`${userId}|${path}`, blob);
     },
     deleteCachedImages: async (userId: string, paths: readonly string[]) => {

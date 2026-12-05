@@ -13,6 +13,7 @@
 
 import { cancelDateReminders } from '../../services/dateReminders';
 import { releaseAllImages } from '../../services/heldImages';
+import { forgetTileCopies } from '../../services/photoTileCopy';
 import { deleteAccountImages } from '../../services/imageCache';
 import { deleteAccountCopies } from '../../services/localCopy';
 import { moodService } from '../../services/moodService';
@@ -389,8 +390,10 @@ function discardAccountState(
   identity: Pick<AuthSlice, 'userId' | 'userEmail' | 'isAuthenticated'>
 ): void {
   revokePreviewUrlsFromNotes(get().notes);
-  // The pictures held loaded in memory are the outgoing account's too.
+  // The pictures held loaded in memory are the outgoing account's too, and so
+  // are the photo tile copies waiting for the gallery to close.
   releaseAllImages();
+  forgetTileCopies();
 
   // Everything account-scoped goes at once. Nothing is lost that is not
   // re-derivable: these are read caches of Supabase and IndexedDB, and unsynced

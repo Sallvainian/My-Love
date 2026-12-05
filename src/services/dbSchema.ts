@@ -172,6 +172,11 @@ export interface StoredCachedImage {
   userId: string;
   path: string;
   blob: Blob;
+  /**
+   * A photo's tile copy (`photoTileImage.ts`), saved beside the original by
+   * `writeCachedTile`; absent until one is made, and on love-note images.
+   */
+  tile?: Blob;
   /** Epoch ms of the write that cached this image. */
   savedAt: number;
 }

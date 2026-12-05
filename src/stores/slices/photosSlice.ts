@@ -41,6 +41,11 @@
  *   pages after the first when it unmounts. A hold re-checks the session and
  *   that the path is still in the list right before holding, and waits at most
  *   `HOLD_TIMEOUT_MS`; it never throws and never blocks the list for longer.
+ *   Each photo is held as its tile copy (`photoTileReader`), not the
+ *   full-size original, so the frame that draws the tiles stays short. A photo
+ *   cached before it had a copy is held as its original while its copy is made
+ *   after the hold; the copy then replaces it while the gallery is closed, or
+ *   when it closes (`releasePhotoPages`).
  *   A photo whose image is not saved is not held and keeps its own loading path.
  * - A confirmed upload prepends to state and the copy; a confirmed delete
  *   removes the row from both and deletes its cached image. Upload and delete
@@ -51,13 +56,19 @@
  */
 
 import { moodSyncService } from '../../api/moodSyncService';
-import { holdSavedImages, releaseImages } from '../../services/heldImages';
+import { holdSavedImages, releaseImages, upgradeHeldImage } from '../../services/heldImages';
 import { readLocalCopy, registerLocalCopy, writeLocalCopy } from '../../services/localCopy';
 import {
   deletePhotoImages,
   PHOTOS_PER_PAGE,
   requestPhotoImageFill,
 } from '../../services/photoImageCache';
+import {
+  photoTileReader,
+  setTileCopyListener,
+  takeWaitingTiles,
+  waitForGalleryToClose,
+} from '../../services/photoTileCopy';
 import type { PhotoUploadInput, PhotoWithUrls, SupabasePhoto } from '../../services/photoService';
 import { photoService } from '../../services/photoService';
 import type { AppStateCreator } from '../types';
@@ -219,6 +230,30 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
   };
 
   /**
+   * Put a photo's just-made tile copy in place of its held original, while the
+   * gallery is closed (else when it closes), so the next opening draws the copy.
+   */
+  const swapInTile = (userId: string, authSessionVersion: number, path: string, tile: Blob) => {
+    if (!ownsSession(userId, authSessionVersion)) return;
+    const galleryClosed = () => get().currentView !== 'photos';
+    // Swapped only while the gallery is closed, checked as the copy has loaded:
+    // the swap revokes the original's URL, which a tile on screen still draws.
+    void upgradeHeldImage(
+      userId,
+      path,
+      tile,
+      () =>
+        ownsSession(userId, authSessionVersion) &&
+        galleryClosed() &&
+        get().photos.some((photo) => photo.storage_path === path)
+    ).then((swapped) => {
+      if (!swapped && ownsSession(userId, authSessionVersion) && !galleryClosed()) {
+        waitForGalleryToClose(userId, path, tile);
+      }
+    });
+  };
+
+  /**
    * Hold the saved images of the page of `list()` starting at `from`, before
    * that list is (or while it is) on screen. A path is held only while the
    * session is the signed-in one and `list()` still has it. Resolves with the
@@ -238,18 +273,21 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
     // store's own list has it, so a photo deleted or pruned meanwhile, or a
     // list that was never shown, is not held.
     let settled = false;
+    const wanted = (path: string) =>
+      ownsSession(userId, authSessionVersion) &&
+      (settled ? get().photos : list()).some((photo) => photo.storage_path === path);
+    // Each photo is held as its tile copy; one with none saved yet is held as
+    // its original, and its copy, made once the hold has ended, is swapped in.
+    const reader = photoTileReader(userId, wanted, (path, tile) =>
+      swapInTile(userId, authSessionVersion, path, tile)
+    );
     try {
-      await holdSavedImages(
-        userId,
-        paths,
-        (path) =>
-          ownsSession(userId, authSessionVersion) &&
-          (settled ? get().photos : list()).some((photo) => photo.storage_path === path)
-      );
+      await holdSavedImages(userId, paths, wanted, reader.read);
     } catch (error) {
       console.error('[PhotosSlice] Failed to hold the photo images:', error);
     }
     settled = true;
+    reader.holdEnded();
     return paths;
   };
 
@@ -293,6 +331,14 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
       photos: () => get().photos,
     });
   };
+
+  // A first-page image cached as it downloads is held as its original at once;
+  // its copy, made in the background, is swapped in like any other. Setting it
+  // again (a second store in tests) replaces it.
+  setTileCopyListener((userId, path, tile) => {
+    if (get().userId !== userId) return;
+    swapInTile(userId, get().authSessionVersion, path, tile);
+  });
 
   // The kind's refresher for signed-in start and reconnect. Re-registering (a
   // second store in tests) replaces it.
@@ -548,6 +594,12 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
         userId,
         photos.slice(PHOTOS_PER_PAGE).map((photo) => photo.storage_path)
       );
+      // The gallery has closed: the copies made while it was open take the
+      // place of the originals still held.
+      const { authSessionVersion } = get();
+      for (const { path, tile } of takeWaitingTiles(userId)) {
+        swapInTile(userId, authSessionVersion, path, tile);
+      }
     },
 
     /**
