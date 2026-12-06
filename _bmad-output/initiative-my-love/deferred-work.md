@@ -6152,3 +6152,11 @@ location: tests/unit/stores/notesSlice.removal.test.ts:171
 severity: low
 reason: Its imageCache mock has no readCachedImage export, so the run logs "[heldImages] Could not hold a saved picture ... No readCachedImage export is defined" 30 times (same count on main 1feeff1a). The tests pass.
 status: open
+
+### DW-783: Opening Love Notes on a connection that stopped answering has no time limit, so the thread can stay loading until the app is reopened.
+
+origin: dw-resolve review of the epic 15 fix round, 2026-12-05
+location: src/stores/slices/notesSlice.ts (fetchNotes thread read, about line 1827-1834)
+severity: low
+reason: Found by the DW-713 reviewer: fetchOlderNotes now ends its read with requestTimeout(), but fetchNotes's own love_notes_visible read has no abortSignal, so a stalled request leaves the loading state up. Owner chose to file it (2026-12-05).
+status: open

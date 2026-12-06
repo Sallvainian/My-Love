@@ -90,9 +90,10 @@ export interface LoveNoteMessageProps {
   drawOnly?: boolean;
   /**
    * Called when the person presses and holds this note's bubble, with the
-   * bubble's box and the bubble itself (which the menu follows); offered only on the person's own confirmed note with words,
-   * and never on a draw-only row. The caller decides the rest (the 15
-   * minutes, no other field open) and answers whether it opened the menu.
+   * bubble's box and the bubble itself (which the menu follows); offered only
+   * on the person's own confirmed note with words, and never on a draw-only row.
+   * The caller decides the rest (the 15 minutes, no other field open) and
+   * answers whether it opened the menu.
    */
   onRequestEdit?: (note: LoveNote, rect: DOMRect, anchor?: HTMLElement) => boolean;
   /** The note's words are being edited: the bubble is the edit field */

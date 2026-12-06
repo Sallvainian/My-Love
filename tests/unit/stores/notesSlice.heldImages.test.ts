@@ -349,7 +349,10 @@ describe('notesSlice holds the saved pictures of the notes it brings', () => {
       expect(hold.asked[0].isCurrent(OTHER_PIC)).toBe(true);
       hold.release();
       await refreshing;
+      // DW-754: the page reads the removals only after its pictures are held,
+      // so a note removed during that wait stays out of the thread and the copy.
       expect(stateIds(store)).toEqual(['2']);
+      expect(savedIds()).toEqual(['2']);
     });
 
     it('a page read after the removal leaves the removed note’s picture out of what it holds', async () => {
