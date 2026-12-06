@@ -3,7 +3,7 @@ title: 'Love Notes shows its notes at once, with no fade, whenever it opens'
 type: bugfix
 ticket: '9'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: '749bdcb67fa4a4697d128fce314b41ce135de952'
 route: full
 route_source: auto
