@@ -7,10 +7,13 @@
  * once with an edit field open, with the on-screen keyboard down and up (the
  * stand-in keyboard, `installFakeKeyboard`, raised 300 px as
  * `love-notes-edit-keyboard.spec.ts` raises it). In each, once its entrance
- * has settled, the button is as tall, as wide and as far above the composer as
- * it was on `main` before the thread's list changed (`0cab9494`, measured the
- * same way on 2026-12-05: 36 px, 150.5 px, 32 px), within 1 px; it is inside
- * the screen, inside the safe areas, and above the dock.
+ * has settled, the button is as tall and as far above the composer as it was
+ * on `main` before the thread's list changed (`0cab9494`, measured the same
+ * way on 2026-12-05: 36 px, 32 px), and as wide as its label plus the 56 px
+ * its padding, gap and arrow take, as it was there (the label's own width is
+ * the machine's font's: 94.5 px on the Mac it was measured on, 96 px on CI's
+ * Linux), within 1 px; it is inside the screen, inside the safe areas, and
+ * above the dock.
  *
  * Clocks: the edit cases install the page clock at `clockAnchor()`, behind
  * real time, for the hold that opens the field; the notes are stored seconds
@@ -37,8 +40,12 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const PHONE = { width: 390, height: 844 };
 const KEYBOARD_HEIGHT = 300;
-/** The button on `main` before the move, at 390x844. */
-const BUTTON = { height: 36, width: 150.5, gapToComposer: 32 };
+/**
+ * The button on `main` before the move, at 390x844. `aroundLabel` is its
+ * width without its label: 16 px of padding each side, an 8 px gap and the
+ * 16 px arrow.
+ */
+const BUTTON = { height: 36, aroundLabel: 56, gapToComposer: 32 };
 /** Sub-pixel layout. */
 const PIXEL = 1;
 
@@ -90,12 +97,18 @@ async function scrollThreadUp(page: Page, distance: number) {
   for (let frame = 0; frame < 12; frame++) await frames(page);
 }
 
-/** The button's box, the composer's top, the dock's top and the safe-area insets. */
+/**
+ * The button's box, its label's width, the composer's top, the dock's top and
+ * the safe-area insets.
+ */
 function measureButton(page: Page) {
   return page.evaluate(() => {
     const button = document
       .querySelector('[data-testid="new-message-indicator"]')!
       .getBoundingClientRect();
+    const label = document
+      .querySelector('[data-testid="new-message-indicator"] span')!
+      .getBoundingClientRect().width;
     const composer = document.querySelector('[data-testid="message-composer"]')!;
     const dock = document.querySelector('[data-testid="nav-dock"]')?.getBoundingClientRect();
     const probe = document.createElement('div');
@@ -119,6 +132,7 @@ function measureButton(page: Page) {
         height: button.height,
         width: button.width,
       },
+      label,
       composerTop: composer.getBoundingClientRect().top,
       dockTop: dock?.top ?? null,
       safe,
@@ -137,10 +151,13 @@ async function expectButtonAsOnMain(page: Page) {
   // Its entrance (a fade and a rise) has ended
   await expect(button).toHaveCSS('opacity', '1');
   await expect(button).toHaveCSS('transform', /^(none|matrix\(1, 0, 0, 1, -?[\d.]+, 0\))$/);
-  const { button: box, composerTop, dockTop, safe, screen } = await measureButton(page);
+  const { button: box, label, composerTop, dockTop, safe, screen } = await measureButton(page);
 
   expect(Math.abs(box.height - BUTTON.height), `height ${box.height}`).toBeLessThanOrEqual(PIXEL);
-  expect(Math.abs(box.width - BUTTON.width), `width ${box.width}`).toBeLessThanOrEqual(PIXEL);
+  expect(
+    Math.abs(box.width - (label + BUTTON.aroundLabel)),
+    `width ${box.width}, label ${label}`
+  ).toBeLessThanOrEqual(PIXEL);
   const gap = composerTop - box.bottom;
   expect(Math.abs(gap - BUTTON.gapToComposer), `gap to the composer ${gap}`).toBeLessThanOrEqual(
     PIXEL
