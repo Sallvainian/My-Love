@@ -197,6 +197,30 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
     }
   };
 
+  /**
+   * Read the saved `photos` copy and put it on screen when the list is empty
+   * and this session has no server answer yet. Answers the parsed copy (`null`
+   * when there is none, it cannot be read or it is malformed, which is logged),
+   * or `'stale'`, laying nothing, when the session changed during the read.
+   */
+  const applySavedPhotos = async (
+    userId: string,
+    authSessionVersion: number
+  ): Promise<PhotoWithUrls[] | null | 'stale'> => {
+    // readLocalCopy answers null on failure; a malformed copy parses to null
+    // and is ignored whole.
+    const raw = await readLocalCopy<unknown>(userId, PHOTOS_COPY_KIND);
+    if (!ownsSession(userId, authSessionVersion)) return 'stale';
+    const saved = parseSavedPhotos(raw);
+    if (raw !== null && raw !== undefined && !saved) {
+      console.error('[PhotosSlice] Ignoring a malformed photos copy');
+    }
+    if (saved && !isFresh(userId, authSessionVersion) && get().photos.length === 0) {
+      set({ photos: saved, photosLoaded: true });
+    }
+    return saved;
+  };
+
   /** Start (or re-run) the background image fill for this session's list. */
   const fillImages = (userId: string, authSessionVersion: number) => {
     if (!ownsSession(userId, authSessionVersion)) return;
@@ -356,19 +380,11 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
 
         if (!isFresh(requestedBy, requestedInSession)) {
           // 1. The saved copy, at once — online or offline. Never laid over a
-          // list already on screen. readLocalCopy answers null on failure; a
-          // malformed copy parses to null and is ignored whole.
-          const raw = await readLocalCopy<unknown>(requestedBy, PHOTOS_COPY_KIND);
-          if (!owns()) return;
-          const saved = parseSavedPhotos(raw);
-          if (raw !== null && raw !== undefined && !saved) {
-            console.error('[PhotosSlice] Ignoring a malformed photos copy');
-          }
+          // list already on screen.
+          const saved = await applySavedPhotos(requestedBy, requestedInSession);
+          if (saved === 'stale') return;
           if (saved) {
             for (const photo of saved) previousPaths.add(photo.storage_path);
-            if (!isFresh(requestedBy, requestedInSession) && get().photos.length === 0) {
-              set({ photos: saved, photosLoaded: true });
-            }
           }
         }
 
@@ -429,15 +445,7 @@ export const createPhotosSlice: AppStateCreator<PhotosSlice> = (set, get, _api) 
       if (!userId) return;
       try {
         if (isFresh(userId, authSessionVersion) || get().photos.length > 0) return;
-        const raw = await readLocalCopy<unknown>(userId, PHOTOS_COPY_KIND);
-        if (!ownsSession(userId, authSessionVersion)) return;
-        const saved = parseSavedPhotos(raw);
-        if (raw !== null && raw !== undefined && !saved) {
-          console.error('[PhotosSlice] Ignoring a malformed photos copy');
-        }
-        if (saved && !isFresh(userId, authSessionVersion) && get().photos.length === 0) {
-          set({ photos: saved, photosLoaded: true });
-        }
+        await applySavedPhotos(userId, authSessionVersion);
       } catch (error) {
         console.error('[PhotosSlice] Failed to show the saved photos:', error);
       }
