@@ -331,7 +331,9 @@ export async function downloadLoveNoteImage(storagePath: string): Promise<Blob> 
 
 /**
  * Delete a love note image from storage
- * Used when deleting messages (future feature)
+ * Used only to remove an uploaded picture no note points at: after a failed
+ * save, after a Retry finds its note already stored, or after the session ends
+ * during the upload (`discardOrphanedImage` in `notesSlice.ts`).
  *
  * Bounded by `REQUEST_TIMEOUT_MS`: a send or Retry awaits this delete of a
  * picture nothing points at before it settles, and storage-js `remove()` takes
