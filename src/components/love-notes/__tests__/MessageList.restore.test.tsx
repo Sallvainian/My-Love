@@ -2,38 +2,42 @@
  * MessageList — opening where the reader left it (Back from a reply's question).
  *
  * With a kept place (`restoreFrom`) at the width it was kept at, the list
- * gives Virtuoso `restoreStateFrom` and not `initialTopMostItemIndex`; at
- * another width (the wrapper's `clientWidth`, stubbed), the tapped note's data
- * index as `initialTopMostItemIndex` with `align: 'start'` and no
- * `restoreStateFrom`, unless the note is gone, when the snapshot is used. Either
- * way it starts not at the bottom, counts the end as seen, and asks for older
- * notes once when the Back refresh's load settles if the restored place is near
- * the top. A question box inside a row keeps the place through
- * `KeepThreadPlaceContext` with its note's id, calling Virtuoso's own
- * `getState` and reading the list's width.
- * That Virtuoso then puts the list there is its own business and is checked in
- * a browser: `tests/e2e/notes/love-notes-back-to-reply.spec.ts`.
+ * gives TanStack Virtual the kept offset and measured rows (`initialOffset`,
+ * `initialMeasurementsCache`) and scrolls nowhere itself; at another width (the
+ * wrapper's `clientWidth`, stubbed), it opens with `scrollToIndex` on the
+ * tapped note's index with `align: 'start'` and no kept offset, unless the
+ * note is gone, when the kept place is used. Either way it starts not at the
+ * end, counts the end as seen, and asks for older notes once when the Back
+ * refresh's load settles if the restored place is near the top. A question
+ * box inside a row keeps the place through `KeepThreadPlaceContext` with its
+ * note's id, calling the library's own `takeSnapshot`, reading its
+ * `scrollOffset` and the list's width.
+ * That the library then puts the list there is its own business and is
+ * checked in a browser: `tests/e2e/notes/love-notes-back-to-reply.spec.ts`.
  *
- * Virtuoso is stood in for by the kit's: a scroll is a `rangeChanged` report.
+ * `useVirtualizer` is stood in for by the kit's: a scroll is an `onChange`
+ * report of the range.
  */
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useContext, type HTMLAttributes, type ReactNode } from 'react';
-import type { StateSnapshot } from 'react-virtuoso';
 import type { NoteThreadPlace } from '../../../stores/slices/notesSlice';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
 import { useAppStore } from '../../../stores/useAppStore';
 import {
-  followOutputAt,
+  followOnAppendNow,
   KEPT_PLACE,
-  reportAtBottom,
+  MEASUREMENTS,
+  reportAtEnd,
   reportRange,
-  resetVirtuoso,
-  SNAPSHOT,
+  resetThread,
+  resizeThread,
+  SCROLL_OFFSET,
+  stubResizeObserver,
   stubThreadWidth,
-  virtuoso,
-} from './virtuosoKit';
+  thread,
+} from './threadListKit';
 import { KeepThreadPlaceContext } from '../threadPlace';
 
 vi.mock('motion/react', () => ({
@@ -69,7 +73,7 @@ vi.mock('../LoveNoteMessage', () => ({
   },
 }));
 
-vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
+vi.mock('@tanstack/react-virtual', async () => (await import('./threadListKit')).virtualizerMock);
 
 import { MessageList } from '../MessageList';
 
@@ -120,7 +124,8 @@ function list(
 let online = true;
 
 beforeEach(() => {
-  resetVirtuoso();
+  resetThread();
+  stubResizeObserver();
   online = true;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
   useAppStore.setState({ noteThreadPlace: null });
@@ -128,57 +133,82 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   useAppStore.setState({ noteThreadPlace: null });
 });
 
-describe('MessageList restored from a snapshot', () => {
-  it('hands Virtuoso the snapshot and no initial top item', async () => {
+/** The list opened from this kept place: its offset and measured rows, and no scroll of its own. */
+function expectOpenedFrom(place: NoteThreadPlace) {
+  expect(thread.options?.enabled).toBe(true);
+  expect(thread.options?.initialOffset).toBe(place.offset);
+  expect(thread.options?.initialMeasurementsCache).toBe(place.measurements);
+  expect(thread.instance.scrollToEnd).not.toHaveBeenCalled();
+  expect(thread.instance.scrollToIndex).not.toHaveBeenCalled();
+}
+
+describe('MessageList restored from a kept place', () => {
+  it('hands the library the kept offset and measured rows, and scrolls nowhere itself', async () => {
     render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
-    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
-    expect(virtuoso.props).not.toHaveProperty('initialTopMostItemIndex');
+    expectOpenedFrom(KEPT_PLACE);
+    // The library starts only once the opening is decided
+    expect(thread.renders[0]?.enabled).toBe(false);
   });
 
   it('opens at the newest note without one', async () => {
     render(list(NOTES));
     await act(async () => {});
 
-    expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
-    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 'LAST', align: 'end' });
+    expect(thread.options?.initialOffset).toBeUndefined();
+    expect(thread.options?.initialMeasurementsCache).toBeUndefined();
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
+    expect(thread.instance.scrollToIndex).not.toHaveBeenCalled();
   });
 });
 
 describe('MessageList restored: the width decides how it opens', () => {
-  /** A place kept on note-80 (data index 29 of NOTES) at a list 476 px wide. */
-  const AT_NOTE_80: NoteThreadPlace = { snapshot: SNAPSHOT, noteId: 'note-80', width: 476 };
+  /** A place kept on note-80 (index 29 of NOTES) at a list 476 px wide. */
+  const AT_NOTE_80: NoteThreadPlace = {
+    offset: 2900,
+    measurements: MEASUREMENTS,
+    noteId: 'note-80',
+    width: 476,
+  };
 
-  it('at the width the place was kept at, hands Virtuoso the snapshot and no initial top item', async () => {
+  /** The list opened with note-80 at the top of the view, and no kept offset. */
+  function expectOpenedAtNote80() {
+    expect(thread.instance.scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(thread.instance.scrollToIndex).toHaveBeenCalledWith(29, { align: 'start' });
+    expect(thread.instance.scrollToEnd).not.toHaveBeenCalled();
+    expect(thread.options?.initialOffset).toBeUndefined();
+    expect(thread.options?.initialMeasurementsCache).toBeUndefined();
+  }
+
+  it('at the width the place was kept at, hands the library the kept offset and measured rows', async () => {
     stubThreadWidth(476);
     render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
     await act(async () => {});
 
-    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
-    expect(virtuoso.props).not.toHaveProperty('initialTopMostItemIndex');
+    expectOpenedFrom(AT_NOTE_80);
   });
 
-  it("at another width, opens with the tapped note's data index at the top and no snapshot", async () => {
+  it("at another width, opens with the tapped note's index at the top and no kept offset", async () => {
     stubThreadWidth(878);
     render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
     await act(async () => {});
 
-    // The data index, from 0: not offset by `firstItemIndex`
-    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 29, align: 'start' });
-    expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
+    // The index, from 0 at the oldest note
+    expectOpenedAtNote80();
   });
 
-  it('at another width, with the tapped note gone from the thread, falls back to the snapshot', async () => {
+  it('at another width, with the tapped note gone from the thread, falls back to the kept place', async () => {
     stubThreadWidth(878);
-    render(list(NOTES, { restoreFrom: { ...AT_NOTE_80, noteId: 'note-gone' } }));
+    const gone = { ...AT_NOTE_80, noteId: 'note-gone' };
+    render(list(NOTES, { restoreFrom: gone }));
     await act(async () => {});
 
-    expect(virtuoso.props?.restoreStateFrom).toBe(SNAPSHOT);
-    expect(virtuoso.props).not.toHaveProperty('initialTopMostItemIndex');
+    expectOpenedFrom(gone);
   });
 
   it('keeps the opening it decided at mount when the width changes later', async () => {
@@ -191,18 +221,18 @@ describe('MessageList restored: the width decides how it opens', () => {
     rerender(list([...NOTES, ...notesBetween(101, 101)], { restoreFrom: AT_NOTE_80 }));
     await act(async () => {});
 
-    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 29, align: 'start' });
-    expect(virtuoso.props).not.toHaveProperty('restoreStateFrom');
+    expectOpenedAtNote80();
   });
 
-  it('at another width, holds its place as a snapshot restore does', async () => {
+  it('at another width, holds its place as a kept-place restore does', async () => {
     stubThreadWidth(878);
     render(list(NOTES, { restoreFrom: AT_NOTE_80 }));
     await act(async () => {});
+    thread.instance.scrollToIndex.mockClear();
 
-    expect(followOutputAt(true)).toBe(false);
-    act(() => virtuoso.props?.totalListHeightChanged?.(5000));
-    expect(virtuoso.autoscrollToBottom).not.toHaveBeenCalled();
+    expect(followOnAppendNow()).toBe(false);
+    resizeThread();
+    expect(thread.instance.scrollToEnd).not.toHaveBeenCalled();
   });
 
   it('shows the New message button for a note that arrives, and does not follow it', async () => {
@@ -212,7 +242,8 @@ describe('MessageList restored: the width decides how it opens', () => {
     rerender(list([...NOTES, ...notesBetween(101, 101)], { restoreFrom: KEPT_PLACE }));
 
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
-    expect(followOutputAt(false)).toBe(false);
+    expect(followOnAppendNow()).toBe(false);
+    expect(thread.instance.scrollToEnd).not.toHaveBeenCalled();
   });
 
   it('shows the new thread when the Back refresh replaces it (over a page of new notes)', async () => {
@@ -222,7 +253,8 @@ describe('MessageList restored: the width decides how it opens', () => {
     const replaced = notesBetween(200, 249);
     rerender(list(replaced, { restoreFrom: KEPT_PLACE }));
 
-    expect(virtuoso.props?.data).toBe(replaced);
+    expect(thread.options?.count).toBe(replaced.length);
+    expect(thread.options?.getItemKey(49)).toBe('note-249');
     expect(screen.getByText('note 249')).toBeInTheDocument();
     expect(screen.queryByText('note 100')).not.toBeInTheDocument();
   });
@@ -237,41 +269,42 @@ describe('MessageList restored: the width decides how it opens', () => {
   });
 });
 
-describe('MessageList restored: the list holds its place until it is at the bottom', () => {
+describe('MessageList restored: the list holds its place until it is at the end', () => {
   it('does not follow its end when a note arrives', async () => {
     render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
-    expect(followOutputAt(true)).toBe(false);
+    expect(followOnAppendNow()).toBe(false);
   });
 
-  it('does not scroll to its end when the list grows', async () => {
+  it("does not scroll to its end when the list's height changes", async () => {
     render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
-    act(() => virtuoso.props?.totalListHeightChanged?.(5000));
+    resizeThread();
 
-    expect(virtuoso.autoscrollToBottom).not.toHaveBeenCalled();
+    expect(thread.instance.scrollToEnd).not.toHaveBeenCalled();
   });
 
-  it('follows again once Virtuoso reports the bottom', async () => {
+  it('follows again once the library reports the end', async () => {
     render(list(NOTES, { restoreFrom: KEPT_PLACE }));
     await act(async () => {});
 
-    reportAtBottom(true);
+    reportAtEnd(true);
 
-    expect(followOutputAt(true)).toBe('auto');
-    act(() => virtuoso.props?.totalListHeightChanged?.(5000));
-    expect(virtuoso.autoscrollToBottom).toHaveBeenCalledTimes(1);
+    expect(followOnAppendNow()).toBe(true);
+    resizeThread();
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
   });
 
   it('on a list opened at the newest note, follows its end and scrolls to it', async () => {
     render(list(NOTES));
     await act(async () => {});
+    thread.instance.scrollToEnd.mockClear();
 
-    expect(followOutputAt(true)).toBe('auto');
-    act(() => virtuoso.props?.totalListHeightChanged?.(5000));
-    expect(virtuoso.autoscrollToBottom).toHaveBeenCalledTimes(1);
+    expect(followOnAppendNow()).toBe(true);
+    resizeThread();
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -370,18 +403,19 @@ describe('MessageList restored: one ask for older notes once the refresh settles
 });
 
 describe('the question box keeps the thread place', () => {
-  it('asks Virtuoso for its state and keeps the snapshot in the store', async () => {
+  it('asks the library for its measured rows and keeps them, with its offset, in the store', async () => {
     const user = userEvent.setup();
     render(list(NOTES));
     await act(async () => {});
 
     await user.click(screen.getAllByTestId('box')[0]);
 
-    expect(virtuoso.getState).toHaveBeenCalledTimes(1);
-    expect(useAppStore.getState().noteThreadPlace?.snapshot).toBe(SNAPSHOT);
+    expect(thread.instance.takeSnapshot).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().noteThreadPlace?.measurements).toBe(MEASUREMENTS);
+    expect(useAppStore.getState().noteThreadPlace?.offset).toBe(SCROLL_OFFSET);
   });
 
-  it("keeps the tapped box's note id and the list's width beside the snapshot", async () => {
+  it("keeps the tapped box's note id and the list's width beside its offset and measured rows", async () => {
     const user = userEvent.setup();
     stubThreadWidth(476);
     render(list(NOTES));
@@ -390,39 +424,33 @@ describe('the question box keeps the thread place', () => {
     await user.click(screen.getByText('note 80'));
 
     expect(useAppStore.getState().noteThreadPlace).toEqual({
-      snapshot: SNAPSHOT,
+      offset: SCROLL_OFFSET,
+      measurements: MEASUREMENTS,
       noteId: 'note-80',
       width: 476,
     });
   });
 
-  // Virtuoso reads a restored position of exactly 0 as no place at all and
-  // opens at the very top, above the first note (DW-626)
-  it('keeps a place Virtuoso gives as position 0 one pixel off, with its measured sizes', async () => {
+  it('keeps the offset at the very top, 0, as the library gives it', async () => {
     const user = userEvent.setup();
-    const atFirstNote: StateSnapshot = { ranges: SNAPSHOT.ranges, scrollTop: 0 };
-    virtuoso.getState.mockImplementationOnce((callback) => callback(atFirstNote));
+    thread.instance.scrollOffset = 0;
     render(list(NOTES));
     await act(async () => {});
 
     await user.click(screen.getAllByTestId('box')[0]);
 
-    expect(virtuoso.getState).toHaveBeenCalledTimes(1);
-    expect(useAppStore.getState().noteThreadPlace?.snapshot).toEqual({
-      ranges: SNAPSHOT.ranges,
-      scrollTop: 1,
-    });
+    expect(useAppStore.getState().noteThreadPlace?.offset).toBe(0);
+    expect(useAppStore.getState().noteThreadPlace?.measurements).toBe(MEASUREMENTS);
   });
 
-  it('keeps a place above the first note, a negative position, as Virtuoso gives it', async () => {
+  it('keeps an offset of 0 while the library has none yet', async () => {
     const user = userEvent.setup();
-    const inHeader: StateSnapshot = { ranges: SNAPSHOT.ranges, scrollTop: -40 };
-    virtuoso.getState.mockImplementationOnce((callback) => callback(inHeader));
+    thread.instance.scrollOffset = null;
     render(list(NOTES));
     await act(async () => {});
 
     await user.click(screen.getAllByTestId('box')[0]);
 
-    expect(useAppStore.getState().noteThreadPlace?.snapshot).toBe(inHeader);
+    expect(useAppStore.getState().noteThreadPlace?.offset).toBe(0);
   });
 });

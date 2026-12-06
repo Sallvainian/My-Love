@@ -26,8 +26,9 @@
  *    reads aborted, the saved notes are scrolled offline first.
  * 6. DW-625: a note the opening's refresh brings while the list is still being
  *    placed shows once and never dims; and a thread that was empty shows its
- *    first notes at once, with no fade under the stand-in (the first load with
- *    nothing saved on the device, and the first note sent in an empty thread).
+ *    first notes at once, with no fade, drawn in the first frame the thread
+ *    shows a note in (the first load with nothing saved on the device, and the
+ *    first note sent in an empty thread).
  *
  * One fixture: today and three days ago seeded with both picks (cleared before
  * and after) and a thread of 60 notes, so the newest page (50) is notes 10-59
@@ -113,8 +114,8 @@ async function saveThread(page: Page, fixture: Fixture) {
 interface HeldFrames {
   /** The thread holds the note, and the frames run again */
   arrived: boolean;
-  /** The stand-in was in the page at that moment */
-  standInUp: boolean;
+  /** Love Notes' list was in the page at that moment */
+  listUp: boolean;
 }
 
 declare global {
@@ -129,15 +130,13 @@ declare global {
  * Lets a test hold the page's animation frames until a note reaches the
  * thread. Call before the page's first navigation.
  *
- * The stand-in is up from Love Notes' first commit until react-virtuoso shows
- * its list, and Virtuoso gets there only through four animation frames, one
- * requested from the other (react-virtuoso 4.18.24 `dist/index.mjs`, `Je(4, ...)`
- * at 1267 and `Je` at 1221). With every frame held from before the dock tap,
- * the stand-in cannot give way, however slow the machine or the note's read.
- * The moment the store holds the note the frames run again, all four still to
- * come, so the note is in the thread while the stand-in is drawn by
- * construction. A frame asked for meanwhile is kept, in order, and can be
- * cancelled as usual.
+ * The list is in the page from Love Notes' first commit, and its opening at the
+ * newest note settles through animation frames (the library's scroll command
+ * checks its target on each). With every frame held from before the dock tap,
+ * the opening cannot settle, however slow the machine or the note's read. The
+ * moment the store holds the note the frames run again, so the note is in the
+ * thread while the list is still being placed, by construction. A frame asked
+ * for meanwhile is kept, in order, and can be cancelled as usual.
  */
 async function installFrameHold(page: Page) {
   await page.addInitScript(() => {
@@ -160,14 +159,14 @@ async function installFrameHold(page: Page) {
     window.__holdFramesUntilNote = (content) => {
       const store = window.__APP_STORE__;
       if (!store) throw new Error('the app store is not on the page');
-      const report = { arrived: false, standInUp: false };
+      const report = { arrived: false, listUp: false };
       window.__heldFrames = report;
       const queued = new Map<number, FrameRequestCallback>();
       held = queued;
       const unsubscribe = store.subscribe((state) => {
         if (!state.notes.some((note) => note.content === content)) return;
         unsubscribe();
-        report.standInUp = document.querySelector('[data-thread-stand-in]') !== null;
+        report.listUp = document.querySelector('[data-testid="thread-scroller"]') !== null;
         report.arrived = true;
         held = null;
         for (const [id, callback] of queued) released.set(id, request(callback));
@@ -439,7 +438,7 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     // GIVEN: the partner's note is on the server, and every read of the newest
     // page is answered without it, as the server answered before it was sent,
     // until `arrives`. The answer with it is kept, and answers the read Love
-    // Notes makes as it opens (the stand-in is up before that read is made).
+    // Notes makes as it opens (the list is up before that read is made).
     await installFrameHold(page);
     const arrived = `${fixture.stamp} arrived as it opened`;
     const { error } = await supabaseAdmin.from('love_notes').insert({
@@ -473,42 +472,44 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
 
     // WHEN: Love Notes opens from the dock and its refresh brings the note. The
     // animation frames are held from before the tap until the thread holds the
-    // note, so Virtuoso cannot show its list first (`installFrameHold`).
+    // note, so the list cannot settle at its opening first (`installFrameHold`).
     arrives = true;
     await startFrames(page);
     await page.evaluate((content) => window.__holdFramesUntilNote?.(content), arrived);
     await navigateTo(page, 'notes');
     await expect
       .poll(() => page.evaluate(() => window.__heldFrames), {
-        message: 'premise: the note arrived while the stand-in was drawn',
+        message: "premise: the note arrived while Love Notes' list was being placed",
       })
-      .toEqual({ arrived: true, standInUp: true });
+      .toEqual({ arrived: true, listUp: true });
     await openingSettled(page, arrived);
     const recorded = await stopFrames(page);
 
-    // No frame was recorded between the tap and the note, so a frame with the
-    // stand-in in it is one drawn after the note arrived
+    // No frame was recorded between the tap and the note (the recorder runs on
+    // the held frames), so every frame with notes in it was drawn after the
+    // note arrived. (The stand-in the old list needed is gone: this list
+    // draws its rows from its first frame, so the premise is the list's own.)
     expect(
-      recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
-      'premise: the stand-in was still drawn after the note arrived'
+      recorded.some((frame) => frame.notes.some((note) => note.drawn)),
+      "premise: the thread's notes were drawn after the note arrived"
     ).toBe(true);
 
     // THEN: from the first frame the note shows in, it is in every frame, once,
     // and never less visible than in the frame before. That its fade is seen is
-    // not checked: the entrance starts in the hidden list, so how much of it is
-    // left when the list shows depends on how long the frames take.
+    // not checked: how much of the entrance is left when its row first shows
+    // depends on how long the frames take.
     const { first, faults, last } = drawnOnceNeverDimming(recorded, arrived);
     expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
     expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
     expect(last, 'the note ends fully visible').toBe(1);
     expect(
       playedEntrance(recorded, arrived),
-      "the arrived note's row plays its entrance, in view or still under the stand-in"
+      "the arrived note's row plays its entrance"
     ).toBe(true);
     expect(otherNotesMoving(recorded, [arrived]), 'no other note fades in').toEqual([]);
   });
 
-  test('[P1] DW-625 the first notes of a thread with nothing saved show at once, with no fade under the stand-in', async ({
+  test('[P1] DW-625 the first notes of a thread with nothing saved show at once, with no fade', async ({
     page,
     fixture,
   }) => {
@@ -534,16 +535,17 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
       recorded[0].spinner && recorded[0].notes.length === 0,
       'premise: the thread was empty, on its spinner, before the answer'
     ).toBe(true);
-    expect(
-      recorded.some((frame) => frame.notes.some((note) => note.standIn && note.drawn)),
-      'premise: the stand-in drew the notes while the list was being placed'
-    ).toBe(true);
-
-    // THEN: no note plays an entrance, in view or under the stand-in, and the
-    // newest note is in every frame from its first, once, never less visible
+    // THEN: the newest note is drawn in the first frame that shows a note (the
+    // stand-in that drew it there while the old list placed itself is gone;
+    // the list's own rows must), no note plays an entrance, and the newest
+    // note is in every frame from its first, once, never less visible
+    const firstWithNotes = recorded.findIndex((frame) => frame.notes.some((note) => note.drawn));
     expect(otherNotesMoving(recorded), 'no note fades or rises').toEqual([]);
     const { first, faults, last } = drawnOnceNeverDimming(recorded, fixture.newest);
     expect(first, 'the newest note shows').toBeGreaterThanOrEqual(0);
+    expect(first, 'the newest note is drawn in the first frame that shows a note').toBe(
+      firstWithNotes
+    );
     expect(faults, 'the newest note is never less visible than in the frame before').toEqual([]);
     expect(last, 'the newest note ends fully visible').toBe(1);
   });
@@ -577,17 +579,16 @@ test.describe('Love Notes shows its notes at once whenever it opens', () => {
     await letFramesPass(page, 30);
     const recorded = await stopFrames(page);
 
-    expect(
-      recorded.some((frame) =>
-        frame.notes.some((note) => note.standIn && note.drawn && note.text.includes(sent))
-      ),
-      'premise: the stand-in drew the note while the list was being placed'
-    ).toBe(true);
-
-    // THEN: the note is in every frame from its first, once, fully visible, and
-    // its row plays no entrance under the stand-in
+    // THEN: the note is drawn in the first frame that shows Love Notes' list
+    // (the stand-in that drew it there while the old list placed itself is
+    // gone; the list's own row must), in every frame from then on, once, fully
+    // visible, and its row plays no entrance
+    const firstWithList = recorded.findIndex((frame) => frame.threadTop !== null);
     const { first, faults, last } = drawnOnceNeverDimming(recorded, sent);
     expect(first, 'the note shows').toBeGreaterThanOrEqual(0);
+    expect(first, "the note is drawn in the first frame that shows the thread's list").toBe(
+      firstWithList
+    );
     expect(faults, 'the note is never less visible than in the frame before').toEqual([]);
     expect(last, 'the note ends fully visible').toBe(1);
     expect(playedEntrance(recorded, sent), 'the note shows at once, with no fade').toBe(false);

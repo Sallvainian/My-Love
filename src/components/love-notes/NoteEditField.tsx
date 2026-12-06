@@ -16,7 +16,7 @@
  * bubble widens from that width to the row's (`playBubbleResize`), or fades in
  * under Reduce Motion; the field takes focus with the caret after the last
  * character, without the browser scrolling the thread (MessageList keeps the
- * note in view through Virtuoso). `onClose` is given the bubble's width as it
+ * note in view through its list's `scrollToIndex`). `onClose` is given the bubble's width as it
  * closes, the start of the bubble's narrowing back. The field's height is
  * read at the bubble's full width, so it does not change while the bubble
  * widens.

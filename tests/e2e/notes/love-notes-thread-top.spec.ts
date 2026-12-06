@@ -3,9 +3,9 @@
  *
  * Above the oldest note the list keeps one box, 120px tall, whatever it shows:
  * a spinner while an older page loads, or a heart and "This is the beginning
- * of your love story" once every note is loaded. Before the thread ran on
- * react-virtuoso the box was 80px around the spinner and 120px around the
- * sentence. Nothing had measured it or looked at it since, so this does both,
+ * of your love story" once every note is loaded. Before the thread ran on a
+ * list that measures its rows the box was 80px around the spinner and 120px
+ * around the sentence. Nothing had measured it or looked at it since, so this does both,
  * at a phone's size and at the iPhone Duo's two sizes with its side column:
  *
  * 1. With the older page held, the spinner ends above the first note, and
@@ -52,7 +52,7 @@ const SCREENS = [
 /**
  * With the thread scrolled to its top: where the list starts, where the first
  * note's row starts, and where `part` (the spinner's box, or the sentence)
- * ends. The row is the box Virtuoso places.
+ * ends. The row is the box the list places.
  */
 async function topOfThread(page: Page, part: 'spinner' | 'sentence') {
   const list = threadScroller(page);

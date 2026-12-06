@@ -83,9 +83,8 @@ export interface LoveNoteMessageProps {
    * Draw the row only, with no side effects: a held picture shows at once, a
    * stored one is read from the image cache, held and shown if it is there,
    * else the usual loading box shows at its usual size. Nothing is downloaded,
-   * cached or signed. MessageList's
-   * stand-in (`ThreadStandIn`) draws its rows this way while Virtuoso, whose own
-   * rows load the pictures, places its list.
+   * cached or signed. No list in the app draws its rows this way since the
+   * thread's stand-in was removed (epic 19).
    */
   drawOnly?: boolean;
   /**

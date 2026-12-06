@@ -6,11 +6,12 @@
  * arrived as a new message and scroll back down, and ask again — paging
  * through the whole history.
  *
- * The real component runs against the kit's stand-in for Virtuoso: a scroll is
- * a `rangeChanged` report, reaching the bottom an `atBottomStateChange` one.
- * Keeping the reader's note where it was through an older page is Virtuoso's
- * job given `firstItemIndex`, so these tests check the index drops by exactly
- * the notes the page put above; a browser checks the note does not move
+ * The real component runs against the kit's stand-in for TanStack Virtual's
+ * `useVirtualizer`: a scroll is an `onChange` report of the range, reaching the
+ * end one of `isAtEnd()`. Keeping the reader's note where it was through an
+ * older page is the library's job given `anchorTo: 'end'` and rows keyed by
+ * note (`getItemKey`), so these tests check the list asks for that and keeps
+ * each note's row; a browser checks the note does not move
  * (`tests/e2e/notes/love-notes-place-keeping.spec.ts`).
  */
 import { act, render, screen } from '@testing-library/react';
@@ -18,13 +19,12 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
 import {
-  firstItemIndex,
-  followOutputAt,
-  reportAtBottom,
+  followOnAppendNow,
+  reportAtEnd,
   reportRange,
-  resetVirtuoso,
-  virtuoso,
-} from './virtuosoKit';
+  resetThread,
+  thread,
+} from './threadListKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -56,7 +56,7 @@ vi.mock('../LoveNoteMessage', () => ({
   ),
 }));
 
-vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
+vi.mock('@tanstack/react-virtual', async () => (await import('./threadListKit')).virtualizerMock);
 
 import { MessageList } from '../MessageList';
 
@@ -114,7 +114,7 @@ async function openAtNewest(onLoadMore: () => void) {
   const rendered = render(list(notesBetween(51, 100), onLoadMore));
   await settle();
   reportRange(44);
-  reportAtBottom(true);
+  reportAtEnd(true);
   return rendered;
 }
 
@@ -124,7 +124,7 @@ function scrollTo(row: number) {
 }
 
 beforeEach(() => {
-  resetVirtuoso();
+  resetThread();
 });
 
 describe('MessageList older pages', () => {
@@ -133,7 +133,7 @@ describe('MessageList older pages', () => {
     render(list(notesBetween(51, 100), onLoadMore));
     await settle();
     reportRange(44);
-    reportAtBottom(true);
+    reportAtEnd(true);
 
     expect(onLoadMore).not.toHaveBeenCalled();
   });
@@ -168,9 +168,9 @@ describe('MessageList older pages', () => {
     expect(onLoadMore).not.toHaveBeenCalled();
 
     // The list opens at the newest note, and that lands.
-    expect(virtuoso.props?.initialTopMostItemIndex).toEqual({ index: 'LAST', align: 'end' });
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
     scrollTo(44);
-    reportAtBottom(true);
+    reportAtEnd(true);
     expect(onLoadMore).not.toHaveBeenCalled();
 
     // Scrolled back up to the top.
@@ -183,31 +183,34 @@ describe('MessageList older pages', () => {
     render(list(notesBetween(51, 53), onLoadMore));
     await settle();
 
-    // The range is reported before the end is, as Virtuoso may
+    // The range is reported before the end is, as the library may
     reportRange(0, 3);
     expect(onLoadMore).not.toHaveBeenCalled();
-    reportAtBottom(true);
+    reportAtEnd(true);
 
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the first note index so the reader keeps their place when the older page arrives', async () => {
+  it('keeps every note keyed by its id, anchored at the end, so the reader keeps their place when the older page arrives', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    const before = firstItemIndex();
     scrollTo(3);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
     rerender(list(notesBetween(51, 100), onLoadMore, { isLoading: true }));
     await settle();
-    expect(firstItemIndex()).toBe(before);
+    expect(thread.options?.getItemKey(2)).toBe('note-53');
     rerender(list(notesBetween(1, 100), onLoadMore));
     await settle();
 
-    // 50 older notes now sit above note 51: every note keeps its index, which
-    // is what makes Virtuoso leave the reader's note where it was
-    expect(firstItemIndex()).toBe(before - 50);
-    expect(virtuoso.scrollToIndex).not.toHaveBeenCalled();
+    // 50 older notes now sit above note 51: every note keeps its key, and the
+    // list is anchored at its end, which is what makes the library leave the
+    // reader's note where it was
+    expect(thread.options?.count).toBe(100);
+    expect(thread.options?.getItemKey(52)).toBe('note-53');
+    expect(thread.options?.anchorTo).toBe('end');
+    expect(thread.instance.scrollToIndex).not.toHaveBeenCalled();
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
     expect(onLoadMore).toHaveBeenCalledTimes(1);
 
@@ -221,20 +224,22 @@ describe('MessageList older pages', () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
     const rowOf = (text: string) =>
-      screen.getByText(text).closest<HTMLElement>('[data-index]')?.dataset.index;
-    const index = rowOf('note 53');
+      screen.getByText(text).closest<HTMLElement>('[data-item-index]');
+    const row = rowOf('note 53');
+    expect(row?.dataset.itemIndex).toBe('2');
 
     rerender(list(notesBetween(1, 100), onLoadMore));
     await settle();
 
-    expect(rowOf('note 53')).toBe(index);
-    expect(rowOf('note 1')).toBe(String(firstItemIndex()));
+    // The same row, not one mounted again, now 50 rows further down
+    expect(rowOf('note 53')).toBe(row);
+    expect(row?.dataset.itemIndex).toBe('52');
+    expect(rowOf('note 1')?.dataset.itemIndex).toBe('0');
   });
 
-  it('lowers the first note index by the notes of the last page too, and shows the beginning', async () => {
+  it('puts the notes of the last page above the others too, and shows the beginning', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    const before = firstItemIndex();
     scrollTo(0);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('beginning-of-conversation')).toBeNull();
@@ -243,7 +248,9 @@ describe('MessageList older pages', () => {
     rerender(list(notesBetween(1, 100), onLoadMore, { hasMore: false }));
     await settle();
 
-    expect(firstItemIndex()).toBe(before - 50);
+    expect(thread.options?.count).toBe(100);
+    expect(thread.options?.getItemKey(50)).toBe('note-51');
+    expect(screen.getAllByTestId('note')[0]).toHaveTextContent('note 1');
     expect(screen.getByTestId('beginning-of-conversation')).toHaveTextContent(
       'This is the beginning of your love story'
     );
@@ -300,34 +307,36 @@ describe('MessageList older pages', () => {
   it('follows a new note arriving at the bottom, with no New message button', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    const before = firstItemIndex();
 
     rerender(list(notesBetween(51, 101), onLoadMore));
     await settle();
 
-    // Virtuoso follows a thread at the bottom when asked; the first note keeps its index
-    expect(followOutputAt(true)).toBe('auto');
-    expect(firstItemIndex()).toBe(before);
+    // The library follows a note appended to a list at its end when asked; the
+    // first note keeps its row
+    expect(followOnAppendNow()).toBe(true);
+    expect(thread.options?.getItemKey(0)).toBe('note-51');
+    expect(thread.options?.getItemKey(50)).toBe('note-101');
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
 
   it('does not follow a reader who has scrolled up, and shows the New message button instead', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    reportAtBottom(false);
+    reportAtEnd(false);
     scrollTo(20);
 
     rerender(list(notesBetween(51, 101), onLoadMore));
     await settle();
 
-    expect(followOutputAt(false)).toBe(false);
+    // The library follows only a list at its end; the list scrolls nowhere itself
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
   });
 
   it('labels the button a scrolled-up reader gets "New message"', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    reportAtBottom(false);
+    reportAtEnd(false);
     scrollTo(20);
 
     rerender(list(notesBetween(51, 101), onLoadMore));
@@ -339,26 +348,27 @@ describe('MessageList older pages', () => {
   it('takes the reader to the newest note, and hides the button, when it is tapped', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    reportAtBottom(false);
+    reportAtEnd(false);
     scrollTo(20);
     rerender(list(notesBetween(51, 101), onLoadMore));
     await settle();
 
+    thread.instance.scrollToEnd.mockClear();
     act(() => screen.getByTestId('new-message-indicator').click());
 
-    expect(virtuoso.scrollToIndex).toHaveBeenCalledWith({ index: 'LAST', align: 'end' });
+    expect(thread.instance.scrollToEnd).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
 
   it('hides the New message button once the reader scrolls to the bottom', async () => {
     const onLoadMore = vi.fn();
     const { rerender } = await openAtNewest(onLoadMore);
-    reportAtBottom(false);
+    reportAtEnd(false);
     rerender(list(notesBetween(51, 101), onLoadMore));
     await settle();
     expect(screen.getByTestId('new-message-indicator')).toBeInTheDocument();
 
-    reportAtBottom(true);
+    reportAtEnd(true);
 
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
@@ -369,8 +379,8 @@ describe('MessageList older pages', () => {
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
-    reportAtBottom(true);
-    reportAtBottom(false);
+    reportAtEnd(true);
+    reportAtEnd(false);
 
     // A refresh puts the server's page first and the unconfirmed note last.
     rerender(list([...notesBetween(51, 101), unsent], onLoadMore, { hasMore: false }));
@@ -385,14 +395,13 @@ describe('MessageList older pages', () => {
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
-    reportAtBottom(true);
-    const before = firstItemIndex();
+    reportAtEnd(true);
 
     rerender(list([...notesBetween(51, 101), unsent], onLoadMore, { hasMore: false }));
     await settle();
 
-    expect(followOutputAt(true)).toBe('auto');
-    expect(firstItemIndex()).toBe(before);
+    expect(followOnAppendNow()).toBe(true);
+    expect(thread.options?.getItemKey(0)).toBe('note-51');
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
   });
 
@@ -402,9 +411,8 @@ describe('MessageList older pages', () => {
       list([...notesBetween(51, 100), unsent], onLoadMore, { hasMore: false })
     );
     await settle();
-    reportAtBottom(true);
-    reportAtBottom(false);
-    const before = firstItemIndex();
+    reportAtEnd(true);
+    reportAtEnd(false);
 
     const confirmed = {
       ...unsent,
@@ -417,8 +425,8 @@ describe('MessageList older pages', () => {
     await settle();
 
     expect(screen.queryByTestId('new-message-indicator')).toBeNull();
-    // Not an older page either: the first note keeps its index
-    expect(firstItemIndex()).toBe(before);
+    // Not an older page either: the first note keeps its row
+    expect(thread.options?.getItemKey(0)).toBe('note-51');
   });
 
   it('shows the loading spinner above every note while the older page loads', async () => {
@@ -438,12 +446,12 @@ describe('MessageList older pages', () => {
     await settle();
     expect(screen.getByText('No messages to show')).toBeInTheDocument();
     expect(container.querySelector('.animate-spin')).toBeNull();
-    expect(virtuoso.props).toBeUndefined();
+    expect(screen.queryByTestId('virtualized-list')).toBeNull();
 
     rerender(list([], vi.fn(), { isLoading: true }));
     await settle();
     expect(screen.queryByText('No messages to show')).toBeNull();
     expect(container.querySelector('.animate-spin')).not.toBeNull();
-    expect(virtuoso.props).toBeUndefined();
+    expect(screen.queryByTestId('virtualized-list')).toBeNull();
   });
 });

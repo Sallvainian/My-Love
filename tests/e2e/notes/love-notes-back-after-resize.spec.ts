@@ -3,7 +3,7 @@
  * the thread's width changed while Love Notes was closed (epic 18, story 6;
  * DW-618).
  *
- * The thread keeps Virtuoso's snapshot (row sizes and a scroll distance), the
+ * The thread keeps the list's own snapshot (row sizes and a scroll offset), the
  * tapped note and the list's width at the tap. On Back at another width the
  * rows have rewrapped, so the list opens with the tapped note at the top of the
  * view instead of restoring the snapshot (`MessageList`). Each case resizes the
@@ -182,8 +182,8 @@ function boxPlace(page: Page, content: string) {
  * The reader scrolls by the wheel until the box on `content` is wholly in view,
  * then on until its top is `distance` px below the top of the thread's view
  * (`'low'`: its bottom 40 px above the view's bottom), and the rows settle.
- * Rows scrolled into view are measured as they mount and Virtuoso moves the
- * list by the difference, so the wheel is turned again by what is left until
+ * Rows scrolled into view are measured as they mount and the list moves by the
+ * difference, so the wheel is turned again by what is left until
  * the box is there.
  */
 async function scrollBoxTo(page: Page, content: string, distance: number | 'low') {

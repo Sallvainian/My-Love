@@ -8,7 +8,7 @@
  * require.
  *
  * Rendered by LoveNotes outside the thread's rows, as the removal dialog is:
- * a row sits in Virtuoso's overflow-hidden list under a Motion transform,
+ * a row sits in the thread's overflow-hidden list under a Motion transform,
  * either of which would trap a fixed-position overlay inside it.
  *
  * A transparent layer over the whole screen closes the menu on a tap outside

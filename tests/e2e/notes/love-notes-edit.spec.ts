@@ -457,8 +457,7 @@ test.describe('Editing a love note', () => {
     const id = (await confirmedId())!;
     expect(id.startsWith('temp-'), 'the confirmed id is the server row').toBe(false);
     expect((await storedNote(supabaseAdmin, id)).content).toBe(sent);
-    // AND: the thread's own list shows it (the stand-in drawn over the list while
-    // it places itself takes no hold)
+    // AND: the thread's own list shows it
     await expect(noteBubble(page, sent).getByTestId('love-note-text')).toBeVisible();
 
     // WHEN: it is held, Edit chosen and new words saved

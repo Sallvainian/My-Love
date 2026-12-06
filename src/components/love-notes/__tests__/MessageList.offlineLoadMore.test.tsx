@@ -10,15 +10,15 @@
  * Older notes saved on the device (`olderSaved`) join with no connection, so
  * offline the list still asks for them (ticket 12).
  *
- * The real component runs; Virtuoso is stood in for by the kit's, and a scroll
- * is a `rangeChanged` report.
+ * The real component runs; TanStack Virtual's `useVirtualizer` is stood in for
+ * by the kit's, and a scroll is an `onChange` report of the range.
  */
 import { act, render, screen } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNetworkStatus } from '../../../hooks/useNetworkStatus';
 import type { LoveNote } from '../../../types/models';
-import { firstItemIndex, reportAtBottom, reportRange, resetVirtuoso } from './virtuosoKit';
+import { reportAtEnd, reportRange, resetThread, thread } from './threadListKit';
 
 vi.mock('motion/react', () => ({
   motion: {
@@ -29,7 +29,7 @@ vi.mock('motion/react', () => ({
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
-vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
+vi.mock('@tanstack/react-virtual', async () => (await import('./threadListKit')).virtualizerMock);
 
 import { MessageList } from '../MessageList';
 
@@ -94,7 +94,7 @@ async function comeBackOnline() {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  resetVirtuoso();
+  resetThread();
   online = true;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
 });
@@ -108,7 +108,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     const { rerender } = render(list(onLoadMore));
-    reportAtBottom(true);
+    reportAtEnd(true);
 
     // The reader reached the top offline: no load, and a further scroll
     // offline asks for nothing either.
@@ -130,7 +130,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     render(list(onLoadMore));
-    reportAtBottom(true);
+    reportAtEnd(true);
     reportRange(4);
     expect(screen.getByTestId('network')).toHaveTextContent('offline');
     expect(onLoadMore).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     render(list(onLoadMore));
-    reportAtBottom(true);
+    reportAtEnd(true);
     reportRange(30);
 
     // The status has settled online (checked in `comeBackOnline`) before the
@@ -160,7 +160,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     const { rerender } = render(list(onLoadMore));
-    reportAtBottom(true);
+    reportAtEnd(true);
     reportRange(4);
 
     // The reconnect's refresh is still loading when the status settles online
@@ -178,13 +178,13 @@ describe('MessageList load-more across a reconnect', () => {
 
     // Nor does the load that brings the page asked for. The thread then starts
     // at a note no page was asked from, so only the reconnect's ask being made
-    // once stops a second one. The list took the page (its first note's index
-    // dropped by the page's ten notes) before it is checked to have asked for
-    // nothing more.
-    const indexBefore = firstItemIndex();
+    // once stops a second one. The list took the page (its ten notes now head
+    // its rows) before it is checked to have asked for nothing more.
+    const countBefore = thread.options?.count ?? 0;
     rerender(list(onLoadMore, true));
     rerender(list(onLoadMore, false, [...olderPage, ...notes]));
-    expect(firstItemIndex()).toBe(indexBefore - olderPage.length);
+    expect(thread.options?.count).toBe(countBefore + olderPage.length);
+    expect(thread.options?.getItemKey(0)).toBe('older-1');
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
@@ -192,7 +192,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     render(list(onLoadMore, false, notes, true));
-    reportAtBottom(true);
+    reportAtEnd(true);
     expect(screen.getByTestId('network')).toHaveTextContent('offline');
 
     reportRange(0);
@@ -204,7 +204,7 @@ describe('MessageList load-more across a reconnect', () => {
     online = false;
     const onLoadMore = vi.fn();
     render(list(onLoadMore, false, notes, false));
-    reportAtBottom(true);
+    reportAtEnd(true);
     expect(screen.getByTestId('network')).toHaveTextContent('offline');
 
     reportRange(0);
@@ -215,7 +215,7 @@ describe('MessageList load-more across a reconnect', () => {
   it('online, loads the older page as before', () => {
     const onLoadMore = vi.fn();
     render(list(onLoadMore));
-    reportAtBottom(true);
+    reportAtEnd(true);
     reportRange(0);
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });

@@ -97,8 +97,8 @@ function editNotShown(page: Page, noteId: string): Promise<ConsoleMessage> {
 /**
  * Collect `page`'s console errors and warnings from now on. Chromium reports
  * the thread's `ResizeObserver loop completed with undelivered notifications`
- * (Virtuoso's `skipAnimationFrameInResizeObserver`, see story 18.1's plan),
- * which no app code logs, so it is left out.
+ * (the list measuring its rows in its `ResizeObserver` callbacks, see story
+ * 18.1's plan), which no app code logs, so it is left out.
  */
 function collectConsoleProblems(page: Page): string[] {
   const problems: string[] = [];

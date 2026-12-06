@@ -191,9 +191,16 @@ export default defineConfig({
       name: 'integration',
       testDir: './tests/integration',
     },
+    // The Love Notes thread keeping a stopped reader still, in WebKit too (epic
+    // 19, story 1). CI names its projects, so it never runs this one.
+    {
+      name: 'webkit',
+      testDir: './tests/e2e',
+      testMatch: /love-notes-partner-edit-place\.spec\.ts$/,
+      use: { ...devices['Desktop Safari'] },
+    },
     // Uncomment for cross-browser testing
     // { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    // { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
 
   // Run local dev server before tests.

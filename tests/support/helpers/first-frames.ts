@@ -11,7 +11,7 @@
  * a `popstate`) arrives; a reload is recorded with `startFramesOnNextLoad`,
  * from the new document's start. Each frame is sampled as it is about to be
  * painted: after the frame's `requestAnimationFrame` callbacks and layout, and
- * after the page's own `ResizeObserver` callbacks, in which react-virtuoso
+ * after the page's own `ResizeObserver` callbacks, in which the thread's list
  * moves its scroll position when a row has changed height (`sampleFrame`).
  * Each frame holds:
  *  - whether the Love Notes view and the dock are in the page;
@@ -22,19 +22,14 @@
  *  - the state of Daily's streak chip and of the Partner page's streak card, the
  *    state of every week-row slot marked as today (story 16.4), and every slot
  *    of each streak week row drawn, with which one is today;
- *  - whether any spinner (`.animate-spin`) is visible: one drawn under the
- *    stand-in, which is opaque over the whole thread, is not;
+ *  - whether any spinner (`.animate-spin`) is visible;
  *  - the partner's name in the partner row and the row's height;
  *  - every note (`love-note-message`) in the thread's view, with its caption,
- *    top, computed opacity and transform, and whether it is drawn.
- *    react-virtuoso keeps its list `visibility: hidden` while it places it at
- *    the opening note, and Love Notes draws the same rows meanwhile in
- *    `ThreadStandIn`'s closed shadow root, which the init script lets the
- *    recorder read (and no locator: the stand-in's copies stay out of every
- *    spec's queries). A note playing its entrance (fade and rise,
+ *    top, computed opacity and transform, and whether it is drawn (its computed
+ *    `visibility` is `visible`). A note playing its entrance (fade and rise,
  *    `LoveNoteMessage`) reads opacity below 1 or a translate; one that starts
- *    it inside the hidden list is caught too, since how much of it shows once
- *    the list is drawn depends on the display's frame rate. Each note also
+ *    it hidden is caught too, since how much of it shows once it is drawn
+ *    depends on the display's frame rate. Each note also
  *    carries its row's height, the state of its picture (`FrameNote.picture`)
  *    and the top and bottom of its reply's question box, if it has one; the
  *    frame carries the top and bottom of the thread's view;
@@ -57,10 +52,8 @@ export interface FrameNote {
   text: string;
   /** The caption: "<sender> · <time>" */
   caption: string;
-  /** Drawn: not inside react-virtuoso's hidden list */
+  /** Drawn: its computed `visibility` is `visible` */
   drawn: boolean;
-  /** From the stand-in rather than Virtuoso's list */
-  standIn: boolean;
   top: number;
   /** The note's row height, in CSS px */
   height: number;
@@ -140,10 +133,6 @@ declare global {
   interface Window {
     __firstFrames?: FirstFramesApi;
   }
-  interface Element {
-    /** A closed shadow root this element hosts, kept by the recorder's init script */
-    __e2eClosedShadow?: ShadowRoot;
-  }
 }
 
 /** The sessionStorage key that starts the recording when the next document loads. */
@@ -168,13 +157,6 @@ export async function installFirstFrames(
   await page.addInitScript(
     ({ onLoadKey, maxFrames, probeDepth, watch }) => {
       if (window.__firstFrames) return;
-      // Keep each closed shadow root on its host, for the recorder alone
-      const attachShadow = Element.prototype.attachShadow;
-      Element.prototype.attachShadow = function (init: ShadowRootInit) {
-        const root = attachShadow.call(this, init);
-        if (init.mode === 'closed') this.__e2eClosedShadow = root;
-        return root;
-      };
       let recording = false;
       let frames: Frame[] = [];
       let actionAt: number | null = null;
@@ -194,27 +176,6 @@ export async function installFirstFrames(
           rect.left < area.right
         );
       };
-      /** The page and every stand-in's shadow root, for querying */
-      const scopes = (): ParentNode[] => [
-        document,
-        ...[...document.querySelectorAll('[data-thread-stand-in]')].flatMap((host) =>
-          host.__e2eClosedShadow ? [host.__e2eClosedShadow] : []
-        ),
-      ];
-      /** A page element drawn under a stand-in (opaque, over the whole thread) */
-      const underStandIn = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        return [...document.querySelectorAll('[data-thread-stand-in]')].some((host) => {
-          if (!host.__e2eClosedShadow?.childElementCount || host.contains(el)) return false;
-          const cover = host.getBoundingClientRect();
-          return (
-            rect.top >= cover.top &&
-            rect.bottom <= cover.bottom &&
-            rect.left >= cover.left &&
-            rect.right <= cover.right
-          );
-        });
-      };
       const pictureOf = (el: Element): NotePicture => {
         if (el.querySelector('[data-testid="love-note-image-error"]')) return 'error';
         if (el.querySelector('[data-testid="love-note-image-loading"]')) return 'loading';
@@ -233,30 +194,26 @@ export async function installFirstFrames(
         const scroller = view?.querySelector('[data-testid="virtualized-list"]');
         const area = scroller ? scroller.getBoundingClientRect() : screen;
         const notes = view
-          ? scopes().flatMap((scope) =>
-              [...scope.querySelectorAll('[data-testid="love-note-message"]')]
-                .filter((el) => inView(el, area))
-                .map((el) => {
-                  const style = getComputedStyle(el);
-                  const box = el
-                    .querySelector('[data-testid="note-reply-box"]')
-                    ?.getBoundingClientRect();
-                  return {
-                    text: el.querySelector('[data-testid="love-note-text"]')?.textContent ?? '',
-                    caption:
-                      el.querySelector('[data-testid="love-note-caption"]')?.textContent ?? '',
-                    drawn: style.visibility === 'visible',
-                    standIn: scope !== document,
-                    top: Math.round(el.getBoundingClientRect().top * 10) / 10,
-                    height: Math.round(el.getBoundingClientRect().height * 10) / 10,
-                    picture: pictureOf(el),
-                    opacity: Number(style.opacity),
-                    transform: style.transform,
-                    boxTop: box ? Math.round(box.top * 10) / 10 : null,
-                    boxBottom: box ? Math.round(box.bottom * 10) / 10 : null,
-                  };
-                })
-            )
+          ? [...document.querySelectorAll('[data-testid="love-note-message"]')]
+              .filter((el) => inView(el, area))
+              .map((el) => {
+                const style = getComputedStyle(el);
+                const box = el
+                  .querySelector('[data-testid="note-reply-box"]')
+                  ?.getBoundingClientRect();
+                return {
+                  text: el.querySelector('[data-testid="love-note-text"]')?.textContent ?? '',
+                  caption: el.querySelector('[data-testid="love-note-caption"]')?.textContent ?? '',
+                  drawn: style.visibility === 'visible',
+                  top: Math.round(el.getBoundingClientRect().top * 10) / 10,
+                  height: Math.round(el.getBoundingClientRect().height * 10) / 10,
+                  picture: pictureOf(el),
+                  opacity: Number(style.opacity),
+                  transform: style.transform,
+                  boxTop: box ? Math.round(box.top * 10) / 10 : null,
+                  boxBottom: box ? Math.round(box.bottom * 10) / 10 : null,
+                };
+              })
           : [];
         const loadingScreen =
           ['auth-loading-screen', 'app-data-loading-screen'].find((id) =>
@@ -268,13 +225,8 @@ export async function installFirstFrames(
           view: !!view,
           dock: !!document.querySelector('[data-testid="nav-dock"]'),
           loadingScreen,
-          spinner: scopes().some((scope) =>
-            [...scope.querySelectorAll('.animate-spin')].some(
-              (el) =>
-                inView(el, screen) &&
-                getComputedStyle(el).visibility === 'visible' &&
-                (scope !== document || !underStandIn(el))
-            )
+          spinner: [...document.querySelectorAll('.animate-spin')].some(
+            (el) => inView(el, screen) && getComputedStyle(el).visibility === 'visible'
           ),
           partnerName:
             view?.querySelector('[data-testid="notes-partner-name"]')?.textContent ?? null,
@@ -358,10 +310,10 @@ export async function installFirstFrames(
        * `requestAnimationFrame`, which runs before the frame's layout and
        * before the page's `ResizeObserver` callbacks: a sample taken there
        * holds what scripts changed since the last frame, not yet what those
-       * callbacks do about it. react-virtuoso moves its scroll position in one
-       * when a row has changed height (`skipAnimationFrameInResizeObserver`),
-       * so a note whose row a question box had just pushed down was sampled
-       * below the thread's view in a frame that was painted with it in place.
+       * callbacks do about it. The thread's list moves its scroll position in
+       * one when a row has changed height, so a note whose row a question box
+       * had just pushed down was sampled below the thread's view in a frame
+       * that was painted with it in place.
        * A `ResizeObserver` made now reports its target once, in this frame,
        * after every observer made before it: the sample is taken there. What
        * a later round of callbacks changes in the same frame is not seen.
@@ -548,8 +500,8 @@ function movedFault(before: Frame, frame: Frame): string | null {
  * stopped, shows its notes in view, fully visible and in place, under the
  * partner's name: no empty thread, no spinner, no loading screen, no fade or
  * rise, no "Partner" or "You", and nothing moving from one frame to the next
- * (the stand-in giving way to Virtuoso's list included, and the feed line
- * appearing). Every frame before the action is the previous screen.
+ * (the feed line appearing included). Every frame before the action is the
+ * previous screen.
  *
  * `reload`: the first frame after the app's start-up (a blank document, the
  * auth check and the data loading screen, none of them with the dock), which
@@ -617,10 +569,9 @@ export function otherNotesMoving(frames: Frame[], except: string[] = []): string
  * height. From the first counted frame (the first frame after the action; the
  * first frame with the dock for `reload`; frame 0 for a recording with no
  * action, a scroll), every drawn note whose text carries one of `pictures`
- * (the stand-in's rows included) is `shown`: no loading or error box, no
- * `<img>` still loading, none missing. Its row keeps the height of the first
- * frame it was drawn in (+-1 px), the stand-in giving way to Virtuoso's list
- * included. Each named picture is drawn in at least one counted frame.
+ * is `shown`: no loading or error box, no `<img>` still loading, none missing.
+ * Its row keeps the height of the first frame it was drawn in (+-1 px). Each
+ * named picture is drawn in at least one counted frame.
  */
 export function expectPicturesShownAtOnce(
   recording: Recording,
