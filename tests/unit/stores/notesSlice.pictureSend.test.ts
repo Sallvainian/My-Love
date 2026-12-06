@@ -6,7 +6,8 @@
  * reason in the banner and no note left in the thread to retry (DW-692).
  * A save, or the requests around it, that gets no answer is abandoned when its
  * time limit runs out, so the send settles and the note is left failed with
- * Retry (DW-606).
+ * Retry (DW-606). The delete of an uploaded picture nothing points at has the
+ * same limit, through the real service (DW-709).
  *
  * Every other store test file's shrink mock hands back the file it was given,
  * so none can tell the picture kept on the note from the one the person chose.
@@ -41,9 +42,13 @@ import {
 } from './notesSliceQueueFixture';
 import { PICTURE_TOO_LARGE } from '../../support/love-note-sentences';
 
+/** Storage's `remove()`, which the real `deleteLoveNoteImage` calls. */
+const storageRemove = vi.fn();
+
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
     from: (table: string) => fakeFrom(table),
+    storage: { from: () => ({ remove: (paths: string[]) => storageRemove(paths) }) },
   },
   lookupPartnerId: vi.fn(async () => server.lookup),
   // As the real one: a lookup that did not answer `linked` is no partner.
@@ -450,6 +455,40 @@ describe('notesSlice: sending a picture note', () => {
       expect(store.getState().notes[0]).toMatchObject({ error: true, sending: false });
       expect(server.rows).toHaveLength(1);
       expect(deleteLoveNoteImage).toHaveBeenCalledExactlyOnceWith(SECOND_PATH);
+    });
+
+    it('settles when the delete of the picture nothing points at gets no answer (DW-709)', async () => {
+      const actual = await vi.importActual<
+        typeof import('../../../src/services/loveNoteImageService')
+      >('../../../src/services/loveNoteImageService');
+      vi.mocked(deleteLoveNoteImage).mockImplementationOnce(actual.deleteLoveNoteImage);
+      // storage-js remove() takes no signal: on a stalled socket it never answers
+      storageRemove.mockReturnValue(new Promise(() => {}));
+      const store = createTestStore();
+      server.outcomes = ['stall'];
+
+      const sending = store.getState().sendNote('pic', picture());
+      await vi.waitFor(() => expect(server.upserts).toBe(1));
+      runOut(limits[0]);
+      // No stored note points at the picture: its delete is pending in its turn
+      await vi.waitFor(() => expect(storageRemove).toHaveBeenCalledExactlyOnceWith([FIRST_PATH]));
+      expect(limits).toHaveLength(3);
+      expect(AbortSignal.timeout).toHaveBeenLastCalledWith(REQUEST_TIMEOUT_MS);
+      expect(store.getState().notes[0]).toMatchObject({ content: 'pic', sending: true });
+
+      runOut(limits[2]);
+      await sending;
+
+      // Failed, with the shrunk picture kept for Retry
+      const failed = store.getState().notes[0];
+      expect(failed).toMatchObject({ error: true, sending: false, imageUploading: false });
+      expect(failed.imageBlob).toBe(shrunk);
+      expect(server.rows).toEqual([]);
+      expect(console.warn).toHaveBeenCalledWith(
+        '[NotesSlice] Failed to delete orphaned image:',
+        FIRST_PATH,
+        expect.objectContaining({ message: 'Failed to delete image: no answer within 30 s' })
+      );
     });
   });
 });
