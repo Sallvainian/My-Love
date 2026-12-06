@@ -17,6 +17,10 @@
  *
  * The fake server computes a held read's answer when the hold is released, so
  * each read is landed on the rows the server held when it was sent.
+ *
+ * The same holds for an older page's read (DW-728), and a saved older note
+ * waiting on the device to join the thread takes the edit at once, so it
+ * joins with the new words and the copy keeps them.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -63,6 +67,8 @@ import {
   key,
   stateIds,
   holdRead,
+  readsHeld,
+  deferred,
   READS,
 } from './notesSliceCopyFixture';
 
@@ -389,6 +395,128 @@ describe("E18-REQ-20: the partner's edit of a note not yet shown, while a read i
 
     expect(store.getState().notes[0]).toMatchObject({
       content: 'edited later',
+      edited_at: PARTNER_EDITED_AT,
+    });
+  });
+});
+
+describe("DW-728: the partner's edit of a note on an older page", () => {
+  beforeEach(async () => {
+    await resetCopyFixture();
+  });
+
+  /** Notes 1 to 3 on the server, the newest (3) shown, and an older page read of 1 and 2 out. */
+  async function olderReadOut() {
+    server.rows = [
+      row('1'),
+      row('2', { from_user_id: USER_A, to_user_id: PARTNER }),
+      row('3'),
+    ];
+    const store = createTestStore();
+    await store.getState().fetchNotes(1);
+    expect(stateIds(store), 'premise: only the newest note is shown').toEqual(['3']);
+    const answer = deferred();
+    server.hold = answer.promise;
+    const reading = store.getState().fetchOlderNotes(2);
+    await readsHeld(1);
+    return {
+      store,
+      land: async () => {
+        answer.resolve();
+        await reading;
+        expect(store.getState().notesIsLoading).toBe(false);
+      },
+    };
+  }
+
+  it('is applied to the pre-edit row the older page answers with, in state and in the copy', async () => {
+    const { store, land } = await olderReadOut();
+
+    expect(store.getState().applyPartnerEdit(partnerEdit('1'), PARTNER)).toBe(false);
+    await land();
+
+    expect(stateIds(store)).toEqual(['1', '2', '3']);
+    expect(store.getState().notes[0]).toMatchObject({
+      content: 'note 1, corrected',
+      edited_at: PARTNER_EDITED_AT,
+    });
+    expect(savedNote('1')).toMatchObject({
+      content: 'note 1, corrected',
+      edited_at: PARTNER_EDITED_AT,
+    });
+  });
+
+  it("is not applied to the older page's row from another sender", async () => {
+    const { store, land } = await olderReadOut();
+
+    store.getState().applyPartnerEdit(partnerEdit('2'), PARTNER);
+    await land();
+
+    expect(stateIds(store)).toEqual(['1', '2', '3']);
+    expect(store.getState().notes[1]).toMatchObject({ content: 'note 2' });
+    expect(store.getState().notes[1].edited_at).toBeUndefined();
+  });
+
+  /**
+   * Start-up on a saved copy of notes 0-59: the thread is 10-59 and 0-9 wait
+   * on the device. Note 7 is this account's, the rest the partner's.
+   */
+  async function startUpOnLongCopy() {
+    savedCopies.set(
+      key(USER_A),
+      Array.from({ length: 60 }, (_, i) =>
+        i === 7 ? row('7', { from_user_id: USER_A, to_user_id: PARTNER }) : row(String(i))
+      )
+    );
+    const store = createTestStore();
+    await store.getState().showSavedNotes();
+    expect(store.getState().notesOlderSaved, 'premise: older notes wait').toBe(true);
+    expect(stateIds(store), 'premise: note 5 is not shown').not.toContain('5');
+    writeLocalCopy.mockClear();
+    return store;
+  }
+
+  it('a saved note waiting to join takes the edit: the copy keeps it and it joins edited', async () => {
+    const store = await startUpOnLongCopy();
+    const before = store.getState().notes;
+
+    expect(store.getState().applyPartnerEdit(partnerEdit('5'), PARTNER)).toBe(false);
+    expect(store.getState().applyPartnerEdit(partnerEdit('7'), PARTNER)).toBe(false);
+
+    // The thread on screen is untouched; the copy holds the new words now
+    expect(store.getState().notes).toBe(before);
+    expect(store.getState().notesOlderSaved).toBe(true);
+    await vi.waitFor(() =>
+      expect(savedNote('5')).toMatchObject({
+        content: 'note 5, corrected',
+        edited_at: PARTNER_EDITED_AT,
+      })
+    );
+    expect(savedNote('7')).toMatchObject({ content: 'note 7', edited_at: null });
+
+    await store.getState().fetchOlderNotes(10);
+
+    expect(stateIds(store).slice(0, 10)).toEqual(Array.from({ length: 10 }, (_, i) => String(i)));
+    expect(store.getState().notes[5]).toMatchObject({
+      content: 'note 5, corrected',
+      edited_at: PARTNER_EDITED_AT,
+    });
+    expect(store.getState().notes[7]).toMatchObject({ content: 'note 7' });
+    expect(store.getState().notes[7].edited_at ?? null).toBeNull();
+  });
+
+  it('a saved note whose page is already joining joins with the edit', async () => {
+    const store = await startUpOnLongCopy();
+
+    // The page (0-9) is taken as the join starts; the edit lands before it joins
+    const joining = store.getState().fetchOlderNotes(10);
+    expect(store.getState().applyPartnerEdit(partnerEdit('5'), PARTNER)).toBe(false);
+    await joining;
+
+    expect(store.getState().notesOlderSaved).toBe(false);
+    expect(store.getState().notes[5]).toMatchObject({
+      id: '5',
+      content: 'note 5, corrected',
       edited_at: PARTNER_EDITED_AT,
     });
   });
