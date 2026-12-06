@@ -15,8 +15,10 @@
  * way saves a screenshot as the screen first shows, for the review.
  *
  * One fixture: today and three days ago seeded with both picks (cleared before
- * and after), so Daily has a revealed day and Partner a streak. The worker pair
- * has no photos, so Photos shows its empty state.
+ * and after), so Daily has a revealed day and Partner a streak. Photos' tests
+ * also seed two photos of the worker pair (removed after), so Photos must draw
+ * its grid: an empty album would draw the empty state, where a skeleton put
+ * back on a saved album goes unseen.
  */
 import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
@@ -36,6 +38,7 @@ import {
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo, type NavDestination } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
+import { expectAlbumIsSeeded, savedPhotoIds, seedPhotos } from '../../support/helpers/photos';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
@@ -82,8 +85,6 @@ interface Screen {
   path: string;
   /** Every one of these is drawn in each frame that shows the screen */
   required: string[];
-  /** Any one of these is drawn too (photos: the empty state, or a grid) */
-  oneOf?: string[];
   /** None of these is ever drawn from the action on */
   forbidden: string[];
   /** The copies the screen's saved data is read from, saved before the way in */
@@ -101,9 +102,9 @@ const SCREENS: Record<string, Screen> = {
   photos: {
     destination: 'photos',
     path: '/photos',
-    required: [],
-    oneOf: ['photo-gallery-empty-state', 'photo-gallery-grid'],
-    forbidden: ['photo-gallery-skeleton'],
+    // Two photos are seeded, so the saved album is not empty
+    required: ['photo-gallery-grid'],
+    forbidden: ['photo-gallery-skeleton', 'photo-gallery-empty-state'],
     copies: ['photos'],
   },
   partner: {
@@ -147,9 +148,6 @@ function screenFault(
   if (homeAllowed && frame.present.includes('home-view')) return null;
   const missing = screen.required.filter((id) => !frame.present.includes(id));
   if (missing.length > 0) return `${missing.join(', ')} is not drawn`;
-  if (screen.oneOf && !screen.oneOf.some((id) => frame.present.includes(id))) {
-    return `none of ${screen.oneOf.join(', ')} is drawn`;
-  }
   return null;
 }
 
@@ -182,14 +180,27 @@ test.describe('Daily, Photos, Partner and Settings open with no spinner', () => 
 
   for (const [name, screen] of Object.entries(SCREENS)) {
     for (const way of WAYS) {
-      test(`[P0] ${name}: ${way}`, async ({ page }, testInfo) => {
+      test(`[P0] ${name}: ${way}`, async ({ page, supabaseAdmin, cleanup }, testInfo) => {
         const reload = way === 'reload';
+        const album =
+          screen.destination === 'photos'
+            ? await seedPhotos(supabaseAdmin, cleanup, 2, 'first-frame')
+            : [];
+        if (album.length > 0) await expectAlbumIsSeeded(supabaseAdmin, album);
+        /** The album's photos, if any, are in the saved `photos` copy. */
+        const albumSaved = async () => {
+          if (album.length === 0) return;
+          await expect
+            .poll(() => savedPhotoIds(page), 'premise: the photos copy holds the album')
+            .toEqual(expect.arrayContaining(album.map((photo) => photo.id)));
+        };
         if (reload) {
           // Visit the screen once, so its data is saved on the device, then reload onto it
           await page.goto(screen.path);
           await expect(page.getByTestId('nav-dock')).toBeVisible();
           await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
           await copiesSaved(page, screen);
+          await albumSaved();
           await startFramesOnNextLoad(page);
           await page.reload();
         } else {
@@ -197,6 +208,7 @@ test.describe('Daily, Photos, Partner and Settings open with no spinner', () => 
           await homeShown(page);
           await expect(page.getByTestId('home-view')).toBeVisible();
           await copiesSaved(page, screen);
+          await albumSaved();
           if (way === 'tap-offline') {
             await goOffline(page, true);
             await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
@@ -207,10 +219,6 @@ test.describe('Daily, Photos, Partner and Settings open with no spinner', () => 
 
         for (const id of screen.required) {
           await expect(page.getByTestId(id).first()).toBeVisible();
-        }
-        if (screen.oneOf) {
-          const shown = screen.oneOf.map((id) => page.getByTestId(id));
-          await expect(shown.reduce((any, next) => any.or(next)).first()).toBeVisible();
         }
         // A screenshot of the screen as it first shows, for the review
         await reviewShot(page, testInfo, `first-frame-${name}-${way}`, {

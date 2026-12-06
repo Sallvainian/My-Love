@@ -23,11 +23,12 @@
  * cache and the thread's copy holds the older page.
  *
  * 1. Scrolling up through 20 and 4 and back down.
- * 2. The dock, the first time since the page loaded and again later; on the
- *    dock a saved picture is decoded off the frame (`decoding="async"`), never
- *    synchronously, so the tap does not wait on its full-size decode.
- * 3. Back from Daily and from Past questions (the reply above which the
- *    picture sits stays unmoved: DW-619).
+ * 2. The dock, the first time since the page loaded (online and offline) and
+ *    again later; on the dock a saved picture is decoded off the frame
+ *    (`decoding="async"`), never synchronously, so the tap does not wait on its
+ *    full-size decode.
+ * 3. Back from Daily (online and offline) and from Past questions (the reply
+ *    above which the picture sits stays unmoved: DW-619).
  * 4. A reload online; a reload online with the thread's reads failing, then
  *    scrolled up to the older page's picture (start-up puts only the newest
  *    page in the thread and the older saved page joins from the device:
@@ -237,6 +238,25 @@ test.describe('A saved love-note picture shows at its final size on the first fr
     expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
   });
 
+  test('[P0] the dock offline, the first time since the page loaded', async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    const { c } = picturesOf(fixture);
+    await prime(page, fixture);
+    await page.goto('/');
+    await homeShown(page);
+    await goOffline(page, true);
+    await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
+
+    await startFrames(page);
+    await navigateTo(page, 'notes');
+    await reviewShot(page, testInfo, 'first-picture-dock-offline', pictureShown(page, c.content));
+    await openingSettled(page, fixture.newest, { offline: true });
+
+    expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
+  });
+
   test('[P0] the dock: a saved picture is decoded off the frame, never synchronously', async ({
     page,
     fixture,
@@ -274,6 +294,37 @@ test.describe('A saved love-note picture shows at its final size on the first fr
     await page.goBack();
     await reviewShot(page, testInfo, 'first-picture-back-daily', pictureShown(page, c.content));
     await openingSettled(page, fixture.today);
+
+    const recording = await stopRecording(page);
+    expectPicturesShownAtOnce(recording, { pictures: [c.content] });
+    // The reply the picture sits above does not move (DW-619)
+    expectNotesShownAtOnce(recording, {
+      shows: fixture.today,
+      partnerName: await partnerNameShown(page),
+    });
+  });
+
+  test("[P0] Back from Daily offline, after tapping today's reply", async ({
+    page,
+    fixture,
+  }, testInfo) => {
+    const { c } = picturesOf(fixture);
+    await prime(page, fixture);
+    await toNewest(page, fixture);
+    await scrollOffNewest(page, fixture, fixture.today);
+    await tapBox(page, fixture.today, 'daily');
+    await goOffline(page, true);
+    await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
+
+    await startFrames(page);
+    await page.goBack();
+    await reviewShot(
+      page,
+      testInfo,
+      'first-picture-back-daily-offline',
+      pictureShown(page, c.content)
+    );
+    await openingSettled(page, fixture.today, { offline: true });
 
     const recording = await stopRecording(page);
     expectPicturesShownAtOnce(recording, { pictures: [c.content] });

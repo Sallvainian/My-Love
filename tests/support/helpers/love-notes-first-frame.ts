@@ -142,14 +142,23 @@ export async function firstFrameShot(page: Page, testInfo: TestInfo, way: string
 
 /**
  * The opening has finished: `shows` is in view, the opening's refresh has
- * settled, the feed line shows, and late frames are in.
+ * settled, the feed line shows (`offline`: the partner's name, since the feed
+ * cannot connect), and late frames are in.
  */
-export async function openingSettled(page: Page, shows: string) {
+export async function openingSettled(
+  page: Page,
+  shows: string,
+  options: { offline?: boolean } = {}
+) {
   await expect(noteText(page, shows)).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
     .toBe(false);
-  await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  if (options.offline) {
+    await expect(page.getByTestId('notes-partner-name')).not.toBeEmpty();
+  } else {
+    await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  }
   await letFramesPass(page, 30);
 }
 
