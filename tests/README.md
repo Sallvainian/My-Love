@@ -2,7 +2,7 @@
 
 Production-ready **fullstack** test infrastructure using Playwright with `@seontechnologies/playwright-utils`.
 
-**Stack**: React 19 + Vite 8 + Supabase (39 migrations, RPCs, RLS policies, pgTAP)
+**Stack**: React 19 + Vite 8 + Supabase (migrations, RPCs, RLS policies, pgTAP)
 
 ## Quick Start
 
@@ -10,7 +10,7 @@ Production-ready **fullstack** test infrastructure using Playwright with `@seont
 # Prerequisites: local Supabase must be running for E2E tests
 supabase start
 
-# Run all E2E tests
+# Run every Playwright project (E2E, API, integration)
 npm run test:e2e
 
 # Run tests with UI mode (interactive)
@@ -20,17 +20,19 @@ npm run test:e2e:ui
 npm run test:e2e:debug
 
 # Run specific test file
-npx playwright test tests/e2e/navigation/tray.spec.ts
+npx playwright test tests/e2e/navigation/dock.spec.ts
 ```
 
 ## Priority Tags
 
 All tests are tagged with priority levels in their name:
 
-- **[P0]** Critical paths — run every commit / PR check
-- **[P1]** High priority — run on PR to main
-- **[P2]** Medium priority — run nightly
-- **[P3]** Low priority — run on-demand
+- **[P0]** Critical paths
+- **[P1]** High priority
+- **[P2]** Medium priority
+- **[P3]** Low priority
+
+CI runs every test whatever its tag; the tags are for choosing a smaller run by hand.
 
 ```bash
 # Run only P0 tests
@@ -47,47 +49,59 @@ npx playwright test --grep "\\[P2\\]"
 
 ```
 tests/
-├── e2e/                            # End-to-end test files (Playwright)
-│   ├── account-data/
+├── e2e/                            # End-to-end test files (Playwright, Chromium)
+│   ├── account-data/               # What sign-out deletes, cross-device data
 │   ├── auth/                       # Authentication flows
+│   ├── daily/                      # Daily question and streak
 │   ├── errors/
 │   ├── home/                       # Home view, events dashboard
-│   ├── mood/
-│   ├── navigation/                 # Tray + routing
+│   ├── navigation/                 # Dock + routing
 │   ├── notes/                      # Love notes
 │   ├── offline/
-│   ├── partner/                    # Partner mood + interactions
+│   ├── partner/                    # Partner linking, streak, past questions
 │   ├── photos/
-│   └── settings/                   # Events CRUD and related
-├── api/                            # API-level tests (separate Playwright project)
+│   └── settings/                   # Settings pages, events CRUD
+├── api/                            # API-level tests (separate Playwright project, no browser)
 │   ├── events-wire-contract.spec.ts
 │   ├── couple-broadcast-authorization.spec.ts
-│   └── …                          # 16 live specs
+│   └── …                          # Database rules, storage, Edge Functions, push
 ├── integration/                    # Integration tests — no browser
 │   ├── example-rpc.spec.ts         # Admin-client events seed/cleanup
-│   └── claude-bot-config-forward-migration.spec.ts
+│   └── …                          # Migration replay specs
+├── live/                           # Post-deploy check of the live site (playwright.live.config.ts)
 ├── unit/                           # Unit tests (Vitest + happy-dom)
+│   ├── a11y/
 │   ├── api/
+│   ├── components/
+│   ├── config/
 │   ├── helpers/
 │   ├── hooks/
+│   ├── scripts/
 │   ├── services/
 │   ├── stores/
-│   ├── utils/
-│   └── validation/
+│   ├── supabase/
+│   └── utils/
 ├── support/                        # Test infrastructure
 │   ├── merged-fixtures.ts          # Main entry — import { test, expect } from here
+│   ├── auth/
+│   │   ├── global-setup.ts         # Provisions this run's test accounts
+│   │   ├── worker-pool.ts          # Which accounts and dev server port a run uses
+│   │   └── run-lock.ts             # Keeps runs started at the same time apart
 │   ├── fixtures/
 │   │   ├── index.ts                # Custom fixtures (supabaseAdmin, supabaseAsUser, coupleEvents)
 │   │   ├── auth.ts                 # Worker-isolated auth with partner identity
-│   │   └── events-refresh-control.ts
+│   │   └── …
 │   ├── factories/
 │   │   ├── index.ts                # TypedSupabaseClient export
-│   │   └── events.ts               # resolveWorkerPairIds, seedEvents, clearPairEvents
-│   └── helpers/
-│       ├── navigation.ts           # Tray destinations (six views)
-│       ├── events.ts               # Single-row event helpers
+│   │   ├── events.ts               # resolveWorkerPairIds, seedEvents, clearPairEvents
+│   │   └── …
+│   └── helpers/                    # No barrel: import each helper by its own path
+│       ├── navigation.ts           # Dock navigation (navigateTo, dockShown)
+│       ├── events.ts               # Event seeding, page clocks, waits clear of the day's turns
+│       ├── reads.ts                # Supabase read globs (the *_READ constants)
 │       ├── rls-security.ts
-│       └── supabase.ts             # Supabase admin client, token acquisition
+│       ├── supabase.ts             # Supabase admin client, token acquisition
+│       └── …
 ├── setup.ts                        # Vitest setup (browser API mocks)
 └── README.md
 ```
@@ -179,12 +193,12 @@ BASE_URL=http://localhost:5173
 
 See `playwright.config.ts` for full configuration:
 
-- **Timeouts**: action 15s, navigation 30s, test 60s
-- **Artifacts**: trace, screenshot, and video always captured
-- **Browser**: Chromium (Firefox/WebKit available but commented out)
-- **Reporter**: HTML + JUnit + list
+- **Timeouts**: action 15s, assertion 15s, navigation 30s, test 60s
+- **Artifacts**: a trace for every test (except in the files that set `trace: 'off'`), screenshots only on failure, video only on CI and kept for failed tests
+- **Browser**: Chromium; one Love Notes spec also runs in WebKit (the `webkit` project, local only); Firefox is commented out
+- **Reporter**: HTML + JUnit + list + a failure summary
 - **Dev Server**: Auto-starts via `npx vite --mode test`
-- **Projects**: `setup` (auth) → `chromium` (E2E) + `api` (API tests) + `integration` (RPC tests)
+- **Projects**: `chromium` (E2E), `api` (API tests), `integration` (migration and RPC tests), `webkit` (one spec); global setup provisions the test accounts before any of them
 
 ## Best Practices
 
@@ -207,7 +221,7 @@ Each test should:
 1. Create its own data via factories/RPCs (not UI)
 2. Clean up after itself (fixtures handle this automatically)
 3. Not depend on other tests' state
-4. Use worker-isolated auth (via `workerAuth` fixture)
+4. Use the worker-isolated auth the merged fixtures provide
 
 ### Network-First Patterns
 
@@ -252,7 +266,7 @@ test('user flow', async ({ page, log }) => {
 
 Tests run in GitHub Actions with:
 
-- Two workers (`workers: 2` in CI)
+- Two workers (`workers: 2` in CI; the `api` project runs with one)
 - Retries enabled (`retries: 2` in CI)
 - JUnit report for CI integration
 - HTML report for debugging
@@ -262,7 +276,7 @@ Tests run in GitHub Actions with:
 
 ### Trace Viewer
 
-All tests generate trace files (always-on):
+Every test keeps a trace, except in the files that set `trace: 'off'`:
 
 ```bash
 npx playwright show-trace test-results/*/trace.zip
@@ -288,7 +302,7 @@ npx playwright test --headed
 
 ```bash
 # E2E tests (Playwright — requires local Supabase)
-npm run test:e2e               # All E2E tests (with cleanup wrapper)
+npm run test:e2e               # Every Playwright project (with cleanup wrapper)
 npm run test:e2e:raw           # Playwright directly
 npm run test:e2e:ui            # UI mode
 npm run test:e2e:debug         # Debug mode
@@ -299,10 +313,10 @@ npm run test:p1                # Priority 0 + 1
 npm run test:unit              # Run all
 npm run test:unit:watch        # Watch mode
 npm run test:unit:ui           # Vitest UI
-npm run test:unit:coverage     # With coverage (80% threshold)
+npm run test:unit:coverage     # With coverage (25% threshold)
 
 # Integration tests (Playwright — no browser, requires local Supabase)
-npm run test:integration           # RPC business logic tests
+npm run test:integration           # Migration and RPC tests
 
 # Database tests (pgTAP)
 npm run test:db
@@ -319,11 +333,13 @@ npm run test:ci-local          # Simulate CI locally
 | ----------- | -------------------- | ----------------------- | --------------------------------------------------- |
 | Unit        | `tests/unit/`        | Vitest + happy-dom      | Pure functions, hooks, stores, services             |
 | Integration | `tests/integration/` | Playwright (no browser) | Supabase RPCs, cross-table operations, RLS policies |
-| API         | `tests/api/`         | Playwright (no browser) | REST endpoint contracts via Supabase PostgREST      |
+| API         | `tests/api/`         | Playwright (no browser) | Database rules, storage, Edge Functions and push    |
 | E2E         | `tests/e2e/`         | Playwright (Chromium)   | Full user journeys with browser                     |
 | Database    | `supabase/tests/`    | pgTAP                   | SQL-level schema constraints, function correctness  |
 
 ## Knowledge Base References
+
+These files are installed locally with the BMad test module; `.agents/` is not committed.
 
 - `.agents/skills/bmod-tea/knowledge/overview.md` — Playwright utils overview
 - `.agents/skills/bmod-tea/knowledge/fixtures-composition.md` — mergeTests patterns
