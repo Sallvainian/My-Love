@@ -29,7 +29,7 @@
  *   opens, and whenever the list's height changes while it is open (the
  *   on-screen keyboard), the library's `scrollToIndex` with `align: 'auto'`,
  *   which moves the list only when the note is not wholly in view; a note that
- *   arrives meanwhile is not followed, and the "New message" button shows
+ *   arrives meanwhile is followed as it is with no field open
  * - "New message" indicator when scrolled up
  * - "Beginning of conversation" indicator
  * - Automatic reconnect for realtime (handled by useRealtimeMessages)
@@ -394,12 +394,9 @@ export function MessageList({
   // before that, a list that grew or gained a note must not follow its end
   const holdPlace = restoring && !isAtEnd;
   // Whether a note appended at the end is followed (the library's
-  // `followOnAppend`, which follows only a list at its end). Not while an edit
-  // field is open: following would push the field up and out of view
-  // (E19-REQ-22), and the library cannot follow a note only when the whole
-  // field stays in view, so the button shows for every note that arrives
-  // meanwhile (E19-REQ-30).
-  const followOnAppend = !holdPlace && editingNoteId === null;
+  // `followOnAppend`, which follows only a list at its end). An open edit
+  // field changes nothing: the list follows as it does with none open.
+  const followOnAppend = !holdPlace;
 
   // What the thread brought since the last render, worked out in the render
   // the notes change in: `keys` are the notes whose bubbles play their
@@ -429,9 +426,8 @@ export function MessageList({
     else if (arrived.length > 0) keys = new Set(arrived.map(rowKeyOf));
     else if (olderAdded > 0) keys = NO_KEYS;
     setThread({ notes, keys });
-    // A note the list does not follow (the reader is above the end, or an
-    // edit field is open) is shown by the button, and the reader is no longer
-    // at the end
+    // A note the list does not follow (the reader is above the end) is shown
+    // by the button, and the reader is no longer at the end
     if (arrived.length > 0 && thread.notes.length > 0 && !(isAtEnd && followOnAppend)) {
       setShowNewMessageIndicator(true);
       setIsAtEnd(false);

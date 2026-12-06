@@ -1,24 +1,18 @@
 /**
- * E2E: a note that arrives while an edit field is open leaves the whole field
- * in view (epic 19, story 1, E19-REQ-22 and E19-REQ-30).
+ * E2E: a note that arrives while an edit field is open is followed, as it is
+ * with no field open (epic 19, story 1). The owner's decision of 2026-12-06
+ * withdrew E19-REQ-22 and E19-REQ-30: here the thread behaves as it did before
+ * its list changed.
  *
  * Two sessions at a phone's size, 390x844: `page` is the user, whose newest
  * note has its edit field open with words typed and the thread at its newest
  * note; `partnerPage` is the partner, who sends a note through the composer.
  * With the on-screen keyboard down, and up (the stand-in keyboard,
  * `installFakeKeyboard`, raised 300 px as `love-notes-edit-keyboard.spec.ts`
- * raises it).
- *
- * 1. A note taller than the gap from the top of the thread's view to the
- *    field's top (a premise the test asserts on the partner's page, where the
- *    same note is drawn at the same width): once it is in the user's store,
- *    the whole field is inside the thread's view (2 px), holds the typed
- *    words, and the "New message" button shows for the note below the view.
- * 2. A one-line note, which would fit with the whole field in view: the whole
- *    field stays in view and the button shows. The library cannot follow a
- *    note only while the field stays wholly in view without a measurement of
- *    our own (the plan's E19-REQ-05 + 22 row), so the list does not follow
- *    any note while a field is open and the button shows instead.
+ * raises it), and for a one-line note and a note many lines tall: once the
+ * note is in the user's store it is drawn in the user's thread, the thread is
+ * at its end again, no "New message" button shows, and the field still holds
+ * the typed words.
  *
  * Clocks: the user's page clock is installed at `clockAnchor()`, behind real
  * time, for the hold that opens the field; the notes are stored seconds before
@@ -66,16 +60,6 @@ function fieldAgainstView(page: Page) {
   });
 }
 
-/** The whole open field is inside `page`'s thread view, give or take TOLERANCE. */
-async function expectFieldWhollyInView(page: Page) {
-  const field = await fieldAgainstView(page);
-  expect(field, 'the field is drawn').not.toBeNull();
-  expect(field!.top, 'the field starts inside the view').toBeGreaterThanOrEqual(-TOLERANCE);
-  expect(field!.bottom, 'the field ends inside the view').toBeLessThanOrEqual(
-    field!.viewHeight + TOLERANCE
-  );
-}
-
 /** How far, in px, `page`'s thread view is above the end of the list. */
 function distanceFromEnd(page: Page): Promise<number> {
   return threadScroller(page).evaluate(
@@ -95,8 +79,8 @@ test.describe('A note arriving while an edit field is open', () => {
   test.describe.configure({ timeout: 120_000 });
 
   for (const keyboard of ['down', 'up'] as const) {
-    for (const arrival of ['taller than the gap above the field', 'one line'] as const) {
-      test(`[P1] E19-REQ-22/30: keyboard ${keyboard}, a note ${arrival} leaves the field in view`, async ({
+    for (const arrival of ['many lines tall', 'one line'] as const) {
+      test(`[P1] keyboard ${keyboard}, a note ${arrival} is followed with the edit field open`, async ({
         page,
         browser,
         baseURL,
@@ -150,11 +134,9 @@ test.describe('A note arriving while an edit field is open', () => {
           }).toPass({ intervals: [50] });
         }
         for (let frame = 0; frame < 6; frame++) await frames(page);
-        await expectFieldWhollyInView(page);
         expect(await distanceFromEnd(page), 'premise: the thread is at its end').toBeLessThanOrEqual(
           TOLERANCE
         );
-        const before = (await fieldAgainstView(page))!;
         await expect(page.getByTestId(NEW_MESSAGE_BUTTON)).toHaveCount(0);
 
         // WHEN: the partner sends a note
@@ -170,25 +152,15 @@ test.describe('A note arriving while an edit field is open', () => {
         await composerInput(partnerPage).fill(sent);
         await partnerPage.getByLabel('Send message').click();
         expect((await posted).ok(), "the partner's note is stored").toBe(true);
-        if (arrival !== 'one line') {
-          // Premise: the note is taller than the gap above the user's field
-          const drawn = await exactNoteText(partnerPage, sent).boundingBox();
-          expect(drawn, "premise: the note is drawn on the partner's page").not.toBeNull();
-          expect(drawn!.height, 'premise: the note is taller than the gap above the field')
-            .toBeGreaterThan(before.top);
-        }
 
-        // THEN: once the note is in the user's store, the whole field is in
-        // view and holds the typed words, and the button shows for the note
+        // THEN: once the note is in the user's store it is drawn, the thread is
+        // at its end again, no button shows, and the field holds the typed words
         await expect.poll(() => inStore(page, sent)).toBe(true);
-        // For the one-line note this is the fallback the story allows, not the
-        // aim: the list does not follow it although it would fit with the whole
-        // field in view (deferred-work ledger: "With an edit field open, a
-        // one-line note that arrives is not followed even when it would fit
-        // with the whole field in view")
-        await expect(page.getByTestId(NEW_MESSAGE_BUTTON)).toBeVisible();
-        for (let frame = 0; frame < 12; frame++) await frames(page);
-        await expectFieldWhollyInView(page);
+        await expect(exactNoteText(page, sent)).toBeVisible();
+        await expect
+          .poll(() => distanceFromEnd(page), { message: 'the thread is at its end again' })
+          .toBeLessThanOrEqual(TOLERANCE);
+        await expect(page.getByTestId(NEW_MESSAGE_BUTTON)).toHaveCount(0);
         await expect(editField(page)).toHaveValue(TYPED);
       });
     }
