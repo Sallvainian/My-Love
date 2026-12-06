@@ -481,7 +481,7 @@ export const createEventsSlice: AppStateCreator<EventsSlice> = (set, get, _api) 
         // session has a server answer or a confirmed write, and never laid over
         // a list already on screen.
         // readLocalCopy answers null on failure; a malformed copy parses to null.
-        const saved = parseSavedEvents(await readLocalCopy<unknown>(requestedBy, EVENTS_COPY_KIND));
+        const saved = await readSavedEvents(requestedBy);
         if (!ownsLoad()) return { status: 'stale' };
         if (saved) {
           set({ eventsSavedEmpty: holdsNoUpcomingEvent(saved) });
@@ -550,7 +550,7 @@ export const createEventsSlice: AppStateCreator<EventsSlice> = (set, get, _api) 
     const { userId, authSessionVersion } = get();
     if (!userId) return;
     try {
-      const saved = parseSavedEvents(await readLocalCopy<unknown>(userId, EVENTS_COPY_KIND));
+      const saved = await readSavedEvents(userId);
       if (get().userId !== userId || get().authSessionVersion !== authSessionVersion) return;
       if (saved && holdsNoUpcomingEvent(saved)) set({ eventsSavedEmpty: true });
     } catch (error) {
