@@ -6160,3 +6160,12 @@ location: src/stores/slices/notesSlice.ts (fetchNotes thread read, about line 18
 severity: low
 reason: Found by the DW-713 reviewer: fetchOlderNotes now ends its read with requestTimeout(), but fetchNotes's own love_notes_visible read has no abortSignal, so a stalled request leaves the loading state up. Owner chose to file it (2026-12-05).
 status: open
+
+### DW-784: On a device with nothing saved, Love Notes once opened away from its newest note while large pictures loaded.
+
+origin: WebKit speed proof for backlog story 14 (since dropped), 2026-12-05 (GitHub CI run 47607080190, job 9; filed by the PO on the owner's word)
+location: src/components/love-notes/MessageList.tsx (the opening at the newest note while picture rows change height); the proof's spec tests/exp-webkit-speed/dock-tap-speed.spec.ts on branch exp/webkit-speed-proof (its `prime` step)
+severity: low
+reason: The proof's set-up step opened Love Notes in WebKit on a device with nothing saved: a 40-note thread whose newest 24 notes each carry a 4032x3024 JPEG of 2.0 to 4.9 MB. In 1 of 33 such openings (30 on CI, 3 on the Mac) the newest note was not in the page after 15 s; the page showed the top of the thread above notes 35 to 37. Cause UNVERIFIED: tracing was off, and the pictures are larger than the app saves (at most 2,048 px). On that first opening each picture row starts as a loading box and changes height when its picture lands. The timed openings, with every picture saved, reached the newest note in all 270 CI samples.
+decision: 2026-12-05 recheck — owner: recheck after epic 19's story 1 moves the thread to TanStack Virtual; no fix on the Virtuoso list.
+status: open

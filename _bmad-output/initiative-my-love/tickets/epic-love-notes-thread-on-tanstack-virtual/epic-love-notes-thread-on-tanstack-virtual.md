@@ -87,7 +87,7 @@ A partner reading older notes stays exactly where they are when a note above the
 - Out: an edit that lands while an older page is being fetched (ledger DW-728), a store issue, not the list's.
 - Out, done in PR #615: the open edit field's typed words surviving its row leaving the screen (ledger DW-724), and the Copy/Edit menu following its note (ledger DW-725).
 - Out: app code in story 3, which changes test files and shared test helpers only.
-- Out: the standing WebKit speed check for Photos and Love Notes, which is backlog story 14.
+- Out: a WebKit speed check for Photos and Love Notes: it was backlog story 14, which the owner dropped on 2026-12-05.
 - Must not change: everything the thread does today besides the library under it: opening, sending, Retry, removal, pictures, replies and their question boxes, the read marker, editing, and the composer.
 - Touch point: the simulator driver (`scripts/sim-driver`) — story 2 may add a step that keeps a finger on the thread, or a glide, while the partner's edit lands; owner: epic-iphone-duo-native-tab-bar (done).
 
@@ -105,7 +105,7 @@ A partner reading older notes stays exactly where they are when a note above the
 - test — tests/e2e/notes/love-notes-row-heights.spec.ts
 - test — tests/e2e/notes/love-notes-place-keeping.spec.ts
 - test — tests/e2e/notes/love-notes-edit-layout.spec.ts (the DW-725 fold tests)
-- ledger — _bmad-output/initiative-my-love/deferred-work.md, entries DW-702, DW-724 and DW-725
+- ledger — _bmad-output/initiative-my-love/deferred-work.md, entries DW-702, DW-724, DW-725 and DW-784
 - library — https://github.com/tanstack/virtual/blob/main/docs/api/virtualizer.md (shouldAdjustScrollPositionOnItemSizeChange, anchorTo, followOnAppend, isAtEnd, scrollToEnd, takeSnapshot, initialMeasurementsCache)
 - library — https://github.com/tanstack/virtual/blob/main/docs/chat.md (the chat setup)
 - tool — scripts/sim-driver/README.md
@@ -140,3 +140,4 @@ A partner reading older notes stays exactly where they are when a note above the
 - Decision: 2026-12-05 (PO) E19-REQ-17 and E19-REQ-22 bind what the thread does by itself. The person's own scroll, or their tap on "New message" (E19-REQ-08), may move an open field out of view; its typed words are kept (ledger DW-724).
 - Decision: 2026-12-05 (PO) the "New message" button over an open edit field is not a new state: it shows today when a note arrives while a field is open and the reader is above the newest note. Story 1 screenshots and measures it; if the button covers the field's Save or Cancel, that goes to the ledger, not into this epic, whose Boundaries keep the thread's look unchanged.
 - Decision: 2026-12-05 (PO, after the validation check by a fresh agent) 6 fixes and 5 suggestions applied to stories 1 and 3 and the backlog story; story 3 keeps its wait on story 1 only (its Notes).
+- Decision: 2026-12-05 (owner) backlog story 14, the WebKit speed check, is dropped after its proof ran; the epic stays at stories 1, 2 and 3. One finding of that proof is kept: Love Notes once opened away from its newest note on a device with nothing saved (ledger entry DW-784), to be rechecked once story 1 has moved the list.
