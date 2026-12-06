@@ -34,6 +34,7 @@ persistent_facts = [
 
   # Accepted from the epic 8 retrospective (2026-11-26, action items 6 and 7),
   # plus the summary limit from the 2026-11-26 deferred-work triage.
+  "Known defects: before a finding goes to `defer`, search `_bmad-output/initiative-my-love/deferred-work.md` for an open entry describing the same defect. When one exists and names a shared fix, apply that fix in this build rather than filing the finding again, and declare the entry in the plan's frontmatter `closes_deferred` list (for example `closes_deferred: [DW-541]`); under bmad-loop the loop closes it when the story commits, and otherwise set the entry's `status: done <date>` and add a `resolution:` line in the same commit. Code or tests written while such an entry is open must not repeat its pattern. (Epic 8: one host-clock flake was filed five times, DW-527 to DW-541, before story 8.10 fixed it once.)",
   "Lint suppressions: the review lists every `eslint-disable` comment the diff adds and checks each against AGENTS.md's \"fix before suppressing\" rule; a suppression that a direct fix can replace is a finding. (Epic 8: story 8.9's review applied the rule to one of its two suppressions.)",
   "Deferred summaries: keep each `deferred` item's `summary` under 200 characters, one sentence naming the defect, and put the detail in its `evidence`. bmad-loop cuts a longer summary at 200 characters when it writes the ledger title. (By 2026-11-26 seven open ledger titles had been cut mid-sentence.)",
 
