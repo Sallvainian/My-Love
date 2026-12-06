@@ -16,7 +16,7 @@ risk: high
 
 ## Description
 
-When the partner has scrolled up and stopped, a note half off the top of their view that grows with an edit pushes everything they are reading down by the growth: 147 px measured (ledger DW-727; epic 18 retrospective, finding S1). Apple Messages keeps the reader still. react-virtuoso 4.18.24 corrects a size change above the reader only while the reader scrolls up, no setting turns that on for a reader who has stopped, and the browser's own scroll anchoring did not fix it (owner, 2026-12-05). A prototype on TanStack Virtual (`@tanstack/react-virtual` 3.14.32, `@tanstack/virtual-core` 3.19.17, both MIT) kept the reader still with the library's own size-change callback. This epic moves the thread onto TanStack Virtual, keeps everything the thread does today, and uninstalls react-virtuoso. Story 1 is the whole move, the half-off-the-top case first; story 2 proves the same in the iPhone app, where the library holds its corrections back while a finger is down or the list glides.
+When the partner has scrolled up and stopped, a note half off the top of their view that grows with an edit pushes everything they are reading down by the growth: 147 px measured (ledger DW-727; epic 18 retrospective, finding S1). Apple Messages keeps the reader still. react-virtuoso 4.18.24 corrects a size change above the reader only while the reader scrolls up, no setting turns that on for a reader who has stopped, and the browser's own scroll anchoring did not fix it (owner, 2026-12-05). A prototype on TanStack Virtual (`@tanstack/react-virtual` 3.14.32, `@tanstack/virtual-core` 3.19.17, both MIT) kept the reader still with the library's own size-change callback. This epic moves the thread onto TanStack Virtual, keeps everything the thread does today, and uninstalls react-virtuoso. Story 1 is the whole move, the half-off-the-top case first; story 2 proves the same in the iPhone app, where the library holds its corrections back while a finger is down or the list glides. Since the deferred-work round after epic 15 the epic also carries one story outside the thread: story 3 gives repeated test code one home (ledger DW-702).
 
 ## Outcome
 
@@ -54,22 +54,28 @@ A partner reading older notes stays exactly where they are when a note above the
 - **E19-REQ-19 — No react-virtuoso:** The app shall not depend on react-virtuoso.
 - **E19-REQ-20 — iPhone app, stopped reader:** WHEN a note half off the top grows while the reader has stopped, the iPhone app shall keep the reader's note where it was.
 - **E19-REQ-21 — iPhone app, touch or glide:** WHEN a note above the reader grows mid-touch or mid-glide, the iPhone app shall stop the reader's note where it would stop without the growth.
+- **E19-REQ-22 — Edit field kept when a note arrives:** WHEN a note arrives while an edit field is open, the thread shall keep the whole field in view.
+- **E19-REQ-23 — One home for shared test code:** Each of the nine kinds of test code that ledger entry DW-702 lists shall exist once, in a shared helper its tests import.
+- **E19-REQ-24 — Tidied tests keep their checks:** A test changed for E19-REQ-23 shall keep every check it made.
+- **E19-REQ-30 — New message button beside an open edit field:** WHEN a note arrives below the view while an edit field is open, the thread shall show the "New message" button.
 
 ## Story Coverage Matrix
 
 | Ticket | Slice | Requirements Covered | Binding Invariants |
 | --- | --- | --- | --- |
-| **1** (story) | The thread runs on TanStack Virtual, the half-off-the-top case first, everything else ported, react-virtuoso uninstalled | E19-REQ-01 to E19-REQ-19 | INV-1, INV-2, INV-3, INV-4 |
+| **1** (story) | The thread runs on TanStack Virtual, the half-off-the-top case first, everything else ported, react-virtuoso uninstalled; a note arriving while an edit field is open leaves the field in view | E19-REQ-01 to E19-REQ-19, E19-REQ-22, E19-REQ-30 | INV-1, INV-2, INV-3, INV-4 |
 | **2** (story) | The reader stays still in the iPhone app, stopped, touching or gliding | E19-REQ-20, E19-REQ-21 | INV-1, INV-2 |
+| **3** (story) | Each of the nine kinds of repeated test code has one shared home; test files only | E19-REQ-23, E19-REQ-24 | INV-2 |
 
 ## Done when
 
-- `npm run typecheck`, `npm run lint`, `npm run test:unit` and every spec in `tests/e2e/notes/` pass, with no `test.fail` left on the half-off-the-top case (E19-REQ-01 to E19-REQ-17, INV-2, INV-3, INV-4).
+- `npm run typecheck`, `npm run lint`, `npm run test:unit` and every spec in `tests/e2e/notes/` pass, with no `test.fail` left on the half-off-the-top case (E19-REQ-01 to E19-REQ-17, E19-REQ-22, E19-REQ-30, INV-2, INV-3, INV-4).
 - The half-off-the-top case passes 3 runs of 3 in Chromium and 3 of 3 in WebKit, as the prototype did (E19-REQ-01).
 - `react-virtuoso` is gone from `package.json` and from every import in `src/` and `tests/` (E19-REQ-18, E19-REQ-19).
 - On the simulator, in the iPhone app, the reader's note stays where it was when a note above it grows while stopped, during a touch and during a glide (E19-REQ-20, E19-REQ-21).
 - Story 1's plan names Playwright screenshots at 390x844, light and dark, of the thread at the newest note, scrolled up with the "New message" button, and after Back, each opened and compared with the same screen on `main`; a measuring test shows the button's size and place unchanged (E19-REQ-07).
-- One review of the whole epic, aimed at the seam between its stories, has run before it closes (initiative Notes, Decision 2026-11-29); ledger entry DW-727 is closed.
+- The searches in story 3's Verification table find each of DW-702's nine kinds of test code only in its shared helper (Supabase paths in `tests/e2e`, as DW-702 scopes them), and the unit and browser tests story 3 changed pass with the test counts they had before it (E19-REQ-23, E19-REQ-24).
+- One review of the whole epic, aimed at the seam between its stories, has run before it closes (initiative Notes, Decision 2026-11-29); ledger entries DW-727 and DW-702 are closed.
 
 ## Boundaries
 
@@ -79,6 +85,9 @@ A partner reading older notes stays exactly where they are when a note above the
 - Out: any change to how the thread looks, the 120 px box above the oldest note included (ledger DW-624).
 - Out: other lists: the Photos grid, and the mood Timeline's react-window, which epic 10 removes.
 - Out: an edit that lands while an older page is being fetched (ledger DW-728), a store issue, not the list's.
+- Out, done in PR #615: the open edit field's typed words surviving its row leaving the screen (ledger DW-724), and the Copy/Edit menu following its note (ledger DW-725).
+- Out: app code in story 3, which changes test files and shared test helpers only.
+- Out: the standing WebKit speed check for Photos and Love Notes, which is backlog story 14.
 - Must not change: everything the thread does today besides the library under it: opening, sending, Retry, removal, pictures, replies and their question boxes, the read marker, editing, and the composer.
 - Touch point: the simulator driver (`scripts/sim-driver`) — story 2 may add a step that keeps a finger on the thread, or a glide, while the partner's edit lands; owner: epic-iphone-duo-native-tab-bar (done).
 
@@ -95,6 +104,8 @@ A partner reading older notes stays exactly where they are when a note above the
 - test — tests/e2e/notes/love-notes-partner-edit-place.spec.ts
 - test — tests/e2e/notes/love-notes-row-heights.spec.ts
 - test — tests/e2e/notes/love-notes-place-keeping.spec.ts
+- test — tests/e2e/notes/love-notes-edit-layout.spec.ts (the DW-725 fold tests)
+- ledger — _bmad-output/initiative-my-love/deferred-work.md, entries DW-702, DW-724 and DW-725
 - library — https://github.com/tanstack/virtual/blob/main/docs/api/virtualizer.md (shouldAdjustScrollPositionOnItemSizeChange, anchorTo, followOnAppend, isAtEnd, scrollToEnd, takeSnapshot, initialMeasurementsCache)
 - library — https://github.com/tanstack/virtual/blob/main/docs/chat.md (the chat setup)
 - tool — scripts/sim-driver/README.md
@@ -115,3 +126,17 @@ A partner reading older notes stays exactly where they are when a note above the
 - Decision: 2026-12-05 (PO) story 2 builds its own simulator setup: the partner's edit is refused after 15 minutes (epic 18, INV-3) and the driver's seeded notes are old, so it sends a fresh note and newer notes below it, scrolls up, and fires the partner's edit through the local stack during the stop, the touch and the glide.
 - Decision: 2026-12-05 (PO) built in one unattended run; no ticket needs a person and none has a checkpoint. The iPhone app's touch and glide are proven on the simulator, which Playwright cannot do (AGENTS.md, hand checks order).
 - Code: read 2026-12-05 at `c102c5ef`. `src/components/love-notes/MessageList.tsx` is 777 lines on Virtuoso (780 at `fdfbab66`). Virtuoso is also named in `LoveNoteMessage.tsx`, `NoteEditField.tsx`, `NoteEditMenu.tsx`, `ThreadStandIn.tsx` and `src/stores/slices/notesSlice.ts` (the kept place for Back), in nine component tests (eight through `__tests__/virtuosoKit.tsx`, plus `ThreadStandIn.test.tsx`), in three store tests, in `tests/unit/stores/signOutClearsAccountState.test.ts` through the kept place's type (1,180 lines, exempt from the test-length hook until DW-603 splits it), in `LoveNotes.restore.test.tsx` the same way, in ten specs in `tests/e2e/notes/` and in three helpers in `tests/support/helpers/` (the `virtuoso-scroller` test id). `playwright.config.ts` has no WebKit project; the prototype ran WebKit by hand.
+- Decision: 2026-12-05 (owner, after the deferred-work round after epic 15) the epic takes three changes. Story 1 gains E19-REQ-22 and E19-REQ-30 (a note arriving while an edit field is open; ledger DW-724's triage and epic 18's retrospective, R3) and keeps passing the note's bubble to the edit callback. Ledger entry DW-702 becomes story 3; it is outside the thread and sits here so one run builds it, as epic 18 took DW-618.
+- Decision: 2026-12-05 (owner) the standing WebKit speed check for Photos and Love Notes is backlog story 14, not a story of this epic, so this epic's run never stops on it. E19-REQ-25 to E19-REQ-29, drafted for it the same day, left the epic before any build and are not used again; E19-REQ-30 keeps its id.
+- Decision: 2026-12-05 (owner) build order 1, 2, 3: the tidying comes after story 2, so a stop in it cannot hold the iPhone proof back (as the initiative's 2026-11-30 split of story 13.4 did for epic 13).
+- Decision: 2026-12-05 (owner) story 3 is one story, an exception to the initiative's 2026-11-29 rule that a story likely to run oversized is split first; DW-313's tidy-up of the same kind (56 files) built as one plan. If it passes the size cap, it splits into the Supabase paths typed in browser specs and the other eight kinds.
+- Decision: 2026-12-05 (owner) when a note lands below the view because an edit field is open, the "New message" button shows, as it does for a reader who has scrolled up (E19-REQ-30).
+- Decision: 2026-12-05 (PO) story 3 waits on story 1: both change the Love Notes tests and `tests/support/helpers/first-frames.ts`. It touches nothing story 2 touches. Epic 10 now also waits on story 19.3, which edits store and browser tests beside the mood tests epic 10 deletes.
+- Decision: 2026-12-05 (owner) already done in PR #615, so not planned here: the open edit field's typed words survive its row leaving the screen (ledger DW-724), and the Copy/Edit menu follows its note on a scroll and on a Duo fold (ledger DW-725).
+- Evidence: 2026-12-05 (library docs through Context7: GitHub `main`'s `docs/api/virtualizer.md` and `docs/chat.md`) `followOnAppend` is an option, `boolean | 'auto' | 'smooth' | 'instant'`, that follows appended items only when the view was within `scrollEndThreshold` of the end; `scrollToIndex` is a method. E19-REQ-22 can be met inside INV-1 with the option off, or the method called for the edited note, when a note arrives while a field is open. Not tested: whether a changed option takes effect on the next arriving note; if neither meets it, story 1 stops as blocked.
+- Evidence: 2026-12-05 (PO, code read at `7084885f`) `MessageList.tsx` declares `onRequestEdit` with two arguments in both of its prop types (lines 101 and 242), while `LoveNoteMessage.tsx` calls it with the bubble as a third and `LoveNotes.tsx`'s `requestEdit` reads it. The bubble reaches the menu only because TypeScript accepts the extra argument, so a rewrite can drop it with no type error.
+- Code: read 2026-12-05 at `7084885f` for story 3. Of DW-702's places, `expectTilesShownAtOnce` went with the 15.4 revert (`20864cfb`), so two first-frame expectations are left; `PHONE_VIEWPORT` is named in 36 files; 128 lines in 51 files of `tests/e2e` contain a Supabase path (`/rest/v1`, `/storage/v1`, `/auth/v1`, `/functions/v1`, `/realtime/v1`); "Partner not configured" is typed on 27 lines of 10 test files outside `love-note-sentences.ts`. Story 1 changes several of these files first, so story 3 recounts.
+- Assumption: 2026-12-05 (PO, from the owner's answers) E19-REQ-05 still holds with an edit field open while following leaves the whole field in view; where following would move any part of the field out of view, E19-REQ-22 wins and E19-REQ-30 applies. If the library cannot do both for a note that would fit, story 1 keeps the field in view and shows the button for that note too, records it in its plan and a ledger entry, and does not stop.
+- Decision: 2026-12-05 (PO) E19-REQ-17 and E19-REQ-22 bind what the thread does by itself. The person's own scroll, or their tap on "New message" (E19-REQ-08), may move an open field out of view; its typed words are kept (ledger DW-724).
+- Decision: 2026-12-05 (PO) the "New message" button over an open edit field is not a new state: it shows today when a note arrives while a field is open and the reader is above the newest note. Story 1 screenshots and measures it; if the button covers the field's Save or Cancel, that goes to the ledger, not into this epic, whose Boundaries keep the thread's look unchanged.
+- Decision: 2026-12-05 (PO, after the validation check by a fresh agent) 6 fixes and 5 suggestions applied to stories 1 and 3 and the backlog story; story 3 keeps its wait on story 1 only (its Notes).
