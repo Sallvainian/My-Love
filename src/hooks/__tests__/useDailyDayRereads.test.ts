@@ -38,6 +38,7 @@ vi.mock('../../stores/useAppStore', async () => {
 });
 
 import { useDailyDayRereads } from '../useDailyDayRereads';
+import { setVisibility, setVisibilityState } from '../../../tests/support/visibility';
 
 /** A local-time instant: 2026-11-05 at `hour:minute:second`. */
 const at = (hour: number, minute = 0, second = 0) => new Date(2026, 10, 5, hour, minute, second);
@@ -46,10 +47,6 @@ const TO_MIDNIGHT = 65_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const shows = (day: string): ShownDay => ({ status: 'ok', snapshot: { day } });
-
-function setVisibility(value: 'visible' | 'hidden') {
-  Object.defineProperty(document, 'visibilityState', { value, configurable: true });
-}
 
 describe('useDailyDayRereads', () => {
   beforeEach(() => {
@@ -61,7 +58,7 @@ describe('useDailyDayRereads', () => {
       const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       setShown(shows(day));
     });
-    setVisibility('visible');
+    setVisibilityState('visible');
     // Only the clock and the timer: nothing here drives user-event.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(at(19, 59));
@@ -69,7 +66,7 @@ describe('useDailyDayRereads', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    setVisibility('visible');
+    setVisibilityState('visible');
   });
 
   it('does not re-read at 20:00:05 or at any hour before midnight: there is no evening timer', () => {
@@ -177,14 +174,12 @@ describe('useDailyDayRereads', () => {
   it('re-reads the day and the streak on each visibilitychange to visible, and not to hidden', () => {
     renderHook(() => useDailyDayRereads());
 
-    setVisibility('hidden');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('hidden'));
     expect(state.loadDailyDay).not.toHaveBeenCalled();
     expect(state.loadCoupleStreak).not.toHaveBeenCalled();
 
-    setVisibility('visible');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('visible'));
+    act(() => setVisibility('visible'));
     expect(state.loadDailyDay).toHaveBeenCalledTimes(2);
     expect(state.loadCoupleStreak).toHaveBeenCalledTimes(2);
   });
@@ -193,12 +188,10 @@ describe('useDailyDayRereads', () => {
     vi.setSystemTime(at(23, 59));
     renderHook(() => useDailyDayRereads());
 
-    setVisibility('hidden');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('hidden'));
     // Hidden across midnight: the clock moves on without the timer firing.
     vi.setSystemTime(new Date(2026, 10, 6, 7, 30));
-    setVisibility('visible');
-    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await act(async () => setVisibility('visible'));
 
     expect(state.loadDailyDay).toHaveBeenCalledTimes(1);
     expect(state.loadCoupleStreak).toHaveBeenCalledTimes(1);
@@ -210,7 +203,7 @@ describe('useDailyDayRereads', () => {
 
     unmount();
     act(() => vi.advanceTimersByTime(DAY_MS));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('visible'));
 
     expect(state.loadDailyDay).not.toHaveBeenCalled();
     expect(state.loadCoupleStreak).not.toHaveBeenCalled();
@@ -222,7 +215,7 @@ describe('useDailyDayRereads', () => {
     renderHook(() => useDailyDayRereads());
 
     act(() => vi.advanceTimersByTime(DAY_MS));
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('visible'));
 
     expect(state.loadDailyDay).not.toHaveBeenCalled();
     expect(state.loadCoupleStreak).not.toHaveBeenCalled();
@@ -233,7 +226,7 @@ describe('useDailyDayRereads', () => {
 
     state.authSessionVersion = 1;
     rerender();
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => setVisibility('visible'));
 
     expect(state.loadDailyDay).toHaveBeenCalledTimes(1);
   });

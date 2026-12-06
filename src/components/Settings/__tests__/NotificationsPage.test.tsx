@@ -67,6 +67,7 @@ import { useAppStore } from '../../../stores/useAppStore';
 import { NotificationsPage, NotificationsRow } from '../NotificationsPage';
 import { notificationsSummary, resetPushPermissionForTests } from '../notificationsStatus';
 import { setOnline } from '../../../../tests/unit/stores/accountDataFixtures';
+import { setVisibility, setVisibilityState } from '../../../../tests/support/visibility';
 
 const ROWS = [
   ['settings-push-love-notes', 'Love notes', 'loveNotes'],
@@ -85,10 +86,6 @@ const REMINDERS_OFF = { ...ALL_PUSH_PREFERENCES_ON, dateReminders: false };
 const REMINDERS_FOOTNOTE = 'At 9:00 the day before, and on the day for birthdays and anniversaries.';
 
 const DENIED_NOTICE = 'Notifications are off for My Love. Turn them on in iOS Settings.';
-
-function setVisibility(state: 'visible' | 'hidden'): void {
-  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
-}
 
 /**
  * Renders the page and waits for the loaded switches to enable the rows,
@@ -110,7 +107,7 @@ beforeEach(async () => {
   capacitor.isPluginAvailable.mockReturnValue(true);
   push.checkPermissions.mockResolvedValue({ receive: 'granted' });
   setOnline(true);
-  setVisibility('visible');
+  setVisibilityState('visible');
   useAppStore.getState().clearAuth();
   useAppStore.getState().setAuthUser('user-a');
   // After the identity setup: clearAuth's copy deletion is fire-and-forget, and
@@ -121,7 +118,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   setOnline(true);
-  setVisibility('visible');
+  setVisibilityState('visible');
   vi.restoreAllMocks();
 });
 
@@ -502,9 +499,7 @@ describe('NotificationsPage: the iOS permission notice', () => {
     await screen.findByTestId('settings-push-permission-off');
 
     push.checkPermissions.mockResolvedValue({ receive: 'granted' });
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    act(() => setVisibility('visible'));
 
     await waitFor(() =>
       expect(screen.queryByTestId('settings-push-permission-off')).not.toBeInTheDocument()
@@ -515,10 +510,7 @@ describe('NotificationsPage: the iOS permission notice', () => {
     await renderLoaded();
     await waitFor(() => expect(push.checkPermissions).toHaveBeenCalledTimes(1));
 
-    setVisibility('hidden');
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    act(() => setVisibility('hidden'));
 
     expect(push.checkPermissions).toHaveBeenCalledTimes(1);
   });
@@ -528,9 +520,7 @@ describe('NotificationsPage: the iOS permission notice', () => {
     await waitFor(() => expect(push.checkPermissions).toHaveBeenCalledTimes(1));
 
     push.checkPermissions.mockResolvedValue({ receive: 'denied' });
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    act(() => setVisibility('visible'));
 
     expect(await screen.findByTestId('settings-push-permission-off')).toBeInTheDocument();
   });
@@ -789,9 +779,7 @@ describe('NotificationsRow', () => {
     await screen.findByRole('button', { name: 'Notifications, Off' });
 
     push.checkPermissions.mockResolvedValue({ receive: 'granted' });
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
+    act(() => setVisibility('visible'));
 
     expect(await screen.findByRole('button', { name: 'Notifications, On' })).toBeInTheDocument();
   });

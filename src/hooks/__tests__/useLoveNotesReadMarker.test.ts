@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../types/models';
+import { setVisibility, setVisibilityState } from '../../../tests/support/visibility';
 
 const mark = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const clearBadge = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -35,20 +36,11 @@ function note(id: string, from: string): LoveNote {
   };
 }
 
-function setVisibility(state: 'visible' | 'hidden') {
-  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
-}
-
-function fireVisibilityChange(state: 'visible' | 'hidden') {
-  setVisibility(state);
-  document.dispatchEvent(new Event('visibilitychange'));
-}
-
 describe('useLoveNotesReadMarker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     foreground.handlers.clear();
-    setVisibility('visible');
+    setVisibilityState('visible');
     useAppStore.setState({ markBellKindRead: markBell });
   });
 
@@ -64,7 +56,7 @@ describe('useLoveNotesReadMarker', () => {
   });
 
   it('does not mark on mount when the document is hidden', () => {
-    setVisibility('hidden');
+    setVisibilityState('hidden');
 
     renderHook(() => useLoveNotesReadMarker([], ME));
 
@@ -75,9 +67,9 @@ describe('useLoveNotesReadMarker', () => {
     renderHook(() => useLoveNotesReadMarker([], ME));
     mark.mockClear();
 
-    fireVisibilityChange('hidden');
+    setVisibility('hidden');
     expect(mark).not.toHaveBeenCalled();
-    fireVisibilityChange('visible');
+    setVisibility('visible');
     expect(mark).toHaveBeenCalledTimes(1);
   });
 
@@ -134,13 +126,13 @@ describe('useLoveNotesReadMarker', () => {
       initialProps: { notes: [note('a', PARTNER)] },
     });
     mark.mockClear();
-    setVisibility('hidden');
+    setVisibilityState('hidden');
 
     rerender({ notes: [note('a', PARTNER), note('b', PARTNER)] });
     expect(mark).not.toHaveBeenCalled();
 
     // Coming back to the front marks through visibilitychange, once.
-    fireVisibilityChange('visible');
+    setVisibility('visible');
     expect(mark).toHaveBeenCalledTimes(1);
     rerender({ notes: [note('a', PARTNER), note('b', PARTNER)] });
     expect(mark).toHaveBeenCalledTimes(1);
@@ -154,7 +146,7 @@ describe('useLoveNotesReadMarker', () => {
     foreground.handlers.forEach((handler) => handler());
     expect(mark).toHaveBeenCalledTimes(1);
 
-    setVisibility('hidden');
+    setVisibilityState('hidden');
     foreground.handlers.forEach((handler) => handler());
     expect(mark).toHaveBeenCalledTimes(1);
   });
@@ -176,11 +168,11 @@ describe('useLoveNotesReadMarker', () => {
     const { unmount } = renderHook(() => useLoveNotesReadMarker([], ME));
 
     foreground.handlers.forEach((handler) => handler());
-    setVisibility('hidden');
+    setVisibilityState('hidden');
     vi.advanceTimersByTime(FOREGROUND_BADGE_RECLEAR_MS);
     expect(clearBadge).not.toHaveBeenCalled();
 
-    setVisibility('visible');
+    setVisibilityState('visible');
     foreground.handlers.forEach((handler) => handler());
     unmount();
     vi.advanceTimersByTime(FOREGROUND_BADGE_RECLEAR_MS);
@@ -201,7 +193,7 @@ describe('useLoveNotesReadMarker', () => {
     unmount();
     mark.mockClear();
 
-    fireVisibilityChange('visible');
+    setVisibility('visible');
     window.dispatchEvent(new Event('online'));
     foreground.handlers.forEach((handler) => handler());
 
@@ -217,9 +209,9 @@ describe('useLoveNotesReadMarker', () => {
       expect(markBell).toHaveBeenCalledTimes(1);
       expect(markBell).toHaveBeenLastCalledWith('love_note');
 
-      fireVisibilityChange('hidden');
+      setVisibility('hidden');
       expect(markBell).toHaveBeenCalledTimes(1);
-      fireVisibilityChange('visible');
+      setVisibility('visible');
       expect(markBell).toHaveBeenCalledTimes(2);
 
       window.dispatchEvent(new Event('online'));
@@ -237,13 +229,13 @@ describe('useLoveNotesReadMarker', () => {
       foreground.handlers.forEach((handler) => handler());
       expect(markBell).toHaveBeenCalledTimes(1);
 
-      setVisibility('hidden');
+      setVisibilityState('hidden');
       foreground.handlers.forEach((handler) => handler());
       expect(markBell).toHaveBeenCalledTimes(1);
     });
 
     it('not when the document is hidden on mount', () => {
-      setVisibility('hidden');
+      setVisibilityState('hidden');
 
       renderHook(() => useLoveNotesReadMarker([], ME));
 
