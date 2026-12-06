@@ -5,8 +5,8 @@
  * sat at the top of it: a one-line note left the rest of its guess empty
  * under it, so the newest bubble ended far above the composer (about 87px on
  * the iPhone Duo unfolded, 45px folded), and a long note on the narrow folded
- * screen ran past its guess into the next note. The thread now runs on
- * react-virtuoso, which measures every row, and keeps a set space under the
+ * screen ran past its guess into the next note. The thread now runs on a list
+ * that measures every row (TanStack Virtual), and keeps a set space under the
  * newest note so its bubble ends 40px above the text field, as in iOS Messages.
  *
  * Measured at the Duo's two sizes with its 84pt side column on the right.

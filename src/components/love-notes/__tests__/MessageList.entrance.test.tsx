@@ -8,16 +8,16 @@
  * reader scrolls them into range, and an older page puts more rows on the
  * screen: going by the mount alone, every note scrolled into view fades in.
  *
- * Virtuoso is stood in for by the kit's, which renders the rows the test puts
- * in view (`virtuoso.visibleItems`), keyed with the list's `computeItemKey` as
- * Virtuoso keys them, and LoveNoteMessage by one that records each mount and
+ * TanStack Virtual's `useVirtualizer` is stood in for by the kit's, which
+ * draws the rows the test puts in view (`showKeys`, by the list's own
+ * `getItemKey`), and LoveNoteMessage by one that records each mount and
  * whether it animates.
  */
 import { act, render } from '@testing-library/react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoveNote } from '../../../types/models';
-import { KEPT_PLACE, resetVirtuoso, virtuoso } from './virtuosoKit';
+import { KEPT_PLACE, resetThread, showKeys } from './threadListKit';
 
 vi.mock('motion/react', () => {
   const strip = ({
@@ -65,7 +65,7 @@ vi.mock('../LoveNoteMessage', async () => {
   return { LoveNoteMessage };
 });
 
-vi.mock('react-virtuoso', async () => (await import('./virtuosoKit')).virtuosoMock);
+vi.mock('@tanstack/react-virtual', async () => (await import('./threadListKit')).virtualizerMock);
 
 import { MessageList } from '../MessageList';
 
@@ -123,17 +123,24 @@ const sending: LoveNote = {
   sending: true,
 };
 
-/** Only the notes with these contents are on screen; the list mounts and unmounts rows to match. */
+/**
+ * Only the notes with these contents are on screen; the list mounts and
+ * unmounts rows to match. The rows are picked by their note ids ("note 96" is
+ * `note-96`; "my note" is the sending note's id and its committed row's).
+ */
 function showOnly(...contents: string[]) {
-  virtuoso.visibleItems = (data) =>
-    (data as LoveNote[]).flatMap((note, index) => (contents.includes(note.content) ? [index] : []));
+  showKeys(
+    ...contents.flatMap((content) =>
+      content === 'my note' ? [sending.id, 'server-id-1'] : [content.replace(' ', '-')]
+    )
+  );
 }
 
 /** "note 96".."note 100" */
 const newest = ['note 96', 'note 97', 'note 98', 'note 99', 'note 100'];
 
 beforeEach(() => {
-  resetVirtuoso();
+  resetThread();
   view.mounts = [];
 });
 

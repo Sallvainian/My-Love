@@ -16,9 +16,10 @@
  * `SIDE_COLUMN`.
  *
  * Measured at the iPhone Duo's two sizes with its 84pt side column on the
- * right. The thread runs on react-virtuoso: its scroller is
- * `[data-testid="virtuoso-scroller"]` inside the `virtualized-list` wrapper and
- * every note's row is a `[data-item-index]` element.
+ * right. The thread runs on TanStack Virtual: its scroller is
+ * `[data-testid="thread-scroller"]` inside the `virtualized-list` wrapper and
+ * every note's row is a `[data-item-index]` element, numbered from 0 at the
+ * oldest loaded note (an older page renumbers them).
  */
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
@@ -163,7 +164,7 @@ export const frames = (page: Page) =>
 
 /** The thread's scroller, which the reader's wheel scrolls. */
 export const threadScroller = (page: Page): Locator =>
-  page.getByTestId('virtualized-list').getByTestId('virtuoso-scroller');
+  page.getByTestId('virtualized-list').getByTestId('thread-scroller');
 
 /**
  * Seed this worker's pair's days `daysAgo` (0 is today) with both picks, cleared
@@ -203,7 +204,7 @@ export async function expectAtField(page: Page, content: string) {
   }).toPass();
 }
 
-/** The top of the note's row, which Virtuoso places (the bubble inside it rises on mount). */
+/** The top of the note's row, which the list places (the bubble inside it rises on mount). */
 export async function topOf(page: Page, content: string): Promise<number> {
   return (await noteBubble(page, content).boundingBox())!.y;
 }
@@ -253,7 +254,7 @@ export async function goBackToNotes(page: Page, content: string) {
 
 /**
  * The text of the first note wholly in view in the thread, and that note's
- * row: the box Virtuoso places, since the bubble inside it rises into place as
+ * row: the box the list places, since the bubble inside it rises into place as
  * it first mounts.
  */
 export async function firstNoteInView(page: Page, stamp: string) {

@@ -14,22 +14,13 @@
  * Once the partner's store holds the new words (and, mounted, the note has
  * grown), the top of the note the partner was on is within 2px of where it
  * was. The thread has no height or scroll code of its own (epic 14, R4): what
- * keeps the reader still is Virtuoso's.
- *
- * Known gap, case 1 (expected to fail, `test.fail`): Virtuoso 4.18 corrects
- * the scroll for a row above the reader that changes size only while the
- * list is scrolling up (its "upward scrolling compensation" runs only while
- * `scrollDirection` is `up`, which falls back to `none` 50ms after the last
- * scroll), and no prop turns that on for a reader who has stopped. Measured
- * 2026-12-04: the note the partner was on moved down by the whole growth
- * (147px). The plan allows only a Virtuoso prop as a fix, so the case stays
- * here, marked, and is filed in the plan's `deferred` list; it turns red the
- * day the list starts keeping the reader still, so the mark can come off.
+ * keeps the reader still is TanStack Virtual's own size-change callback
+ * (epic 19, story 1; case 1 was a known gap on the earlier list, DW-727).
  *
  * The scroll that places the partner is the test's own (`scrollBy` on the
  * thread's scroller), not the app's; the partner stops scrolling for 12 frames
- * before the measurement, so the list's scrolling-up compensation (which ends
- * 50ms after the last scroll) cannot be what keeps the note still.
+ * before the measurement, so no compensation that runs only while the list is
+ * scrolling can be what keeps the note still.
  *
  * Clocks: the sender's page clock is installed at `clockAnchor()`, behind real
  * time, for the hold; the notes are stored seconds before real time, so the
@@ -86,7 +77,13 @@ async function scrollThreadBy(page: Page, delta: number) {
   for (let frame = 0; frame < 12; frame++) await frames(page);
 }
 
-/** Wheel `page`'s thread up until the note carrying `content` is drawn. */
+/**
+ * Wheel `page`'s thread up until the note carrying `content` is drawn, then let
+ * 12 frames pass. In WebKit the list holds its corrections until 150ms after
+ * the last wheel event and then writes the scroll position it had taken in;
+ * a scroll the test makes itself (`scrollThreadBy`) before that write can be
+ * undone by it, so the frames let the wheel's hold end first.
+ */
 async function scrollUpUntilDrawn(page: Page, content: string) {
   await threadScroller(page).hover();
   for (let step = 0; step < 300 && (await rowAgainstTop(page, content)) === null; step++) {
@@ -94,6 +91,25 @@ async function scrollUpUntilDrawn(page: Page, content: string) {
     await frames(page);
   }
   expect(await rowAgainstTop(page, content), `premise: "${content}" is drawn`).not.toBeNull();
+  for (let frame = 0; frame < 12; frame++) await frames(page);
+}
+
+/**
+ * Wheel `page`'s thread up until the note carrying `content` is wholly in its
+ * view: a drawn row can be one of the rows the list draws beyond the view.
+ */
+async function scrollUpUntilInView(page: Page, content: string) {
+  const inView = async () => {
+    const row = await rowAgainstTop(page, content);
+    const height = await threadScroller(page).evaluate((el) => el.clientHeight);
+    return row !== null && row.top >= 0 && row.bottom <= height;
+  };
+  await threadScroller(page).hover();
+  for (let step = 0; step < 300 && !(await inView()); step++) {
+    await page.mouse.wheel(0, -120);
+    await frames(page);
+  }
+  expect(await inView(), `premise: "${content}" is wholly in view`).toBe(true);
 }
 
 test.describe("An edit above the partner's view keeps their place", () => {
@@ -111,10 +127,6 @@ test.describe("An edit above the partner's view keeps their place", () => {
       cleanup,
       interceptNetworkCall,
     }) => {
-      test.fail(
-        where === 'mounted',
-        "Virtuoso corrects a row's growth above the reader only while scrolling up (see the header)"
-      );
       await dismissWelcomeSplash(page);
       await page.clock.install({ time: clockAnchor() });
       const stamp = `E2E-PARTNER-EDIT-PLACE-${randomUUID().slice(0, 8)}`;
@@ -146,8 +158,7 @@ test.describe("An edit above the partner's view keeps their place", () => {
       // AND: the sender holds the note on screen
       await page.goto('/notes');
       await openingSettled(page, newest);
-      await scrollUpUntilDrawn(page, sent);
-      await noteText(page, sent).scrollIntoViewIfNeeded();
+      await scrollUpUntilInView(page, sent);
       await expect(noteText(page, sent)).toBeInViewport({ ratio: 1 });
 
       // AND: the partner scrolled up so that the note is above the first note wholly in view

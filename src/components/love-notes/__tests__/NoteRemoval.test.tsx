@@ -20,7 +20,7 @@ import type { LoveNote } from '../../../types/models';
 import { LoveNoteMessage } from '../LoveNoteMessage';
 import { MessageList } from '../MessageList';
 import { NoteRemoveConfirmation } from '../NoteRemoveConfirmation';
-import { ThreadViewport } from './virtuosoKit';
+import { stubThreadSize } from './threadListKit';
 
 // Most of these cases never exercise the fallback; they only need the prop to
 // satisfy the contract. The two that do exercise it pass a real ref.
@@ -559,21 +559,20 @@ describe('the wiring from list to dialog', () => {
   it('carries the request from a rendered row out to the caller', async () => {
     const user = userEvent.setup();
     const onRequestRemove = vi.fn();
+    // The test DOM lays nothing out: without sizes the list draws no rows
+    stubThreadSize();
 
     render(
-      <ThreadViewport>
-        <MessageList
-          notes={[committed]}
-          currentUserId="user-a"
-          partnerName="Partner"
-          userName="You"
-          isLoading={false}
-          onRequestRemove={onRequestRemove}
-        />
-      </ThreadViewport>
+      <MessageList
+        notes={[committed]}
+        currentUserId="user-a"
+        partnerName="Partner"
+        userName="You"
+        isLoading={false}
+        onRequestRemove={onRequestRemove}
+      />
     );
 
-    // Virtuoso draws its rows a tick after it mounts, once it has opened at the newest note
     await user.click(await screen.findByTestId('note-remove-button'));
 
     expect(onRequestRemove).toHaveBeenCalledWith(committed);

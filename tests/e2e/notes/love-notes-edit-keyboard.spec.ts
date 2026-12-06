@@ -8,8 +8,8 @@
  * whose field ends below where the keyboard's top will be (both asserted
  * before the keyboard rises); the keyboard then rises
  * 300 px, and the field's and both buttons' bottom edges end at or above the
- * keyboard's top. The thread moves through Virtuoso's own `scrollIntoView`,
- * asked again on the frame after the list's height changed.
+ * keyboard's top. The thread moves through the list's own `scrollToIndex`
+ * (`align: 'auto'`), asked again on the frame after the list's height changed.
  *
  * Test data: notes of THIS worker's pair (`resolveOwnPair`), deleted at
  * teardown. The page clock is installed at `clockAnchor()`, behind real time,

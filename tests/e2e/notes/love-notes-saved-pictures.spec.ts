@@ -124,7 +124,7 @@ async function prime(page: Page, fixture: Fixture) {
   await expect(boxOn(page, fixture.today)).toBeVisible();
   await expect(boxOn(page, fixture.earlier)).toBeVisible();
   await threadScroller(page).hover();
-  // To the very top, past the older page: Virtuoso can draw a row for a
+  // To the very top, past the older page: the list can draw a row for a
   // moment outside the view, so "drawn" is no sign the scroll got there
   await scrollUntil(page, -240, atThreadTop(page, fixture));
   await expect(noteText(page, a.content)).toBeVisible();

@@ -262,7 +262,7 @@ export async function tapBox(page: Page, content: string, opens: 'daily' | 'hist
   const position = await box.evaluate((el) => {
     const rect = el.getBoundingClientRect();
     const view =
-      el.closest('[data-testid="virtuoso-scroller"]')?.getBoundingClientRect() ??
+      el.closest('[data-testid="thread-scroller"]')?.getBoundingClientRect() ??
       new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     const top = Math.max(rect.top, view.top);
     const bottom = Math.min(rect.bottom, view.bottom);

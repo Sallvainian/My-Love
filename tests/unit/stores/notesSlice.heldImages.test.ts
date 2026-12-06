@@ -102,8 +102,8 @@ import {
 const PIC = `${PARTNER}/saved.jpg`;
 const OLDER_PIC = `${PARTNER}/older.jpg`;
 const OTHER_PIC = `${PARTNER}/other.jpg`;
-/** A place a reply's box keeps: Virtuoso's snapshot, the tapped note, the list's width. */
-const KEPT_PLACE = { snapshot: { ranges: [], scrollTop: 400 }, noteId: '40', width: 476 };
+/** A place a reply's box keeps: the list's offset and measured rows, the tapped note, its width. */
+const KEPT_PLACE = { offset: 400, measurements: [], noteId: '40', width: 476 };
 
 /** A hold that stays open until the test settles it; reports the thread as it was asked. */
 function openHold(store: ReturnType<typeof createTestStore>) {

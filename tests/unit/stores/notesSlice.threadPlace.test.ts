@@ -1,6 +1,7 @@
 /**
- * notesSlice: the thread's place (`noteThreadPlace`): Virtuoso's own snapshot,
- * the tapped note's id and the list's width at the tap.
+ * notesSlice: the thread's place (`noteThreadPlace`): the list's scroll offset
+ * and measured rows (`takeSnapshot`), the tapped note's id and the list's width
+ * at the tap.
  *
  * A reply's question box keeps it; only the Back that returns to Love Notes
  * finds it. A view the person picks (`setView` without `skipHistory`) drops it;
@@ -16,7 +17,8 @@ vi.mock('../../../src/utils/logger', () => ({
 }));
 
 const PLACE: NoteThreadPlace = {
-  snapshot: { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 },
+  offset: 640,
+  measurements: [{ key: 'note-1', index: 0, start: 120, end: 200, size: 80, lane: 0 }],
   noteId: 'note-8',
   width: 476,
 };

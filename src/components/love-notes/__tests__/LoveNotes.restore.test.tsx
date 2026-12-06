@@ -48,7 +48,8 @@ vi.mock('motion/react', () => ({
 }));
 
 const PLACE: NoteThreadPlace = {
-  snapshot: { ranges: [{ startIndex: 0, endIndex: 99, size: 80 }], scrollTop: 640 },
+  offset: 640,
+  measurements: [{ key: 'note-1', index: 0, start: 120, end: 200, size: 80, lane: 0 }],
   noteId: 'note-8',
   width: 476,
 };

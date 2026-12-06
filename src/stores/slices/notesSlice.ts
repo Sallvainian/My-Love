@@ -159,15 +159,16 @@
  *   `noteComposerSending`) lives here, not in `MessageInput`, so it outlives
  *   the Love Notes view: a reply's question box opens Daily or Past questions
  *   and Back finds the note as left. In memory only; a reload drops it.
- * - The thread's place (`noteThreadPlace`) is Virtuoso's own snapshot
- *   (`getState`), kept when a reply's question box is tapped, with the tapped
- *   note's id and the list's width at the tap. Love Notes takes it on its next
- *   mount: at the same width the list hands the snapshot back as
- *   `restoreStateFrom`, and at another width (rows rewrap) it opens with the
- *   tapped note at the top, so Back from Daily or Past questions finds the
- *   tapped reply in view (`MessageList`). An older
+ * - The thread's place (`noteThreadPlace`) is the list's own scroll offset and
+ *   measured rows (TanStack Virtual's `scrollOffset` and `takeSnapshot`), kept
+ *   when a reply's question box is tapped, with the tapped note's id and the
+ *   list's width at the tap. Love Notes takes it on its next mount: at the same
+ *   width the list hands them back as its `initialOffset` and
+ *   `initialMeasurementsCache`, and at another width (rows rewrap) it opens
+ *   with the tapped note at the top, so Back from Daily or Past questions finds
+ *   the tapped reply in view (`MessageList`). An older
  *   page asked for before the tap never lands (`fetchOlderNotes`), so the
- *   thread Back restores is the one the snapshot was taken over; the restored
+ *   thread Back restores is the one the place was taken over; the restored
  *   list asks for that page again near the top. A view the person picks
  *   (`setView` without `skipHistory`) and sign-out drop it. In memory only; a
  *   reload opens at the newest notes.
@@ -176,7 +177,7 @@
  *   queued notes stay, and send when that account signs back in.
  */
 
-import type { StateSnapshot } from 'react-virtuoso';
+import type { VirtualItem } from '@tanstack/react-virtual';
 import {
   CONNECTION_FAILED_MESSAGE,
   isPostgrestError,
@@ -226,12 +227,14 @@ export interface NoteEdit {
 }
 
 /**
- * Where the thread was when a reply's question box was tapped: Virtuoso's own
- * snapshot (`getState`), the tapped note's id, and the list's width at the tap
- * (its wrapper's `clientWidth`), which tells the Back whether rows have rewrapped.
+ * Where the thread was when a reply's question box was tapped: the list's
+ * scroll offset (TanStack Virtual's `scrollOffset`) and its measured rows
+ * (`takeSnapshot`), the tapped note's id, and the list's width at the tap (its
+ * wrapper's `clientWidth`), which tells the Back whether rows have rewrapped.
  */
 export interface NoteThreadPlace {
-  snapshot: StateSnapshot;
+  offset: number;
+  measurements: VirtualItem[];
   noteId: string;
   width: number;
 }
@@ -273,8 +276,8 @@ export interface NotesSlice {
   /** Empty the composer: text '' and no picture. */
   clearNoteComposer: () => void;
   /**
-   * Keep the thread's place (Virtuoso's `getState`, the tapped note, the list's
-   * width) for the Back that returns to Love Notes.
+   * Keep the thread's place (the list's scroll offset and measured rows, the
+   * tapped note, the list's width) for the Back that returns to Love Notes.
    */
   keepNoteThreadPlace: (place: NoteThreadPlace) => void;
   /** Forget the kept place: Love Notes takes it at mount, a picked view and sign-out drop it. */
@@ -1156,7 +1159,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   /**
    * Counts the places kept (`keepNoteThreadPlace`, a reply's box tapped). An
    * older page asked for before the latest one never lands: the kept place is
-   * Virtuoso's scroll distance from the top of the thread at the tap, and a
+   * the list's scroll distance from the top of the thread at the tap, and a
    * page joining above it, while Love Notes is closed or as Back restores it,
    * would put the reader about a page too high. Per slice instance.
    */

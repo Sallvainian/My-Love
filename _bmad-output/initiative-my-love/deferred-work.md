@@ -5876,7 +5876,9 @@ location: src/components/love-notes/MessageList.tsx (Virtuoso config); tests/e2e
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
 severity: low
 reason: love-notes-partner-edit-place.spec.ts, case "mounted": the edited note half above the view, the partner stopped scrolling for 12 frames, the sender's edit makes it about 147px taller; the first note wholly in view moved down 147px (TOLERANCE 2px). Virtuoso 4.18.24 corrects a size change above the reader only through its "upward scrolling compensation", which runs only while scrollDirection is "up" (node_modules/react-virtuoso/dist/index.mjs, the `w === de` filter in the upward-scroll system; the direction falls back to "none" 50ms after the last scroll), and no prop turns it on for a reader who has stopped; the list sets overflow-anchor: none, so the browser's own anchoring is off too. The plan allows only a Virtuoso prop as a fix (epic 14 R4, no height or scroll code in MessageList), so the case is kept as test.fail and turns red the day the list keeps the reader still. The case where the edited note is wholly above the view (no row drawn) holds and is tested.
-status: open
+status: done 2026-12-06
+resolution: resolved by story 19.1
+resolution-undo: 79638e0ec1be86837474ef85cfb3d36f7ef2743422153ced42a4276c446626ec 2026-12-06 7374617475733a206f70656e
 
 ### DW-728: A partner edit that lands while an older page of the thread is being fetched leaves that page's note showing the old words until the next thread read.
 origin: spec-deferred b28bd6ccb42b
@@ -6168,4 +6170,84 @@ location: src/components/love-notes/MessageList.tsx (the opening at the newest n
 severity: low
 reason: The proof's set-up step opened Love Notes in WebKit on a device with nothing saved: a 40-note thread whose newest 24 notes each carry a 4032x3024 JPEG of 2.0 to 4.9 MB. In 1 of 33 such openings (30 on CI, 3 on the Mac) the newest note was not in the page after 15 s; the page showed the top of the thread above notes 35 to 37. Cause UNVERIFIED: tracing was off, and the pictures are larger than the app saves (at most 2,048 px). On that first opening each picture row starts as a loading box and changes height when its picture lands. The timed openings, with every picture saved, reached the newest note in all 270 CI samples.
 decision: 2026-12-05 recheck — owner: recheck after epic 19's story 1 moves the thread to TanStack Virtual; no fix on the Virtuoso list.
+status: open
+
+### DW-785: With an edit field open, a one-line love note that arrives is not followed even when it would fit with the whole field in view; the New message button shows instead.
+origin: spec-deferred a7d343df41fd
+location: src/components/love-notes/MessageList.tsx (followOnAppend); tests/e2e/notes/love-notes-edit-arrival.spec.ts
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: E19-REQ-05 asks the thread to follow a note arriving at the end; E19-REQ-22 keeps an open edit field wholly in view. TanStack Virtual's followOnAppend follows any appended note from the end and has no option that follows only while the field stays wholly in view; judging that is a measurement of the list's own (epic 19 INV-1). So MessageList passes followOnAppend false while editingNoteId is set, and a note arriving meanwhile shows the button: the fallback story 19.1 names. tests/e2e/notes/love-notes-edit-arrival.spec.ts "one line" cases assert it, keyboard down and up. Not tried (review, intent lens): follow, then scrollToIndex(field, { align: 'auto' }) in a layout effect after the library's, then isAtEnd() to decide the button; would settle whether the library can do both, and whether a frame with the field out of view is painted between the two writes.
+status: open
+
+### DW-786: The New message button guard pins the button's width to 150.5 px measured on the owner's Mac, which may differ on CI's Linux Chromium if the Inter web font renders differently.
+origin: spec-deferred d53b7c086496
+location: tests/e2e/notes/love-notes-new-message-button.spec.ts (BUTTON)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: medium
+reason: tests/e2e/notes/love-notes-new-message-button.spec.ts compares height 36, width 150.5 and gap 32 within 1 px. Height and gap are fixed by CSS (line height, padding, bottom-8); the width follows the "New message" text. src/index.css:1 loads Inter from Google Fonts on every platform, so the width should match where the font loads before the button is measured (seconds after page load). Unverified: settled by the spec's first CI run (e2e shard and PR burn-in). If it fails there, compare width with the label's own width plus padding, gap and icon instead. (declared severity: medium (unverified))
+status: open
+
+### DW-787: Every Love Notes thread render re-measures each drawn row, because each row's ref is a new function per render.
+origin: spec-deferred 21bedcd4fabb
+location: src/components/love-notes/MessageList.tsx (row ref)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: MessageList.tsx passes ref={(row) => virtualizer.measureElement(row)} so a sent note's row is measured again when its id changes on confirmation. React then calls the old ref with null (dropDisconnected walks elementsCache, queues a microtask) and the new one with the node; when the list is not scrolling, virtual-core's measureElement reads each drawn row's size synchronously (a layout read per render). Renders while idle: onChange reports, at-end changes, button toggles, notes changes. Never seen slow; a ref cached per size key would keep the confirmation re-measure without paying on every render.
+status: open
+
+### DW-788: The insert-and-broadcast of a partner's love note is now written twice in tests/e2e, with no shared helper.
+origin: spec-deferred 2c2ab84c4a90
+location: tests/e2e/notes/love-notes-new-message-button.spec.ts; tests/e2e/notes/love-notes-first-frame.spec.ts
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: tests/e2e/notes/love-notes-new-message-button.spec.ts defines partnerNoteArrives (insert into love_notes, httpSend('new_message') on love-notes:<userId>); tests/e2e/notes/love-notes-first-frame.spec.ts does the same inline (around its httpSend line). AGENTS.md wants shared test code in tests/support/helpers (love-notes-partner.ts is the natural home); not among DW-702's nine kinds, so story 19.3 does not cover it.
+status: open
+
+### DW-789: LoveNoteMessage's drawOnly prop has no caller in the app since the thread stand-in was deleted, and its branches stay as dead code.
+origin: spec-deferred d9898fcc0692
+location: src/components/love-notes/LoveNoteMessage.tsx (drawOnly)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: ThreadStandIn.tsx (deleted in story 19.1) was the only caller passing drawOnly. src/components/love-notes/LoveNoteMessage.tsx still reads it at about ten places (edit, picture loading, signed URLs, shrinkFrom), kept alive only by LoveNoteMessage.test.tsx and LoveNoteMessage.edit.test.tsx cases. Removing it touches the picture-loading path, so it was not done inside the library move.
+status: open
+
+### DW-790: With an edit field open on an older note and the thread at its end, a newest note that grows (a picture loading, a partner's edit) scrolls the list and can push the field out of view.
+origin: spec-deferred 8a1f24f90295
+location: src/components/love-notes/MessageList.tsx (anchorTo end; revealEditedNote)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: Pre-existing: on react-virtuoso, totalListHeightChanged called autoscrollToBottom whenever no restored place was held, editing or not. On TanStack Virtual, anchorTo 'end' keeps an at-end list at the end when a row there grows (virtual-core resizeItem, wasAtEnd), moving everything above, the field included, up by the growth; MessageList reveals the field again only on its opening and on the list's height changing. Not bound by E19-REQ-17 (the list's height) or E19-REQ-22 (a note arriving). Found by review (edge-case lens), read from the code, not run.
+status: open
+
+### DW-791: Love Notes' first frame at the newest note relies on a 128 px row estimate and 3 extra rows drawn, so rows much taller than the estimate might leave the newest note out of the first frame.
+origin: spec-deferred 45b54727449b
+location: src/components/love-notes/MessageList.tsx (ESTIMATED_ROW_HEIGHT, OVERSCAN)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: Residual risk named by the build: estimateSize is HEADER_HEIGHT + 8 (DW-577) and overscan 3 (the first-frame specs failed with 1). Rows drawn before measurement are placed by the estimate; several tall rows (large pictures, reply boxes) at the end could push the newest row out of the range drawn in the first commit. Every current first-frame and saved-pictures spec passes. Unverified: settled by a first-frame test whose newest notes are all tall picture rows. Related open entry DW-784 (rechecked by the epic retrospective).
+status: open
+
+### DW-792: The thread's unit-test ResizeObserver stand-in never sends the first report a browser sends on observe, so "does not scroll to the end again after mount" holds only in the test DOM.
+origin: spec-deferred a939254bb865
+location: src/components/love-notes/__tests__/threadListKit.ts (stubResizeObserver); src/components/love-notes/__tests__/MessageList.openAtEnd.test.tsx
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: A real ResizeObserver reports each element once when observation starts. MessageList observes its wrapper in a layout effect (listResizes.observe), so onListResize runs once on every opening with isAtEnd true and calls scrollToEnd() a second time; at the end that moves nothing, and a restored opening is not at the end, so users see no difference. threadListKit.ts's stubResizeObserver fires only through resizeThread(), which is why MessageList.openAtEnd.test.tsx "does not scroll to the end again after mount" can assert one scrollToEnd call. Fix: have the stand-in report on observe (as browsers do) and say in that test that the observer's first report is the second call; it changes a kit every MessageList test shares, so it was not done in the review. Found by review (blind lens), read from the code.
+status: open
+
+### DW-793: love-notes-edit-arrival.spec.ts checks the open edit field once, 12 frames after a note arrives, so a frame with the field pushed out of view and pulled back would pass.
+origin: spec-deferred 7532d0448a84
+location: tests/e2e/notes/love-notes-edit-arrival.spec.ts
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: The spec reads the field's box before the arrival only as a premise and checks it is wholly in view once after the arrival (love-notes-edit-arrival.spec.ts, after its 12-frame wait). Today's list never follows while a field is open, so no such frame occurs and the spec's red run (follow left on) is real. A follow-then-reveal build (the untried route in the one-line limitation entry) could paint the field out of view for a frame and stay green. Settled by recording every frame from the arrival with tests/support/helpers/first-frames.ts and checking the field in each, or comparing its top with the premise's. Found by review (blind lens).
+status: open
+
+### DW-794: AGENTS.md does not say that playwright.config.ts now has a webkit project, which runs love-notes-partner-edit-place.spec.ts in any local run that names no project.
+origin: spec-deferred 568eaadb8566
+location: AGENTS.md (Running and verifying); playwright.config.ts (webkit project)
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
+severity: low
+reason: Story 19.1 added the webkit project (testMatch love-notes-partner-edit-place.spec.ts); CI names its projects and never runs it. npm run test:p1, test:e2e and the "npx playwright test <files>" command AGENTS.md's Running and verifying section tells agents to use run that spec in WebKit too, which needs the WebKit browser installed, and that section's "Only tests/e2e (the chromium project) is safe side by side" does not mention it. The fix edits AGENTS.md, an agent-context file, so it is deferred. Found by review (blind lens).
 status: open

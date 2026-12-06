@@ -21,7 +21,7 @@ import { enqueueNote, listQueuedNotes, removeQueuedNote } from '../../../service
 import { createNotesSlice, type NotesSlice } from '../../../stores/slices/notesSlice';
 import type { LoveNote } from '../../../types/models';
 import { LoveNotes } from '../LoveNotes';
-import { ThreadViewport } from './virtuosoKit';
+import { stubThreadSize } from './threadListKit';
 
 const USER_ID = '00000000-0000-4000-8000-0000000000a0';
 const PARTNER_ID = '00000000-0000-4000-8000-0000000000b0';
@@ -130,18 +130,14 @@ function bubbleWith(text: string): HTMLElement {
 
 /**
  * Render the screen and let its mount settle before the test goes on. The list
- * opens at the newest note through Virtuoso's initial top-most item, in the
- * mount itself, so no later frame scrolls to a row a removal took away. jsdom
- * measures nothing, so Virtuoso gets the size its mock context gives it.
+ * opens at the newest note with the library's `scrollToEnd` as it appears, so
+ * no later frame scrolls to a row a removal took away. The test DOM lays
+ * nothing out, so the list and its rows get the sizes `stubThreadSize` gives.
  */
 async function renderScreen() {
-  render(
-    <ThreadViewport>
-      <LoveNotes />
-    </ThreadViewport>
-  );
+  stubThreadSize();
+  render(<LoveNotes />);
   await act(async () => {});
-  // Virtuoso draws its rows a tick after it mounts, once it has opened at the newest note
   await screen.findAllByTestId('love-note-message');
 }
 

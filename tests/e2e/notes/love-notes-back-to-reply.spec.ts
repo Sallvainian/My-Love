@@ -4,9 +4,10 @@
  *
  * Tapping a reply's question box opens Daily (today's day) or Past questions
  * (an earlier day). Love Notes unmounts there, and on Back its mount fetch keeps
- * only the newest 50 notes. The place is kept as Virtuoso's own snapshot
- * (`getState`) and handed back as `restoreStateFrom`; these specs measure that
- * in a browser, since jsdom measures nothing.
+ * only the newest 50 notes. The place is kept as the list's own scroll offset
+ * and measured rows (`takeSnapshot`) and handed back as its `initialOffset` and
+ * `initialMeasurementsCache`; these specs measure that in a browser, since
+ * jsdom measures nothing.
  *
  * The fixture of tests a to g: today and two earlier days seeded with both picks
  * (cleared before and after) and a thread of 80 notes, so the newest page (50) is
@@ -30,8 +31,8 @@
  * h. DW-617, on a short thread of its own whose reply is the note before the
  *    newest: Back from Daily returns the thread to its newest note, and a note
  *    sent then is followed to the field, with no New message button on any
- *    frame of the send: the restored list took Virtuoso's report that it is at
- *    the bottom before the note came, not after.
+ *    frame of the send: the restored list took the library's report that it is
+ *    at the end before the note came, not after.
  *
  * Sign-out is proven at store level (`signOutClearsAccountState.test.ts`):
  * pooled accounts cannot sign out in Playwright.
@@ -384,8 +385,8 @@ test.describe('Back from a reply question returns the thread to the tapped reply
         const notesInPage = () => notesInStore(page);
         await scrollToTopUntil(page, () => olderReads > 0);
         // Off the top by other than the 120 px header first (one wheel step is
-        // 120): Virtuoso saves a place exactly the header's height down as 0,
-        // which its restore takes as no place at all and opens at the top
+        // 120): the thread's earlier list kept a place exactly the header's
+        // height down as no place at all, and the case keeps that place apart
         await page.mouse.wheel(0, 150);
         await frames(page);
         await scrollToBox(page, reply, 'down');
@@ -601,7 +602,7 @@ test.describe('Back from a reply question returns the thread to the tapped reply
 
     // THEN: the thread followed it: its bubble ends at the field and stays
     // there, and nothing says a message is waiting below. The button is what
-    // shows that the restored list took Virtuoso's report of the bottom: a
+    // shows that the restored list took the library's report of the end: a
     // list still counted as scrolled up shows it for every new note.
     await expectAtField(page, sent);
     for (let frame = 0; frame < 12; frame++) await frames(page);

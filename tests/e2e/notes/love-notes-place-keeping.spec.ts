@@ -2,9 +2,9 @@
  * E2E: the Love Notes thread keeps the reader's place, and the bottom (epic
  * love-notes-thread-on-virtuoso, ticket 1).
  *
- * The thread runs on react-virtuoso with no hand-written height or scroll
+ * The thread runs on TanStack Virtual with no hand-written height or scroll
  * code, so what holds a reader's note still while the thread changes around it
- * is Virtuoso's own, and is checked here in a browser (jsdom measures nothing):
+ * is the library's own, and is checked here in a browser (jsdom measures nothing):
  *
  * 1. #1538: an older page lands above a reader at the top, or a few rows
  *    below it, with the CPU slowed to a quarter; in none of 10 runs each does
