@@ -212,18 +212,18 @@ describe('NoteEditMenu following its bubble (DW-725)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('stops listening once it has closed', () => {
+  it('stops listening when it unmounts', () => {
     const added = vi.spyOn(document, 'addEventListener');
     const view = renderMenuWithAnchor();
-    const onScroll = added.mock.calls.find(([type]) => type === 'scroll')?.[1];
-    expect(onScroll, 'premise: the menu listens for scrolls').toBeInstanceOf(Function);
+    const placeAgain = added.mock.calls.find(([type]) => type === 'scroll')?.[1];
+    expect(placeAgain, 'premise: the menu listens for scrolls').toBeInstanceOf(Function);
     const removedFromDocument = vi.spyOn(document, 'removeEventListener');
     const removedFromWindow = vi.spyOn(window, 'removeEventListener');
 
     view.unmount();
 
-    expect(removedFromDocument).toHaveBeenCalledWith('scroll', onScroll, { capture: true });
-    expect(removedFromWindow).toHaveBeenCalledWith('resize', onScroll);
+    expect(removedFromDocument).toHaveBeenCalledWith('scroll', placeAgain, { capture: true });
+    expect(removedFromWindow).toHaveBeenCalledWith('resize', placeAgain);
   });
 
   function renderMenuWithAnchor() {
