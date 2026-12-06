@@ -18,6 +18,9 @@
  * menu, one edit field at a time)
  * Epic 18, story 3: where the field's widening and the bubble's narrowing
  * start, kept here so a row that remounts before they start still plays them
+ * DW-724: the open field's typed words, saving flag and error, kept above the
+ * rows (`NoteEditDraftProvider`) for the same reason
+ * DW-725: the Edit menu follows the held bubble while it is open
  */
 
 import { motion } from 'motion/react';
@@ -33,6 +36,7 @@ import type { WidthStart } from './bubbleMotion';
 import { editWindowOpen } from './editWindow';
 import { MessageInput } from './MessageInput';
 import { MessageList } from './MessageList';
+import { NoteEditDraftProvider } from './NoteEditDraftProvider';
 import { NoteEditMenu } from './NoteEditMenu';
 import { NoteRemoveConfirmation } from './NoteRemoveConfirmation';
 
@@ -119,6 +123,8 @@ export function LoveNotes(): ReactElement {
     noteId: string;
     rect: DOMRect;
     words: string;
+    /** The held bubble, which the menu follows while it is open */
+    anchor?: HTMLElement;
   } | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   // Where the open field widens from (the held bubble's width), and where the
@@ -136,12 +142,12 @@ export function LoveNotes(): ReactElement {
   }, [editingNoteId]);
   // Answers whether the menu opened, so a hold that offered nothing keeps the
   // browser's own click and context menu (`usePressAndHold`)
-  const requestEdit = useCallback((note: LoveNote, rect: DOMRect) => {
+  const requestEdit = useCallback((note: LoveNote, rect: DOMRect, anchor?: HTMLElement) => {
     // One field at a time: while one is open, a hold offers nothing
     if (editingNoteIdRef.current !== null) return false;
     // Its 15 minutes, at the hold
     if (!editWindowOpen(note.created_at, Date.now())) return false;
-    setEditMenu({ noteId: note.id, rect, words: note.content });
+    setEditMenu({ noteId: note.id, rect, words: note.content, anchor });
     return true;
   }, []);
   const closeEditMenu = useCallback(() => setEditMenu(null), []);
@@ -397,26 +403,28 @@ export function LoveNotes(): ReactElement {
         user needs to see where they landed.
       */}
       <div ref={threadRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-        <MessageList
-          notes={notes}
-          currentUserId={currentUserId}
-          partnerName={partnerName}
-          replyPartnerName={replyPartnerName}
-          userName={userName}
-          isLoading={isLoading}
-          onLoadMore={fetchOlderNotes}
-          hasMore={hasMore}
-          olderSaved={olderSaved}
-          onRetry={retryFailedMessage}
-          onRequestRemove={setNotePendingRemoval}
-          restoreFrom={restoreFrom}
-          editingNoteId={editingNoteId}
-          onRequestEdit={requestEdit}
-          onCloseEdit={closeEdit}
-          editFrom={editFrom}
-          shrinkFrom={shrinkFrom}
-          onWidened={widened}
-        />
+        <NoteEditDraftProvider noteId={editingNoteId}>
+          <MessageList
+            notes={notes}
+            currentUserId={currentUserId}
+            partnerName={partnerName}
+            replyPartnerName={replyPartnerName}
+            userName={userName}
+            isLoading={isLoading}
+            onLoadMore={fetchOlderNotes}
+            hasMore={hasMore}
+            olderSaved={olderSaved}
+            onRetry={retryFailedMessage}
+            onRequestRemove={setNotePendingRemoval}
+            restoreFrom={restoreFrom}
+            editingNoteId={editingNoteId}
+            onRequestEdit={requestEdit}
+            onCloseEdit={closeEdit}
+            editFrom={editFrom}
+            shrinkFrom={shrinkFrom}
+            onWidened={widened}
+          />
+        </NoteEditDraftProvider>
       </div>
 
       {/* Message input - Story 2.2. Carries the reply bar, so the bar is part of
@@ -426,6 +434,7 @@ export function LoveNotes(): ReactElement {
       {editMenu && (
         <NoteEditMenu
           rect={editMenu.rect}
+          anchor={editMenu.anchor}
           words={editMenu.words}
           onEdit={chooseEdit}
           onClose={closeEditMenu}

@@ -18,7 +18,10 @@
  *    inside the screen and clear of the caption's text.
  *
  * And beside the iPhone Duo's side column (its folded size, the column on the
- * right), the menu and the field end at the column's edge.
+ * right), the menu and the field end at the column's edge; and a menu opened
+ * unfolded follows its note when the Duo folds, ending at the folded column's
+ * edge, also when the column (and its dock) comes after the resize, from the
+ * bottom dock (DW-725).
  *
  * Each state saves a screenshot under the test's output folder, for the
  * review to open: the menu, the field half way through its widening and fully
@@ -260,6 +263,123 @@ test.describe("The edit's layout beside the iPhone Duo's side column", () => {
       expect(box.y + box.height).toBeLessThanOrEqual(DUO.folded.height + TOLERANCE);
     }
     await page.screenshot({ path: testInfo.outputPath('edit-field-duo-column.png') });
+  });
+});
+
+test.describe('The edit menu when the iPhone Duo folds while it is open', () => {
+  test('[P1] DW-725: the menu follows its note and ends at the folded side column', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+  }, testInfo) => {
+    await dismissWelcomeSplash(page);
+    await page.clock.install({ time: clockAnchor() });
+    await emulateSideColumn(page);
+    await page.setViewportSize(DUO.unfolded);
+    const stamp = `E2E-EDIT-LAYOUT-${randomUUID().slice(0, 8)}`;
+    const content = `${stamp} held while the Duo folds`;
+    await seedOwnNoteAt(supabaseAdmin, cleanup, {
+      content,
+      createdAt: new Date(Date.now() - MINUTE),
+    });
+    await page.goto('/notes');
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+    await expect(bubbleOf(page, content)).toBeVisible();
+
+    // GIVEN: the menu is open on the note, unfolded
+    await pressAndHold(page, bubbleOf(page, content));
+    await expect(editMenu(page)).toBeVisible();
+    const unfolded = await boxOf(editMenu(page));
+    const foldedEdge = DUO.folded.width - SIDE_COLUMN;
+    expect(
+      unfolded.x + unfolded.width,
+      'premise: unfolded, the menu ends past the folded column'
+    ).toBeGreaterThan(foldedEdge);
+
+    // WHEN: the Duo folds
+    await page.setViewportSize(DUO.folded);
+
+    // THEN: the menu stays open and ends at the folded column's edge, on the screen
+    await expect(editMenu(page)).toBeVisible();
+    await expect(async () => {
+      const menu = await boxOf(editMenu(page));
+      expect(menu.x + menu.width, 'the menu ends at the column').toBeLessThanOrEqual(
+        foldedEdge + TOLERANCE
+      );
+      expect(menu.x).toBeGreaterThanOrEqual(-TOLERANCE);
+      expect(menu.y + menu.height).toBeLessThanOrEqual(DUO.folded.height + TOLERANCE);
+      // AND: it sits at its note's trailing edge, just above or below it
+      const bubble = await boxOf(bubbleOf(page, content));
+      expect(
+        Math.abs(menu.x + menu.width - (bubble.x + bubble.width)),
+        "the menu ends at the note's edge"
+      ).toBeLessThanOrEqual(TOLERANCE);
+      const gapAbove = bubble.y - (menu.y + menu.height);
+      const gapBelow = menu.y - (bubble.y + bubble.height);
+      expect(
+        Math.min(Math.abs(gapAbove - 8), Math.abs(gapBelow - 8)),
+        'the menu sits 8px above or below its note'
+      ).toBeLessThanOrEqual(TOLERANCE);
+    }).toPass();
+    await page.screenshot({ path: testInfo.outputPath('edit-menu-duo-folded-while-open.png') });
+  });
+
+  test('[P1] DW-725: a fold that brings the side column after the resize moves the menu clear of it', async ({
+    page,
+    supabaseAdmin,
+    cleanup,
+  }, testInfo) => {
+    await dismissWelcomeSplash(page);
+    await page.clock.install({ time: clockAnchor() });
+    await page.setViewportSize(DUO.unfolded);
+    const stamp = `E2E-EDIT-LAYOUT-${randomUUID().slice(0, 8)}`;
+    const content = `${stamp} held while the column comes`;
+    await seedOwnNoteAt(supabaseAdmin, cleanup, {
+      content,
+      createdAt: new Date(Date.now() - MINUTE),
+    });
+    await page.goto('/notes');
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'bottom');
+    await expect(bubbleOf(page, content)).toBeVisible();
+
+    // GIVEN: the menu is open on the note, with the bottom dock
+    await pressAndHold(page, bubbleOf(page, content));
+    await expect(editMenu(page)).toBeVisible();
+
+    // WHEN: the Duo folds: the window takes the folded size first, still with
+    // the bottom dock, and the side column appears a moment after, with no
+    // further resize (the dock moves when the page next reads the insets)
+    await page.setViewportSize(DUO.folded);
+    await expect(editMenu(page)).toBeVisible();
+    const columnEdge = DUO.folded.width - SIDE_COLUMN;
+    await expect(async () => {
+      const beforeColumn = await boxOf(editMenu(page));
+      expect(
+        beforeColumn.x + beforeColumn.width,
+        'premise: before the column comes, the menu ends where the column will be'
+      ).toBeGreaterThan(columnEdge + TOLERANCE);
+    }).toPass({ timeout: 5_000 });
+    await emulateSideColumn(page);
+    await expect(page.getByTestId('nav-dock')).toHaveAttribute('data-form', 'column');
+
+    // THEN: the menu stays open, clear of the column and its dock, at its note's edge
+    await expect(editMenu(page)).toBeVisible();
+    await expect(async () => {
+      const menu = await boxOf(editMenu(page));
+      const dock = await boxOf(page.getByTestId('nav-dock'));
+      expect(menu.x + menu.width, 'the menu ends at the column').toBeLessThanOrEqual(
+        columnEdge + TOLERANCE
+      );
+      expect(menu.x + menu.width, 'the menu ends before the dock').toBeLessThanOrEqual(
+        dock.x + TOLERANCE
+      );
+      const bubble = await boxOf(bubbleOf(page, content));
+      expect(
+        Math.abs(menu.x + menu.width - (bubble.x + bubble.width)),
+        "the menu ends at the note's edge"
+      ).toBeLessThanOrEqual(TOLERANCE);
+    }).toPass({ timeout: 5_000 });
+    await page.screenshot({ path: testInfo.outputPath('edit-menu-duo-column-after-fold.png') });
   });
 });
 

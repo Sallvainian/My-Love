@@ -90,11 +90,11 @@ export interface LoveNoteMessageProps {
   drawOnly?: boolean;
   /**
    * Called when the person presses and holds this note's bubble, with the
-   * bubble's box; offered only on the person's own confirmed note with words,
+   * bubble's box and the bubble itself (which the menu follows); offered only on the person's own confirmed note with words,
    * and never on a draw-only row. The caller decides the rest (the 15
    * minutes, no other field open) and answers whether it opened the menu.
    */
-  onRequestEdit?: (note: LoveNote, rect: DOMRect) => boolean;
+  onRequestEdit?: (note: LoveNote, rect: DOMRect, anchor?: HTMLElement) => boolean;
   /** The note's words are being edited: the bubble is the edit field */
   isEditing?: boolean;
   /**
@@ -263,7 +263,9 @@ function LoveNoteMessageComponent({
     !hasError &&
     sanitizedContent.trim().length > 0;
   const holdHandlers = usePressAndHold(
-    canOfferEdit ? (rect: DOMRect) => onRequestEdit?.(message, rect) ?? false : undefined
+    canOfferEdit
+      ? (rect: DOMRect, bubble: HTMLElement) => onRequestEdit?.(message, rect, bubble) ?? false
+      : undefined
   );
   const editing = isEditing && !drawOnly;
   // While its 15 minutes run, a bubble that offers Edit keeps the system's text
@@ -541,15 +543,19 @@ function LoveNoteMessageComponent({
         </button>
       )}
 
-      {/* Image uploading overlay */}
+      {/* Image uploading overlay. The bubble cuts off what runs past the
+          picture, so on a picture too narrow for the spinner and its word
+          together (a tall one is drawn as narrow as its shape at the capped
+          height) the spinner shows alone, whole, and the word is left out
+          (DW-708). */}
       {isImageUploading && (
         <div
-          className="absolute inset-0 flex items-center justify-center bg-black/40"
+          className="@container absolute inset-0 flex items-center justify-center bg-black/40"
           data-testid="love-note-image-uploading"
         >
           <div className="flex items-center gap-2 text-sm text-white">
-            <LoaderCircle className="animate-spin" size={16} />
-            <span>Uploading...</span>
+            <LoaderCircle className="shrink-0 animate-spin" size={16} />
+            <span className="hidden @min-[7.5rem]:inline">Uploading...</span>
           </div>
         </div>
       )}
