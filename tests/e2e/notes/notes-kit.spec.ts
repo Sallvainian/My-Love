@@ -11,7 +11,9 @@
  * the remove button on the picture, or is the least width or height that
  * holds the button whole around a picture narrower or flatter than it, and
  * while the note sends the spinner and its word are drawn whole, however
- * narrow or flat the picture (DW-669).
+ * narrow or flat the picture (DW-669). In the thread, while a sent picture
+ * uploads, the spinner over it is drawn whole, and its word whole or not at
+ * all, however narrow the picture; a wide picture keeps both (DW-708).
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -117,6 +119,13 @@ const SENDING_PICTURES = [
   { ...TALL_PICTURE, boxWidth: TALL_PICTURE.width + 2 * PREVIEW_BORDER_PX },
   { ...THIN_PICTURE, boxWidth: PREVIEW_MIN_BOX_PX },
   { ...FLAT_PICTURE, boxWidth: FLAT_PICTURE.width + 2 * PREVIEW_BORDER_PX },
+] as const;
+
+/** The pictures the thread's uploading state is measured on, and whether its word fits. */
+const UPLOADING_PICTURES = [
+  { ...WIDE_PICTURE, wordFits: true },
+  { ...TALL_PICTURE, wordFits: false },
+  { ...THIN_PICTURE, wordFits: false },
 ] as const;
 
 /** Text on the `fill` pink: white in both themes. */
@@ -575,6 +584,115 @@ test.describe('Love Notes on the style kit', () => {
         );
         expect(size.word.top).toBeGreaterThanOrEqual(clip.top - 0.5);
         expect(size.word.bottom).toBeLessThanOrEqual(clip.bottom + 0.5);
+      }
+
+      // The upload is dropped: the note fails in the thread, and nothing reached
+      // the server, so there is nothing to delete
+      dropUpload();
+      await expect(page.getByLabel('Retry sending message')).toBeVisible();
+    });
+  }
+
+  for (const { shape, file, wordFits } of UPLOADING_PICTURES) {
+    test(`[P1] DW-708 should draw the thread's uploading spinner whole, and its word whole or not at all, on a ${shape} picture`, async ({
+      page,
+    }, testInfo) => {
+      // GIVEN: the picture's upload gets no answer until the test drops it, so
+      // the sent note stays in the thread in its uploading state while it is
+      // measured
+      let dropUpload: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        dropUpload = resolve;
+      });
+      let uploads = 0;
+      // playwright-utils deviation: the upload must be held while the uploading state is measured and then dropped; interceptNetworkCall can neither hold a request nor abort one.
+      await page.route(UPLOAD_FUNCTION, async (route) => {
+        uploads += 1;
+        await held;
+        // The page may be gone when the gate opens at teardown
+        await route.abort('failed').catch(() => {});
+      });
+      await openNotes(page, 'light');
+      await attachPicture(page, file);
+      const preview = page.getByTestId('image-preview');
+      await expect(preview.getByAltText('Selected image preview')).toHaveJSProperty(
+        'complete',
+        true
+      );
+
+      // WHEN: the picture is sent and its upload is out
+      await page.getByLabel(/send message/i).click();
+      await expect.poll(() => uploads, 'the upload is out, and held').toBeGreaterThan(0);
+      const overlay = page.getByTestId('love-note-image-uploading');
+      await expect(overlay).toBeVisible();
+      const row = page.getByTestId('love-note-message').filter({ has: overlay });
+      const picture = row.getByRole('img');
+      await expect(picture).toHaveJSProperty('complete', true);
+      await expect(picture).not.toHaveJSProperty('naturalWidth', 0);
+      // The row's entrance (a fade and a rise) is over
+      await expect(row).toHaveCSS('opacity', '1');
+
+      const size = await overlay.evaluate((root) => {
+        const box = (element: Element) => {
+          const { top, left, right, bottom, width, height } = element.getBoundingClientRect();
+          return { top, left, right, bottom, width, height };
+        };
+        const icon = root.querySelector('svg.animate-spin')!;
+        const drawn = box(icon);
+        const word = Array.from(root.querySelectorAll('span')).find(
+          (element) => element.textContent === 'Uploading...'
+        );
+        return {
+          // The bubble cuts off whatever runs outside it
+          bubble: box(root.closest('[data-testid="love-note-bubble"]')!),
+          // The spinner turns, so its drawn box changes size; its centre and
+          // its laid-out width do not
+          spinner: {
+            centreX: drawn.left + drawn.width / 2,
+            centreY: drawn.top + drawn.height / 2,
+            width: parseFloat(getComputedStyle(icon).width),
+          },
+          word: word ? box(word) : null,
+          wordShown: !!word && getComputedStyle(word).display !== 'none',
+        };
+      });
+      await page.screenshot({ path: testInfo.outputPath(`thread-${shape}-uploading-390.png`) });
+
+      // THEN: the spinner lies inside the bubble, at its full 16px
+      expect(size.spinner.width, 'the spinner is 16px').toBe(16);
+      const radius = size.spinner.width / 2;
+      expect(
+        size.spinner.centreX - radius,
+        'the spinner starts inside the bubble'
+      ).toBeGreaterThanOrEqual(size.bubble.left - 0.5);
+      expect(
+        size.spinner.centreX + radius,
+        'the spinner ends inside the bubble'
+      ).toBeLessThanOrEqual(size.bubble.right + 0.5);
+      expect(size.spinner.centreY - radius).toBeGreaterThanOrEqual(size.bubble.top - 0.5);
+      expect(size.spinner.centreY + radius).toBeLessThanOrEqual(size.bubble.bottom + 0.5);
+
+      // AND: the word shows on the wide picture, as before; on a narrow one the
+      // bubble has no room for both
+      if (wordFits) {
+        expect(size.wordShown, 'the word shows on a wide picture').toBe(true);
+      } else {
+        expect(
+          size.bubble.width,
+          `premise: the ${shape} picture's bubble is narrower than the spinner and its word`
+        ).toBeLessThan(100);
+      }
+      // AND: wherever the word shows, it lies whole inside the bubble
+      if (size.wordShown) {
+        expect(size.word!.width).toBeGreaterThan(0);
+        expect(size.word!.left, 'the word starts inside the bubble').toBeGreaterThanOrEqual(
+          size.bubble.left - 0.5
+        );
+        expect(size.word!.right, 'the word ends inside the bubble').toBeLessThanOrEqual(
+          size.bubble.right + 0.5
+        );
+        expect(size.word!.top).toBeGreaterThanOrEqual(size.bubble.top - 0.5);
+        expect(size.word!.bottom).toBeLessThanOrEqual(size.bubble.bottom + 0.5);
       }
 
       // The upload is dropped: the note fails in the thread, and nothing reached

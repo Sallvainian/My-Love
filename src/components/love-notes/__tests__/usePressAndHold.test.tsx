@@ -1,6 +1,6 @@
 /**
  * usePressAndHold (epic 18, story 1): a pointer held `HOLD_MS` on the element
- * calls `onHold` with its box; lifting, leaving or moving more than
+ * calls `onHold` with its box and the element itself (DW-725); lifting, leaving or moving more than
  * `HOLD_MOVE_TOLERANCE` px first calls nothing; the click a hold's release
  * sends is swallowed when the hold opened something, never after a quick tap
  * or a hold that opened nothing; the context menu is kept from opening only
@@ -22,7 +22,7 @@ function Holdable({
   onHold,
   onClick,
 }: {
-  onHold?: (rect: DOMRect) => boolean;
+  onHold?: (rect: DOMRect, element: HTMLElement) => boolean;
   onClick?: () => void;
 }) {
   const handlers = usePressAndHold(onHold);
@@ -82,7 +82,7 @@ describe('usePressAndHold', () => {
     expect(playHaptic).not.toHaveBeenCalled();
   });
 
-  it('calls onHold with the element box once the press has lasted HOLD_MS, not before', async () => {
+  it('calls onHold with the element box and the element once the press has lasted HOLD_MS, not before', async () => {
     const onHold = opens();
     render(<Holdable onHold={onHold} />);
     const box = new DOMRect(5, 6, 70, 40);
@@ -94,7 +94,7 @@ describe('usePressAndHold', () => {
     await wait(1);
 
     expect(onHold).toHaveBeenCalledTimes(1);
-    expect(onHold).toHaveBeenCalledWith(box);
+    expect(onHold).toHaveBeenCalledWith(box, target());
   });
 
   it.each([

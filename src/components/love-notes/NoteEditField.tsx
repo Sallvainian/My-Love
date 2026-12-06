@@ -20,10 +20,16 @@
  * closes, the start of the bubble's narrowing back. The field's height is
  * read at the bubble's full width, so it does not change while the bubble
  * widens.
+ *
+ * DW-724: the typed words, the saving flag and the error are kept by Love
+ * Notes (`NoteEditDraftContext`), not here, so a row the list unmounts and
+ * mounts again while the field is open shows the typed words, and a save still
+ * out keeps Save disabled.
  */
 import { useReducedMotion } from 'motion/react';
 import { Check, X } from 'lucide-react';
 import {
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -38,6 +44,7 @@ import { useAppStore } from '../../stores/useAppStore';
 import type { LoveNote } from '../../types/models';
 import { MAX_MESSAGE_LENGTH, sanitizeMessageContent } from '../../utils/messageValidation';
 import { playBubbleResize } from './bubbleMotion';
+import { NoteEditDraftContext, type NoteEditDraftPatch } from './noteEditDraft';
 
 export interface NoteEditFieldProps {
   message: LoveNote;
@@ -71,9 +78,15 @@ export function NoteEditField({
   onWidened,
 }: NoteEditFieldProps): ReactElement {
   const editNote = useAppStore((state) => state.editNote);
-  const [draft, setDraft] = useState(words);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The field's state, kept by Love Notes when it provides it, so it outlives
+  // this row; else kept here, as for a row drawn on its own
+  const draftStore = useContext(NoteEditDraftContext);
+  const kept = draftStore?.draft?.noteId === message.id ? draftStore.draft : null;
+  const [local, setLocal] = useState<NoteEditDraftPatch>({ draft: words });
+  const state = kept ?? local;
+  const draft = state.draft ?? words;
+  const saving = state.saving ?? false;
+  const error = state.error ?? null;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() ?? false;
@@ -89,6 +102,26 @@ export function NoteEditField({
     return () => {
       mounted.current = false;
     };
+  }, []);
+
+  // Kept by Love Notes: written there whether or not this row is still on
+  // screen, for the row drawn again to show. Kept here: written only while
+  // this row is mounted.
+  const update = (patch: NoteEditDraftPatch) => {
+    if (kept && draftStore) {
+      draftStore.update(message.id, patch);
+    } else if (mounted.current) {
+      setLocal((state) => ({ ...state, ...patch }));
+    }
+  };
+
+  // The words the field opened with, kept once it first shows, so they stay
+  // the field's start when its row is drawn again
+  const keepOpeningWords = useEffectEvent(() => {
+    if (kept && kept.draft === null) draftStore?.update(message.id, { draft: words });
+  });
+  useLayoutEffect(() => {
+    keepOpeningWords();
   }, []);
 
   // Grow the field with its words, as the composer does. Read at the bubble's
@@ -136,8 +169,7 @@ export function NoteEditField({
 
   const save = async () => {
     if (!canSave) return;
-    setSaving(true);
-    setError(null);
+    update({ saving: true, error: null });
     try {
       await editNote(message.id, next);
       close();
@@ -147,11 +179,11 @@ export function NoteEditField({
         close();
         return;
       }
-      if (mounted.current) {
-        setError(thrown instanceof NotesEditError ? thrown.message : NOTE_EDIT_FAILED_MESSAGE);
-      }
+      update({
+        error: thrown instanceof NotesEditError ? thrown.message : NOTE_EDIT_FAILED_MESSAGE,
+      });
     } finally {
-      if (mounted.current) setSaving(false);
+      update({ saving: false });
     }
   };
 
@@ -180,7 +212,9 @@ export function NoteEditField({
           <textarea
             ref={fieldRef}
             value={draft}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)}
+            onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+              update({ draft: event.target.value })
+            }
             aria-label="Edit note"
             data-testid="love-note-edit-field"
             rows={1}
