@@ -4855,7 +4855,7 @@ origin: epic 13 retrospective (G1), 2026-11-30
 location: tests/unit/stores/signOutClearsAccountState.test.ts
 source_spec: `tickets/epic-backlog-fixes/epic-backlog-fixes-retrospective.md`
 severity: low
-reason: The file was 1,162 lines on main before story 13.4, which added 7 lines for the composer's three new fields. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Story 13.4's plan named it only under Residual risks, with no ledger entry. 2026-12-04 triage: count corrected to 1,173 lines at main `236fb147` (`wc -l`), from 1,169. Epic 10's Notes (Decision 2026-11-06) and Done when already give the split, and the file's removal from `excludeGlobs` in `.tea/enforce-config.json`, to the story that removes its mood and interaction cases.
+reason: The file was 1,162 lines on main before story 13.4, which added 7 lines for the composer's three new fields. AGENTS.md: "No test file passes 1,000 lines ... split the file by subject". Story 13.4's plan named it only under Residual risks, with no ledger entry. 2026-12-04 triage: count corrected to 1,173 lines at main `236fb147` (`wc -l`), from 1,169. Epic 10's Notes (Decision 2026-11-06) and Done when already give the split, and the file's removal from `excludeGlobs` in `.tea/enforce-config.json`, to the story that removes its mood and interaction cases. 2026-12-05 triage: count now 1,180 lines at main aa409f59 (wc -l), after story 18.6 and other merges; epic 10's Notes (Decision 2026-12-04) already name DW-603 in closes_deferred.
 status: open
 
 ### DW-604: The Love Notes composer locator is copied into three specs instead of a shared helper.
@@ -5754,7 +5754,7 @@ resolution-undo: 48ee5e368c227b1c3672f6f9bebc8007c5b71a8fc6a62a183e9fc6fdf75a943
 ### DW-705: No test sends a love note successfully after the "This picture is too large to send" banner, so its clearing is unproven.
 
 origin: dw-resolve 2026-12-04, found while fixing DW-692 and DW-668
-location: src/stores/slices/notesSlice.ts:1958 (the banner is recorded), :1143, :2059, :2303 (clearSendBanner); tests/unit/stores/notesSlice.pictureSend.test.ts:244
+location: src/stores/slices/notesSlice.ts:2475-2481 (the too-large banner is recorded with ownSendBanner), :1104-1110 (clearSendBanner); tests/unit/stores/notesSlice.sendBannerOverlap.test.ts:283-308 (the take-down test, text refusal only); line numbers at aa409f59
 severity: low
 reason: DW-668's clearSendBanner clears every send banner on a confirmed send, and the offline-picture banner's clear is tested (notesSlice.sendRefused.test.ts:387), but the too-large banner is only checked as raised. Line numbers at 57b9be69.
 status: open
@@ -5782,7 +5782,7 @@ resolution-undo: 68a13b7b22ce971266493469428bf2a711af801aba47a2878fdbc52e84cfa19
 ### DW-708: In the Love Notes thread, the "Uploading..." label over a picture note being sent is cut off on a narrow picture.
 
 origin: dw-resolve 2026-12-04, found while fixing DW-669
-location: src/components/love-notes/LoveNoteMessage.tsx:494-501
+location: src/components/love-notes/LoveNoteMessage.tsx:544-555
 severity: low
 reason: The spinner is half hidden and the last dot gone on a 50px-wide picture drawn in an 85px bubble. Not caused by the DW-669 change, which fixed the same cut-off for the composer's preview. Epic 18 (edit a sent note) rewrites the note bubble, so check for planned work first.
 status: open
@@ -5790,7 +5790,7 @@ status: open
 ### DW-709: Deleting an uploaded love-note picture that nothing points at has no time limit, so a delete that gets no answer keeps a picture send or Retry from settling.
 
 origin: dw-resolve 2026-12-04, found while fixing DW-606
-location: src/stores/slices/notesSlice.ts:593 (discardOrphanedImage, awaited at :647, :1968, :2211, :2263); src/services/loveNoteImageService.ts:337 (deleteLoveNoteImage)
+location: src/stores/slices/notesSlice.ts:760 (discardOrphanedImage, awaited at :814 via discardUnreferencedImage, :2516, :2757, :2809); src/services/loveNoteImageService.ts:337 (deleteLoveNoteImage); line numbers at aa409f59
 severity: low
 reason: storage-js 2.120.0 remove(paths) takes no signal, so DW-606's time limits for the other four requests do not cover it. How often a delete hangs is UNVERIFIED.
 status: open
@@ -5798,7 +5798,7 @@ status: open
 ### DW-710: A Love Notes load that starts offline can clear a failed send's banner when it reads the same sentence as the last failed load.
 
 origin: dw-resolve 2026-12-04, found while fixing DW-668
-location: src/stores/slices/notesSlice.ts:1359 (keptError in fetchNotes)
+location: src/stores/slices/notesSlice.ts:1743-1747 (keptError in fetchNotes); line numbers at aa409f59
 severity: low
 reason: fetchNotes decides a banner is a stale load banner by comparing sentences (current === lastLoadError), so a send banner with the same words, such as "Couldn't reach the server. Check your connection and try again.", is cleared although the comment above says a send's banner is kept. Read from the code, UNVERIFIED by a run. sendBanner (added for DW-668) tells the two apart and could be used there.
 status: open
@@ -5815,7 +5815,7 @@ resolution: Swept every `goto` under tests/e2e and tests/support/helpers at `407
 ### DW-712: Whether Love Notes follows a new note after Back on the phone's browser engine is unchecked: the test for it runs on Chromium only.
 
 origin: dw-resolve 2026-12-04, found while fixing DW-617
-location: src/components/love-notes/MessageList.tsx:525 (holdPlace)
+location: src/components/love-notes/MessageList.tsx:661 (holdPlace)
 severity: low
 reason: At the bottom of a restored thread holdPlace's effect cannot be seen in a Chromium test, because react-virtuoso follows by itself there; DW-617's test goes red only when the list's at-the-bottom report is ignored. Nothing ran on WebKit, so the phone's behaviour is UNVERIFIED.
 status: open
@@ -5823,7 +5823,7 @@ status: open
 ### DW-713: The request for an older page of love notes has no time limit of its own, unlike the question-box reads beside it.
 
 origin: dw-resolve 2026-12-04, named by the notes-older-pages triage
-location: src/stores/slices/notesSlice.ts (fetchOlderNotes, the love_notes_visible query; :1535-1543 at 236fb147)
+location: src/stores/slices/notesSlice.ts (fetchOlderNotes, the love_notes_visible query; :2098-2106 at aa409f59)
 severity: low
 reason: The query carries no abort signal; it predates story 14.1. UNVERIFIED whether it ever hangs; if it did, the spinner above older notes would stay and block further history.
 status: open
@@ -5851,7 +5851,7 @@ resolution-undo: 432d989d6317f439137003892e1eeac41649e8d827a916d0c2251a13726bed9
 ### DW-716: A refresh that replaces every note of an open thread inside its first fifth of a second can still dim the notes once.
 
 origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
-location: src/components/love-notes/MessageList.tsx:555 (the `openedWith.length > 0 ? openedWith : notes` fallback)
+location: src/components/love-notes/MessageList.tsx:690-691 (the `openedWith.length > 0 ? openedWith : notes` fallback)
 severity: low
 reason: When more than a page of new notes is answered while react-virtuoso is still placing the list, none of the notes the thread opened with remain, so the plain copy draws the whole new thread fully visible while the real rows fade underneath, and they can dip as the list takes over: the fault DW-625 fixed for a single arriving note. Kept on purpose so the copy is never empty, and pinned by "still draws a thread that is new as a whole, so the stand-in is never empty" in MessageList.standIn.test.tsx. Read from the code, UNVERIFIED in a browser.
 status: open
@@ -5859,15 +5859,15 @@ status: open
 ### DW-717: A removed love note can be put back in the thread by a broadcast delivered twice, and one guard for removed notes has no test.
 
 origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
-location: src/stores/slices/notesSlice.ts:1821 (`addNote`), :1589 (`!pendingRemoval.includes(note.id)` in `newerThanAnswer`)
+location: src/stores/slices/notesSlice.ts:2206 (`addNote`), :1931 (`!pendingRemoval.includes(note.id)` in `newerThanAnswer`); line numbers at aa409f59
 severity: low
-reason: `addNote` skips a note only when its id is already in the thread and does not look at `notesPendingRemoval`, so a broadcast replayed after a reconnect for a note removed in this session would put it back in the thread and the saved copy until the next read. Read from the code, UNVERIFIED in a run. The check at :1589 guards the state this produces (a note in the thread and also pending removal) and no test fails when it is taken out; test it once the `addNote` case is settled.
+reason: `addNote` skips a note only when its id is already in the thread and does not look at `notesPendingRemoval`, so a broadcast replayed after a reconnect for a note removed in this session would put it back in the thread and the saved copy until the next read. Read from the code, UNVERIFIED in a run. The check at :1589 guards the state this produces (a note in the thread and also pending removal) and no test fails when it is taken out; test it once the `addNote` case is settled. 2026-12-05 triage: the replay premise is wrong: the love-notes channel sets no broadcast replay (src/hooks/useRealtimeMessages.ts:699) and its header says a missed broadcast is never re-sent (:34-37). The reachable case is a partner broadcast that arrives after a read already showed the note and it was removed. notesPendingRemoval keeps every id removed this session (added at notesSlice.ts:2917, taken out only on a failed removal at :2972), so addNote can check it.
 status: open
 
 ### DW-718: A note written offline and sent as the app starts stays out of the thread when the thread load that was out fails.
 
 origin: dw-resolve 2026-12-04, found while fixing the review follow-ups
-location: src/stores/slices/notesSlice.ts (fetchNotes: the confirmed row handed to a read that is out, and that read's map dropped after a failed answer; :1627-1649 at 80504c82)
+location: src/stores/slices/notesSlice.ts (fetchNotes: held confirmed rows added only by an answered read at :1942-1971, dropped by the catch at :1999-2019 and the finally at :2020-2024; line numbers at aa409f59)
 severity: low
 reason: A queued note confirmed before the thread shows it is now kept when a thread read answered before its insert lands (fixed in the follow-up). When that read fails instead of answering, it adds nothing and the held row is dropped, so the thread and the saved copy show the saved thread without the note until the next read that succeeds; the partner still gets it. Seen in a run by the reviewer (the follow-up test's own setup, then a PostgREST error as the read's answer, leaves the thread at note 1 with the new note stored on the server and its queue row gone); the code before the follow-up gives the same result. It needs a connection where the send gets through and the thread load does not.
 status: open
@@ -5927,15 +5927,16 @@ origin: spec-deferred c5db59497853
 location: src/components/love-notes/NoteEditField.tsx (useState draft, saving, error)
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
 severity: low
-reason: NoteEditField holds draft, saving and error in its own state; Virtuoso unmounts a row scrolled out of range and remounts it with the stored words and no saving flag. Typed words are lost, and Save can be re-enabled after retyping while the first save is still out. Rare: the person must scroll the edited note out of view while editing; story 18.3 keeps the edited note on screen (E18-REQ-27). A fix lifts the draft and saving flag into LoveNotes beside editingNoteId. Found by review (blind hunter, edge case hunter), read from the code.
+reason: NoteEditField holds draft, saving and error in its own state; Virtuoso unmounts a row scrolled out of range and remounts it with the stored words and no saving flag. Typed words are lost, and Save can be re-enabled after retyping while the first save is still out. Rare: the person must scroll the edited note out of view while editing; story 18.3 keeps the edited note on screen (E18-REQ-27). A fix lifts the draft and saving flag into LoveNotes beside editingNoteId. Found by review (blind hunter, edge case hunter), read from the code. 2026-12-05 triage: epic 18 retrospective R3 (action 9): the premise that story 18.3 keeps the edited note on screen is false. MessageList.tsx:606-625 re-reveals the field only on open and on a wrapper size change, and followOutput (:767) still follows a partner's arriving note, which can push the edited row out of range and lose the draft without the person scrolling, so it is not rare.
 status: open
+decision: 2026-12-05 fix-now — as recommended (answer 1: As recommended: fix the lost words now; ask the PO to add keeping the edit box in view to epic 19.)
 
 ### DW-725: The Edit menu stays where it was first drawn when the thread moves or the window resizes while it is open.
 origin: spec-deferred c309ea20b151
 location: src/components/love-notes/NoteEditMenu.tsx (placement effect)
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-you-edit-the-words-of-a-note-you-sent-inside-its-bubble-plan.md`
 severity: low
-reason: NoteEditMenu places its panel once from the bubble's box taken at the hold (useLayoutEffect keyed on rect) and has no resize or scroll handling. A partner note arriving while the list follows the end, a resize, or the Duo folding moves the bubble while the panel stays; Edit still opens the right note (the id is kept). Rare and cosmetic. A fix closes the menu on resize and on a thread scroll, or re-measures the bubble. Found by review (blind hunter), read from the code.
+reason: NoteEditMenu places its panel once from the bubble's box taken at the hold (useLayoutEffect keyed on rect) and has no resize or scroll handling. A partner note arriving while the list follows the end, a resize, or the Duo folding moves the bubble while the panel stays; Edit still opens the right note (the id is kept). Rare and cosmetic. A fix closes the menu on resize and on a thread scroll, or re-measures the bubble. Found by review (blind hunter), read from the code. 2026-12-05 triage: epic 18 retrospective R13 (action 9): after an iPhone Duo fold the dock moves but the panel's place, clamped once at the hold (NoteEditMenu.tsx:62-76), is never re-clamped, so the menu can sit under the dock.
 status: open
 
 ### DW-726: Press and hold on a note in iOS Safari or the Home Screen web app may start the system's text selection or callout alongside the Edit menu.
@@ -5969,28 +5970,32 @@ origin: spec-deferred b28bd6ccb42b
 location: src/stores/slices/notesSlice.ts (fetchOlderNotes; applyPartnerEdit, editsOut)
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-your-partner-sees-the-edit-in-their-thread-plan.md`
 severity: low
-reason: Held edits (editsOut) are handed only to fetchNotes reads. When a fetchOlderNotes read answered before the edit carries the edited note, the page lands with the old words and no "Edited"; applyPartnerEdit already returned false (note not shown), so the next fetchNotes corrects it. Rare: an edit names a note stored under 15 minutes ago, which sits on an older page only after more than a page of notes in those 15 minutes, and the older read must be in flight at that moment. Found by review (quick lens), read from the code, not run.
+reason: Held edits (editsOut) are handed only to fetchNotes reads. When a fetchOlderNotes read answered before the edit carries the edited note, the page lands with the old words and no "Edited"; applyPartnerEdit already returned false (note not shown), so the next fetchNotes corrects it. Rare: an edit names a note stored under 15 minutes ago, which sits on an older page only after more than a page of notes in those 15 minutes, and the older read must be in flight at that moment. Found by review (quick lens), read from the code, not run. 2026-12-05 triage: also covers epic 18 retrospective R6 (action 9): applyPartnerEdit (src/stores/slices/notesSlice.ts:3106-3119) looks only at the thread, so an edit of a saved older note waiting to join (savedOlder, :896-909) is dropped and joinSavedPage joins it with the old words, which the copy keeps until a fetchNotes page reaches it. Lines at aa409f59.
 status: open
 
 ### DW-751: Held love-note pictures are never let go during a session: no cap or eviction before sign-out.
 origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
 location: src/services/heldImages.ts:64 (`held`); src/stores/slices/notesSlice.ts (holdPicturesOf, joinSavedPage)
 severity: low
-reason: From DW-628. Bug 12 stopped start-up from holding every saved picture, but each page that joins the thread (from the server or from the saved copy) still holds its pictures, and `heldImages.ts` keeps every held blob URL and loaded `HTMLImageElement` until sign-out or the note's removal. A reader who scrolls back through hundreds of picture notes in one session ends holding them all, as start-up used to. The ticket kept a cap or eviction out of scope (an evicted picture's row would draw the loading box again unless it is held again before it draws). Added 2026-12-05 (epic 15 retrospective, A2): a page that never joins holds its pictures too. `fetchOlderNotes` holds an older page's pictures (src/stores/slices/notesSlice.ts:2124-2127), then drops the page when a reply's box was tapped meanwhile (`notesPlaceGen` moved) or the thread was replaced (`notesThreadGen`), at :2161-2164, and releases nothing; `joinSavedPage` does the same at :1179-1195. Those pictures belong to no note on screen and stay held until sign-out. A fix would release, on the drop path, the paths this call newly held that no note in the thread or the saved older notes uses. Line numbers at `4e3d9d88`.
-status: open
+reason: From DW-628. Bug 12 stopped start-up from holding every saved picture, but each page that joins the thread (from the server or from the saved copy) still holds its pictures, and `heldImages.ts` keeps every held blob URL and loaded `HTMLImageElement` until sign-out or the note's removal. A reader who scrolls back through hundreds of picture notes in one session ends holding them all, as start-up used to. The ticket kept a cap or eviction out of scope (an evicted picture's row would draw the loading box again unless it is held again before it draws). Added 2026-12-05 (epic 15 retrospective, A2): a page that never joins holds its pictures too. `fetchOlderNotes` holds an older page's pictures (src/stores/slices/notesSlice.ts:2124-2127), then drops the page when a reply's box was tapped meanwhile (`notesPlaceGen` moved) or the thread was replaced (`notesThreadGen`), at :2161-2164, and releases nothing; `joinSavedPage` does the same at :1179-1195. Those pictures belong to no note on screen and stay held until sign-out. A fix would release, on the drop path, the paths this call newly held that no note in the thread or the saved older notes uses. Line numbers at `4e3d9d88`. 2026-12-05 triage: the A2 part is smaller than it reads: a dropped older page is asked again on the next scroll up and holdImage (src/services/heldImages.ts:89-99) answers the existing entry, so its pictures are reused; they stay unused only if the reader never scrolls back that far, at most one page per drop.
+status: done 2026-12-05
+resolution: Close it: freeing old pictures would bring back the grey box that grows and shifts the thread, and only very long scroll-backs hold much memory.
+decision: 2026-12-05 close-accepted — as recommended (answer 2: As recommended: accept and close.)
 
 ### DW-752: A love-note row that fetched its own picture shows it through a second blob URL for the same blob.
 origin: build 2026-12-04, backlog bug 12 (closes DW-628, whose Out item this is)
 location: src/components/love-notes/LoveNoteMessage.tsx:233-238 (`showBlob`)
 severity: low
 reason: From DW-628. A row whose picture was not held reads it itself and shows it through a URL of its own (`URL.createObjectURL`, revoked when the row unmounts), then also holds the same blob (`holdImage`), which makes a second URL that the held entry keeps. Two URLs for one blob while the row is mounted. Read from the code, not measured. Left out of bug 12 by its ticket.
-status: open
+status: done 2026-12-05
+resolution: Close it: both links point at one copy of the picture, so it costs nothing anyone can notice, and sharing one link would risk a blank picture.
 
 ### DW-753: Resizing the page while Love Notes shows its newest note can leave the newest note below the view.
 origin: spec-deferred be9b297f47b6
 location: src/components/love-notes/MessageList.tsx (Virtuoso `followOutput`, `totalListHeightChanged`)
 source_spec: `tickets/epic-edit-a-sent-love-note/tickets/story-back-returns-to-the-tapped-reply-after-the-screen-s-width-ch-plan.md`
 reason: Seen once while building story 18.6 (4 Playwright workers): a thread of 30 long notes opened on the unfolded Duo (962x677) at its newest note, then `page.setViewportSize` to the folded size (476x693) with Love Notes still open; the screenshot showed notes n27 and n28 with the newest (n29) below the composer, and the newest note's row was no longer in the list for 15 s. The list was not restored (a fresh load), so story 18.6's Back opening plays no part. Cause not traced: `totalListHeightChanged` calls `autoscrollToBottom` only while the list is not holding a place, and a width change grows every row at once. The new spec no longer resizes with Love Notes open, so nothing tests this today. UNVERIFIED how often, or on a real Duo fold.
+severity: low
 status: open
 
 ### DW-754: No test removes a love note while a server page's pictures are being held, so a removed note could come back into the thread unnoticed.
@@ -6022,8 +6027,8 @@ origin: epic 15 retrospective, 2026-12-05
 location: tests/e2e/notes/love-notes-saved-pictures.spec.ts:81 (1280x1200); tests/e2e/partner/partner-past-questions-first-frame.spec.ts and the other first-frame specs (default 1280x720)
 source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
 severity: low
-reason: Found in the epic 15 retrospective (S4): every first-frame screenshot the epic's specs save under test-results/ is 1280 px wide. AGENTS.md (Maintained by hand) asks for a Playwright screenshot of each changed state at a phone size (390x844), so a layout fault at phone width would not show in the screenshots the review opens. The retrospective opened all 18 screenshots of stories 15.2 and 15.6 and found the saved data on each first frame, at desktop width only. Line numbers at `4e3d9d88`.
-status: closed
+reason: Found in the epic 15 retrospective (S4): every first-frame screenshot the epic's specs save under test-results/ is 1280 px wide. AGENTS.md (Maintained by hand) asks for a Playwright screenshot of each changed state at a phone size (390x844), so a layout fault at phone width would not show in the screenshots the review opens. The retrospective opened all 18 screenshots of stories 15.2 and 15.6 and found the saved data on each first frame, at desktop width only. Line numbers at `4e3d9d88`. 2026-12-05 triage: status line read 'closed', which bmad-loop cannot read; the resolution records the owner's won't-fix acceptance on 2026-12-05, so the status is done on that date.
+status: done 2026-12-05
 resolution: won't fix. 2026-12-05 (owner) the desktop-width screenshots are accepted for epic 15's closure; no phone-width pass is required.
 
 ### DW-758: Several of epic 15's first-frame proofs cannot catch the fault they name, or skip a way in.
@@ -6055,7 +6060,7 @@ origin: epic 15 retrospective, 2026-12-05
 location: tests/support/helpers/love-notes-first-frame.ts:134 (homeShown), :141 (firstFrameShot), :150 (openingSettled); tests/e2e/navigation/views-first-frame.spec.ts:182; tests/e2e/partner/partner-past-questions-first-frame.spec.ts:127; tests/e2e/home/events-empty-first-frame.spec.ts:143; tests/e2e/photos/photos-saved-names.spec.ts:141, :147; tests/e2e/notes/love-notes-saved-pictures.spec.ts:158
 source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
 severity: low
-reason: Test-only, found in the epic 15 retrospective (G6), beyond DW-702 item 3. The shared firstFrameShot works only for Love Notes, so five specs wrote their own (three named firstFrameShot, plus firstShot and pictureShot). openingSettled exists shared and locally in photos-saved-names.spec.ts with the same name and a different meaning. homeShown is used by 17 specs across Home, Photos, Partner and Settings but sits in a file named for Love Notes. Line numbers at `4e3d9d88`.
+reason: Test-only, found in the epic 15 retrospective (G6), beyond DW-702 item 3. The shared firstFrameShot works only for Love Notes, so five specs wrote their own (three named firstFrameShot, plus firstShot and pictureShot). openingSettled exists shared and locally in photos-saved-names.spec.ts with the same name and a different meaning. homeShown is used by 17 specs across Home, Photos, Partner and Settings but sits in a file named for Love Notes. Line numbers at `4e3d9d88`. 2026-12-05 triage: homeShown is imported by 9 spec files (21 call sites), not 17 specs, both at 4e3d9d88 and at aa409f59.
 status: open
 
 ### DW-762: Two Supabase read globs live in tests/support/helpers/photos.ts instead of reads.ts.
@@ -6063,7 +6068,7 @@ origin: epic 15 retrospective, 2026-12-05
 location: tests/support/helpers/photos.ts:33-34 (PHOTOS_REST, STORAGE); tests/support/helpers/reads.ts:42, :64, :67
 source_spec: `tickets/epic-saved-data-on-the-first-frame/epic-saved-data-on-the-first-frame-retrospective.md`
 severity: low
-reason: Test-only, found in the epic 15 retrospective (G7). AGENTS.md: Supabase read globs are the `*_READ` and `*_READS` constants in reads.ts. PHOTOS_REST and STORAGE came with f7bd4bee and stayed after the revert; three specs import them (among them photo-upload-flow.spec.ts:52 and photo-delete-file-failure.spec.ts:30), while reads.ts already holds PHOTOS_LIST_READ, PHOTOS_PATH and PHOTO_FILES_PATH. DW-702 item 7 covers paths typed into specs, not this second home for globs. Line numbers at `4e3d9d88`.
+reason: Test-only, found in the epic 15 retrospective (G7). AGENTS.md: Supabase read globs are the `*_READ` and `*_READS` constants in reads.ts. PHOTOS_REST and STORAGE came with f7bd4bee and stayed after the revert; three specs import them (among them photo-upload-flow.spec.ts:52 and photo-delete-file-failure.spec.ts:30), while reads.ts already holds PHOTOS_LIST_READ, PHOTOS_PATH and PHOTO_FILES_PATH. DW-702 item 7 covers paths typed into specs, not this second home for globs. Line numbers at `4e3d9d88`. 2026-12-05 triage: two specs import PHOTOS_REST and STORAGE (photo-upload-flow, photo-delete-file-failure), not three; tests/e2e/offline/love-notes-offline-copy.spec.ts:39 declares its own STORAGE with the same glob.
 status: open
 
 ### DW-763: The frame recorder still records Photos tiles' image state, opacity, grid and skeleton, which no test reads since story 15.4's revert.
@@ -6087,8 +6092,9 @@ origin: spec-deferred 5103bbafdbc4
 location: src/stores/slices/messagesSlice.ts:299-338
 source_spec: `plan-dw-message-history-deleted-message.md`
 severity: low
-reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home.
+reason: Pre-existing, seen while fixing DW-700, not caused by it. deleteCustomMessage calls loadMessages (src/stores/slices/messagesSlice.ts:800); loadMessages sets currentMessage to null because the shown id has left messages (:312); `!shown` then calls updateCurrentMessage (:335), which sets currentIndex to 0 (:497). The switch-off path keeps the card on the earlier day (test "keeps Home's card on an earlier day when the message shown for it is switched off" in tests/unit/stores/updateCurrentMessageStaleCache.test.ts), so the two paths disagree. Read in code, not run in the app; the delete happens on a Settings page, so the user sees the jump only on returning to Home. 2026-12-05 triage: line numbers moved slightly: deleteCustomMessage calls loadMessages at messagesSlice.ts:805 (not :800), currentMessage is cleared at :313 (not :312), updateCurrentMessage is called at :334 (not :335), and currentIndex is reset at :499 (not :497).
 status: open
+decision: 2026-12-05 fix-now — as recommended (answer 3: As recommended: fix it.)
 
 ### DW-766: Five unit test files still keep a local copy of setVisibility instead of importing tests/support/visibility.ts.
 origin: spec-deferred 31ec6de65725
@@ -6096,4 +6102,100 @@ location: tests/support/visibility.ts
 source_spec: `plan-dw-love-notes-reread-on-return.md`
 severity: low
 reason: DW-714's review moved the NotificationsBell kit's setVisibility into tests/support/visibility.ts and imported it from the new useRealtimeMessages.return.test.ts. These pre-existing files still define their own copy, against AGENTS.md's "Shared test helpers" rule (import, don't copy): src/components/Settings/__tests__/NotificationsPage.test.tsx:89, src/hooks/__tests__/useLoveNotesReadMarker.test.ts:38, src/hooks/__tests__/useBellVisitReads.test.ts:32, src/hooks/__tests__/useDailyDayRereads.test.ts:50, tests/unit/stores/dateRemindersAtLaunch.triggers.test.ts:158. Some differ (getter vs value, a narrower state type), so each needs a check that its restore still works once it imports the shared one.
+status: open
+
+### DW-767: A phone whose clock is wrong offers Edit on a love note for too long, or hides it too early; the server still decides every save.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/components/love-notes/editWindow.ts (editWindowOpen)
+severity: low
+reason: Retro finding S7 (action 8). editWindowOpen compares the device clock with created_at, so a fast or slow device clock moves the 15-minute window on screen; the server's edit_love_note still refuses a late save. Not yet checked against the code by a triage.
+status: open
+
+### DW-768: A love-note edit that times out after the server saved it shows as failed, and both screens keep the old words until the next thread read.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/stores/slices/notesSlice.ts (editNote, a timeout goes to the failed error with no re-read)
+severity: low
+reason: Retro finding R5 (action 9). editNote treats a timeout as a failure without re-reading the note, so a save that did reach the server is shown as failed on the sender's screen. Not yet checked against the code by a triage.
+status: open
+
+### DW-769: A forged live edit message with any edit time can change an old love note on the partner's screen until the next thread read.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/api/validation/broadcastSchemas.ts:201-212 (edited_at only checked to be a date); src/stores/slices/notesSlice.ts (applyPartnerEdit)
+severity: low
+reason: Retro finding R7 (action 9). The live edit schema does not check edited_at against created_at plus 15 minutes, so a client other than the app can broadcast an edit to an old note that the partner's screen applies; the database row is unchanged. Not yet checked against the code by a triage.
+status: open
+
+### DW-770: An emoji-heavy love-note edit sent by something other than the app can pass the server's 1,000-character limit yet be dropped live on the partner's screen.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/api/validation/broadcastSchemas.ts:206 (.max(1000), UTF-16 units); supabase/migrations/20261205000000_love_notes_edit.sql:97 (char_length)
+severity: low
+reason: Retro finding R8 (action 9). The client counts UTF-16 units while the server counts characters, so the two limits disagree for text with emoji; DW-83 (events, done) fixed the same mismatch elsewhere. Not yet checked against the code by a triage.
+status: open
+
+### DW-771: Two love-note edits saved almost at once can be stored in the wrong order, because the edit time is the transaction's start time.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: supabase/migrations/20261205000000_love_notes_edit.sql:144 (now())
+severity: low
+reason: Retro finding R9 (action 9). now() is the transaction start, so a later-committed edit can carry an earlier edited_at than one committed before it; nobody sees this unless two edits race. Not yet checked against the code by a triage.
+status: open
+
+### DW-772: An open love-note edit field ignores a newer edit made on the sender's other device and overwrites it on Save.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/components/love-notes/NoteEditField.tsx:74 (useState(words), never re-synced)
+severity: low
+reason: Retro finding R10 (action 9). The field takes the note's words once when it opens and never follows a later edit of the same note, so Save sends the older text over the newer edit. Not yet checked against the code by a triage.
+status: open
+
+### DW-773: When a love note taller than the screen (a picture or a reply) is edited, its edit field can stay under the keyboard.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/components/love-notes/MessageList.tsx:601-610
+severity: low
+reason: Retro finding R11 (action 9), UNVERIFIED in a browser. The edit-keyboard and edit-motion specs cover only notes shorter than the view; epic 19's E19-REQ-17 (keep the whole field in view) is proven only by those specs. Not yet checked against the code by a triage.
+status: open
+
+### DW-774: On Android Chrome or a desktop touch screen, a long press on one of your own love notes older than 15 minutes blocks the system menu and offers nothing.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/components/love-notes/LoveNoteMessage.tsx:257-266 (canOfferEdit has no 15-minute check)
+severity: low
+reason: Retro finding R12 (action 9). The hold handlers stay on for an own note past the edit window, so the long press is swallowed with no menu; not seen on the owner's iPhone. DW-726 (done) was about iOS text selection. Not yet checked against the code by a triage.
+status: open
+
+### DW-775: Two love-note edit specs set the page clock by hand instead of through a named clock helper.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: tests/e2e/notes/love-notes-edit-refusals.spec.ts:61-67; tests/e2e/notes/love-notes-edit-motion.spec.ts:272-278
+severity: low
+reason: Retro finding R14 (action 9). Both specs compute 20 minutes back plus one minute inline rather than through a helper beside clockAnchor() in tests/support/helpers/events.ts. Nobody sees this. Not yet checked against the code by a triage.
+status: open
+
+### DW-776: notesSlice.ts has grown to 3,267 lines, and the sender's and partner's love-note edit paths should move into their own module.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: src/stores/slices/notesSlice.ts (editNote, applyPartnerEdit)
+severity: low
+reason: Retro finding A1 (action 9). The edit paths are separate blocks inside the slice; DW-697 covered only the partner lookup duplication. Nobody sees this. Not yet checked against the code by a triage.
+status: open
+
+### DW-777: After a deploy, nobody has checked that the website's service worker still installs through the /index.html redirect, or run web-update-no-reload.spec.ts in WebKit.
+
+origin: epic 15 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: deployed site; tests/e2e/ web-update-no-reload.spec.ts; playwright.config.ts (no WebKit project)
+severity: low
+reason: Retro action 9, carried P6. Needs the live site, so it is a check for a separate sitting, not a fix run; epic 19 adds a WebKit project for one Love Notes spec only.
+status: open
+
+### DW-778: The read-only check of the hosted database after epic 18's deploy has not been run.
+
+origin: epic 18 retrospective, 2026-12-05 (filed by dw-resolve 2026-12-05)
+location: hosted Supabase project: love_notes.edited_at, edit_love_note and record_love_note_edit with their grants, no UPDATE policy on love_notes, the insert trigger
+severity: low
+reason: Retro action 11 (S4). The epic file lists it as open after closure; five deploys passed on 2026-12-05 but no commit or entry records the read. Needs the hosted database, so it is a check for a separate sitting.
 status: open
