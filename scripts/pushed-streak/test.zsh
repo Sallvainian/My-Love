@@ -7,8 +7,9 @@
 # project build. One case feeds it the sender's own both-answered push,
 # supabase/functions/send-push/both-answered-push.fixture.json, which the
 # sender's test (handler.pushedStreak.test.ts, run by CI) holds equal to what
-# the sender builds. CI does not run this script. Exits 0 when every check
-# passes.
+# the sender builds. CI runs this script on a macOS runner when that Swift
+# file, this script or the fixture changes, and on every push to main and
+# nightly run. Exits 0 when every check passes.
 
 set -eu
 

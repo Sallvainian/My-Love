@@ -2,7 +2,8 @@
 # Tests the shell's foreground push choice, ios/App/App/PushPresentationRule.swift,
 # for every push kind on and off Love Notes. Compiles it with main.swift into a
 # temp directory and runs it on the Mac: no simulator, no Xcode project build.
-# CI does not run it. Exits 0 when every check passes.
+# CI runs it on a macOS runner when that Swift file or this script changes,
+# and on every push to main and nightly run. Exits 0 when every check passes.
 
 set -eu
 
