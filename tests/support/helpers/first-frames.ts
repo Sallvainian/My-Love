@@ -38,9 +38,8 @@
  *    carries its row's height, the state of its picture (`FrameNote.picture`)
  *    and the top and bottom of its reply's question box, if it has one; the
  *    frame carries the top and bottom of the thread's view;
- *  - every Photos tile (`photo-grid-item`) in view, with its caption, the state
- *    of its image (`FrameTile.image`) and the `<img>`'s computed opacity, and
- *    whether the gallery's grid or its skeleton is drawn (story 15.4).
+ *  - every Photos tile (`photo-grid-item`) in view, with its caption and its
+ *    owner badge's initial, and the Photos subtitle's text.
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';
@@ -74,21 +73,10 @@ export interface FrameNote {
   boxBottom: number | null;
 }
 
-/**
- * The state of a Photos tile's image in one frame: `shown` (an `<img>` that is
- * complete and has a natural size), `pending` (an `<img>` not loaded yet, or
- * with no source), `loading` or `not-saved` (the boxes that stand in for it),
- * or null when the tile has none of these.
- */
-export type TileImage = 'shown' | 'pending' | 'loading' | 'not-saved' | null;
-
 /** One Photos tile in view in one frame. */
 export interface FrameTile {
   /** The tile's aria-label: its photo's caption */
   caption: string;
-  image: TileImage;
-  /** The `<img>`'s computed opacity, or null when the tile has none */
-  opacity: number | null;
   /** The owner badge's initial (`photo-grid-item-owner-initial`), or null when the tile has none */
   initial: string | null;
 }
@@ -110,10 +98,6 @@ export interface Frame {
   notes: FrameNote[];
   /** Every Photos tile in view */
   tiles: FrameTile[];
-  /** The Photos grid (`photo-gallery-grid`) is drawn */
-  photoGrid: boolean;
-  /** The Photos skeleton (`photo-gallery-skeleton`) is drawn */
-  photoSkeleton: boolean;
   /** The Photos subtitle's text (`photo-gallery-subtitle`), or null when it is not in the page */
   photoSubtitle: string | null;
   /** The `watch` test ids given to `installFirstFrames` that are drawn in this frame */
@@ -238,20 +222,6 @@ export async function installFirstFrames(
         if (!img) return null;
         return img.complete && img.naturalWidth > 0 ? 'shown' : 'pending';
       };
-      const tileImageOf = (el: Element): TileImage => {
-        if (el.querySelector('[data-testid="photo-grid-item-not-saved"]')) return 'not-saved';
-        if (el.querySelector('[data-testid="photo-grid-item-loading"]')) return 'loading';
-        const img = el.querySelector('[data-testid="photo-grid-item-image"]');
-        if (!(img instanceof HTMLImageElement)) return null;
-        return img.getAttribute('src') && img.complete && img.naturalWidth > 0
-          ? 'shown'
-          : 'pending';
-      };
-      const drawn = (selector: string) =>
-        [...document.querySelectorAll(selector)].some((el) => {
-          const rect = el.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        });
       /** A row's `aria-label`, '' when the row is in the page with no value, null when it is not */
       const rowName = (testId: string) => {
         const row = document.querySelector(`[data-testid="${testId}"]`);
@@ -314,19 +284,12 @@ export async function installFirstFrames(
           notes,
           tiles: [...document.querySelectorAll('[data-testid="photo-grid-item"]')]
             .filter((el) => inView(el, screen))
-            .map((el) => {
-              const img = el.querySelector('[data-testid="photo-grid-item-image"]');
-              return {
-                caption: el.getAttribute('aria-label') ?? '',
-                image: tileImageOf(el),
-                opacity: img ? Number(getComputedStyle(img).opacity) : null,
-                initial:
-                  el.querySelector('[data-testid="photo-grid-item-owner-initial"]')?.textContent ??
-                  null,
-              };
-            }),
-          photoGrid: drawn('[data-testid="photo-gallery-grid"]'),
-          photoSkeleton: drawn('[data-testid="photo-gallery-skeleton"]'),
+            .map((el) => ({
+              caption: el.getAttribute('aria-label') ?? '',
+              initial:
+                el.querySelector('[data-testid="photo-grid-item-owner-initial"]')?.textContent ??
+                null,
+            })),
           photoSubtitle:
             document.querySelector('[data-testid="photo-gallery-subtitle"]')?.textContent ?? null,
           present: watch.filter((id) =>
