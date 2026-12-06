@@ -68,8 +68,10 @@
  *   words and `edited_at` of a confirmed note the thread shows whose stored
  *   sender is the partner and receiver the signed-in user, only for a later
  *   `edited_at`, and rewrites the copy. An edit of a note the thread does not
- *   show is handed to every `fetchNotes` read that is out (`editsOut`), so a
- *   read answered with the row as it was before the edit shows it edited;
+ *   show is handed to every `fetchNotes` and `fetchOlderNotes` read that is
+ *   out (`editsOut`), so a read answered with the row as it was before the
+ *   edit shows it edited, and applied by the same rule to a saved older note
+ *   waiting to join the thread (`savedOlder`), which the copy then keeps;
  *   otherwise it is dropped (its page brings it edited). A thread read sent
  *   before an edit never moves the note's `edited_at` back: a row
  *   older than the note on screen (null or an earlier `edited_at`) keeps the
@@ -319,7 +321,8 @@ export interface NotesSlice {
    * snapshot) to the signed-in user, when `edited_at` is later than the
    * note's; then rewrite the copy. Returns whether the thread changed. An
    * edit of a note not shown is handed to the thread reads that are out and
-   * changes nothing else. Never throws, never alerts.
+   * applied to a saved older note waiting to join the thread, whose copy is
+   * rewritten; the thread does not change. Never throws, never alerts.
    */
   applyPartnerEdit: (edit: NoteEdit, partnerId: string) => boolean;
   cleanupPreviewUrls: () => void;
@@ -607,6 +610,28 @@ function isLaterEdit(edited: string | null | undefined, than: string | null | un
   const at = Date.parse(edited);
   if (Number.isNaN(at)) return false;
   return !than || at > Date.parse(than);
+}
+
+/** The partner's edit of a note, with the partner the channel held when it came. */
+type PartnerEdit = NoteEdit & { partnerId: string };
+
+/**
+ * The words and time the partner's edit gives `note`, or null: only for a
+ * note that partner sent to `userId`, and only when the edit is later than
+ * `than` (the note's own `edited_at`, or newer words already chosen for it).
+ * Used for an edit held for a read that is out (`editsOut`) and for a saved
+ * older note waiting to join the thread (`savedOlder`).
+ */
+function partnerEditWords(
+  note: LoveNote,
+  edit: PartnerEdit | undefined,
+  userId: string,
+  than: string | null | undefined
+): { content: string; edited_at: string } | null {
+  if (!edit || note.from_user_id !== edit.partnerId || note.to_user_id !== userId) return null;
+  return isLaterEdit(edit.edited_at, than)
+    ? { content: edit.content, edited_at: edit.edited_at }
+    : null;
 }
 
 function toSavedNote(note: LoveNote): SavedLoveNote {
@@ -1196,7 +1221,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Re-read after the awaits: a removal may have started meanwhile.
         const removed = get().notesPendingRemoval;
         let filledBox = false;
-        const joining = page
+        // The waiting notes as they are now, not as taken: a partner's edit of
+        // one may have landed meanwhile (DW-728). Same ids, in the same order.
+        const joining = tail
           .filter((note) => !removed.includes(note.id))
           .map((note) => {
             const dayId = note.couple_day_id;
@@ -1334,15 +1361,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * One map per `fetchNotes` read that is out, keyed by the id of a note the
-   * partner edited since it was sent while the thread did not show that note
-   * (the mount read, a re-join catch-up): the edit's words and time, and the
-   * partner the channel held. The read may have been answered with the row as
-   * it was before the edit; when it lands, a row with that id, sent by that
-   * partner to this account, whose `edited_at` is older or null takes the
-   * held words. Dropped when its read settles. Per slice instance.
+   * One map per `fetchNotes` or `fetchOlderNotes` read that is out, keyed by
+   * the id of a note the partner edited since it was sent while the thread
+   * did not show that note (the mount read, a re-join catch-up, an older
+   * page): the edit's words and time, and the partner the channel held. The
+   * read may have been answered with the row as it was before the edit; when
+   * it lands, a row with that id, sent by that partner to this account, whose
+   * `edited_at` is older or null takes the held words (`partnerEditWords`).
+   * Dropped when its read settles. Per slice instance.
    */
-  const editsOut = new Set<Map<string, NoteEdit & { partnerId: string }>>();
+  const editsOut = new Set<Map<string, PartnerEdit>>();
 
   /**
    * One set per `fetchNotes` read that is out: the ids of the notes the thread
@@ -1790,7 +1818,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Opened before the read goes out: see `readsOut` and `editsOut`.
       const arrivedSince = new Map<string, LoveNote | null>();
       readsOut.add(arrivedSince);
-      const editedSince = new Map<string, NoteEdit & { partnerId: string }>();
+      const editedSince = new Map<string, PartnerEdit>();
       editsOut.add(editedSince);
       const shownEditedSince = new Set<string>();
       editedWhileOut.add(shownEditedSince);
@@ -1899,15 +1927,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ) {
             newest = { content: shown.content, edited_at: shown.edited_at };
           }
-          const held = editedSince.get(row.id);
-          if (
-            held &&
-            row.from_user_id === held.partnerId &&
-            row.to_user_id === userId &&
-            isLaterEdit(held.edited_at, newest?.edited_at ?? row.edited_at)
-          ) {
-            newest = { content: held.content, edited_at: held.edited_at };
-          }
+          const held = partnerEditWords(
+            row,
+            editedSince.get(row.id),
+            userId,
+            newest?.edited_at ?? row.edited_at
+          );
+          if (held) newest = held;
           return newest ? { ...row, ...newest } : row;
         };
         const notesInChatOrder = rows
@@ -2097,6 +2123,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // `notesLoadTicket`.
       const loadTicket = ++notesLoadTicket;
       const holdsFlag = () => notesLoadTicket === loadTicket;
+      // Opened before the read goes out, as in fetchNotes: a partner's edit of
+      // a note on this page that lands while it is out (`editsOut`, DW-728).
+      const editedSince = new Map<string, PartnerEdit>();
+      editsOut.add(editedSince);
 
       try {
         set({ notesIsLoading: true });
@@ -2166,7 +2196,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         ]);
 
         // Re-read after those awaits, as the guards below do: a removal may
-        // have started while the boxes were read.
+        // have started while the boxes were read. A partner's edit held for
+        // this read gives a pre-edit row its words, as in fetchNotes.
         const pendingOlderRemoval = get().notesPendingRemoval;
         const olderNotes = fetchedPage
           .filter((note) => !pendingOlderRemoval.includes(note.id))
@@ -2175,6 +2206,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             return dayId && note.replyDay === undefined && replyDays.has(dayId)
               ? { ...note, replyDay: replyDays.get(dayId) }
               : note;
+          })
+          .map((note) => {
+            const held = partnerEditWords(note, editedSince.get(note.id), userId, note.edited_at);
+            return held ? { ...note, ...held } : note;
           });
 
         // Identity guard, as in fetchNotes above — but this one is worse than the
@@ -2235,6 +2270,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ...(holdsFlag() && { notesIsLoading: false }),
           notesError: keepThreadClear ? null : errorMessage,
         });
+      } finally {
+        editsOut.delete(editedSince);
       }
     },
 
@@ -3159,6 +3196,24 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           if (!earlier || isLaterEdit(edit.edited_at, earlier.edited_at)) {
             editedSince.set(edit.id, { ...edit, partnerId });
           }
+        }
+        // A saved older note waiting to join the thread (`savedOlder`) takes
+        // the edit now, by the same rule, so it joins with the new words and
+        // the copy keeps them (DW-728). The thread itself does not change.
+        const waiting = savedOlderOf(userId, authSessionVersion);
+        const saved = waiting?.notes.find((note) => note.id === edit.id);
+        const words = saved
+          ? partnerEditWords(saved, { ...edit, partnerId }, userId, saved.edited_at)
+          : null;
+        if (waiting && words) {
+          set(
+            waitingOlder(
+              userId,
+              authSessionVersion,
+              waiting.notes.map((note) => (note.id === edit.id ? { ...note, ...words } : note))
+            )
+          );
+          void saveNotesCopy(userId, authSessionVersion);
         }
         logger.debug('[NotesSlice] A partner edit names a note the thread does not show:', edit.id);
         return false;
