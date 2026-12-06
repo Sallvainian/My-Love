@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellLine, NotificationKind } from '../../services/notificationHistoryService';
 import { useAppStore } from '../../stores/useAppStore';
 import { useBellVisitReads } from '../useBellVisitReads';
+import { setVisibility, setVisibilityState } from '../../../tests/support/visibility';
 
 const markBellKindRead = vi.fn((_kind: NotificationKind) => Promise.resolve());
 
@@ -29,20 +30,11 @@ function line(kind: NotificationKind, key: string, isRead = false): BellLine {
   };
 }
 
-function setVisibility(state: 'visible' | 'hidden') {
-  Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
-}
-
-function fireVisibilityChange(state: 'visible' | 'hidden') {
-  setVisibility(state);
-  document.dispatchEvent(new Event('visibilitychange'));
-}
-
 const kindsRead = () => markBellKindRead.mock.calls.map(([kind]) => kind);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  setVisibility('visible');
+  setVisibilityState('visible');
   useAppStore.setState({
     userId: 'USER-A',
     currentView: 'home',
@@ -111,7 +103,7 @@ describe('useBellVisitReads', () => {
     useAppStore.setState({ currentView: view });
 
     renderHook(() => useBellVisitReads());
-    act(() => fireVisibilityChange('visible'));
+    act(() => setVisibility('visible'));
     act(() => {
       window.dispatchEvent(new Event('online'));
     });
@@ -147,12 +139,12 @@ describe('useBellVisitReads', () => {
   });
 
   it('does not read on entering while the page is hidden, then reads on the return', () => {
-    setVisibility('hidden');
+    setVisibilityState('hidden');
     useAppStore.setState({ currentView: 'photos' });
     renderHook(() => useBellVisitReads());
     expect(markBellKindRead).not.toHaveBeenCalled();
 
-    act(() => fireVisibilityChange('visible'));
+    act(() => setVisibility('visible'));
 
     expect(kindsRead()).toEqual(['photo']);
   });
@@ -162,7 +154,7 @@ describe('useBellVisitReads', () => {
     renderHook(() => useBellVisitReads());
     markBellKindRead.mockClear();
 
-    act(() => fireVisibilityChange('hidden'));
+    act(() => setVisibility('hidden'));
 
     expect(markBellKindRead).not.toHaveBeenCalled();
   });
@@ -208,7 +200,7 @@ describe('useBellVisitReads', () => {
     renderHook(() => useBellVisitReads());
     markBellKindRead.mockClear();
 
-    setVisibility('hidden');
+    setVisibilityState('hidden');
     act(() => useAppStore.setState({ bellLines: [line('daily_nudge', 'n1')] }));
 
     expect(markBellKindRead).not.toHaveBeenCalled();
@@ -228,7 +220,7 @@ describe('useBellVisitReads', () => {
     hook.unmount();
     markBellKindRead.mockClear();
 
-    act(() => fireVisibilityChange('visible'));
+    act(() => setVisibility('visible'));
     act(() => {
       window.dispatchEvent(new Event('online'));
     });

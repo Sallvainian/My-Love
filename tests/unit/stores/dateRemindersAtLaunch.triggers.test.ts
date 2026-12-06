@@ -92,6 +92,7 @@ import { PARTNER_COPY_KIND } from '../../../src/stores/slices/partnerSlice';
 import { REMINDERS_OFF_COPY_KIND } from '../../../src/stores/slices/datesSlice';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { deferred, setOnline, type StoreState } from './accountDataFixtures';
+import { setVisibility } from '../../support/visibility';
 import {
   A,
   B,
@@ -144,6 +145,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'visibilityState');
   await clearCopies();
 });
 
@@ -153,11 +155,6 @@ describe('startDateReminderTriggers', () => {
   /** Waits for `count` schedules, since a trigger starts its run without returning it. */
   async function scheduledTimes(count: number) {
     await vi.waitFor(() => expect(localNotifications.schedule).toHaveBeenCalledTimes(count));
-  }
-
-  function setVisibility(value: 'visible' | 'hidden') {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(value);
-    document.dispatchEvent(new Event('visibilitychange'));
   }
 
   // The seven refreshers are spies, so a foreground return or a token renewal
@@ -323,7 +320,7 @@ describe('startDateReminderTriggers off native', () => {
     readLocalCopySpy.mockClear();
 
     const stop = startDateReminderTriggers();
-    document.dispatchEvent(new Event('visibilitychange'));
+    setVisibility('visible');
     emitAuth('TOKEN_REFRESHED', A);
     await writeLocalCopy(A, EVENTS_COPY_KIND, []);
     stop();
@@ -346,11 +343,6 @@ describe('the date copies refresh on a foreground return and a token renewal', (
   const scheduledTimes = (count: number) =>
     vi.waitFor(() => expect(localNotifications.schedule).toHaveBeenCalledTimes(count));
 
-  function setVisible() {
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
-  }
-
   /** Starts the triggers with refreshers that wait on `gate` when given. */
   async function start(gate?: ReturnType<typeof deferred<void>>) {
     held = gate ?? null;
@@ -370,7 +362,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
   it('plans from the copies at once, refreshes all seven kinds, then plans again', async () => {
     await start(deferred<void>());
 
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(1);
     await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
     // The refresh is still held and the plan did not wait for it.
@@ -386,7 +378,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
     const other = vi.fn(() => Promise.resolve());
     registerLocalCopy('love-notes', other);
     try {
-      setVisible();
+      setVisibility('visible');
       // Every registered refresher a refresh runs is called inside the return, so the seven being called means the rest were not.
       await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
     } finally {
@@ -398,11 +390,11 @@ describe('the date copies refresh on a foreground return and a token renewal', (
 
   it('runs no refresher on a second foreground return within 5 minutes, but still plans from the copies', async () => {
     await start();
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(2);
 
     vi.setSystemTime(new Date(NOW.getTime() + DATE_COPY_REFRESH_INTERVAL_MS - 1));
-    setVisible();
+    setVisibility('visible');
     // The throttle decides inside the return, so no refresher has run by now if none will.
     expect(refreshers.timesRefreshed()).toBe(1);
     await scheduledTimes(3);
@@ -413,23 +405,23 @@ describe('the date copies refresh on a foreground return and a token renewal', (
 
   it('treats a clock moved back before the last refresh as elapsed', async () => {
     await start();
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(2);
     expect(refreshers.timesRefreshed()).toBe(1);
 
     vi.setSystemTime(new Date(NOW.getTime() - 60_000));
-    setVisible();
+    setVisibility('visible');
 
     await vi.waitFor(() => expect(refreshers.timesRefreshed()).toBe(2));
   });
 
   it('refreshes again once 5 minutes have passed', async () => {
     await start();
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(2);
 
     vi.setSystemTime(new Date(NOW.getTime() + DATE_COPY_REFRESH_INTERVAL_MS));
-    setVisible();
+    setVisibility('visible');
     await vi.waitFor(() => expect(refreshers.timesRefreshed()).toBe(2));
     await scheduledTimes(4);
   });
@@ -442,12 +434,12 @@ describe('the date copies refresh on a foreground return and a token renewal', (
     ],
   ])('does not throttle a different identity: %s', async (_name, switchIdentity) => {
     await start();
-    setVisible();
+    setVisibility('visible');
     await vi.waitFor(() => expect(refreshers.timesRefreshed()).toBe(1));
     await dateReminderWorkSettled();
 
     switchIdentity();
-    setVisible();
+    setVisibility('visible');
 
     await vi.waitFor(() => expect(refreshers.timesRefreshed()).toBe(2));
   });
@@ -455,15 +447,15 @@ describe('the date copies refresh on a foreground return and a token renewal', (
   it('offline: plans from the copies, runs no refresher and does not stamp the throttle; the next online return refreshes', async () => {
     await start();
     setOnline(false);
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(1);
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(2);
     // Offline is decided inside the return, so no refresher has run by now if none will.
     expect(refreshers.kindsRefreshed()).toBe(0);
 
     setOnline(true);
-    setVisible();
+    setVisibility('visible');
 
     await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
     await scheduledTimes(4);
@@ -473,7 +465,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
     await start();
     state().clearAuth();
 
-    setVisible();
+    setVisibility('visible');
 
     // Signed out is decided inside the return, so no refresher has run by now if none will.
     expect(refreshers.kindsRefreshed()).toBe(0);
@@ -487,7 +479,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
       writeLocalCopy(A, PARTNER_COPY_KIND, { status: 'linked', partner: partnerInfo('1995-11-12') })
     );
 
-    setVisible();
+    setVisibility('visible');
 
     await vi.waitFor(() => {
       const last = localNotifications.schedule.mock.calls.length - 1;
@@ -508,7 +500,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
     ],
   ])('does nothing after the refresh for an owner the store has left: %s', async (_name, leave) => {
     await start(deferred<void>());
-    setVisible();
+    setVisibility('visible');
     await scheduledTimes(1);
     await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
 
@@ -545,7 +537,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
       await start();
       storeSession(inMs);
 
-      setVisible();
+      setVisibility('visible');
       // The token is read inside the return, so no refresher has run by now if none will.
       expect(refreshers.kindsRefreshed()).toBe(0);
       await scheduledTimes(1);
@@ -563,7 +555,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
       await start();
       storeSession(inMs);
 
-      setVisible();
+      setVisibility('visible');
 
       await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
       await scheduledTimes(2);
@@ -573,7 +565,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
       await start();
       localStorage.removeItem(AUTH_STORAGE_KEY);
 
-      setVisible();
+      setVisibility('visible');
 
       await vi.waitFor(() => expect(refreshers.kindsRefreshed()).toBe(DATE_KINDS.length));
     });
@@ -611,7 +603,7 @@ describe('the date copies refresh on a foreground return and a token renewal', (
 
     it('is throttled with the foreground refresh', async () => {
       await start();
-      setVisible();
+      setVisibility('visible');
       await scheduledTimes(2);
 
       await runDeferredRenewal(() => emitAuth('TOKEN_REFRESHED', A));
