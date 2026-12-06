@@ -52,6 +52,11 @@ jobs:
       db: ${{ steps.filter.outputs.db }}
       backend: ${{ steps.filter.outputs.backend }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      # The iOS shell's two Swift test scripts. Unlike the others this gate is
+      # not opened by every harness or tooling change: the scripts compile two
+      # Swift files with the runner's own Xcode and read one JSON fixture, so
+      # nothing npm, Supabase or Playwright touches can move their result.
+      swift: ${{ steps.filter.outputs.swift }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,7 +73,7 @@ jobs:
           # main, the nightly cron, manual dispatch and an unreadable diff, so a
           # stage is never skipped on any path that lacks a base to reason from.
           all() {
-            { echo "app=true"; echo "db=true"; echo "backend=true"; echo "e2e=true"; } >> "$GITHUB_OUTPUT"
+            { echo "app=true"; echo "db=true"; echo "backend=true"; echo "e2e=true"; echo "swift=true"; } >> "$GITHUB_OUTPUT"
           }
 
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
@@ -99,7 +104,7 @@ jobs:
 
           NON_DOCS=$(echo "$CHANGED" | grep -vE '(^docs/|^_bmad-output/|\.md$)' || true)
           if [[ -z "$NON_DOCS" ]]; then
-            { echo "app=false"; echo "db=false"; echo "backend=false"; echo "e2e=false"; } >> "$GITHUB_OUTPUT"
+            { echo "app=false"; echo "db=false"; echo "backend=false"; echo "e2e=false"; echo "swift=false"; } >> "$GITHUB_OUTPUT"
             echo "Documentation-only change — app test stages will be skipped"
             exit 0
           fi
@@ -117,6 +122,16 @@ jobs:
           # skip on a mass rename or formatting sweep. A herestring has no pipe
           # and no second process, so the exit status is grep's alone.
           has() { grep -qE "$1" <<<"$NON_DOCS"; }
+
+          # swift-tests runs scripts/push-presentation/test.zsh and
+          # scripts/pushed-streak/test.zsh. They compile the two Swift files
+          # below with their own main.swift, and pushed-streak reads the
+          # sender's both-answered push fixture; this workflow file decides
+          # how they run. Written before the INFRA exit below, which would
+          # otherwise leave it unset whenever this file or scripts/ changes.
+          SWIFT='^ios/App/App/PushPresentationRule\.swift$|^ios/App/Shared/PushedStreakStore\.swift$|^scripts/(push-presentation|pushed-streak)/|^supabase/functions/send-push/both-answered-push\.fixture\.json$|^\.github/workflows/test\.yml$'
+          if has "$SWIFT"; then echo "swift=true" >> "$GITHUB_OUTPUT"; else echo "swift=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Gate: swift=$(has "$SWIFT" && echo true || echo false)"
 
           # Anything touching the harness itself, dependencies or tooling config
           # re-enables every stage: those change how the suites run, not just
@@ -347,6 +362,34 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+
+  # ============================================
+  # Stage 5: iOS shell Swift tests
+  # The shell's foreground push choice (PushPresentationRule.swift) and its
+  # pushed-streak store (PushedStreakStore.swift), each compiled with swiftc
+  # and run as a plain macOS program: no simulator, no Xcode project build.
+  # `xcode-27` is GitHub's arm64 image whose Xcode is 27, the major version
+  # the shell is built with.
+  # ============================================
+  swift-tests:
+    name: iOS Shell Swift Tests
+    runs-on: xcode-27
+    timeout-minutes: 10
+    needs: [changes]
+    if: needs.changes.outputs.swift == 'true'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Swift compiler
+        run: xcrun swiftc --version
+
+      - name: Foreground push choice
+        run: zsh scripts/push-presentation/test.zsh
+
+      - name: Pushed-streak store
+        run: zsh scripts/pushed-streak/test.zsh
 
   # ============================================
   # Stage 6: E2E Full (Sharded, chromium only)
@@ -702,7 +745,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [changes, lint, unit-tests, db-tests, backend-tests, e2e-tests, burn-in]
+    needs: [changes, lint, unit-tests, db-tests, backend-tests, swift-tests, e2e-tests, burn-in]
     if: always()
     steps:
       - name: Evaluate results
@@ -749,6 +792,7 @@ jobs:
           check "Unit Tests"    "${{ needs.unit-tests.result }}"    "${{ needs.changes.outputs.app }}"
           check "DB Tests"      "${{ needs.db-tests.result }}"      "${{ needs.changes.outputs.db }}"
           check "Backend Tests" "${{ needs.backend-tests.result }}" "${{ needs.changes.outputs.backend }}"
+          check "Swift Tests"   "${{ needs.swift-tests.result }}"   "${{ needs.changes.outputs.swift }}"
           check "E2E Tests"     "${{ needs.e2e-tests.result }}"     "${{ needs.changes.outputs.e2e }}"
           echo "Burn-In:           ${{ needs.burn-in.result }}"
 
