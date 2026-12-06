@@ -27,7 +27,7 @@ import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { imageCached } from '../../support/helpers/indexed-db';
 import { noteBubble, uploadPicture } from '../../support/helpers/love-notes';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { LOVE_NOTES_READ, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
 import type { TypedSupabaseClient } from '../../support/factories';
@@ -36,7 +36,6 @@ import type { TypedSupabaseClient } from '../../support/factories';
 test.use({ trace: 'off', video: 'off' });
 
 const NOTES_REST = '**/rest/v1/love_notes_visible*';
-const STORAGE = '**/storage/v1/object/**';
 
 /** Ids in the signed-in account's saved `love-notes` copy, or `null`. */
 async function savedNoteIds(page: Page): Promise<string[] | null> {
@@ -116,7 +115,7 @@ test.describe('Love notes from the local copy', () => {
       abortedReads += 1;
       return route.abort();
     });
-    await page.route(STORAGE, (route) => route.abort());
+    await page.route(STORAGE_OBJECT_READS, (route) => route.abort());
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: /love notes/i })).toBeVisible();
     // The start read really hit the aborted route, so nothing after this

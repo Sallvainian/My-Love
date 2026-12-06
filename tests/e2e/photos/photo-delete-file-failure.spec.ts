@@ -27,14 +27,18 @@ import { test as base, expect } from '../../support/merged-fixtures';
 import type { TypedSupabaseClient } from '../../support/factories';
 import {
   expectAlbumIsSeeded,
-  PHOTOS_REST,
   seedPhotos,
-  STORAGE,
   tile,
   type SeededPhoto,
 } from '../../support/helpers/photos';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { PHOTO_FILES_PATH, PHOTOS_LIST_READ, PHOTOS_PATH } from '../../support/helpers/reads';
+import {
+  PHOTO_FILES_PATH,
+  PHOTOS_LIST_READ,
+  PHOTOS_PATH,
+  PHOTOS_READS,
+  STORAGE_OBJECT_READS,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -107,7 +111,7 @@ test.describe('A photo whose stored file could not be deleted', () => {
       markAborted();
     };
     // playwright-utils deviation: the route aborts only Storage's DELETE, lets every other Storage request fall back, and is taken off mid-test for the second try; interceptNetworkCall can neither abort a request nor be removed.
-    await page.route(STORAGE, dropFileDeletes);
+    await page.route(STORAGE_OBJECT_READS, dropFileDeletes);
 
     const listRead = interceptNetworkCall({ method: 'GET', url: PHOTOS_LIST_READ });
     await page.goto('/photos');
@@ -138,7 +142,7 @@ test.describe('A photo whose stored file could not be deleted', () => {
     expect(await onServer(supabaseAdmin, own)).toEqual({ row: true, file: true });
 
     await log.step('Reload: the server still lists the photo and the album shows it');
-    const reloadRead = observeReadAfterNavigation(page, { method: 'GET', url: PHOTOS_REST });
+    const reloadRead = observeReadAfterNavigation(page, { method: 'GET', url: PHOTOS_READS });
     await page.reload();
     const reloaded = await reloadRead;
     expect(reloaded.status).toBe(200);
@@ -149,8 +153,8 @@ test.describe('A photo whose stored file could not be deleted', () => {
 
     await log.step('Confirm again once Storage answers');
     confirmation = await openDeleteConfirmation(page, own);
-    await page.unroute(STORAGE, dropFileDeletes);
-    const rowDelete = interceptNetworkCall({ method: 'DELETE', url: PHOTOS_REST });
+    await page.unroute(STORAGE_OBJECT_READS, dropFileDeletes);
+    const rowDelete = interceptNetworkCall({ method: 'DELETE', url: PHOTOS_READS });
     await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
     expect((await rowDelete).status).toBe(204);
 
