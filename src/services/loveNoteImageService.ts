@@ -14,6 +14,7 @@
 import { supabase } from '../api/supabaseClient';
 import { IMAGE_STORAGE } from '../config/images';
 import { logger } from '../utils/logger';
+import { REQUEST_TIMEOUT_MS, requestTimeout } from './accountDataError';
 import { imageCompressionService } from './imageCompressionService';
 
 /** Edge Function URL for image upload with server-side validation */
@@ -332,10 +333,30 @@ export async function downloadLoveNoteImage(storagePath: string): Promise<Blob> 
  * Delete a love note image from storage
  * Used when deleting messages (future feature)
  *
+ * Bounded by `REQUEST_TIMEOUT_MS`: a send or Retry awaits this delete of a
+ * picture nothing points at before it settles, and storage-js `remove()` takes
+ * no signal, so a delete that gets no answer would otherwise keep the note
+ * sending for good. The request left behind may still finish, which is harmless.
+ *
  * @param storagePath - Storage path to delete
+ * @throws Error if the delete fails, or gets no answer within `REQUEST_TIMEOUT_MS`
  */
 export async function deleteLoveNoteImage(storagePath: string): Promise<void> {
-  const { error } = await supabase.storage.from(BUCKET_NAME).remove([storagePath]);
+  const limit = requestTimeout();
+  let onTimeout: () => void = () => {};
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    onTimeout = () =>
+      reject(
+        new Error(`Failed to delete image: no answer within ${REQUEST_TIMEOUT_MS / 1000} s`, {
+          cause: limit.reason,
+        })
+      );
+    limit.addEventListener('abort', onTimeout, { once: true });
+  });
+  const { error } = await Promise.race([
+    supabase.storage.from(BUCKET_NAME).remove([storagePath]),
+    timedOut,
+  ]).finally(() => limit.removeEventListener('abort', onTimeout));
 
   if (error) {
     console.error('[LoveNoteImageService] Delete failed:', error);

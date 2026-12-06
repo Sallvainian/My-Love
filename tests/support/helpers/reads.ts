@@ -66,6 +66,17 @@ export const PHOTOS_PATH = '/rest/v1/photos';
 /** The path a photo's stored file is deleted at: Storage's `photos` bucket. */
 export const PHOTO_FILES_PATH = '/storage/v1/object/photos';
 
+/** Every request to the `photos` table, whatever its method: the gallery list
+ * ({@link PHOTOS_LIST_READ}) and the `select=file_size` quota read, and also a
+ * photo's row write and row delete. A spec that routes on it holds or aborts
+ * them all; a spec that waits on the list read uses {@link PHOTOS_LIST_READ}. */
+export const PHOTOS_READS = '**/rest/v1/photos*';
+
+/** Every request for a Storage object, in any bucket and whatever its method: a
+ * download and a signed URL, and also an upload and a delete. A spec that
+ * routes on it holds or aborts them all. */
+export const STORAGE_OBJECT_READS = '**/storage/v1/object/**';
+
 /** The path of the `edit_love_note` RPC, for a counter that compares a request's path. */
 export const LOVE_NOTE_EDIT_PATH = '/rest/v1/rpc/edit_love_note';
 

@@ -42,6 +42,7 @@ import { randomUUID } from 'node:crypto';
 import type { APIResponse, Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { abortReads, holdReads } from '../../support/helpers/abort-reads';
+import { homeShown } from '../../support/helpers/first-frame-steps';
 import {
   expectNotesShownAtOnce,
   type Frame,
@@ -57,7 +58,6 @@ import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { boxOn, composerInput, noteBubble, tapBox } from '../../support/helpers/love-notes';
 import {
   firstFrameShot,
-  homeShown,
   noteText,
   openingSettled,
   partnerNameShown,

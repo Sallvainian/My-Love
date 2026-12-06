@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REQUEST_TIMEOUT_MS } from '../accountDataError';
 import {
   deleteLoveNoteImage,
   downloadLoveNoteImage,
@@ -493,6 +494,33 @@ describe('loveNoteImageService', () => {
       await expect(deleteLoveNoteImage('path')).rejects.toThrow(
         'Failed to delete image: Permission denied'
       );
+    });
+
+    it('rejects when a delete that gets no answer runs out of the usual request time limit (DW-709)', async () => {
+      const { supabase } = await import('../../api/supabaseClient');
+      const limit = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+      // storage-js remove() takes no signal: on a stalled socket it never answers
+      const mockRemove = vi.fn(() => new Promise(() => {}));
+      vi.mocked(supabase.storage.from).mockReturnValue(createStorageBucket({ remove: mockRemove }));
+
+      const settled = deleteLoveNoteImage('path').then(
+        () => 'deleted',
+        (error: unknown) => error
+      );
+      await vi.waitFor(() => expect(mockRemove).toHaveBeenCalledExactlyOnceWith(['path']));
+      expect(REQUEST_TIMEOUT_MS).toBe(30_000);
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+
+      const timedOut = new DOMException('signal timed out', 'TimeoutError');
+      limit.abort(timedOut);
+
+      const error = await settled;
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toMatchObject({
+        message: 'Failed to delete image: no answer within 30 s',
+        cause: timedOut,
+      });
     });
   });
 });

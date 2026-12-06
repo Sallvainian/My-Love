@@ -85,6 +85,7 @@ function readBuilder() {
     order: () => api,
     lt: () => api,
     limit: () => api,
+    abortSignal: () => api,
     then(onFulfilled: (r: { data: Row[] | null; error: unknown }) => unknown, onRejected?: (e: unknown) => unknown) {
       const answer = server.readError
         ? { data: null, error: server.readError }

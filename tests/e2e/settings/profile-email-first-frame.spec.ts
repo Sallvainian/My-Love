@@ -29,6 +29,7 @@
 import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
+import { homeShown } from '../../support/helpers/first-frame-steps';
 import {
   firstCountedFrame,
   installFirstFrames,
@@ -38,7 +39,6 @@ import {
   stopRecording,
   type Recording,
 } from '../../support/helpers/first-frames';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';

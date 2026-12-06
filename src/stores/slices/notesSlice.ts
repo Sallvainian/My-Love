@@ -68,8 +68,10 @@
  *   words and `edited_at` of a confirmed note the thread shows whose stored
  *   sender is the partner and receiver the signed-in user, only for a later
  *   `edited_at`, and rewrites the copy. An edit of a note the thread does not
- *   show is handed to every `fetchNotes` read that is out (`editsOut`), so a
- *   read answered with the row as it was before the edit shows it edited;
+ *   show is handed to every `fetchNotes` and `fetchOlderNotes` read that is
+ *   out (`editsOut`), so a read answered with the row as it was before the
+ *   edit shows it edited, and applied by the same rule to a saved older note
+ *   waiting to join the thread (`savedOlder`), which the copy then keeps;
  *   otherwise it is dropped (its page brings it edited). A thread read sent
  *   before an edit never moves the note's `edited_at` back: a row
  *   older than the note on screen (null or an earlier `edited_at`) keeps the
@@ -319,7 +321,8 @@ export interface NotesSlice {
    * snapshot) to the signed-in user, when `edited_at` is later than the
    * note's; then rewrite the copy. Returns whether the thread changed. An
    * edit of a note not shown is handed to the thread reads that are out and
-   * changes nothing else. Never throws, never alerts.
+   * applied to a saved older note waiting to join the thread, whose copy is
+   * rewritten; the thread does not change. Never throws, never alerts.
    */
   applyPartnerEdit: (edit: NoteEdit, partnerId: string) => boolean;
   cleanupPreviewUrls: () => void;
@@ -607,6 +610,28 @@ function isLaterEdit(edited: string | null | undefined, than: string | null | un
   const at = Date.parse(edited);
   if (Number.isNaN(at)) return false;
   return !than || at > Date.parse(than);
+}
+
+/** The partner's edit of a note, with the partner the channel held when it came. */
+type PartnerEdit = NoteEdit & { partnerId: string };
+
+/**
+ * The words and time the partner's edit gives `note`, or null: only for a
+ * note that partner sent to `userId`, and only when the edit is later than
+ * `than` (the note's own `edited_at`, or newer words already chosen for it).
+ * Used for an edit held for a read that is out (`editsOut`) and for a saved
+ * older note waiting to join the thread (`savedOlder`).
+ */
+function partnerEditWords(
+  note: LoveNote,
+  edit: PartnerEdit | undefined,
+  userId: string,
+  than: string | null | undefined
+): { content: string; edited_at: string } | null {
+  if (!edit || note.from_user_id !== edit.partnerId || note.to_user_id !== userId) return null;
+  return isLaterEdit(edit.edited_at, than)
+    ? { content: edit.content, edited_at: edit.edited_at }
+    : null;
 }
 
 function toSavedNote(note: LoveNote): SavedLoveNote {
@@ -1196,7 +1221,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         // Re-read after the awaits: a removal may have started meanwhile.
         const removed = get().notesPendingRemoval;
         let filledBox = false;
-        const joining = page
+        // The waiting notes as they are now, not as taken: a partner's edit of
+        // one may have landed meanwhile (DW-728). Same ids, in the same order.
+        const joining = tail
           .filter((note) => !removed.includes(note.id))
           .map((note) => {
             const dayId = note.couple_day_id;
@@ -1334,15 +1361,16 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
-   * One map per `fetchNotes` read that is out, keyed by the id of a note the
-   * partner edited since it was sent while the thread did not show that note
-   * (the mount read, a re-join catch-up): the edit's words and time, and the
-   * partner the channel held. The read may have been answered with the row as
-   * it was before the edit; when it lands, a row with that id, sent by that
-   * partner to this account, whose `edited_at` is older or null takes the
-   * held words. Dropped when its read settles. Per slice instance.
+   * One map per `fetchNotes` or `fetchOlderNotes` read that is out, keyed by
+   * the id of a note the partner edited since it was sent while the thread
+   * did not show that note (the mount read, a re-join catch-up, an older
+   * page): the edit's words and time, and the partner the channel held. The
+   * read may have been answered with the row as it was before the edit; when
+   * it lands, a row with that id, sent by that partner to this account, whose
+   * `edited_at` is older or null takes the held words (`partnerEditWords`).
+   * Dropped when its read settles. Per slice instance.
    */
-  const editsOut = new Set<Map<string, NoteEdit & { partnerId: string }>>();
+  const editsOut = new Set<Map<string, PartnerEdit>>();
 
   /**
    * One set per `fetchNotes` read that is out: the ids of the notes the thread
@@ -1371,6 +1399,45 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // Non-fatal: the edit is saved, only the live update failed
       console.warn('[NotesSlice] Edit broadcast failed (non-fatal):', broadcastError);
     }
+  };
+
+  /**
+   * The confirmed rows a read's `arrivedSince` holds (see `readsOut`) that are
+   * still to be added: not removed since, and not shown by the thread, by
+   * their row (a later read brought it) or still queued under the key they
+   * were composed with (the queue row could not be deleted, and the next pass
+   * of the queue confirms that note).
+   */
+  const heldUnshownRows = (
+    arrivedSince: Map<string, LoveNote | null>,
+    current: LoveNote[],
+    pendingRemoval: string[]
+  ) =>
+    [...arrivedSince.values()].filter(
+      (row): row is LoveNote =>
+        row !== null &&
+        !pendingRemoval.includes(row.id) &&
+        !current.some(
+          (note) => note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
+        )
+    );
+
+  /**
+   * `kept` with each of `rows` in its place: after the confirmed notes the
+   * server stored before it (both carry the server's time, so they compare),
+   * and ahead of any note still sending, since the queue sends in the order
+   * written.
+   */
+  const withConfirmedRows = (kept: LoveNote[], rows: LoveNote[]) => {
+    const placed = [...kept];
+    for (const row of rows) {
+      const storedAt = Date.parse(row.created_at);
+      const next = placed.findIndex(
+        (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
+      );
+      placed.splice(next === -1 ? placed.length : next, 0, row);
+    }
+    return placed;
   };
 
   /**
@@ -1738,17 +1805,20 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       let conclusiveError = false;
       // Known offline, the load changes no banner already showing (an offline
       // picture refusal, a drain rejection): nothing replaces it over a thread.
-      // Only a stale load banner is cleared, so it does not sit over notes.
+      // Only a stale load banner is cleared, so it does not sit over notes; a
+      // send's banner is never one, even one that reads the same (DW-710).
       const startedOffline = knownOffline();
       const keptError = () => {
         const current = get().notesError;
-        const staleLoad = current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError;
+        const staleLoad =
+          current !== sendBanner &&
+          (current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError);
         return startedOffline && !staleLoad ? current : null;
       };
       // Opened before the read goes out: see `readsOut` and `editsOut`.
       const arrivedSince = new Map<string, LoveNote | null>();
       readsOut.add(arrivedSince);
-      const editedSince = new Map<string, NoteEdit & { partnerId: string }>();
+      const editedSince = new Map<string, PartnerEdit>();
       editsOut.add(editedSince);
       const shownEditedSince = new Set<string>();
       editedWhileOut.add(shownEditedSince);
@@ -1857,15 +1927,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ) {
             newest = { content: shown.content, edited_at: shown.edited_at };
           }
-          const held = editedSince.get(row.id);
-          if (
-            held &&
-            row.from_user_id === held.partnerId &&
-            row.to_user_id === userId &&
-            isLaterEdit(held.edited_at, newest?.edited_at ?? row.edited_at)
-          ) {
-            newest = { content: held.content, edited_at: held.edited_at };
-          }
+          const held = partnerEditWords(
+            row,
+            editedSince.get(row.id),
+            userId,
+            newest?.edited_at ?? row.edited_at
+          );
+          if (held) newest = held;
           return newest ? { ...row, ...newest } : row;
         };
         const notesInChatOrder = rows
@@ -1935,19 +2003,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         );
         // A note confirmed since this read was sent, while the thread did not
         // show it: no thread held it to keep, so its confirmed row is added,
-        // unless the page holds it, it was removed since, or the thread has
-        // come to show it: by its row (a later read brought it), or still
-        // queued under the key it was composed with (its queue row could not
-        // be deleted, and the next pass of the queue confirms that note).
-        const confirmedUnshown = [...arrivedSince.values()].filter(
-          (row): row is LoveNote =>
-            row !== null &&
-            !pageIds.has(row.id) &&
-            !pendingRemoval.includes(row.id) &&
-            !current.some(
-              (note) =>
-                note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
-            )
+        // in its place among the notes kept (`withConfirmedRows`), unless the
+        // page holds it or `heldUnshownRows` leaves it out.
+        const confirmedUnshown = heldUnshownRows(arrivedSince, current, pendingRemoval).filter(
+          (row) => !pageIds.has(row.id)
         );
         revokePreviewUrlsFromNotes(
           current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
@@ -1960,18 +2019,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0 || stillWaiting.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        // Each added row takes its place among the notes kept from the thread:
-        // after the confirmed ones the server stored before it (both carry the
-        // server's time, so they compare), and ahead of any note still sending,
-        // since the queue sends in the order written.
-        const keptWithUnshown = [...keptAfterPage];
-        for (const row of confirmedUnshown) {
-          const storedAt = Date.parse(row.created_at);
-          const next = keptWithUnshown.findIndex(
-            (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
-          );
-          keptWithUnshown.splice(next === -1 ? keptWithUnshown.length : next, 0, row);
-        }
+        const keptWithUnshown = withConfirmedRows(keptAfterPage, confirmedUnshown);
         const notes = [...olderKept, ...notesInChatOrder, ...keptWithUnshown];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
@@ -2003,10 +2051,22 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           set({ notesIsLoading: false });
           return;
         }
-        // A failed read changes nothing, and while any notes are on screen (from
-        // the copy or an earlier server answer) no banner covers them. An empty
-        // thread, an unlinked account or a signed-out call still shows the error.
-        // Offline, a banner already showing stays (see keptError).
+        // A note confirmed while this read was out and while the thread did not
+        // show it is in no thread and no queue now: its held row is added, as an
+        // answer adds it, so the thread and the saved copy show it (DW-718).
+        const current = get().notes;
+        const heldRows = conclusiveError
+          ? []
+          : heldUnshownRows(arrivedSince, current, get().notesPendingRemoval);
+        if (heldRows.length > 0) {
+          const notes = withConfirmedRows(current, heldRows);
+          if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
+          set({ notes });
+        }
+        // A failed read changes nothing else, and while any notes are on screen
+        // (from the copy or an earlier server answer) no banner covers them. An
+        // empty thread, an unlinked account or a signed-out call still shows the
+        // error. Offline, a banner already showing stays (see keptError).
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
         if (!keepThreadClear) {
           lastLoadError = errorMessage;
@@ -2017,6 +2077,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           notesIsLoading: false,
           notesError: keepThreadClear ? keptError() : errorMessage,
         });
+        if (heldRows.length > 0 && userId) await saveNotesCopy(userId, requestedInSession);
       } finally {
         readsOut.delete(arrivedSince);
         editsOut.delete(editedSince);
@@ -2062,6 +2123,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       // `notesLoadTicket`.
       const loadTicket = ++notesLoadTicket;
       const holdsFlag = () => notesLoadTicket === loadTicket;
+      // Opened before the read goes out, as in fetchNotes: a partner's edit of
+      // a note on this page that lands while it is out (`editsOut`, DW-728).
+      const editedSince = new Map<string, PartnerEdit>();
+      editsOut.add(editedSince);
 
       try {
         set({ notesIsLoading: true });
@@ -2103,7 +2168,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           )
           .lt('created_at', oldestNote.created_at)
           .order('created_at', { ascending: false })
-          .limit(limit);
+          .limit(limit)
+          // Bounded as every account-data request is: a read that gets no
+          // answer ends as a failed one, so the spinner goes and a later scroll
+          // asks again (DW-713).
+          .abortSignal(requestTimeout());
 
         if (error) {
           throw error;
@@ -2127,7 +2196,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         ]);
 
         // Re-read after those awaits, as the guards below do: a removal may
-        // have started while the boxes were read.
+        // have started while the boxes were read. A partner's edit held for
+        // this read gives a pre-edit row its words, as in fetchNotes.
         const pendingOlderRemoval = get().notesPendingRemoval;
         const olderNotes = fetchedPage
           .filter((note) => !pendingOlderRemoval.includes(note.id))
@@ -2136,6 +2206,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
             return dayId && note.replyDay === undefined && replyDays.has(dayId)
               ? { ...note, replyDay: replyDays.get(dayId) }
               : note;
+          })
+          .map((note) => {
+            const held = partnerEditWords(note, editedSince.get(note.id), userId, note.edited_at);
+            return held ? { ...note, ...held } : note;
           });
 
         // Identity guard, as in fetchNotes above — but this one is worse than the
@@ -2196,6 +2270,8 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           ...(holdsFlag() && { notesIsLoading: false }),
           notesError: keepThreadClear ? null : errorMessage,
         });
+      } finally {
+        editsOut.delete(editedSince);
       }
     },
 
@@ -2213,6 +2289,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (exists) {
           logger.debug('[NotesSlice] Duplicate message ignored:', note.id);
           return state; // No change
+        }
+        // A note removed this session stays out, as on the read paths: the
+        // partner's broadcast can arrive after a read showed it and it was
+        // removed (DW-717).
+        if (state.notesPendingRemoval.includes(note.id)) {
+          logger.debug('[NotesSlice] Removed message ignored:', note.id);
+          return state;
         }
 
         added = true;
@@ -3113,6 +3196,24 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           if (!earlier || isLaterEdit(edit.edited_at, earlier.edited_at)) {
             editedSince.set(edit.id, { ...edit, partnerId });
           }
+        }
+        // A saved older note waiting to join the thread (`savedOlder`) takes
+        // the edit now, by the same rule, so it joins with the new words and
+        // the copy keeps them (DW-728). The thread itself does not change.
+        const waiting = savedOlderOf(userId, authSessionVersion);
+        const saved = waiting?.notes.find((note) => note.id === edit.id);
+        const words = saved
+          ? partnerEditWords(saved, { ...edit, partnerId }, userId, saved.edited_at)
+          : null;
+        if (waiting && words) {
+          set(
+            waitingOlder(
+              userId,
+              authSessionVersion,
+              waiting.notes.map((note) => (note.id === edit.id ? { ...note, ...words } : note))
+            )
+          );
+          void saveNotesCopy(userId, authSessionVersion);
         }
         logger.debug('[NotesSlice] A partner edit names a note the thread does not show:', edit.id);
         return false;

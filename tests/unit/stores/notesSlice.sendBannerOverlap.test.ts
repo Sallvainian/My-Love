@@ -281,31 +281,35 @@ describe('notesSlice: the banner of a refused send while other notes are on thei
   });
 
   describe('a note tapped after the banner went up takes it down', () => {
-    it('in one pass of the queue, the note sent before the banner leaves it and the one sent after takes it down', async () => {
-      const store = createTestStore();
-      const firstReply = deferred();
-      const secondReply = deferred();
-      server.outcomes = [{ hold: firstReply.promise }, { hold: secondReply.promise }];
-      await store.getState().sendNote('sent before');
-      await vi.waitFor(() => expect(server.upserts).toBe(1));
+    it.each(PICTURE_REFUSALS)(
+      'in one pass of the queue, the note sent before the banner leaves it and the one sent after takes down the reason of a picture refused because %s',
+      async (_name, refusePicture) => {
+        const store = createTestStore();
+        const firstReply = deferred();
+        const secondReply = deferred();
+        server.outcomes = [{ hold: firstReply.promise }];
+        await store.getState().sendNote('sent before');
+        await vi.waitFor(() => expect(server.upserts).toBe(1));
 
-      server.lookup = LOOKUP_FAILED;
-      const refused = store.getState().sendNote('look at this', picture());
-      await expectRefusedWith(store, refused, SERVER_UNREACHABLE);
+        const banner = await refusePicture(store);
+        // Pushed only now: a picture the database refused takes the save before it.
+        server.outcomes.push({ hold: secondReply.promise });
+        const savesBefore = server.upserts;
 
-      // Send is tapped again with the banner up; the note waits its turn.
-      await store.getState().sendNote('sent after');
+        // Send is tapped again with the banner up; the note waits its turn.
+        await store.getState().sendNote('sent after');
 
-      firstReply.resolve();
-      await vi.waitFor(() => expect(server.upserts).toBe(2));
-      expectConfirmed(store, 'sent before');
-      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+        firstReply.resolve();
+        await vi.waitFor(() => expect(server.upserts).toBe(savesBefore + 1));
+        expectConfirmed(store, 'sent before');
+        expect(store.getState().notesError).toBe(banner);
 
-      secondReply.resolve();
-      await store.getState().drainQueuedNotes();
-      expectConfirmed(store, 'sent after');
-      expect(store.getState().notesError).toBeNull();
-    });
+        secondReply.resolve();
+        await store.getState().drainQueuedNotes();
+        expectConfirmed(store, 'sent after');
+        expect(store.getState().notesError).toBeNull();
+      }
+    );
   });
 
   describe('a "You are offline" reason goes when any note lands', () => {

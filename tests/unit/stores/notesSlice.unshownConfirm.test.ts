@@ -199,6 +199,29 @@ describe('notesSlice: a queued note confirmed before the thread shows it', () =>
     expect(savedIds()).toEqual(['1', 'server-1', 'server-2']);
   });
 
+  it.each(READS)(
+    'stays in the thread and the saved copy when %s fails (DW-718)',
+    async (_name, options) => {
+      const { store, showSaved, land } = await confirmedWhileUnshown({ read: options });
+      await showSaved();
+      // The read is answered with a PostgREST error.
+      server.readError = { message: 'JWT expired', code: 'PGRST301' };
+
+      await land();
+
+      expect(console.error).toHaveBeenCalledWith(
+        '[NotesSlice] Error fetching notes:',
+        server.readError
+      );
+      expect(stateIds(store)).toEqual(['1', 'server-1']);
+      expect(store.getState().notes[1]).toMatchObject({ content: QUEUED, from_user_id: USER_A });
+      expect(store.getState().notes[1].tempId).toBeUndefined();
+      // A failed read raises no banner over notes on screen.
+      expect(store.getState().notesError).toBeNull();
+      expect(savedIds()).toEqual(['1', 'server-1']);
+    }
+  );
+
   it('takes its place by when the server stored it among notes the partner sent meanwhile', async () => {
     const { store, showSaved, land } = await confirmedWhileUnshown();
     await showSaved();

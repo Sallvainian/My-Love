@@ -117,7 +117,7 @@ describe('LoveNoteMessage — editing', () => {
   });
 
   describe('press and hold', () => {
-    it('offers Edit on an own stored note with words, with the note and the bubble box', async () => {
+    it('offers Edit on an own stored note with words, with the note, the bubble box and the bubble', async () => {
       const onRequestEdit = vi.fn();
       render(
         <LoveNoteMessage
@@ -131,7 +131,7 @@ describe('LoveNoteMessage — editing', () => {
       await holdBubble();
 
       expect(onRequestEdit).toHaveBeenCalledTimes(1);
-      expect(onRequestEdit).toHaveBeenCalledWith(own, expect.any(DOMRect));
+      expect(onRequestEdit).toHaveBeenCalledWith(own, expect.any(DOMRect), bubble());
     });
 
     it.each<[string, LoveNote, boolean, { drawOnly?: boolean }?]>([
@@ -175,7 +175,7 @@ describe('LoveNoteMessage — editing', () => {
 
       await holdBubble();
 
-      expect(onRequestEdit).toHaveBeenCalledWith(withPicture, expect.any(DOMRect));
+      expect(onRequestEdit).toHaveBeenCalledWith(withPicture, expect.any(DOMRect), bubble());
     });
   });
 

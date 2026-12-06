@@ -23,7 +23,7 @@
  * Accounts: all but the relink test use this worker's pooled pair, whose days
  * are cleared before and after; the relink test makes throwaway accounts.
  */
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import {
   clearPairDays,
@@ -34,6 +34,7 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
+import { homeShown, reviewShot } from '../../support/helpers/first-frame-steps';
 import {
   firstCountedFrame,
   installFirstFrames,
@@ -50,7 +51,6 @@ import {
   savedDoneDayCount,
   savedLocalCopy,
 } from '../../support/helpers/local-copy';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { DAILY_DAY_READ, DAILY_HISTORY_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -121,12 +121,6 @@ function expectSavedDaysAtOnce(recording: Recording, way: Way) {
     if (fault) faults.push(`frame ${index} (${Math.round(frame.t - frames[0].t)} ms): ${fault}`);
   });
   expect(faults, `every frame after the ${way} shows the saved days`).toEqual([]);
-}
-
-/** A screenshot of the card or the page as it first shows, for the review. */
-async function firstFrameShot(page: Page, testInfo: TestInfo, name: string) {
-  await expect(page.getByTestId('home-view')).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${name}.png`) });
 }
 
 /** The 3 saved days show on the card (`rows`) or on the page, with no loading card. */
@@ -212,7 +206,10 @@ test.describe('Past questions open on the saved days', () => {
         }
 
         await expectThreeRows(page, way);
-        await firstFrameShot(page, testInfo, `${way.replaceAll(' ', '-')}-${mode}`);
+        // A screenshot of the card or the page as it first shows, for the review
+        await reviewShot(page, testInfo, `first-frame-${way.replaceAll(' ', '-')}-${mode}`, {
+          gone: [page.getByTestId('home-view')],
+        });
         // The read was really held or aborted, so the rows came from the copy
         await readsPast(read, before);
         // Late frames, and the screen's own refresh, are in the recording

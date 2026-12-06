@@ -8,7 +8,7 @@
  * under another. `fetchNotes` and the account switch are in
  * `notesSlice.localCopy.test.ts`.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import type { LoveNote } from '../../../src/types/models';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
@@ -41,6 +41,7 @@ vi.mock('../../../src/services/localCopy', () => ({
 }));
 
 import 'fake-indexeddb/auto';
+import { REQUEST_TIMEOUT_MS } from '../../../src/services/accountDataError';
 import { deleteLoveNoteImage } from '../../../src/services/loveNoteImageService';
 import {
   NOTE_REFUSED_MESSAGE,
@@ -583,6 +584,46 @@ describe('notesSlice love-notes local copy', () => {
         expect(stateIds(store)).toEqual(['5', '6']);
         expect(store.getState().notesIsLoading).toBe(false);
       });
+    });
+
+    it('an older page whose read gets no answer ends when its time runs out, and a later scroll asks again (DW-713)', async () => {
+      server.rows = ['1', '2', '3', '4'].map((id) => row(id));
+      const store = createTestStore();
+      await store.getState().fetchNotes(2);
+      expect(stateIds(store)).toEqual(['3', '4']);
+      // One per time limit a request started (`AbortSignal.timeout`), in order.
+      const limits: AbortController[] = [];
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+        const limit = new AbortController();
+        limits.push(limit);
+        return limit.signal;
+      });
+      onTestFinished(() => timeout.mockRestore());
+
+      server.stallReads = 1;
+      const older = store.getState().fetchOlderNotes(2);
+      await vi.waitFor(() => expect(server.stalledReads).toBe(1));
+      // The spinner is up while the read waits, under the usual request limit.
+      expect(store.getState().notesIsLoading).toBe(true);
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(REQUEST_TIMEOUT_MS);
+
+      // The limit runs out, as `AbortSignal.timeout` ends a request.
+      limits[0].abort(new DOMException('signal timed out', 'TimeoutError'));
+      await older;
+
+      expect(console.error).toHaveBeenCalledWith(
+        '[NotesSlice] Error fetching older notes:',
+        expect.objectContaining({ message: 'TimeoutError: signal timed out' })
+      );
+      expect(stateIds(store)).toEqual(['3', '4']);
+      expect(store.getState().notesIsLoading).toBe(false);
+      expect(store.getState().notesError).toBeNull();
+      expect(store.getState().notesHasMore).toBe(true);
+
+      // The next scroll to the top asks again, and the page lands.
+      await store.getState().fetchOlderNotes(2);
+      expect(stateIds(store)).toEqual(['1', '2', '3', '4']);
+      expect(savedIds()).toEqual(['1', '2', '3', '4']);
     });
 
     it('offline, an older page on a thread shown from the copy raises no banner and changes nothing', async () => {

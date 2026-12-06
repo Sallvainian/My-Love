@@ -49,13 +49,11 @@ import {
   expectAlbumIsSeeded,
   openGallery,
   PHOTOS_BUCKET,
-  PHOTOS_REST,
   seedPhotos,
-  STORAGE,
   tile,
   uploadedPhotos,
 } from '../../support/helpers/photos';
-import { PHOTOS_PATH } from '../../support/helpers/reads';
+import { PHOTOS_PATH, PHOTOS_READS, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
@@ -84,8 +82,8 @@ async function chooseWithCaption(page: Page, picture: typeof PNG_FILE, caption: 
  * server's answer to the row write.
  */
 async function pressUpload(page: Page, interceptNetworkCall: InterceptNetworkCallFn) {
-  const fileWrite = interceptNetworkCall({ method: 'POST', url: STORAGE });
-  const rowWrite = interceptNetworkCall({ method: 'POST', url: PHOTOS_REST });
+  const fileWrite = interceptNetworkCall({ method: 'POST', url: STORAGE_OBJECT_READS });
+  const rowWrite = interceptNetworkCall({ method: 'POST', url: PHOTOS_READS });
   await page.getByTestId('photo-upload-submit-button').click();
   expect((await fileWrite).status, 'Storage took the file').toBe(200);
   expect((await rowWrite).status, 'the row write was answered').toBe(201);
@@ -244,13 +242,13 @@ test.describe('An upload through the Upload Photo dialog', () => {
       markStored(answer.status());
     };
     // playwright-utils deviation: the route lets the first row write reach the server and then aborts it, so the write is stored and its answer is lost, and is taken off for the second try; interceptNetworkCall can neither abort a request nor be removed.
-    await page.route(PHOTOS_REST, dropFirstAnswer);
+    await page.route(PHOTOS_READS, dropFirstAnswer);
 
     await openGallery(page, interceptNetworkCall);
     await chooseWithCaption(page, PNG_FILE, caption);
 
     await log.step('Upload: the row is stored and its answer is lost');
-    const fileWrite = interceptNetworkCall({ method: 'POST', url: STORAGE });
+    const fileWrite = interceptNetworkCall({ method: 'POST', url: STORAGE_OBJECT_READS });
     await page.getByTestId('photo-upload-submit-button').click();
     expect((await fileWrite).status, 'Storage took the file').toBe(200);
     expect(await storedThenDropped, 'the server stored the row before the answer was lost').toBe(
@@ -274,7 +272,7 @@ test.describe('An upload through the Upload Photo dialog', () => {
     expect((await storePhotos(page)).filter((photo) => photo.caption === caption)).toEqual([]);
 
     await log.step('Retry, then Upload again');
-    await page.unroute(PHOTOS_REST, dropFirstAnswer);
+    await page.unroute(PHOTOS_READS, dropFirstAnswer);
     await retry.click();
     await expect(dialog.getByTestId('photo-upload-caption-input')).toHaveValue(caption);
     await pressUpload(page, interceptNetworkCall);

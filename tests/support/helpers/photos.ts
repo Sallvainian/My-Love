@@ -22,16 +22,13 @@ import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { resolveOwnPair } from './events';
 import { savedLocalCopy } from './local-copy';
-import { goOffline, startUpCodeLoaded } from './offline';
+import { goOffline } from './offline';
 import { PNG_BYTES } from './love-notes';
-import { PHOTOS_LIST_READ } from './reads';
+import { PHOTOS_LIST_READ, PHOTOS_READS, STORAGE_OBJECT_READS } from './reads';
 import { recurseUntil } from './recurse';
 import { listFolderNames } from './storage-list';
 import { deleteRowById } from './teardown';
 
-/** The photo list read and Storage, as `page.route` globs. */
-export const PHOTOS_REST = '**/rest/v1/photos*';
-export const STORAGE = '**/storage/v1/object/**';
 /** The Storage bucket album photos are kept in. */
 export const PHOTOS_BUCKET = 'photos';
 
@@ -164,12 +161,11 @@ export async function expectTileShowsImage(page: Page, caption: string) {
 export async function reloadWithoutServerThenGoOffline(page: Page) {
   let abortedReads = 0;
   // playwright-utils deviation: the route must be installed before the next navigation and count and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-  await page.route(PHOTOS_REST, (route) => {
+  await page.route(PHOTOS_READS, (route) => {
     abortedReads += 1;
     return route.abort();
   });
-  await page.route(STORAGE, (route) => route.abort());
-  const codeLoaded = startUpCodeLoaded(page);
+  await page.route(STORAGE_OBJECT_READS, (route) => route.abort());
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Photos' })).toBeVisible();
   await recurseUntil(
@@ -178,7 +174,6 @@ export async function reloadWithoutServerThenGoOffline(page: Page) {
       expect(v).toBeGreaterThan(0);
     }
   );
-  await codeLoaded;
   await goOffline(page, true);
 }
 

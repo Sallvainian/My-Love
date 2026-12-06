@@ -79,12 +79,15 @@ import {
   writeLocalCopy,
 } from '../../../src/services/localCopy';
 import { moodService } from '../../../src/services/moodService';
+import { enqueuePick, removeQueuedPick } from '../../../src/services/pickQueue';
+import { isTodayUnanswered } from '../../../src/stores/dailyUnanswered';
 import { dockDailyFlame } from '../../../src/stores/dockDailyFlame';
 import { useAppStore } from '../../../src/stores/useAppStore';
 import { accountDeletesSettled, deferred, setOnline } from './accountDataFixtures';
 import {
   coupleStreak,
   dailySnapshot,
+  FIXTURE_DAY,
   knownPartnerState,
   streakWeek,
   waitingSnapshot,
@@ -238,6 +241,47 @@ describe('showSavedDailyDay', () => {
     await state().showSavedDailyDay();
 
     expect(state().dailyDay).toBeNull();
+  });
+
+  it("lays a pick queued offline beside the saved day, so today's question is not waiting", async () => {
+    useAppStore.setState(knownPartnerState(PARTNER_B));
+    const notPicked = dailySnapshot();
+    await writeLocalCopy(A, DAILY_DAYS_COPY_KIND, {
+      [notPicked.day_id]: { ...notPicked, partner_id: PARTNER_B },
+    });
+    const pickedAt = new Date(2026, 10, 5, 9).toISOString();
+    await enqueuePick({
+      user_id: A,
+      day_id: notPicked.day_id,
+      choice: 'that',
+      picked_at: pickedAt,
+      time_zone: 'America/New_York',
+      utc_offset_minutes: -300,
+      failed: false,
+      failure: null,
+    });
+
+    try {
+      await state().showSavedDailyDay();
+
+      expect(state().dailyDay).toEqual({ status: 'ok', snapshot: notPicked });
+      expect(state().dailyQueuedPicks).toEqual([
+        {
+          day_id: notPicked.day_id,
+          choice: 'that',
+          picked_at: pickedAt,
+          failed: false,
+          failure: null,
+        },
+      ]);
+      // Premise: without the queued pick, the saved day alone reads as waiting
+      expect(isTodayUnanswered({ ...state(), dailyQueuedPicks: [] }, FIXTURE_DAY)).toBe(true);
+      expect(isTodayUnanswered(state(), FIXTURE_DAY)).toBe(false);
+      expect(fetchDailyDay).not.toHaveBeenCalled();
+    } finally {
+      // The pick queue is its own store, which clearCopies leaves alone
+      await removeQueuedPick(A, notPicked.day_id);
+    }
   });
 });
 

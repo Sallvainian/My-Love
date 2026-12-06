@@ -2,7 +2,8 @@
  * Press and hold on an element, from pointer events (epic 18, story 1).
  *
  * A pointer held down for `HOLD_MS` without moving more than
- * `HOLD_MOVE_TOLERANCE` px calls `onHold` with the element's box; `onHold`
+ * `HOLD_MOVE_TOLERANCE` px calls `onHold` with the element's box and the
+ * element itself (which the Edit menu follows, DW-725); `onHold`
  * answers whether the hold opened something. Lifting the pointer, a cancelled
  * pointer, the pointer leaving the element or a larger move ends the press
  * first and calls nothing. After a hold that opened something the click its
@@ -42,7 +43,7 @@ export interface PressAndHoldHandlers {
 }
 
 export function usePressAndHold(
-  onHold: ((rect: DOMRect) => boolean) | undefined
+  onHold: ((rect: DOMRect, element: HTMLElement) => boolean) | undefined
 ): PressAndHoldHandlers | null {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -79,7 +80,7 @@ export function usePressAndHold(
       timer.current = setTimeout(() => {
         timer.current = null;
         start.current = null;
-        const opened = onHoldRef.current?.(element.getBoundingClientRect()) ?? false;
+        const opened = onHoldRef.current?.(element.getBoundingClientRect(), element) ?? false;
         swallowClick.current = opened;
         holdOpened.current = opened;
         if (opened) playHaptic(10, 'selection');

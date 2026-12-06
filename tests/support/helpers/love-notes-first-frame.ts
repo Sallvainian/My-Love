@@ -6,7 +6,9 @@
  * Import by this deep path: `tests/support/helpers` has no barrel. Shared by
  * `love-notes-first-frame.spec.ts` (the notes) and
  * `love-notes-saved-pictures.spec.ts` (their pictures); the edit's first-frame
- * spec (`love-notes-edit-first-frame.spec.ts`) uses its small steps.
+ * spec (`love-notes-edit-first-frame.spec.ts`) uses its small steps. The steps
+ * every screen's first-frame spec shares, `homeShown` and `reviewShot`, are in
+ * `first-frame-steps.ts`.
  */
 import { randomUUID } from 'node:crypto';
 import type { Page, TestInfo } from '@playwright/test';
@@ -20,6 +22,7 @@ import { resolveWorkerPairIds } from '../factories/events';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from './events';
+import { reviewShot } from './first-frame-steps';
 import { installFirstFrames, letFramesPass } from './first-frames';
 import { boxOn, uploadPicture } from './love-notes';
 import { frames, seedThread, threadScroller, type Seed } from './love-notes-thread';
@@ -130,29 +133,32 @@ export async function seedFirstFrameThread(
 export const noteText = (page: Page, content: string) =>
   page.getByTestId('love-note-text').filter({ hasText: content });
 
-/** The app has finished starting and shows Home. */
-export async function homeShown(page: Page) {
-  await expect(page.getByTestId('nav-dock')).toBeVisible();
-  await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
-  await expect(page).toHaveURL(/\/$/);
-}
-
 /** A screenshot of Love Notes as it first shows, for the review. */
 export async function firstFrameShot(page: Page, testInfo: TestInfo, way: string) {
-  await expect(page.getByTestId('love-notes-view')).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${way}.png`) });
+  await reviewShot(page, testInfo, `first-frame-${way}`, {
+    shows: [page.getByTestId('love-notes-view')],
+  });
 }
 
 /**
  * The opening has finished: `shows` is in view, the opening's refresh has
- * settled, the feed line shows, and late frames are in.
+ * settled, the feed line shows (`offline`: the partner's name, since the feed
+ * cannot connect), and late frames are in.
  */
-export async function openingSettled(page: Page, shows: string) {
+export async function openingSettled(
+  page: Page,
+  shows: string,
+  options: { offline?: boolean } = {}
+) {
   await expect(noteText(page, shows)).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => window.__APP_STORE__?.getState().notesIsLoading))
     .toBe(false);
-  await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  if (options.offline) {
+    await expect(page.getByTestId('notes-partner-name')).not.toBeEmpty();
+  } else {
+    await expect(page.getByTestId('notes-partner-connected')).toBeVisible();
+  }
   await letFramesPass(page, 30);
 }
 

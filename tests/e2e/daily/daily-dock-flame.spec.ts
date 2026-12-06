@@ -42,7 +42,7 @@ import { abortReads } from '../../support/helpers/abort-reads';
 import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers/events';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { navigateTo } from '../../support/helpers/navigation';
-import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
+import { goOffline } from '../../support/helpers/offline';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
   COUPLE_STREAK_READ,
@@ -220,7 +220,6 @@ test.describe('Dock Daily flame', () => {
       }
     );
     const aborted = await abortReads(page, COUPLE_STREAK_READ);
-    const codeLoaded = startUpCodeLoaded(page);
     await page.reload();
     await recurseUntil(
       async () => aborted.count(),
@@ -229,7 +228,6 @@ test.describe('Dock Daily flame', () => {
       }
     );
     await expect(page.getByTestId('nav-daily')).toHaveAttribute('data-flame', 'blue');
-    await codeLoaded;
     await goOffline(page, true);
 
     await log.step('The flame is still blue, from the saved copy');

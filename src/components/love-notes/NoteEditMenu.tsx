@@ -21,12 +21,32 @@
  * four safe-area insets, the side column's dock (`--dock-left`,
  * `--dock-right`) and the bottom dock's top (`--dock-top`), all read from CSS,
  * never typed as offsets here.
+ *
+ * DW-725: while it is open the panel follows the held bubble (`anchor`). On a
+ * window resize, a change of the clear box (the iPhone Duo folding moves the
+ * dock) and any scroll (a partner's note arriving while the thread follows its
+ * end), it reads the bubble's box again and places itself again, inside the
+ * clear box as it is then. When the bubble has left the screen (its row
+ * unmounted, or scrolled out of the thread's view) the menu closes. The scroll
+ * is heard on the document, in its capture phase, not on the list's scroller.
  */
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 
 export interface NoteEditMenuProps {
-  /** The held bubble's box, in viewport px */
+  /** The held bubble's box, in viewport px, as the hold took it */
   rect: DOMRect;
+  /**
+   * The held bubble: its box is read again whenever the screen moves, and the
+   * menu closes once it is off screen. Without it the panel stays at `rect`.
+   */
+  anchor?: HTMLElement;
   /** The held note's words, as Copy puts them on the clipboard */
   words: string;
   onEdit: () => void;
@@ -48,32 +68,82 @@ const CLEAR_BOX_STYLE = {
   bottom: 'max(env(safe-area-inset-bottom), var(--dock-top))',
 } as const;
 
+/** The nearest ancestor of `element` that scrolls up and down: the thread's scroller. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === 'auto' || overflowY === 'scroll') return parent;
+  }
+  return null;
+}
+
 /** The classes of each item: a row at least 44px tall. */
 const ITEM_CLASS =
   'flex h-11 w-full cursor-pointer items-center px-4 text-left text-[15px] text-ink hover:bg-card2 focus:outline-hidden focus-visible:bg-card2';
 
-export function NoteEditMenu({ rect, words, onEdit, onClose }: NoteEditMenuProps): ReactElement {
+export function NoteEditMenu({
+  rect,
+  anchor,
+  words,
+  onEdit,
+  onClose,
+}: NoteEditMenuProps): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   // A press began on the layer itself, so the click that ends it is a tap outside
   const pressedOutside = useRef(false);
 
-  useLayoutEffect(() => {
+  const placePanel = useEffectEvent(() => {
     const box = boxRef.current?.getBoundingClientRect();
     const panel = panelRef.current?.getBoundingClientRect();
     if (!box || !panel) return;
+    let held = rect;
+    if (anchor) {
+      if (!anchor.isConnected) {
+        onClose();
+        return;
+      }
+      held = anchor.getBoundingClientRect();
+      // Off screen once wholly above or below what the thread shows inside the box
+      const shown = scrollerOf(anchor)?.getBoundingClientRect();
+      const shownTop = Math.max(box.top, shown?.top ?? box.top);
+      const shownBottom = Math.min(box.bottom, shown?.bottom ?? box.bottom);
+      if (held.bottom <= shownTop || held.top >= shownBottom) {
+        onClose();
+        return;
+      }
+    }
     const clamp = (value: number, min: number, max: number) =>
       Math.max(min, Math.min(value, Math.max(min, max)));
     // Only the person's own notes offer Edit: they sit on the right
-    const wantedLeft = rect.right - panel.width;
-    const above = rect.top - GAP - panel.height;
-    const wantedTop = above >= box.top ? above : rect.bottom + GAP;
-    setPlace({
-      left: clamp(wantedLeft, box.left, box.right - panel.width) - box.left,
-      top: clamp(wantedTop, box.top, box.bottom - panel.height) - box.top,
-    });
-  }, [rect]);
+    const wantedLeft = held.right - panel.width;
+    const above = held.top - GAP - panel.height;
+    const wantedTop = above >= box.top ? above : held.bottom + GAP;
+    const left = clamp(wantedLeft, box.left, box.right - panel.width) - box.left;
+    const top = clamp(wantedTop, box.top, box.bottom - panel.height) - box.top;
+    setPlace((now) => (now?.left === left && now.top === top ? now : { left, top }));
+  });
+
+  useLayoutEffect(() => {
+    placePanel();
+  }, [rect, anchor]);
+
+  // Placed again whenever the screen moves while the menu is open
+  useEffect(() => {
+    const placeAgain = () => placePanel();
+    window.addEventListener('resize', placeAgain);
+    document.addEventListener('scroll', placeAgain, { capture: true, passive: true });
+    const box = boxRef.current;
+    const observer =
+      box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(placeAgain) : null;
+    if (box) observer?.observe(box);
+    return () => {
+      window.removeEventListener('resize', placeAgain);
+      document.removeEventListener('scroll', placeAgain, { capture: true });
+      observer?.disconnect();
+    };
+  }, []);
 
   return (
     <div

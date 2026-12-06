@@ -39,6 +39,7 @@ import {
   queuedIds,
   sendEphemeralBroadcast,
   server,
+  serverRow,
   setOnline,
   SHOWN,
   signOutLiveStores,
@@ -395,6 +396,42 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
 
       // The note is sent, and the thread has still not loaded.
       expectSent(store, 'keep these words');
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+    });
+
+    it("keeps a send's banner up through an offline load, even one that reads the same as an earlier load's did (DW-710)", async () => {
+      // A load over the empty thread fails: its reason goes up as the load's.
+      const store = createTestStore({ partnerLoaded: false });
+      server.lookup = LOOKUP_FAILED;
+      await store.getState().fetchNotes();
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+      // The next load shows the thread, and saves it on the device.
+      server.lookup = LOOKUP_LINKED;
+      server.rows = [
+        serverRow({
+          id: 'stored-1',
+          content: 'already stored',
+          idempotency_key: 'temp-stored-1',
+          created_at: '2026-09-20T10:00:00.000000+00:00',
+        }),
+      ];
+      await store.getState().fetchNotes();
+      expect(contents(store)).toEqual(['already stored']);
+      expect(store.getState().notesError).toBeNull();
+      // A send is refused with the same sentence: the banner is the send's.
+      server.lookup = LOOKUP_FAILED;
+      await expect(store.getState().sendNote('keep these words')).rejects.toBeInstanceOf(
+        NoteRefusedError
+      );
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
+
+      // Love Notes loads again with the device offline: the saved thread shows,
+      // and the send's reason stays.
+      setOnline(false);
+      await store.getState().fetchNotes();
+
+      expect(contents(store)).toEqual(['already stored']);
+      expect(store.getState().notesIsLoading).toBe(false);
       expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
     });
   });

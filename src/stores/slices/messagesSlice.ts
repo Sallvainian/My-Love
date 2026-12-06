@@ -308,15 +308,43 @@ export const createMessagesSlice: AppStateCreator<MessagesSlice> = (set, get, _a
         ]);
         if (!stillCurrent()) return;
         const messages = projectMessageFavorites(bundled, copy);
-        set((state) => ({
-          messages,
-          currentMessage: messages.find((message) => message.id === state.currentMessage?.id) ?? null,
-          messageHistory: {
-            ...state.messageHistory,
-            favoriteIds: messages.filter((message) => message.isFavorite).map((message) => message.id),
-          },
-        }));
+        let shownWasDeleted = false;
+        set((state) => {
+          const kept = messages.find((message) => message.id === state.currentMessage?.id) ?? null;
+          shownWasDeleted = state.currentMessage != null && kept === null;
+          return {
+            messages,
+            currentMessage: kept,
+            messageHistory: {
+              ...state.messageHistory,
+              favoriteIds: messages
+                .filter((message) => message.isFavorite)
+                .map((message) => message.id),
+            },
+          };
+        });
         if (!stillCurrent()) return;
+        // The message shown on an earlier day was deleted (DW-765): keep the card
+        // on that day and show its message as a swipe to it would, rather than
+        // let the pick below send the card back to today. Switching the message
+        // off keeps the card on that day too.
+        const history = get().messageHistory;
+        const pastPool = messages.filter((m) => !m.isCustom || m.active !== false);
+        if (shownWasDeleted && history.currentIndex > 0 && pastPool.length > 0) {
+          const day = new Date();
+          day.setDate(day.getDate() - history.currentIndex);
+          const dayString = formatDateISO(day);
+          const rememberedId = history.shownMessages.get(dayString);
+          const pick =
+            messages.find((m) => m.id === rememberedId) ?? getDailyMessage(pastPool, day);
+          const shownMessages = new Map(history.shownMessages);
+          shownMessages.set(dayString, pick.id);
+          set({
+            currentMessage: pick,
+            favoriteError: null,
+            messageHistory: { ...history, shownMessages },
+          });
+        }
         // Pick when nothing is shown, and again when the message remembered for
         // today is now a draft (switched off in the edit form, or on another
         // device and brought in by a refresh): `updateCurrentMessage` replaces a
