@@ -25,7 +25,7 @@ import {
 } from '../../support/helpers/local-copy';
 import { noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
-import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
+import { goOffline } from '../../support/helpers/offline';
 import {
   LOVE_NOTES_READ,
   PHOTOS_LIST_READ,
@@ -754,10 +754,8 @@ test.describe('Log out with no server', () => {
         if (line) logOutOutcome.push(line);
       });
 
-      // GIVEN: a signed-in person on Settings, with all start-up code loaded.
-      const codeLoaded = startUpCodeLoaded(page);
+      // GIVEN: a signed-in person on Settings.
       await page.goto('/');
-      await codeLoaded;
       await navigateTo(page, 'settings');
       await expect(page.getByTestId('settings-view')).toBeVisible();
       await expect(page.getByTestId('settings-sign-out')).toHaveText('Log out');

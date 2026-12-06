@@ -36,6 +36,10 @@ import { LoveNotes } from './components/love-notes';
 import { PartnerView } from './components/PartnerView/PartnerView';
 import { PhotoGallery } from './components/PhotoGallery/PhotoGallery';
 import { Settings } from './components/Settings/Settings';
+// The closed upload sheet is mounted once start-up ends, so it ships with the
+// app too: as a lazy chunk, a connection lost before it arrived made its import
+// fail and the error screen replace the whole app (DW-756).
+import { PhotoUpload } from './components/PhotoUpload/PhotoUpload';
 import { NetworkStatusIndicator, SyncToast, type SyncResult } from './components/shared';
 import { isServiceWorkerSupported } from './utils/backgroundSync';
 import { listenForReminderTaps } from './services/dateReminders';
@@ -82,9 +86,6 @@ const AdminPanel = lazy(() =>
 // Lazy load modal/conditional components to reduce initial bundle
 const WelcomeSplash = lazy(() =>
   import('./components/WelcomeSplash/WelcomeSplash').then((m) => ({ default: m.WelcomeSplash }))
-);
-const PhotoUpload = lazy(() =>
-  import('./components/PhotoUpload/PhotoUpload').then((m) => ({ default: m.PhotoUpload }))
 );
 
 // Loading spinner component for Suspense fallback
@@ -1151,14 +1152,12 @@ function App() {
           )}
         </main>
 
-        {/* Photo upload modal - Story 4.1 (lazy loaded) */}
-        <Suspense fallback={null}>
-          <PhotoUpload
-            isOpen={isPhotoUploadOpen}
-            onClose={() => setIsPhotoUploadOpen(false)}
-            fallbackFocusRef={photoUploadButtonRef}
-          />
-        </Suspense>
+        {/* Photo upload modal - Story 4.1 */}
+        <PhotoUpload
+          isOpen={isPhotoUploadOpen}
+          onClose={() => setIsPhotoUploadOpen(false)}
+          fallbackFocusRef={photoUploadButtonRef}
+        />
       </div>
     </ErrorBoundary>
   );

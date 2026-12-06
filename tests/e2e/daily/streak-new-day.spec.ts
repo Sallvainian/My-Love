@@ -76,7 +76,7 @@ import {
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy, writeSavedCopy, type SavedStreak } from '../../support/helpers/local-copy';
 import { dockShown, navigateTo } from '../../support/helpers/navigation';
-import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
+import { goOffline } from '../../support/helpers/offline';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
@@ -524,7 +524,6 @@ test.describe('The saved streak on a new day', () => {
     // A reload on the new day gets no streak answer, then the device goes offline
     // Recorded from the new document's start until the device has been offline a while
     const abortedBefore = aborted.count();
-    const codeLoaded = startUpCodeLoaded(page);
     await startFramesOnNextLoad(page);
     await page.reload();
     await dockShown(page);
@@ -532,7 +531,6 @@ test.describe('The saved streak on a new day', () => {
     await streakShown(page);
     const daily = page.getByTestId('nav-daily');
     await expect(daily).not.toHaveAttribute('data-flame');
-    await codeLoaded;
     await goOffline(page, true);
     await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
     await letFramesPass(page, 60);

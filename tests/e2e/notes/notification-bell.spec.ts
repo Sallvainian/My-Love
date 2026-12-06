@@ -42,7 +42,7 @@ import {
 } from '../../support/helpers/local-copy';
 import { composerInput, noteBubble } from '../../support/helpers/love-notes';
 import { navigateTo } from '../../support/helpers/navigation';
-import { goOffline, startUpCodeLoaded } from '../../support/helpers/offline';
+import { goOffline } from '../../support/helpers/offline';
 import {
   countAtNextDocument,
   observeReadAfterNavigation,
@@ -457,7 +457,6 @@ test.describe('Notification bell', () => {
     // answers the saved lines late.
     const aborted = await abortReads(page, NOTIFICATION_LINES_READ);
     const atReload = countAtNextDocument(page, aborted);
-    const codeLoaded = startUpCodeLoaded(page);
     await slowLocalCopyRead(page, BELL_LINES_KIND, SAVED_LINES_DELAY_MS);
     await startFramesOnNextLoad(page);
     await page.reload();
@@ -486,7 +485,6 @@ test.describe('Notification bell', () => {
     expect(counted, 'frames with the dock were recorded').toBeGreaterThanOrEqual(FRAMES_AFTER_DOT);
 
     // AND: the device goes offline, and the dot, the line and its dot are still there.
-    await codeLoaded;
     await goOffline(page, true);
     await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
     await expect(bellDot(page)).toBeVisible();
