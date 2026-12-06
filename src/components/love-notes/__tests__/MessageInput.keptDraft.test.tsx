@@ -15,6 +15,7 @@ import { useAppStore } from '../../../stores/useAppStore';
 import type { NoteReplyDraft } from '../../../types/models';
 import { MessageInput } from '../MessageInput';
 import { jpegFile, sendButton, textbox } from './loveNotesTestKit';
+import { COMPOSER_MESSAGE } from '../../../../tests/support/love-note-sentences';
 
 type MotionDivProps = HTMLAttributes<HTMLDivElement> & { children?: ReactNode };
 
@@ -130,7 +131,7 @@ describe('MessageInput kept draft', () => {
 
     await user.click(sendButton());
 
-    await screen.findByText('Failed to send. Try again.');
+    await screen.findByText(COMPOSER_MESSAGE);
     expect(errorSpy).toHaveBeenCalledWith('Failed to send message:', expect.any(Error));
     expect(textbox()).toHaveValue('still here');
     expect(screen.getByAltText('Selected image preview')).toBeInTheDocument();

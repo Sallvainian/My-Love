@@ -15,12 +15,8 @@ import { dismissWelcomeSplash, WELCOME_SPLASH_KEY } from '../../support/helpers/
 import type { Page } from '@playwright/test';
 import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
-
-const KIT_CARD = {
-  light: 'rgb(255, 255, 255)', // #ffffff
-  dark: 'rgb(20, 25, 37)', // #141925
-} as const;
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { KIT_CARD } from '../../support/helpers/kit-colours';
 
 const KIT_DANGER = {
   light: 'rgb(207, 33, 33)', // #cf2121

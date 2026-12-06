@@ -54,8 +54,8 @@ import {
   expectBarButton,
   expectClaimed,
   expectStreakUp,
-  PHONE_VIEWPORT,
 } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 interface PairSetup {

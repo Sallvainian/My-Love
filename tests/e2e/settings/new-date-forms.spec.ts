@@ -16,16 +16,16 @@ import { appBaseUrl, getWorkerPairEmails } from '../../support/auth/worker-pool'
 import { test, expect } from '../../support/merged-fixtures';
 import { closeContext } from '../../support/fixtures/cleanup';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { ANNIVERSARIES_READ } from '../../support/helpers/reads';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { ANNIVERSARIES_READ, ANNIVERSARIES_WRITE } from '../../support/helpers/reads';
 import { WELCOME_SPLASH_KEY } from '../../support/helpers/welcome-splash';
 import { dayMonth } from '../../support/helpers/dates-list-format';
 import { localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
 import { fillNewEventForm, openNewDateForm } from '../../support/helpers/new-date-forms';
 import { navigateTo } from '../../support/helpers/navigation';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 test.describe('Settings > Dates > adding a date', () => {
   let createdLabels: string[] = [];
@@ -79,7 +79,7 @@ test.describe('Settings > Dates > adding a date', () => {
     await page.getByTestId('settings-new-anniversary-date-field').fill('2022-04-04');
     await page.getByTestId('settings-new-anniversary-note-field').fill('The cafe');
     await expect(page.getByTestId('settings-form-add')).toBeEnabled();
-    const created = interceptNetworkCall({ method: 'POST', url: '**/rest/v1/anniversaries*' });
+    const created = interceptNetworkCall({ method: 'POST', url: ANNIVERSARIES_WRITE });
     await page.getByTestId('settings-form-add').click();
     expect((await created).status).toBe(201);
 
@@ -128,8 +128,7 @@ test.describe('Settings > Dates > adding a date', () => {
     cleanup.defer('close the partner context', () => closeContext(partnerContext));
     const partnerPage = await partnerContext.newPage();
     await partnerPage.goto('/');
-    await partnerPage.getByLabel('Email', { exact: true }).fill(pair.user2Email);
-    await partnerPage.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+    await fillSignInForm(partnerPage, pair.user2Email);
     await partnerPage.getByTestId('submit-button').click();
     await expect(partnerPage.getByTestId('app-container')).toBeVisible();
     // The partner's anniversaries read answers before the row is looked for.

@@ -38,6 +38,7 @@ import {
   OWN_PROFILE_WRITE,
   gateNameRead,
 } from '../../support/helpers/reads';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 type Dedicated = { email: string; userId: string; cleanup: () => Promise<void> };
 
@@ -112,8 +113,7 @@ test.describe('Display Name Setup', () => {
     await dismissWelcomeSplash(page);
     await page.goto('/');
     await expect(page.getByTestId('login-screen')).toBeVisible();
-    await page.getByRole('textbox', { name: 'Email' }).fill(account.email);
-    await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+    await fillSignInForm(page, account.email);
     const signInGate = interceptNetworkCall({ method: 'GET', url: gateNameRead(account.userId) });
     await page.getByTestId('submit-button').click();
     const signInName = await signInGate;
@@ -154,7 +154,7 @@ test.describe('Display Name Setup', () => {
     const chosenName = 'Chosen In E2E';
 
     // The whole point of the change is that saving a name is a profile write and
-    // nothing else. A metadata write is a non-GET to /auth/v1/user; a session
+    // nothing else. A metadata write is a non-GET to the auth server's user endpoint; a session
     // refresh is a refresh_token grant.
     const authWrites: string[] = [];
     // playwright-utils deviation: collects every auth-user write and refresh-token grant for the whole test so it can assert there were none; interceptNetworkCall's observe mode resolves on one matching request and cannot prove an absence.
@@ -172,8 +172,7 @@ test.describe('Display Name Setup', () => {
     await dismissWelcomeSplash(page);
     await page.goto('/');
     await expect(page.getByTestId('login-screen')).toBeVisible();
-    await page.getByRole('textbox', { name: 'Email' }).fill(account.email);
-    await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+    await fillSignInForm(page, account.email);
     const signInGate = interceptNetworkCall({ method: 'GET', url: gateNameRead(account.userId) });
     await page.getByTestId('submit-button').click();
     const signInName = await signInGate;

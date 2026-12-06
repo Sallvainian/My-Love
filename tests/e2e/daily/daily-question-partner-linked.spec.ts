@@ -27,13 +27,15 @@ import { closeContext } from '../../support/fixtures/cleanup';
 import { navigateTo } from '../../support/helpers/navigation';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { DAILY_DAY_READ, SECOND_CONTEXT_READ_TIMEOUT } from '../../support/helpers/reads';
+import {
+  DAILY_DAY_READ,
+  SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_DAY_PATH,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const GET_DAILY_DAY_PATH = '/rest/v1/rpc/get_daily_day';
 
 /** The status of the store's `dailyDay`, read from the running app (observation only). */
 async function storeDailyStatus(page: Page): Promise<string | null> {
@@ -72,7 +74,7 @@ test.describe('Daily: the invitation to link gives way when the request is accep
     // Tracker and join logs first, then the sign-in and navigation they observe.
     // The page signed in on Home joins the channel too; its log is waited out
     // so that the one counted below is the /daily load's.
-    const aReads = trackReads(page, GET_DAILY_DAY_PATH, 'POST');
+    const aReads = trackReads(page, DAILY_DAY_PATH, 'POST');
     const homeJoined = channelJoined(page);
     await dismissWelcomeSplash(page);
     await signIn(page, a);

@@ -45,6 +45,7 @@ import {
   PARTNER_RECORD_READ,
   PAST_EVENTS_READ,
   UPCOMING_EVENTS_READ,
+  EVENTS_REQUESTS,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 
@@ -273,7 +274,7 @@ test.describe('Home dashboard reads events from the store', () => {
       releaseFetch = resolve;
     });
     // playwright-utils deviation: the route must be installed before the next navigation and hold every events read until released; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/events*', async (route) => {
+    await page.route(EVENTS_REQUESTS, async (route) => {
       await fetchHeld;
       await route.continue();
     });
@@ -291,7 +292,7 @@ test.describe('Home dashboard reads events from the store', () => {
 
     await expect(page.getByTestId('event-countdown-flash-meetup-e2e')).toBeVisible();
 
-    await page.unroute('**/rest/v1/events*');
+    await page.unroute(EVENTS_REQUESTS);
   });
 
   test('[P0] shows the placeholder when every stored event has already passed', async ({
@@ -484,7 +485,7 @@ test.describe('Home dashboard reads events from the store', () => {
     let eventsRequests = 0;
 
     // playwright-utils deviation: the route must be installed before the dock navigation back to Home and count and hold every events read; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/events*', async (route) => {
+    await page.route(EVENTS_REQUESTS, async (route) => {
       eventsRequests += 1;
       await fetchHeld;
       await route.continue();
@@ -516,7 +517,7 @@ test.describe('Home dashboard reads events from the store', () => {
     await expect(card).toBeVisible();
     await expect(card.getByText('Reload event description')).toBeVisible();
 
-    await page.unroute('**/rest/v1/events*');
+    await page.unroute(EVENTS_REQUESTS);
   });
 });
 
@@ -538,7 +539,7 @@ test.describe(
 
       const rejectedLoad = interceptNetworkCall({
         method: 'GET',
-        url: '**/rest/v1/events*',
+        url: EVENTS_REQUESTS,
         fulfillResponse: {
           status: 503,
           body: createDatabaseErrorEnvelope({
@@ -558,10 +559,10 @@ test.describe(
       // The interceptor persists and fulfilled both parallel pages with 503.
       // Remove it, then count both successful bounded reads on the reload so
       // recovery cannot pass after only one side of getEvents has responded.
-      await page.unroute('**/rest/v1/events*');
+      await page.unroute(EVENTS_REQUESTS);
       let successfulEventReads = 0;
       // playwright-utils deviation: the route must be installed before the dock navigation back to Home and count every events read; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-      await page.route('**/rest/v1/events*', async (route) => {
+      await page.route(EVENTS_REQUESTS, async (route) => {
         if (route.request().method() === 'GET') {
           successfulEventReads += 1;
         }
@@ -576,7 +577,7 @@ test.describe(
       });
       await expect(page.getByTestId('events-load-error')).toHaveCount(0);
       await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
-      await page.unroute('**/rest/v1/events*');
+      await page.unroute(EVENTS_REQUESTS);
     });
   }
 );

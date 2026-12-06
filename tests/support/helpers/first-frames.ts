@@ -401,6 +401,26 @@ export function firstCountedFrame(recording: Recording, reload: boolean): number
 }
 
 /**
+ * {@link firstCountedFrame}'s rule for a recording that may have no action: a
+ * scroll records none, so it counts from frame 0. For a reload the first frame
+ * with the dock; otherwise the first frame after the action. Fails the test
+ * when that frame is missing.
+ */
+function firstFrameOrStart(recording: Recording, reload: boolean): number {
+  const { frames, actionAt } = recording;
+  let first: number;
+  if (reload) {
+    first = frames.findIndex((frame) => frame.dock);
+  } else if (actionAt !== null) {
+    first = frames.findIndex((frame) => frame.t > actionAt);
+  } else {
+    first = 0;
+  }
+  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  return first;
+}
+
+/**
  * Every frame of `recording` from index `from` on that breaks `fault`'s rule, as
  * "frame N (ms): what". For a rule that starts at a frame the spec found itself;
  * {@link frameFaults} starts at the first counted frame.
@@ -577,17 +597,9 @@ export function expectPicturesShownAtOnce(
   recording: Recording,
   options: { pictures: string[]; reload?: boolean }
 ): void {
-  const { frames, actionAt } = recording;
+  const { frames } = recording;
   expect(options.pictures.length, 'premise: pictures are named').toBeGreaterThan(0);
-  let first: number;
-  if (options.reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else if (actionAt !== null) {
-    first = frames.findIndex((frame) => frame.t > actionAt);
-  } else {
-    first = 0;
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const first = firstFrameOrStart(recording, options.reload ?? false);
   const faults: string[] = [];
   const seen = new Set<string>();
   const heights = new Map<string, number>();
@@ -630,18 +642,10 @@ export function expectPhotoNamesAtOnce(
   recording: Recording,
   options: { subtitle: string; initials: Record<string, string>; reload?: boolean }
 ): void {
-  const { frames, actionAt } = recording;
+  const { frames } = recording;
   const captions = Object.keys(options.initials);
   expect(captions.length, 'premise: captions are named').toBeGreaterThan(0);
-  let first: number;
-  if (options.reload) {
-    first = frames.findIndex((frame) => frame.dock);
-  } else if (actionAt !== null) {
-    first = frames.findIndex((frame) => frame.t > actionAt);
-  } else {
-    first = 0;
-  }
-  expect(first, 'a frame after the action is recorded').toBeGreaterThanOrEqual(0);
+  const first = firstFrameOrStart(recording, options.reload ?? false);
   const faults: string[] = [];
   const seen = new Set<string>();
   const at = (index: number) => `frame ${index} (${Math.round(frames[index].t - frames[0].t)} ms)`;

@@ -75,6 +75,11 @@ import {
   goOffline,
 } from './notesSliceCopyFixture';
 import { serialized } from './serializedState';
+import {
+  NO_PARTNER,
+  SERVER_UNREACHABLE,
+  TEXT_NOTE_NEEDS_CONNECTION,
+} from '../../support/love-note-sentences';
 
 /** A server rejection: marks a queued text note failed. */
 const REJECTED = { code: CHECK_VIOLATION_CODE, message: 'check violation', details: '', hint: '' };
@@ -331,9 +336,7 @@ describe('notesSlice love-notes local copy', () => {
         // The recipient cannot be fixed offline without a loaded partner: refused
         // before the lookup goes out, with the offline wording.
         expect(lookupPartnerId).not.toHaveBeenCalled();
-        expect(store.getState().notesError).toBe(
-          'You are offline. Love notes need a connection to send.'
-        );
+        expect(store.getState().notesError).toBe(TEXT_NOTE_NEEDS_CONNECTION);
         expect(stateIds(store)).toEqual(['1']);
         expect(writeLocalCopy).not.toHaveBeenCalled();
         expect(savedIds()).toEqual(['1']);
@@ -360,9 +363,7 @@ describe('notesSlice love-notes local copy', () => {
 
       // A failed read is never "unlinked": refused with the connection sentence.
       expect(lookupPartnerId).toHaveBeenCalled();
-      expect(store.getState().notesError).toBe(
-        "Couldn't reach the server. Check your connection and try again."
-      );
+      expect(store.getState().notesError).toBe(SERVER_UNREACHABLE);
       expect(stateIds(store)).toEqual(['1']);
       expect(writeLocalCopy).not.toHaveBeenCalled();
       expect(savedIds()).toEqual(['1']);
@@ -652,7 +653,7 @@ describe('notesSlice love-notes local copy', () => {
 
       await store.getState().fetchOlderNotes();
 
-      expect(store.getState().notesError).toBe('Partner not configured');
+      expect(store.getState().notesError).toBe(NO_PARTNER);
     });
 
     it('removing the oldest note keeps an in-flight older page', async () => {

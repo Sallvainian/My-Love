@@ -54,7 +54,11 @@ import {
   notesAtPath,
   openNotesThread,
 } from '../../support/helpers/love-notes';
-import { LOVE_NOTE_SEND, LOVE_NOTES_READ } from '../../support/helpers/reads';
+import {
+  LOVE_NOTE_SEND,
+  LOVE_NOTES_READ,
+  LOVE_NOTES_VISIBLE_PATH,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { NOTES_SUBSCRIBED_LOG, trackReads } from '../../support/helpers/request-tracker';
 import { CHECK_VIOLATION_HTTP_STATUS, checkViolation } from '../../support/check-constraint-envelopes';
@@ -110,7 +114,7 @@ test.describe('A love note with only a picture', () => {
     cleanup.defer('close the partner context', () => closeContext(partnerContext));
     const partnerPage = await partnerContext.newPage();
     await dismissWelcomeSplash(partnerPage);
-    const threadReads = trackReads(partnerPage, '/rest/v1/love_notes_visible');
+    const threadReads = trackReads(partnerPage, LOVE_NOTES_VISIBLE_PATH);
     const subscribed = partnerPage.waitForEvent('console', {
       predicate: (message) => NOTES_SUBSCRIBED_LOG.test(message.text()),
       timeout: 30_000,

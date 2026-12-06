@@ -50,7 +50,7 @@ import {
   type ReaderAt,
   type Seed,
 } from '../../support/helpers/love-notes-thread';
-import { DAILY_DAY_BY_ID_READ } from '../../support/helpers/reads';
+import { DAILY_DAY_BY_ID_READ, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** Runs of each older-page scenario with the CPU slowed. */
@@ -137,7 +137,7 @@ test.describe('The Love Notes thread keeps the reader in place', () => {
     // taller than the box that stands in for it (192px)
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/storage/v1/object/**', async (route) => {
+    await page.route(STORAGE_OBJECT_READS, async (route) => {
       if (route.request().method() !== 'GET' || !route.request().url().includes(stamp)) {
         return route.continue();
       }

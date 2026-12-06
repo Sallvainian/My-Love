@@ -17,7 +17,7 @@ import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
 import { clockAnchor, resolveOwnPair } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
-import { COUPLE_SETTINGS_READ } from '../../support/helpers/reads';
+import { COUPLE_SETTINGS_READ, COUPLE_SETTINGS_ALL_REQUESTS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import type { TypedSupabaseClient } from '../../support/factories';
 import { orderedPair } from '../../support/factories/daily-question';
@@ -119,7 +119,7 @@ test.describe('Couple start date from the local copy', () => {
     // Settings ships with the app (epic 15 story 3), so no module is left to
     // load; the visit below is made while still online.
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/couple_settings**', (route) => route.abort());
+    await page.route(COUPLE_SETTINGS_ALL_REQUESTS, (route) => route.abort());
     await page.reload();
     await expect(page.getByTestId('app-container')).toBeVisible();
     await navigateTo(page, 'settings');

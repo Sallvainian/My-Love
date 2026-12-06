@@ -21,9 +21,9 @@ import {
 } from '../../support/helpers/events';
 import { openHome } from '../../support/helpers/home-screen';
 import { fillNewEventForm } from '../../support/helpers/new-date-forms';
-import { EVENTS_WRITE } from '../../support/helpers/reads';
+import { EVENTS_WRITE, ANNIVERSARIES_READ } from '../../support/helpers/reads';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** A Home card's tap target, named by the card's label. */
@@ -233,7 +233,7 @@ test.describe("Home's date cards and Add button", () => {
     seededAnniversaries.push(id);
     const anniversariesRead = interceptNetworkCall({
       method: 'GET',
-      url: '**/rest/v1/anniversaries*',
+      url: ANNIVERSARIES_READ,
     });
     await openHome(page, interceptNetworkCall);
     expect((await anniversariesRead).status).toBe(200);

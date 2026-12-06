@@ -44,18 +44,8 @@ vi.mock('../../../services/imageCompressionService', () => ({
   },
 }));
 
+import { LoadingImage } from '../../../../tests/support/loading-image';
 import { PhotoUpload } from '../PhotoUpload';
-
-/** An Image whose load always succeeds, so handleUpload reaches the store. */
-class LoadingImage {
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  naturalWidth = 10;
-  naturalHeight = 10;
-  set src(_value: string) {
-    queueMicrotask(() => this.onload?.());
-  }
-}
 
 /** App's wiring: a button opens the dialog and its onClose shuts it. */
 function Harness({ onClose }: { onClose: () => void }) {

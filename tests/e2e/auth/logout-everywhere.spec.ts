@@ -10,6 +10,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import { AUTH_LOGOUT_PATH, SUPABASE_SERVICE_PATHS } from '../../support/helpers/reads';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
@@ -17,8 +18,6 @@ test.use({ trace: 'off', video: 'off' });
 test.beforeEach(async ({ page }) => {
   await dismissWelcomeSplash(page);
 });
-
-const SUPABASE_PATHS = ['/rest/v1', '/storage/v1', '/auth/v1', '/functions/v1'];
 
 test.describe('Log out of all devices', () => {
   test('[P1] refuses offline with no dialog, and otherwise asks before logging out', async ({
@@ -32,10 +31,10 @@ test.describe('Log out of all devices', () => {
     // playwright-utils deviation: records every request so the test can assert there were none; interceptNetworkCall waits for one match and cannot prove an absence.
     page.on('request', (request) => {
       const { pathname } = new URL(request.url());
-      if (pathname.endsWith('/auth/v1/logout')) {
+      if (pathname.endsWith(AUTH_LOGOUT_PATH)) {
         logoutRequests.push(`${request.method()} ${request.url()}`);
       }
-      if (watchingOffline && SUPABASE_PATHS.some((path) => pathname.startsWith(path))) {
+      if (watchingOffline && SUPABASE_SERVICE_PATHS.some((path) => pathname.startsWith(path))) {
         offlineRequests.push(`${request.method()} ${pathname}`);
       }
     });

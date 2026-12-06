@@ -19,7 +19,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { clockAnchor } from '../../support/helpers/events';
 import { openHome } from '../../support/helpers/home-screen';
 import { seedPairDates } from '../../support/helpers/pair-dates';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /**

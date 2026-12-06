@@ -55,13 +55,14 @@ import {
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { trackReads, type ReadTracker } from '../../support/helpers/request-tracker';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import {
   COMPOSER_MESSAGE,
   SEND_FAILED,
   SERVER_UNREACHABLE,
+  NO_PARTNER,
 } from '../../support/love-note-sentences';
 
 /** What PostgREST answers, with status 500, when Postgres ends a query that ran too long. */
@@ -71,7 +72,6 @@ const STATEMENT_TIMEOUT = {
   hint: null,
   message: 'canceling statement due to statement timeout',
 };
-const NO_PARTNER = 'Partner not configured';
 
 /** Big enough for the composer's thumbnail to show in the screenshot. */
 const PICTURE = solidPngFile(160, 120, [219, 39, 119]);

@@ -10,6 +10,7 @@
  */
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect } from '../merged-fixtures';
+import { PHONE_VIEWPORT } from './viewports';
 
 /**
  * Wait for the +1 screen on `page` and close it with its button. Expects the
@@ -71,9 +72,6 @@ export async function expectStreakUp(
   );
   await expect(page.getByTestId('daily-streak-up-continue')).toHaveText(button);
 }
-
-/** The phone size the streak screens' buttons are measured at (story 16.2). */
-export const PHONE_VIEWPORT = { width: 390, height: 844 };
 
 /**
  * `target` sits inside a screen of `screen`'s size and clear of the dock: its

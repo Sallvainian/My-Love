@@ -17,9 +17,10 @@ import {
   LINKED_SINCE_READ,
   PARTNER_ID_READS,
   partnerRecordRead,
+  USERS_PARTNER_SELECT_REQUESTS,
 } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 test.describe('Settings > Partner', () => {
@@ -130,7 +131,7 @@ test.describe('Settings > Partner', () => {
     // aborted before the app starts. An abort, never a 4xx/5xx status, which
     // the network-error monitor would flag.
     // playwright-utils deviation: the route must be installed before the next navigation and fail every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=partner*', (route) => route.abort());
+    await page.route(USERS_PARTNER_SELECT_REQUESTS, (route) => route.abort());
     await openSettingsFromHome(page, interceptNetworkCall);
 
     // WHEN: Settings > Partner opens

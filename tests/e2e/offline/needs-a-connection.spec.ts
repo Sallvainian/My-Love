@@ -9,7 +9,7 @@
  *
  * Requests are counted from `page.on('request')`, armed after the device goes
  * offline and just before the tap, on the local Supabase origin under
- * `/rest/v1`, `/storage/v1`, `/auth/v1` or `/functions/v1`. An offline request
+ * one of `SUPABASE_SERVICE_PATHS` (reads.ts). An offline request
  * still fires the `request` event, so a leaked write shows up.
  *
  * Background reads still go out on some screens after the tap is armed — seen
@@ -25,7 +25,7 @@
  * `rpc/get_my_pending_partner_requests`, and it can go out after the device is
  * offline: it waits on `auth.getUser()` first, and StrictMode sends it twice.
  * The reads those writes would have made first are pinned by unit tests. The
- * partner lookup (`GET /rest/v1/users?select=partner_id`) no
+ * partner lookup (a `GET` of `users` selecting `partner_id`) no
  * longer goes out offline (DW-222), so those screens also assert that none does.
  *
  * Not covered here, by the spec's decision, and covered by unit tests instead
@@ -69,6 +69,11 @@ import {
   isBellVisitMark,
   isReadOnlyRpc,
   partnerRecordRead,
+  PARTNER_REQUESTS_ALL_REQUESTS,
+  PARTNER_SEARCH_READ,
+  PENDING_REQUESTS_READ,
+  SUPABASE_SERVICE_PATHS,
+  USERS_PATH,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -79,8 +84,6 @@ import { COMPOSER_MESSAGE } from '../../support/love-note-sentences';
 test.use({ trace: 'off', video: 'off' });
 
 const offline = (sentence: string) => `You are offline. ${sentence}`;
-
-const SUPABASE_PATHS = ['/rest/v1', '/storage/v1', '/auth/v1', '/functions/v1'];
 
 /**
  * Record every request to the local Supabase API from now on. Arm it after
@@ -99,7 +102,7 @@ function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
     const sameOrigin =
       url.host === supabase.host ||
       (url.port === supabase.port && local.includes(url.hostname) && local.includes(supabase.hostname));
-    if (sameOrigin && url.pathname === '/rest/v1/users' && url.searchParams.get('select') === 'partner_id') {
+    if (sameOrigin && url.pathname === USERS_PATH && url.searchParams.get('select') === 'partner_id') {
       partnerLookups.push(`${request.method()} ${url.pathname}${url.search}`);
     }
     if (
@@ -108,7 +111,7 @@ function watchSupabaseRequests(page: Page, { writesOnly = false } = {}) {
     ) {
       return;
     }
-    if (sameOrigin && SUPABASE_PATHS.some((path) => url.pathname.startsWith(path))) {
+    if (sameOrigin && SUPABASE_SERVICE_PATHS.some((path) => url.pathname.startsWith(path))) {
       seen.push(`${request.method()} ${url.pathname}${url.search}`);
     }
   };
@@ -346,7 +349,7 @@ test.describe('Partner requests offline', () => {
       route.fulfill({ json: { partner_id: null, updated_at: '2026-01-01T00:00:00Z' } })
     );
     // playwright-utils deviation: the route must be installed before the next navigation and answer every read; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/rpc/get_my_pending_partner_requests', (route) =>
+    await page.route(PENDING_REQUESTS_READ, (route) =>
       route.fulfill({
         json: [
           createPartnerRequestRow({
@@ -360,11 +363,11 @@ test.describe('Partner requests offline', () => {
     );
     // playwright-utils deviation: the route must be installed before the next navigation and abort every write; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
     // A write here would be a regressed guard: never let it land.
-    await page.route('**/rest/v1/partner_requests**', (route) => route.abort());
+    await page.route(PARTNER_REQUESTS_ALL_REQUESTS, (route) => route.abort());
     // The partner search, answered with an unlinked account so a Send Request
     // button exists to press offline.
     // playwright-utils deviation: the route must be installed before the next navigation; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/rpc/find_partner_by_email', (route) =>
+    await page.route(PARTNER_SEARCH_READ, (route) =>
       route.fulfill({
         json: [{ id: FAKE_TARGET, display_name: 'Offline Target', is_taken: false }],
       })

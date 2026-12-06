@@ -45,6 +45,8 @@ import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_DAY_PATH,
+  DAILY_PICK_PATH,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG, type ReadTracker, trackReads } from '../../support/helpers/request-tracker';
@@ -52,8 +54,6 @@ import { MOOD_SUBSCRIBED_LOG, type ReadTracker, trackReads } from '../../support
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
 
-const GET_DAILY_DAY_PATH = '/rest/v1/rpc/get_daily_day';
-const SUBMIT_DAILY_PICK_PATH = '/rest/v1/rpc/submit_daily_pick';
 /** What a `DQ002` refusal shows and stores as the row's `failure`. */
 const CLOCK_REFUSAL =
   "Your phone's clock looks wrong, so this pick couldn't be sent. Check Settings → General → Date & Time, then pick again.";
@@ -137,9 +137,9 @@ test.describe('Daily question: an offline pick is sent when the connection retur
     const partnerPage = await partnerContext.newPage();
 
     await log.step('Both partners open /daily with their channel joined');
-    const ownReads = trackReads(page, GET_DAILY_DAY_PATH, 'POST');
-    const partnerReads = trackReads(partnerPage, GET_DAILY_DAY_PATH, 'POST');
-    const ownSends = trackReads(page, SUBMIT_DAILY_PICK_PATH, 'POST');
+    const ownReads = trackReads(page, DAILY_DAY_PATH, 'POST');
+    const partnerReads = trackReads(partnerPage, DAILY_DAY_PATH, 'POST');
+    const ownSends = trackReads(page, DAILY_PICK_PATH, 'POST');
     const ownJoined = channelJoined(page, ownReads);
     const partnerJoined = channelJoined(partnerPage, partnerReads);
 
@@ -264,7 +264,7 @@ test.describe(
       cleanup.defer("clear the pair's daily days", () => clearPairDays(supabaseAdmin, pair));
 
       await log.step('The worker opens /daily, goes offline and sends a pick: queued');
-      const ownSends = trackReads(page, SUBMIT_DAILY_PICK_PATH, 'POST');
+      const ownSends = trackReads(page, DAILY_PICK_PATH, 'POST');
       const ownRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
       await page.goto('/daily');
       expect((await ownRead).status).toBe(200);

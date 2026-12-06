@@ -60,6 +60,7 @@ import {
   LEAK_MARKERS,
 } from '../../support/check-constraint-envelopes';
 import { formatDateISO } from '../../../src/utils/dateUtils';
+import { EVENTS_WRITE } from '../../support/helpers/reads';
 
 /**
  * A label the client-side mirror accepts. The server rejects it anyway — that
@@ -149,7 +150,7 @@ test.describe(
       // before the create leaves the page.
       const rejectedCreate = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/events*',
+        url: EVENTS_WRITE,
         fulfillResponse: {
           status: CHECK_VIOLATION_HTTP_STATUS,
           body: AUTHENTICATED_EVENTS_LABEL_CHECK,

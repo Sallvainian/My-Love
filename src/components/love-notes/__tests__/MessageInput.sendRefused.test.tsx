@@ -28,6 +28,8 @@ import { MessageInput } from '../MessageInput';
 import {
   COMPOSER_MESSAGE,
   SERVER_UNREACHABLE,
+  NO_PARTNER,
+  TEXT_NOTE_NEEDS_CONNECTION,
 } from '../../../../tests/support/love-note-sentences';
 import { jpegFile, sendButton, textbox } from './loveNotesTestKit';
 
@@ -105,8 +107,6 @@ const LOOKUP_FAILED: PartnerLookup = {
 
 /** The lookup found the device offline: the connection dropped after Send. */
 const LOOKUP_OFFLINE: PartnerLookup = { status: 'error', reason: 'offline', offline: true };
-/** The offline sentence for a text note (`NOTES_SEND_NEEDS_CONNECTION` in the slice). */
-const TEXT_NOTE_NEEDS_CONNECTION = 'You are offline. Love notes need a connection to send.';
 
 const thumbnail = () => screen.queryByAltText('Selected image preview');
 
@@ -258,7 +258,7 @@ describe('MessageInput: a send refused before the note reaches the thread', () =
     await user.click(sendButton());
     await sendSettled(errorSpy);
 
-    expect(useAppStore.getState().notesError).toBe('Partner not configured');
+    expect(useAppStore.getState().notesError).toBe(NO_PARTNER);
     expect(textbox()).toHaveValue('nobody yet');
     expect(screen.queryByText(COMPOSER_MESSAGE)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -274,7 +274,7 @@ describe('MessageInput: a send refused before the note reaches the thread', () =
     await user.click(sendButton());
     await sendSettled(errorSpy);
 
-    expect(useAppStore.getState().notesError).toBe('Partner not configured');
+    expect(useAppStore.getState().notesError).toBe(NO_PARTNER);
     expect(textbox()).toHaveValue('nobody yet');
     expect(thumbnail()).toBeInTheDocument();
     expect(screen.queryByText(COMPOSER_MESSAGE)).toBeNull();

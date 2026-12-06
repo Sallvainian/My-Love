@@ -30,7 +30,7 @@ import { test, expect } from '../../support/merged-fixtures';
 import { composerInput } from '../../support/helpers/love-notes';
 import { goOffline } from '../../support/helpers/offline';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 const run = promisify(execFile);
 
@@ -186,8 +186,7 @@ async function signIn(page: Page): Promise<void> {
   await dismissWelcomeSplash(page);
   await page.goto(server.origin + '/');
   await expect(page.getByTestId('login-screen')).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill(pair.user1Email);
-  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(page, pair.user1Email);
   await page.getByTestId('submit-button').click();
   await expect(page.getByTestId('app-container')).toBeVisible();
 }

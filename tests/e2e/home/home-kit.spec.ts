@@ -20,12 +20,8 @@ import {
   UPCOMING_EVENTS_READ,
 } from '../../support/helpers/reads';
 import { homeEventsSettled } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
-
-const KIT_CARD = {
-  light: 'rgb(255, 255, 255)', // #ffffff
-  dark: 'rgb(20, 25, 37)', // #141925
-} as const;
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { KIT_CARD } from '../../support/helpers/kit-colours';
 
 const KIT_MUTED = {
   light: 'rgb(100, 107, 120)', // #646b78

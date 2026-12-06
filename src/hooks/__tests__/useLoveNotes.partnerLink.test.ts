@@ -11,9 +11,10 @@ vi.mock('../useRealtimeMessages', () => ({
   useRealtimeMessages: () => ({ status: 'connected' }),
 }));
 
-vi.mock('../../stores/slices/notesSlice', () => ({
-  PARTNER_NOT_CONFIGURED: 'Partner not configured',
-}));
+vi.mock('../../stores/slices/notesSlice', async () => {
+  const { NO_PARTNER } = await import('../../../tests/support/love-note-sentences');
+  return { PARTNER_NOT_CONFIGURED: NO_PARTNER };
+});
 
 const state: Record<string, unknown> = {};
 
@@ -22,6 +23,7 @@ vi.mock('../../stores/useAppStore', () => ({
 }));
 
 import { useLoveNotes } from '../useLoveNotes';
+import { NO_PARTNER } from '../../../tests/support/love-note-sentences';
 
 const fetchNotes = vi.fn(async () => {});
 
@@ -47,7 +49,7 @@ describe('useLoveNotes after a partner link', () => {
   it('loads the thread once a partner arrives over "Partner not configured"', () => {
     const { rerender } = renderHook(() => useLoveNotes());
     expect(fetchNotes).toHaveBeenCalledTimes(1); // the mount fetch
-    state.notesError = 'Partner not configured';
+    state.notesError = NO_PARTNER;
     rerender();
     expect(fetchNotes).toHaveBeenCalledTimes(1);
 
@@ -67,7 +69,7 @@ describe('useLoveNotes after a partner link', () => {
   });
 
   it('does nothing for the input-only instance', () => {
-    state.notesError = 'Partner not configured';
+    state.notesError = NO_PARTNER;
     const { rerender } = renderHook(() => useLoveNotes(false));
 
     state.partner = { id: 'PARTNER' };

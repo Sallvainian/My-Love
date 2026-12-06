@@ -31,7 +31,7 @@ import {
   openSettingsFromHome,
   reloadDatesList,
 } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);

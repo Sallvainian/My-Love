@@ -12,7 +12,7 @@
  * A picture of the wait is saved under the test's output folder, for the review to open.
  */
 import { test, expect } from '../../support/merged-fixtures';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 
 const HARNESS = '/tests/support/harnesses/login-google-wait.html';
 

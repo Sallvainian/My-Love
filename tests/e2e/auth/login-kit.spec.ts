@@ -10,30 +10,13 @@
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
-
-const KIT_PAGE = {
-  light: 'rgb(253, 244, 247)', // #fdf4f7
-  dark: 'rgb(11, 14, 20)', // #0b0e14
-} as const;
-
-const KIT_CARD = {
-  light: 'rgb(255, 255, 255)', // #ffffff
-  dark: 'rgb(20, 25, 37)', // #141925
-} as const;
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { KIT_PAGE, KIT_CARD, KIT_CARD2, KIT_FILL } from '../../support/helpers/kit-colours';
 
 const KIT_FIELD = {
   light: 'rgb(251, 247, 249)', // #fbf7f9
   dark: 'rgb(15, 19, 27)', // #0f131b
 } as const;
-
-const KIT_CARD2 = {
-  light: 'rgb(246, 238, 242)', // #f6eef2
-  dark: 'rgb(28, 34, 48)', // #1c2230
-} as const;
-
-/** `fill` is the same pink in both themes. */
-const KIT_FILL = 'rgb(219, 39, 119)'; // #db2777
 
 type Scheme = 'light' | 'dark';
 

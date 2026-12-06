@@ -9,7 +9,16 @@ import {
   createCheckErrorPathData,
 } from '../../support/factories/check-error-path-data';
 import { composerInput, NOTE_REFUSED_BANNER, noteBubble } from '../../support/helpers/love-notes';
-import { PARTNER_ID_READS } from '../../support/helpers/reads';
+import {
+  PARTNER_ID_READS,
+  LOVE_NOTES_QUERY_ALL_REQUESTS,
+  LOVE_NOTES_VISIBLE_ALL_REQUESTS,
+  PARTNER_REQUEST_ACCEPT,
+  PARTNER_REQUEST_DECLINE,
+  PARTNER_REQUEST_INSERT,
+  PARTNER_SEARCH_READ,
+  PENDING_REQUESTS_READ,
+} from '../../support/helpers/reads';
 
 test.describe('DW-38 CHECK error presentation', () => {
   test(
@@ -20,12 +29,12 @@ test.describe('DW-38 CHECK error presentation', () => {
       const { checkError, noteId, createdAt, content } = createCheckErrorPathData();
       const load = interceptNetworkCall({
         method: 'GET',
-        url: '**/rest/v1/love_notes_visible**',
+        url: LOVE_NOTES_VISIBLE_ALL_REQUESTS,
         fulfillResponse: { status: 200, body: [] },
       });
       const firstSend = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/love_notes?**',
+        url: LOVE_NOTES_QUERY_ALL_REQUESTS,
         fulfillResponse: { status: 400, body: checkError },
       });
       await page.goto('/notes');
@@ -52,7 +61,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       await log.step('Retry receives the same CHECK and keeps the retry action');
       const failedRetry = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/love_notes?**',
+        url: LOVE_NOTES_QUERY_ALL_REQUESTS,
         fulfillResponse: { status: 400, body: checkError },
       });
       await bubble.getByRole('button', { name: 'Retry sending message' }).click();
@@ -76,7 +85,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       // All writes are fulfilled locally; nothing is inserted or deleted in the shared database.
       const successfulRetry = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/love_notes?**',
+        url: LOVE_NOTES_QUERY_ALL_REQUESTS,
         fulfillResponse: {
           status: 201,
           body: [{ ...payload, id: noteId, created_at: createdAt }],
@@ -114,7 +123,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       // The search answers the target as an unlinked account.
       const search = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/rpc/find_partner_by_email',
+        url: PARTNER_SEARCH_READ,
         fulfillResponse: {
           status: 200,
           body: [{ id: targetId, display_name: 'DW38 Partner', is_taken: false }],
@@ -122,7 +131,7 @@ test.describe('DW-38 CHECK error presentation', () => {
       });
       const write = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/partner_requests',
+        url: PARTNER_REQUEST_INSERT,
         fulfillResponse: { status: 400, body: checkError },
       });
       await page.goto('/partner');
@@ -144,12 +153,12 @@ test.describe('DW-38 CHECK error presentation', () => {
   const incomingActions = [
     {
       action: 'accept',
-      writeUrl: '**/rest/v1/rpc/accept_partner_request',
+      writeUrl: PARTNER_REQUEST_ACCEPT,
       button: 'Accept',
     },
     {
       action: 'decline',
-      writeUrl: '**/rest/v1/rpc/decline_partner_request',
+      writeUrl: PARTNER_REQUEST_DECLINE,
       button: 'Decline',
     },
   ] as const;
@@ -217,7 +226,7 @@ function interceptPartnerReads(
   });
   const requests = interceptNetworkCall({
     method: 'POST',
-    url: '**/rest/v1/rpc/get_my_pending_partner_requests',
+    url: PENDING_REQUESTS_READ,
     fulfillResponse: { status: 200, body: pendingRequests },
   });
   return { partnerRead, requests };

@@ -51,6 +51,7 @@ import {
   SEND_FAILED,
   SERVER_UNREACHABLE,
   TEXT_NOTE_NEEDS_CONNECTION,
+  NO_PARTNER,
 } from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
@@ -278,7 +279,7 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
 
       const sending = store.getState().sendNote('keep these words');
 
-      await expectRefused(store, sending, 'Partner not configured', createObjectURL);
+      await expectRefused(store, sending, NO_PARTNER, createObjectURL);
     });
 
     it('a picture note is refused with "Partner not configured"', async () => {
@@ -287,7 +288,7 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
 
       const sending = store.getState().sendNote('look at this', picture());
 
-      await expectRefused(store, sending, 'Partner not configured', createObjectURL);
+      await expectRefused(store, sending, NO_PARTNER, createObjectURL);
     });
   });
 
@@ -501,7 +502,7 @@ describe('notesSlice: a send refused before the note reaches the thread', () => 
       await expect(store.getState().retryFailedMessage(tempId)).resolves.toBeUndefined();
 
       expect(lookupPartnerId).toHaveBeenCalledTimes(1);
-      expect(store.getState().notesError).toBe('Partner not configured');
+      expect(store.getState().notesError).toBe(NO_PARTNER);
       expect(store.getState().notes[0]).toMatchObject({ tempId, error: true, sending: false });
       expect(uploadCompressedBlob).not.toHaveBeenCalled();
       expect(server.upserts).toBe(0);

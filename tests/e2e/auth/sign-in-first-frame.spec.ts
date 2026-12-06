@@ -32,6 +32,7 @@ import { holdReads } from '../../support/helpers/abort-reads';
 import { waitClearOfDailyTurns } from '../../support/helpers/events';
 import {
   firstCountedFrame,
+  frameFaults,
   installFirstFrames,
   letFramesPass,
   startFrames,
@@ -43,6 +44,7 @@ import {
   COUPLE_STREAK_READ,
   OWN_PROFILE_READ,
   PARTNER_RECORD_READ,
+  AUTH_TOKEN_REQUESTS,
 } from '../../support/helpers/reads';
 import {
   answerLogOut,
@@ -50,7 +52,7 @@ import {
   logOutFromSettings,
   signedInEmail,
 } from '../../support/helpers/signed-in-store';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const WATCH = ['login-screen', 'home-view', 'app-data-loading-screen'];
@@ -111,7 +113,7 @@ async function signInWithHeldReads(page: Page, email: string) {
   await expect(page.getByTestId('login-screen')).toBeVisible();
   await fillSignInForm(page, email);
   const reads = await holdFirstScreenReads(page);
-  const tokenResponse = page.waitForResponse('**/auth/v1/token**');
+  const tokenResponse = page.waitForResponse(AUTH_TOKEN_REQUESTS);
   await startFrames(page);
   await page.getByTestId('submit-button').click();
   await tokenResponse;
@@ -124,14 +126,14 @@ async function signInWithHeldReads(page: Page, email: string) {
 function expectNothingBetweenLoginAndHome(recording: Recording, tokenAt: number) {
   const from = firstCountedFrame(recording, false);
   const counted = recording.frames.slice(from);
-  const faults = counted.flatMap((frame) => {
+  const faults = frameFaults(recording, false, (frame) => {
     const signingIn = frame.present.includes('login-screen') && frame.submitText === SIGNING_IN;
     const homeWithFire = frame.present.includes('home-view') && frame.dockFlame === 'orange';
-    if (signingIn || homeWithFire) return [];
-    return [
-      `t=${Math.round(frame.t)}: present [${frame.present.join(', ')}], button "${frame.submitText}", ` +
-        `flame ${frame.dockFlame}, loading screen ${frame.loadingScreen}`,
-    ];
+    if (signingIn || homeWithFire) return null;
+    return (
+      `present [${frame.present.join(', ')}], button "${frame.submitText}", ` +
+      `flame ${frame.dockFlame}, loading screen ${frame.loadingScreen}`
+    );
   });
   expect(faults, 'every frame from the tap').toEqual([]);
   expect(counted.some((frame) => frame.present.includes('app-data-loading-screen'))).toBe(false);

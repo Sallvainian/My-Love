@@ -41,12 +41,14 @@ import {
   OWN_PROFILE_READ,
   PARTNER_RECORD_READ,
   SECOND_CONTEXT_READ_TIMEOUT,
+  USERS_REQUESTS,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { deferCoupleRowRemovalIfNew } from '../../support/helpers/teardown';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 /**
  * Clear both birthdays and the wedding date. Both writes are attempted before
@@ -227,7 +229,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
     const birthdaySaved = observeOn({
       page: partnerPage,
       method: 'PATCH',
-      url: '**/rest/v1/users?*',
+      url: USERS_REQUESTS,
       timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await partnerPage.getByTestId('settings-field-save').click();
@@ -397,8 +399,7 @@ test.describe('Birthdays and wedding date shared by both partners', () => {
     const selfPage = await context.newPage();
     await dismissWelcomeSplash(selfPage);
     await selfPage.goto('/');
-    await selfPage.getByRole('textbox', { name: 'Email' }).fill(self.email);
-    await selfPage.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+    await fillSignInForm(selfPage, self.email);
     // Signing in starts its own couple_settings read (refreshLocalCopies,
     // App.tsx), checked here. Signed out, the read is never sent, so arming
     // before the click cannot match anything earlier.

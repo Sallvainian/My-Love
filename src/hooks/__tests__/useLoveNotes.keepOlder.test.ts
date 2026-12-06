@@ -10,9 +10,10 @@ vi.mock('../useRealtimeMessages', () => ({
   useRealtimeMessages: () => ({ status: 'connected' }),
 }));
 
-vi.mock('../../stores/slices/notesSlice', () => ({
-  PARTNER_NOT_CONFIGURED: 'Partner not configured',
-}));
+vi.mock('../../stores/slices/notesSlice', async () => {
+  const { NO_PARTNER } = await import('../../../tests/support/love-note-sentences');
+  return { PARTNER_NOT_CONFIGURED: NO_PARTNER };
+});
 
 const state: Record<string, unknown> = {};
 

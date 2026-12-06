@@ -7,13 +7,24 @@
 import type { Page, Route } from '@playwright/test';
 import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { resolveWorkerPairIds } from '../../support/factories/events';
-import { NOTIFICATION_LINES_READ, PARTNER_ID_READS } from '../../support/helpers/reads';
+import {
+  NOTIFICATION_LINES_READ,
+  PARTNER_ID_READS,
+  AUTH_TOKEN_PATH,
+  AUTH_TOKEN_REQUESTS,
+  AUTH_USER_REQUESTS,
+  COUPLE_STREAK_READ,
+  DAILY_DAY_READ,
+  EVENTS_ALL_REQUESTS,
+  USERS_DISPLAY_NAME_REQUESTS,
+  tableQueryAllRequests,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { test, expect } from '../../support/merged-fixtures';
 import { createAuthBootstrapSession } from '../../support/factories/auth-bootstrap-notification-order';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 // `.env.test` points the dev server at http://127.0.0.1:54321, and the SDK
 // derives its storage key as `sb-${hostname.split('.')[0]}-auth-token`.
@@ -40,7 +51,7 @@ test.describe('Login Flow', () => {
   }) => {
     // Intercept auth API BEFORE navigation (network-first pattern)
     const authCall = interceptNetworkCall({
-      url: '**/auth/v1/token**',
+      url: AUTH_TOKEN_REQUESTS,
       method: 'POST',
       fulfillResponse: {
         status: 400,
@@ -74,7 +85,7 @@ test.describe('Login Flow', () => {
     // Counted from before the page loads, so no sign-in request can be missed.
     const tokenRequests: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/auth/v1/token')) tokenRequests.push(request.method());
+      if (request.url().includes(AUTH_TOKEN_PATH)) tokenRequests.push(request.method());
     });
 
     // GIVEN: User is on login screen
@@ -110,7 +121,7 @@ test.describe('Login Flow', () => {
     // Counted from before the page loads, so no sign-in request can be missed.
     const tokenRequests: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/auth/v1/token')) tokenRequests.push(request.method());
+      if (request.url().includes(AUTH_TOKEN_PATH)) tokenRequests.push(request.method());
     });
 
     // GIVEN: User is on login screen
@@ -143,7 +154,7 @@ test.describe('Login Flow', () => {
     // Intercept token endpoint for successful login
     const session = createAuthBootstrapSession({ email: 'test@example.com' });
     const authCall = interceptNetworkCall({
-      url: '**/auth/v1/token**',
+      url: AUTH_TOKEN_REQUESTS,
       method: 'POST',
       fulfillResponse: { status: 200, body: session },
     });
@@ -157,19 +168,19 @@ test.describe('Login Flow', () => {
 
     // The user endpoint (called after auth state change).
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/auth/v1/user**', serve(session.user));
+    await page.route(AUTH_USER_REQUESTS, serve(session.user));
 
     // The events fetch Home fires once auth settles — against the real API the
     // fake access token above earns it a 401, which the network-error monitor
     // turns into a test failure.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/events**', serve([]));
+    await page.route(EVENTS_ALL_REQUESTS, serve([]));
 
     // Same reason, for the profile read App fires to decide whether this
     // account still needs the display-name setup screen. A chosen name keeps
     // that modal shut, which is what "redirected to the app" means here.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/users?select=display_name**', serve([{ display_name: 'Test User' }]));
+    await page.route(USERS_DISPLAY_NAME_REQUESTS, serve([{ display_name: 'Test User' }]));
 
     // Same reason, for the partner lookups: loadPartner's own-row read and the
     // couple-settings refresher's lookupPartnerId both select partner_id. No
@@ -193,13 +204,13 @@ test.describe('Login Flow', () => {
       'push_preferences',
     ]) {
       // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-      await page.route(`**/rest/v1/${table}?**`, serve([]));
+      await page.route(tableQueryAllRequests(table), serve([]));
     }
 
     // Same reason, for the Daily days refresher: its get_daily_day RPC is a POST,
     // which `serve` leaves alone. An unlinked answer needs no further reads.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/rpc/get_daily_day', (route) =>
+    await page.route(DAILY_DAY_READ, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -209,7 +220,7 @@ test.describe('Login Flow', () => {
 
     // Same reason, for the streak refresher: get_couple_streak is a POST too.
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/rpc/get_couple_streak', (route) =>
+    await page.route(COUPLE_STREAK_READ, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -249,8 +260,7 @@ test.describe('Login Flow', () => {
 
     await page.goto('/');
     await expect(page.getByTestId('login-screen')).toBeVisible();
-    await page.getByLabel('Email', { exact: true }).fill(pair.user1Email);
-    await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+    await fillSignInForm(page, pair.user1Email);
     await page.getByTestId('submit-button').click();
 
     // THEN: The app is open and the SDK has persisted this account's session.

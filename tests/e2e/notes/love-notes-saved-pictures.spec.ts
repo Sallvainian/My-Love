@@ -75,7 +75,7 @@ import {
 } from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
-import { LOVE_NOTES_READ } from '../../support/helpers/reads';
+import { LOVE_NOTES_READ, STORAGE_OBJECT_PART } from '../../support/helpers/reads';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 base.use({ trace: 'off', video: 'off' });
@@ -489,7 +489,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
       const content = `${fixture.stamp} late-picture`;
       await seedThread(supabaseAdmin, cleanup, [{ content, mine: true, imagePath: path }]);
       const forThisPicture = (url: URL) =>
-        url.pathname.includes('/storage/v1/object/') && url.pathname.includes(name);
+        url.pathname.includes(STORAGE_OBJECT_PART) && url.pathname.includes(name);
       return { content, path, forThisPicture };
     }
 

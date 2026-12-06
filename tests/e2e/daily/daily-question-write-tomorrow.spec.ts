@@ -36,6 +36,7 @@ import {
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
   WRITTEN_QUESTION_SEND,
+  WRITTEN_QUESTION_PATH,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { trackReads } from '../../support/helpers/request-tracker';
@@ -43,8 +44,6 @@ import { dismissStreakUp } from '../../support/helpers/streak-up';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
-
-const SUBMIT_WRITTEN_QUESTION_PATH = '/rest/v1/rpc/submit_written_question';
 
 /**
  * `page` opens `/daily` and the loaded page's own read of the day settles with
@@ -211,7 +210,7 @@ writerTest.describe('Daily question: write tomorrow', () => {
   writerTest('[P0] No thanks saves the day on the device and sends nothing', async ({
     setup: { dayId, writerPage },
   }) => {
-    const writes = trackReads(writerPage, SUBMIT_WRITTEN_QUESTION_PATH, 'POST');
+    const writes = trackReads(writerPage, WRITTEN_QUESTION_PATH, 'POST');
 
     await pickThis(writerPage);
     await expect(writerPage.getByTestId('daily-write-sheet')).toBeVisible();
@@ -236,7 +235,7 @@ writerTest.describe('Daily question: write tomorrow', () => {
     supabaseAdmin,
     setup: { pair, writerPage },
   }) => {
-    const writes = trackReads(writerPage, SUBMIT_WRITTEN_QUESTION_PATH, 'POST');
+    const writes = trackReads(writerPage, WRITTEN_QUESTION_PATH, 'POST');
 
     await pickThis(writerPage);
     await expect(writerPage.getByTestId('daily-write-sheet')).toBeVisible();

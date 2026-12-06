@@ -6,6 +6,7 @@ import { createDatabaseErrorEnvelope } from '../../support/factories/database-er
 import { isoDateDaysFromNow, resolveOwnPair } from '../../support/helpers/events';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { EVENTS_WRITE } from '../../support/helpers/reads';
 
 test.describe('DW-39 empty database error fallback', () => {
   test(
@@ -26,7 +27,7 @@ test.describe('DW-39 empty database error fallback', () => {
       // untouched, and no seed, insertion, or cleanup reaches the database.
       const rejectedCreate = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/events*',
+        url: EVENTS_WRITE,
         fulfillResponse: { status: 400, body: errorEnvelope },
       });
 

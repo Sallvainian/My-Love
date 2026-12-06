@@ -29,6 +29,7 @@ import {
   COUPLE_SETTINGS_READ,
   OWN_PROFILE_READ,
   PARTNER_RECORD_READ,
+  REST_ALL_REQUESTS,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 
@@ -138,7 +139,7 @@ test.describe('Birthdays and wedding date from the local copy', () => {
 
     // WHEN: the app opens again with the server unreachable, then offline.
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/**', (route) => route.abort());
+    await page.route(REST_ALL_REQUESTS, (route) => route.abort());
     await page.reload();
     await expect(page.getByTestId('app-container')).toBeVisible();
     await goOffline(page, true);

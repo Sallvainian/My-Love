@@ -54,8 +54,7 @@ import {
   queuedIds,
   signOutLiveStores,
 } from './notesSliceQueueFixture';
-
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
+import { SERVER_UNREACHABLE } from '../../support/love-note-sentences';
 
 const picture = () => new File(['x'], 'p.jpg', { type: 'image/jpeg' });
 

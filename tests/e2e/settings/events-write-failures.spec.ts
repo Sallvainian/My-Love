@@ -53,6 +53,7 @@ import { eventRowFor, fillNewEventForm, openNewEventForm } from '../../support/h
 import { openDatesList, openSettingsFromHome } from '../../support/helpers/settings-screen';
 import { log } from '@seontechnologies/playwright-utils';
 import { CONNECTION_FAILED_MESSAGE } from '../../../src/api/errorHandlers';
+import { EVENTS_REQUESTS } from '../../support/helpers/reads';
 
 // FILE-LEVEL, not per-describe: Playwright refuses `test.use({ video })` inside
 // a describe group ("because it forces a new worker") — measured with
@@ -125,7 +126,7 @@ test.describe('A rejected events write shows its message (DE.5-E2E-002)', () => 
       // which the "deleted elsewhere" describe below covers.)
       let markAborted: () => void = () => {};
       const editAborted = new Promise<void>((resolve) => (markAborted = resolve));
-      await page.route('**/rest/v1/events*', async (route) => {
+      await page.route(EVENTS_REQUESTS, async (route) => {
         if (route.request().method() !== 'PATCH') return route.fallback();
         await route.abort('failed');
         markAborted();
@@ -185,7 +186,7 @@ test.describe('A rejected events write shows its message (DE.5-E2E-002)', () => 
       // The same in-flight failure, on the DELETE this time.
       let markAborted: () => void = () => {};
       const deleteAborted = new Promise<void>((resolve) => (markAborted = resolve));
-      await page.route('**/rest/v1/events*', async (route) => {
+      await page.route(EVENTS_REQUESTS, async (route) => {
         if (route.request().method() !== 'DELETE') return route.fallback();
         await route.abort('failed');
         markAborted();

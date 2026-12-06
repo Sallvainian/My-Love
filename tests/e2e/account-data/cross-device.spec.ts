@@ -11,13 +11,15 @@ import {
   CUSTOM_MESSAGES_READ,
   FAVORITES_READ,
   SECOND_CONTEXT_READ_TIMEOUT,
+  ANNIVERSARIES_WRITE,
+  FAVORITES_REQUESTS,
 } from '../../support/helpers/reads';
 import { clockAnchor } from '../../support/helpers/events';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
 import { openNewDateForm } from '../../support/helpers/new-date-forms';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { WELCOME_SPLASH_KEY } from '../../support/helpers/welcome-splash';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 // Anniversaries, favorites and custom messages now live in Supabase, with the
 // browser's copies as read mirrors. A second browser context has none of the
@@ -98,8 +100,7 @@ async function newBareContext(browser: Browser, testInfo: TestInfo): Promise<Bro
 async function signInFresh(second: BrowserContext, email: string): Promise<Page> {
   const fresh = await second.newPage();
   await fresh.goto('/');
-  await fresh.getByLabel('Email', { exact: true }).fill(email);
-  await fresh.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(fresh, email);
   const freshRefreshed = observeOn({
     page: fresh,
     method: 'GET',
@@ -139,7 +140,7 @@ test.describe('Account data follows the account, not the browser', () => {
 
     const favoriteSaved = interceptNetworkCall({
       method: 'POST',
-      url: '**/rest/v1/message_favorites*',
+      url: FAVORITES_REQUESTS,
     });
     await favorite.click();
     expect((await favoriteSaved).status).toBe(201);
@@ -225,7 +226,7 @@ test.describe('Account data follows the account, not the browser', () => {
     await page.getByTestId('settings-new-anniversary-date-field').fill('2024-02-14');
     const anniversarySaved = interceptNetworkCall({
       method: 'POST',
-      url: '**/rest/v1/anniversaries*',
+      url: ANNIVERSARIES_WRITE,
     });
     await page.getByTestId('settings-form-add').click();
     expect((await anniversarySaved).status).toBe(201);

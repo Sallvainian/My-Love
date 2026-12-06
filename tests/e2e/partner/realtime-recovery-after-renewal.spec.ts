@@ -53,7 +53,15 @@ import { resolveWorkerPairIds } from '../../support/factories/events';
 import { closeAfterPickSheet } from '../../support/helpers/after-pick-sheet';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { noteBubble } from '../../support/helpers/love-notes';
-import { DAILY_DAY_BY_ID_READ, DAILY_DAY_READ, DAILY_PICK_SEND } from '../../support/helpers/reads';
+import {
+  DAILY_DAY_BY_ID_READ,
+  DAILY_DAY_READ,
+  DAILY_PICK_SEND,
+  AUTH_TOKEN_PATH,
+  DAILY_DAY_PATH,
+  LOVE_NOTES_VISIBLE_PATH,
+  broadcastSendPath,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
   MOOD_SUBSCRIBED_LOG,
@@ -65,7 +73,7 @@ import { REFRESH_ROUTE, pastExpiry } from '../../support/helpers/stored-session'
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const isRefreshResponse = (response: Response) =>
-  response.url().includes('/auth/v1/token') &&
+  response.url().includes(AUTH_TOKEN_PATH) &&
   response.url().includes('grant_type=refresh_token') &&
   response.status() === 200;
 
@@ -74,10 +82,6 @@ const STORED_SESSION_WARNING = 'INITIAL_SESSION carried no session; using the st
 
 /** From load to the renewal: ~25 s of init retries, the 60 s cooldown, a 30 s tick. */
 const RENEWAL_TIMEOUT_MS = 240_000;
-
-/** The broadcast REST endpoint for one topic and event (`httpSend`). */
-const broadcastPath = (topic: string, event: string) =>
-  `/realtime/v1/api/broadcast/${encodeURIComponent(topic)}/events/${encodeURIComponent(event)}`;
 
 type StoredSession = Record<string, unknown> & { expires_at?: number };
 
@@ -236,10 +240,10 @@ test.describe('Realtime recovery after the token renews', () => {
           origin,
           pair.user1Email,
           '/daily',
-          '/rest/v1/rpc/get_daily_day',
+          DAILY_DAY_PATH,
           'POST'
         ),
-        bootExpired(browser, cleanup, origin, pair.user1Email, '/notes', '/rest/v1/love_notes_visible'),
+        bootExpired(browser, cleanup, origin, pair.user1Email, '/notes', LOVE_NOTES_VISIBLE_PATH),
       ]);
       // Tracked from before each page's load: a pick or a note is only live if
       // no read of its list delivered it instead.
@@ -313,7 +317,7 @@ test.describe('Realtime recovery after the token renews', () => {
       const dailyBroadcast = interceptNetworkCall({
         page: sender,
         method: 'POST',
-        url: `**${broadcastPath(`mood-updates:${userId}`, 'daily_pick')}?*`,
+        url: `**${broadcastSendPath(`mood-updates:${userId}`, 'daily_pick')}?*`,
         timeout: 30_000,
       });
       const sendPick = interceptNetworkCall({
@@ -346,7 +350,7 @@ test.describe('Realtime recovery after the token renews', () => {
       const noteBroadcast = interceptNetworkCall({
         page: sender,
         method: 'POST',
-        url: `**${broadcastPath(`love-notes:${userId}`, 'new_message')}?*`,
+        url: `**${broadcastSendPath(`love-notes:${userId}`, 'new_message')}?*`,
         timeout: 30_000,
       });
       // The re-arm's catch-up read must have settled, or it could show the note.

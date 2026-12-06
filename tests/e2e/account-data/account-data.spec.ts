@@ -6,11 +6,11 @@ import { getWorkerPairEmails } from '../../support/auth/worker-pool';
 import { clockAnchor, resolveOwnPair } from '../../support/helpers/events';
 import { readStore } from '../../support/helpers/indexed-db';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { FAVORITES_READ, ownMoodHistoryRead } from '../../support/helpers/reads';
+import { FAVORITES_READ, ownMoodHistoryRead, MOODS_PATH } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { test, expect } from '../../support/merged-fixtures';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { TEST_USER_PASSWORD } from '../../support/test-credentials';
+import { fillSignInForm } from '../../support/helpers/signed-in-store';
 
 // These tests load the actual app with local Supabase auth. Source imports are
 // read-only observation/navigation helpers; storage, auth and sync are not mocked.
@@ -73,8 +73,7 @@ async function signOut(page: Page) {
  * and awaited, so nothing checked afterwards can run ahead of it.
  */
 async function signIn(page: Page, interceptNetworkCall: InterceptNetworkCallFn, email: string) {
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByTestId('password-input').fill(TEST_USER_PASSWORD);
+  await fillSignInForm(page, email);
   const favoritesRead = interceptNetworkCall({ method: 'GET', url: FAVORITES_READ });
   await page.getByTestId('submit-button').click();
   await expect(page.getByTestId('app-container')).toBeVisible();
@@ -352,7 +351,7 @@ test.describe('Account data through the real browser and local services', () => 
     // playwright-utils deviation: matches on the request body (this seeded row's owner and timestamp), which a method + URL glob cannot express.
     const savedResponse = page.waitForResponse((response) => {
       const request = response.request();
-      if (!response.url().includes('/rest/v1/moods') || request.method() !== 'POST') return false;
+      if (!response.url().includes(MOODS_PATH) || request.method() !== 'POST') return false;
       const body = request.postDataJSON();
       return body.user_id === seeded.owner && body.created_at === seeded.timestamp;
     });

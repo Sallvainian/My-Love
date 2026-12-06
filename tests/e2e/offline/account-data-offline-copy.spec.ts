@@ -17,7 +17,15 @@ import { test, expect } from '../../support/merged-fixtures';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { goOffline } from '../../support/helpers/offline';
 import { readStore } from '../../support/helpers/indexed-db';
-import { ANNIVERSARIES_READ, FAVORITES_READ } from '../../support/helpers/reads';
+import {
+  ANNIVERSARIES_READ,
+  FAVORITES_READ,
+  ANNIVERSARIES_ALL_REQUESTS,
+  ANNIVERSARIES_PATH,
+  CUSTOM_MESSAGES_ALL_REQUESTS,
+  CUSTOM_MESSAGES_PATH,
+  FAVORITES_ALL_REQUESTS,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
@@ -97,7 +105,7 @@ test.describe('Account data from the local copy', () => {
     const settingsRead = page.waitForResponse(
       async (response) =>
         response.request().method() === 'GET' &&
-        response.url().includes('/rest/v1/anniversaries') &&
+        response.url().includes(ANNIVERSARIES_PATH) &&
         response.status() === 200 &&
         // A body no longer available belongs to the Home document the goto
         // below left, so it cannot be the Dates page's read
@@ -120,7 +128,7 @@ test.describe('Account data from the local copy', () => {
 
     // WHEN: the app opens again with the server unreachable, then offline.
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/anniversaries**', (route) => route.abort());
+    await page.route(ANNIVERSARIES_ALL_REQUESTS, (route) => route.abort());
     await page.reload();
     // Settings ships with the app (epic 15 story 3), so going offline needs no
     // module to be loaded first.
@@ -246,9 +254,9 @@ test.describe('Account data from the local copy', () => {
 
     // WHEN: the app opens again with the server unreachable, then offline.
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/custom_messages**', (route) => route.abort());
+    await page.route(CUSTOM_MESSAGES_ALL_REQUESTS, (route) => route.abort());
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/message_favorites**', (route) => route.abort());
+    await page.route(FAVORITES_ALL_REQUESTS, (route) => route.abort());
     await page.reload();
     await expect(page.getByTestId('daily-message')).toBeVisible();
     await goOffline(page, true);
@@ -263,7 +271,7 @@ test.describe('Account data from the local copy', () => {
     await goOffline(page, false);
     let abortedCustomReads = 0;
     const countAbortedCustomRead = (request: Request) => {
-      if (request.method() === 'GET' && request.url().includes('/rest/v1/custom_messages')) {
+      if (request.method() === 'GET' && request.url().includes(CUSTOM_MESSAGES_PATH)) {
         abortedCustomReads += 1;
       }
     };

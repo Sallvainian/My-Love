@@ -36,10 +36,11 @@ import { test, expect } from '../../support/merged-fixtures';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { noteBubble } from '../../support/helpers/love-notes';
 import { openPartnerNotes } from '../../support/helpers/love-notes-partner';
+import { REALTIME_BROADCAST_PATH } from '../../support/helpers/reads';
 
 /**
- * The base of `httpSend`'s REST endpoint, as far as the path is shared by every
- * topic. The per-send remainder is built from this in the test body.
+ * `REALTIME_BROADCAST_PATH` (reads.ts) is the base of `httpSend`'s REST endpoint;
+ * the per-send remainder is built from it in the test body.
  *
  * `transformers.js:224-238` derives this base from the socket URL, but
  * `RealtimeChannel.js:454-458` then appends
@@ -47,14 +48,10 @@ import { openPartnerNotes } from '../../support/helpers/love-notes-partner';
  * `private=true` query, and the socket URL already carries `apikey`,
  * `eventsPerSecond` and `vsn`. So the real request is a much longer URL than the
  * base and matching the base as a suffix never fires — measured against
- * @supabase/realtime-js 2.116.0 on 2026-09-14. This constant is therefore never
- * matched on its own: `love-notes:` and `mood-updates:` sends share it, and a
- * mood sync landing mid-test would otherwise resolve the wait and hand the 202
- * assertion an unrelated request.
+ * @supabase/realtime-js 2.116.0 on 2026-09-14.
  *
  * 202 is the endpoint's only success status (`RealtimeChannel.js:465-466`).
  */
-const BROADCAST_PATH = '/realtime/v1/api/broadcast/';
 
 test.describe('Love notes realtime delivery', () => {
   // Every wait below is bounded on its own so that the wait which fails is the
@@ -93,7 +90,7 @@ test.describe('Love notes realtime delivery', () => {
       // The exact path this send must take: `<base>/<encoded topic>/events/<event>`.
       // Built from the pair resolved above, so it names THIS worker's partner's
       // private topic and nothing else.
-      const expectedBroadcastPath = `${BROADCAST_PATH}${encodeURIComponent(
+      const expectedBroadcastPath = `${REALTIME_BROADCAST_PATH}${encodeURIComponent(
         `love-notes:${partnerId}`
       )}/events/new_message`;
       // Whether a `love_notes` row exists for teardown to find. Raised only once

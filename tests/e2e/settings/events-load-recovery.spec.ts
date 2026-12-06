@@ -82,6 +82,7 @@ import {
   seedEvent,
 } from '../../support/helpers/events';
 import { log } from '@seontechnologies/playwright-utils';
+import { EVENTS_QUERY_PART, EVENTS_REQUESTS } from '../../support/helpers/reads';
 
 /**
  * Deliberately unlike any fixed Home testid — `Wedding` slugifies to
@@ -122,7 +123,7 @@ test.describe('A failed Dates list events load recovers on reconnect (DE.5-COMP-
       // network-error monitor stays quiet). The client therefore never learns
       // the row seeded below until the reconnect read.
       // playwright-utils deviation: the route must be installed before the next navigation and abort every events read; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-      await page.route('**/rest/v1/events*', (route) => route.abort());
+      await page.route(EVENTS_REQUESTS, (route) => route.abort());
       await page.goto('/');
       await expect(page.getByTestId('events-load-error')).toBeVisible();
 
@@ -175,11 +176,11 @@ test.describe('A failed Dates list events load recovers on reconnect (DE.5-COMP-
       // playwright-utils deviation: observe mode takes the first matching request and throws when it fails; postgrest-js retries a failed GET up to 3 times (1 s, 2 s, 4 s), so the reads aborted above are still retrying here, and one that goes out before the connection is back fails, so this waits for the first successful read.
       const recoveryLoad = page.waitForResponse(
         (res) =>
-          res.request().method() === 'GET' && res.url().includes('/rest/v1/events?') && res.ok(),
+          res.request().method() === 'GET' && res.url().includes(EVENTS_QUERY_PART) && res.ok(),
         { timeout: 15000 }
       );
 
-      await page.unroute('**/rest/v1/events*');
+      await page.unroute(EVENTS_REQUESTS);
       await page.context().setOffline(false);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
 

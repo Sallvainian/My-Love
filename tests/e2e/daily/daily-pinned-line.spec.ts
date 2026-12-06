@@ -38,6 +38,9 @@ import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_DAY_PATH,
+  DAILY_PICK_PATH,
+  FUNCTIONS_API_PART,
 } from '../../support/helpers/reads';
 import { trackReads } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn } from '../../support/helpers/throwaway-account';
@@ -46,8 +49,6 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
 
-const GET_DAILY_DAY_PATH = '/rest/v1/rpc/get_daily_day';
-const SUBMIT_DAILY_PICK_PATH = '/rest/v1/rpc/submit_daily_pick';
 const PINNED_TEXT = "You haven't answered today's question";
 
 const bell = (page: Page) => page.getByTestId('nav-notifications');
@@ -208,7 +209,7 @@ test.describe('Notification bell: the pinned Daily line', () => {
       await dismissWelcomeSplash(page);
 
       // Attached before the page loads, so a send it never saw start cannot slip by.
-      const sends = trackReads(page, SUBMIT_DAILY_PICK_PATH, 'POST');
+      const sends = trackReads(page, DAILY_PICK_PATH, 'POST');
       const dayRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
       await page.goto('/daily');
       expect((await dayRead).status).toBe(200);
@@ -264,13 +265,13 @@ test.describe('Notification bell: the pinned Daily line', () => {
 
     const functionCalls: string[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.includes('/functions/v1/')) {
+      if (new URL(request.url()).pathname.includes(FUNCTIONS_API_PART)) {
         functionCalls.push(request.url());
       }
     });
 
     // Attached before the page loads: it counts every day read the page starts.
-    const dayReads = trackReads(page, GET_DAILY_DAY_PATH, 'POST');
+    const dayReads = trackReads(page, DAILY_DAY_PATH, 'POST');
     await page.clock.install({ time: beforeMidnight });
     await dismissWelcomeSplash(page);
     const dayRead = observeOn({

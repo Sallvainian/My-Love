@@ -34,6 +34,7 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
+import { TEXT_NOTE_NEEDS_CONNECTION } from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -173,9 +174,7 @@ describe('notesSlice offline send queue', () => {
         NoteRefusedOfflineError
       );
 
-      expect(store.getState().notesError).toBe(
-        'You are offline. Love notes need a connection to send.'
-      );
+      expect(store.getState().notesError).toBe(TEXT_NOTE_NEEDS_CONNECTION);
       expect(await queuedIds()).toEqual([]);
     });
 

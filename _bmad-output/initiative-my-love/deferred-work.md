@@ -5648,7 +5648,9 @@ origin: dw-resolve 2026-12-04, named by the fix helpers of DW-632, DW-606, DW-64
 location: src/components/PhotoUpload/__tests__/PhotoUpload.autoClose.test.tsx:50; src/components/shared/__tests__/photoDialogsA11y.test.tsx:81; tests/unit/stores/notesSlice.signInRenewal.test.ts:58; tests/unit/stores/notesSlice.localCopy.test.ts:71; tests/unit/stores/notesSlice.localCopyWrites.test.ts:377; src/components/love-notes/__tests__/MessageInput.keptDraft.test.tsx:133; tests/support/helpers/first-frames.ts:598-606, :653-661, :710-718; tests/e2e/auth/sign-in-first-frame.spec.ts:127; tests/support/helpers/streak-up.ts:75
 severity: low
 reason: Test-only. (1) Two files define the same LoadingImage stand-in. (2) Four files type sentences now held in tests/support/love-note-sentences.ts. (3) expectPicturesShownAtOnce, expectTilesShownAtOnce and expectPhotoNamesAtOnce each repeat a three-way first-counted-frame rule. (4) Seven specs type the sign-in form's two fills that fillSignInForm now holds: account-data.spec.ts:76, cross-device.spec.ts:101, web-update-no-reload.spec.ts:188, login.spec.ts:179, new-date-forms.spec.ts:131, display-name-setup.spec.ts:115 and :175, birthdays-wedding.spec.ts:400. (5) expectNothingBetweenLoginAndHome builds its own every-frame fault list instead of frameFaults. (6) The kit page, card and fill colours are typed in several kit specs (login-kit, notes-kit, partner-streak, theme-sweep, kit-chrome). (7) 117 lines in 51 e2e specs type a Supabase path instead of a reads.ts constant. (8) PHONE_VIEWPORT, now imported by 31 specs, still lives in streak-up.ts under a comment that calls it the streak screens' size. 2026-12-04 dw-resolve follow-up: "Partner not configured" is typed once in tests/support/love-note-sentences.ts now, but tests/e2e/notes/love-notes-send-refused.spec.ts:74 and several unit tests under tests/unit/stores still type it in place.
-status: open
+status: done 2026-12-06
+resolution: resolved by story 19.3
+resolution-undo: 340b6407cbf75ff6c876c88e7224cc9bbf1a57010ccc0c8306989711ac4ea7c7 2026-12-06 7374617475733a206f70656e
 
 ### DW-703: `sim badge` still prints `badge: none` and exits 0 when an app the runner does not know, such as Photos, is in front.
 
@@ -6250,4 +6252,12 @@ location: AGENTS.md (Running and verifying); playwright.config.ts (webkit projec
 source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-the-love-notes-thread-runs-on-tanstack-virtual-and-keeps-a-s-plan.md`
 severity: low
 reason: Story 19.1 added the webkit project (testMatch love-notes-partner-edit-place.spec.ts); CI names its projects and never runs it. npm run test:p1, test:e2e and the "npx playwright test <files>" command AGENTS.md's Running and verifying section tells agents to use run that spec in WebKit too, which needs the WebKit browser installed, and that section's "Only tests/e2e (the chromium project) is safe side by side" does not mention it. The fix edits AGENTS.md, an agent-context file, so it is deferred. Found by review (blind lens).
+status: open
+
+### DW-795: Seven Love Notes specs type the 390x844 phone size themselves instead of importing PHONE_VIEWPORT from tests/support/helpers/viewports.ts.
+origin: spec-deferred ffdcca00228b
+location: tests/e2e/notes/ (seven specs); tests/support/helpers/viewports.ts
+source_spec: `tickets/epic-love-notes-thread-on-tanstack-virtual/tickets/story-each-repeated-piece-of-shared-test-code-has-one-home-plan.md`
+severity: low
+reason: const PHONE = { width: 390, height: 844 } is in tests/e2e/notes/love-notes-partner-edit.spec.ts:71, love-notes-edit-layout.spec.ts:60, love-notes-new-message-button.spec.ts:41, love-notes-edit-keyboard.spec.ts:34, love-notes-edit-arrival.spec.ts:45 and love-notes-edit-motion.spec.ts:85; love-notes-thread-top.spec.ts:47 types the size inline. Pre-existing: DW-702 item 8 names only the PHONE_VIEWPORT constant in streak-up.ts, which story 19.3 moved to viewports.ts, so these copies were outside its nine kinds. Found by review, confirmed with grep -rn "width: 390, height: 844" tests.
 status: open
