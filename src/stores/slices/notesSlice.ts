@@ -1374,6 +1374,45 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
   };
 
   /**
+   * The confirmed rows a read's `arrivedSince` holds (see `readsOut`) that are
+   * still to be added: not removed since, and not shown by the thread, by
+   * their row (a later read brought it) or still queued under the key they
+   * were composed with (the queue row could not be deleted, and the next pass
+   * of the queue confirms that note).
+   */
+  const heldUnshownRows = (
+    arrivedSince: Map<string, LoveNote | null>,
+    current: LoveNote[],
+    pendingRemoval: string[]
+  ) =>
+    [...arrivedSince.values()].filter(
+      (row): row is LoveNote =>
+        row !== null &&
+        !pendingRemoval.includes(row.id) &&
+        !current.some(
+          (note) => note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
+        )
+    );
+
+  /**
+   * `kept` with each of `rows` in its place: after the confirmed notes the
+   * server stored before it (both carry the server's time, so they compare),
+   * and ahead of any note still sending, since the queue sends in the order
+   * written.
+   */
+  const withConfirmedRows = (kept: LoveNote[], rows: LoveNote[]) => {
+    const placed = [...kept];
+    for (const row of rows) {
+      const storedAt = Date.parse(row.created_at);
+      const next = placed.findIndex(
+        (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
+      );
+      placed.splice(next === -1 ? placed.length : next, 0, row);
+    }
+    return placed;
+  };
+
+  /**
    * Swap the note composed as `tempId` for its confirmed row
    * (`confirmOptimisticNote`), with `also` in the same write. A note the
    * thread does not show changes nothing there: its row goes to the reads that
@@ -1738,11 +1777,14 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
       let conclusiveError = false;
       // Known offline, the load changes no banner already showing (an offline
       // picture refusal, a drain rejection): nothing replaces it over a thread.
-      // Only a stale load banner is cleared, so it does not sit over notes.
+      // Only a stale load banner is cleared, so it does not sit over notes; a
+      // send's banner is never one, even one that reads the same (DW-710).
       const startedOffline = knownOffline();
       const keptError = () => {
         const current = get().notesError;
-        const staleLoad = current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError;
+        const staleLoad =
+          current !== sendBanner &&
+          (current === NOTES_LOAD_NEEDS_CONNECTION || current === lastLoadError);
         return startedOffline && !staleLoad ? current : null;
       };
       // Opened before the read goes out: see `readsOut` and `editsOut`.
@@ -1935,19 +1977,10 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         );
         // A note confirmed since this read was sent, while the thread did not
         // show it: no thread held it to keep, so its confirmed row is added,
-        // unless the page holds it, it was removed since, or the thread has
-        // come to show it: by its row (a later read brought it), or still
-        // queued under the key it was composed with (its queue row could not
-        // be deleted, and the next pass of the queue confirms that note).
-        const confirmedUnshown = [...arrivedSince.values()].filter(
-          (row): row is LoveNote =>
-            row !== null &&
-            !pageIds.has(row.id) &&
-            !pendingRemoval.includes(row.id) &&
-            !current.some(
-              (note) =>
-                note.id === row.id || (!!note.tempId && note.tempId === composedKey(row))
-            )
+        // in its place among the notes kept (`withConfirmedRows`), unless the
+        // page holds it or `heldUnshownRows` leaves it out.
+        const confirmedUnshown = heldUnshownRows(arrivedSince, current, pendingRemoval).filter(
+          (row) => !pageIds.has(row.id)
         );
         revokePreviewUrlsFromNotes(
           current.filter((note) => !keptAfterPage.includes(note) && !olderKept.includes(note))
@@ -1960,18 +1993,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (olderKept.length > 0 || stillWaiting.length > 0) {
           hasMore = hasMoreFromServer(userId, requestedInSession) ? get().notesHasMore : true;
         }
-        // Each added row takes its place among the notes kept from the thread:
-        // after the confirmed ones the server stored before it (both carry the
-        // server's time, so they compare), and ahead of any note still sending,
-        // since the queue sends in the order written.
-        const keptWithUnshown = [...keptAfterPage];
-        for (const row of confirmedUnshown) {
-          const storedAt = Date.parse(row.created_at);
-          const next = keptWithUnshown.findIndex(
-            (note) => !!note.tempId || Date.parse(note.created_at) > storedAt
-          );
-          keptWithUnshown.splice(next === -1 ? keptWithUnshown.length : next, 0, row);
-        }
+        const keptWithUnshown = withConfirmedRows(keptAfterPage, confirmedUnshown);
         const notes = [...olderKept, ...notesInChatOrder, ...keptWithUnshown];
         if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
 
@@ -2003,10 +2025,22 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           set({ notesIsLoading: false });
           return;
         }
-        // A failed read changes nothing, and while any notes are on screen (from
-        // the copy or an earlier server answer) no banner covers them. An empty
-        // thread, an unlinked account or a signed-out call still shows the error.
-        // Offline, a banner already showing stays (see keptError).
+        // A note confirmed while this read was out and while the thread did not
+        // show it is in no thread and no queue now: its held row is added, as an
+        // answer adds it, so the thread and the saved copy show it (DW-718).
+        const current = get().notes;
+        const heldRows = conclusiveError
+          ? []
+          : heldUnshownRows(arrivedSince, current, get().notesPendingRemoval);
+        if (heldRows.length > 0) {
+          const notes = withConfirmedRows(current, heldRows);
+          if (notes[0]?.id !== current[0]?.id) notesThreadGen += 1;
+          set({ notes });
+        }
+        // A failed read changes nothing else, and while any notes are on screen
+        // (from the copy or an earlier server answer) no banner covers them. An
+        // empty thread, an unlinked account or a signed-out call still shows the
+        // error. Offline, a banner already showing stays (see keptError).
         const keepThreadClear = !conclusiveError && get().notes.length > 0;
         if (!keepThreadClear) {
           lastLoadError = errorMessage;
@@ -2017,6 +2051,7 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           notesIsLoading: false,
           notesError: keepThreadClear ? keptError() : errorMessage,
         });
+        if (heldRows.length > 0 && userId) await saveNotesCopy(userId, requestedInSession);
       } finally {
         readsOut.delete(arrivedSince);
         editsOut.delete(editedSince);
@@ -2103,7 +2138,11 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           )
           .lt('created_at', oldestNote.created_at)
           .order('created_at', { ascending: false })
-          .limit(limit);
+          .limit(limit)
+          // Bounded as every account-data request is: a read that gets no
+          // answer ends as a failed one, so the spinner goes and a later scroll
+          // asks again (DW-713).
+          .abortSignal(requestTimeout());
 
         if (error) {
           throw error;
@@ -2213,6 +2252,13 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
         if (exists) {
           logger.debug('[NotesSlice] Duplicate message ignored:', note.id);
           return state; // No change
+        }
+        // A note removed this session stays out, as on the read paths: the
+        // partner's broadcast can arrive after a read showed it and it was
+        // removed (DW-717).
+        if (state.notesPendingRemoval.includes(note.id)) {
+          logger.debug('[NotesSlice] Removed message ignored:', note.id);
+          return state;
         }
 
         added = true;

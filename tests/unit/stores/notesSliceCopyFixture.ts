@@ -36,6 +36,10 @@ export const server = {
   hold: null as Promise<void> | null,
   /** Page reads that have reached `hold` and are parked on it. */
   heldReads: 0,
+  /** How many of the next page reads get no answer (see `stalledRead`). */
+  stallReads: 0,
+  /** Page reads that got no answer and wait on their signal. */
+  stalledReads: 0,
   /** What the page read answers with instead of rows: a PostgREST error, or a fetch that failed. */
   readError: null as {
     message: string;
@@ -86,9 +90,26 @@ export function fakeRpc(name: string, args: { p_note_id: string; p_content: stri
   return { abortSignal: () => run() };
 }
 
+/**
+ * A page read on a stalled socket: it answers only when the signal it was
+ * given (`abortSignal`) aborts, with the error postgrest-js gives for a fetch
+ * its time limit ended, and with no signal it never answers.
+ */
+function stalledRead(signal: AbortSignal | undefined) {
+  return new Promise<{ data: null; error: unknown }>((resolve) => {
+    signal?.addEventListener('abort', () =>
+      resolve({
+        data: null,
+        error: { message: 'TimeoutError: signal timed out', details: '', hint: '', code: '' },
+      })
+    );
+  });
+}
+
 function readBuilder() {
   let before: string | null = null;
   let take = 50;
+  let signal: AbortSignal | undefined;
   const api = {
     select: () => api,
     or: () => api,
@@ -101,8 +122,17 @@ function readBuilder() {
       take = n;
       return api;
     },
+    abortSignal: (given: AbortSignal) => {
+      signal = given;
+      return api;
+    },
     then(onFulfilled: (r: { data: Row[] | null; error: unknown }) => unknown, onRejected?: (e: unknown) => unknown) {
       const run = async () => {
+        if (server.stallReads > 0) {
+          server.stallReads -= 1;
+          server.stalledReads += 1;
+          return stalledRead(signal);
+        }
         if (server.hold) {
           server.heldReads += 1;
           await server.hold;
@@ -186,6 +216,8 @@ export async function resetCopyFixture() {
   server.rows = [];
   server.hold = null;
   server.heldReads = 0;
+  server.stallReads = 0;
+  server.stalledReads = 0;
   server.readError = null;
   server.insertError = null;
   server.removalError = null;
