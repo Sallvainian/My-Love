@@ -6,7 +6,7 @@
   ],
   "pactConfigGlobs": [],
   "excludeGlobs": ["tests/unit/stores/signOutClearsAccountState.test.ts"],
-  "disabledRules": ["H5"],
+  "disabledRules": [],
   "maxFileLines": 1000,
   "stopScanWindowSeconds": 120,
   "maxScannedFiles": 5000,
