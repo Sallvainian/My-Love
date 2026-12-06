@@ -3,7 +3,7 @@ id: 1
 type: story
 title: "The Love Notes thread runs on TanStack Virtual and keeps a stopped reader still"
 parent: epic-love-notes-thread-on-tanstack-virtual
-covers: [E19-REQ-01, E19-REQ-02, E19-REQ-03, E19-REQ-04, E19-REQ-05, E19-REQ-06, E19-REQ-07, E19-REQ-08, E19-REQ-09, E19-REQ-10, E19-REQ-11, E19-REQ-12, E19-REQ-13, E19-REQ-14, E19-REQ-15, E19-REQ-16, E19-REQ-17, E19-REQ-18, E19-REQ-19]
+covers: [E19-REQ-01, E19-REQ-02, E19-REQ-03, E19-REQ-04, E19-REQ-05, E19-REQ-06, E19-REQ-07, E19-REQ-08, E19-REQ-09, E19-REQ-10, E19-REQ-11, E19-REQ-12, E19-REQ-13, E19-REQ-14, E19-REQ-15, E19-REQ-16, E19-REQ-17, E19-REQ-18, E19-REQ-19, E19-REQ-22, E19-REQ-30]
 invariants: [INV-1, INV-2, INV-3, INV-4]
 context: ["src/components/love-notes/MessageList.tsx", "_bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-tanstack-virtual/prototype-messagelist-tanstack.patch", "tests/e2e/notes/love-notes-partner-edit-place.spec.ts"]
 after: ["18.2", "18.3", "18.6"]
@@ -41,6 +41,8 @@ The Love Notes thread moves from react-virtuoso to TanStack Virtual. The first t
 - **E19-REQ-17 — Edit field in view:** WHILE an edit field is open, the thread shall keep the whole field in view, also when the list's height changes.
 - **E19-REQ-18 — On TanStack Virtual:** Love Notes' message list shall run on TanStack Virtual.
 - **E19-REQ-19 — No react-virtuoso:** The app shall not depend on react-virtuoso.
+- **E19-REQ-22 — Edit field kept when a note arrives:** WHEN a note arrives while an edit field is open, the thread shall keep the whole field in view.
+- **E19-REQ-30 — New message button beside an open edit field:** WHEN a note arrives below the view while an edit field is open, the thread shall show the "New message" button.
 
 ## Invariants & Boundaries
 
@@ -48,6 +50,7 @@ The Love Notes thread moves from react-virtuoso to TanStack Virtual. The first t
 - Allowed, and the only tools for keeping the reader's place: the library's documented options, its size-change callback set as its docs show, and its methods, called from the app's own events (epic Boundaries, first line).
 - Must not change: everything the thread does today besides the library under it, as the epic's Boundaries list it, and how the thread looks, the 120 px box above the oldest note included.
 - Must not change: what epic 18 built (editing, the partner's live edit, Back after a width change), and every Love Notes test outside this story's list.
+- Must not change: what PR #615 built: the open edit field's typed words survive its row leaving the screen (DW-724), and the Copy/Edit menu follows its note by the bubble the list hands to the edit callback (DW-725).
 
 ## Verification
 
@@ -69,6 +72,13 @@ Tolerance and premises are the existing specs' own. Each kept test keeps every c
 | E19-REQ-14, E19-REQ-16 | `love-notes-first-frame.spec.ts` and `love-notes-saved-pictures.spec.ts`, every test, frames recorded from the action | Pass: saved notes and pictures on the first frame, no spinner, fade or dim | Playwright |
 | E19-REQ-15, E19-REQ-16 | `MessageList.entrance.test.tsx` | Passes, pointed at the new list | Vitest |
 | E19-REQ-17 | `love-notes-edit-keyboard.spec.ts` and `love-notes-edit-motion.spec.ts` (E18-REQ-26, E18-REQ-27) | Pass | Playwright |
+| E19-REQ-22 | New Playwright test at 390x844, keyboard down and keyboard up as `love-notes-edit-keyboard.spec.ts` sets it: the sender's own note has its edit field open with words typed, the thread at the newest note; the partner's page sends a note taller than the distance from the top of the thread's view to the field's top, a premise the test asserts | Once the note is in the sender's store, the whole field is inside the thread's view (2 px) and holds the typed words | Playwright, two sessions, each wait and check naming its page; fails on a build that follows the arriving note whatever is open (the plan records the red run) |
+| E19-REQ-30 | The same test, the arrived note ending below the view | The "New message" button shows | Playwright |
+| E19-REQ-05 with E19-REQ-22 | The same setup; the partner's page sends a one-line note that fits with the whole field in view | The whole field is in view; the thread shows the new note, or, where the library cannot do both, the "New message" button shows and the plan and a ledger entry say so | Playwright |
+| E19-REQ-22 (second) | The E19-REQ-22 case on the new list, straight after the half-off-the-top case is green and before the rest of the port | Passes; the plan records the run | Playwright |
+| E19-REQ-30, look | Screenshots at 390x844, light and dark, keyboard down and up: the "New message" button showing while an edit field is open | The button is its size on `main`, inside the screen and clear of the dock and safe areas; the plan records whether it covers the field's Save or Cancel | Screenshots named in the plan and opened; the button measuring test also runs in this state |
+| Must not change (DW-725) | `love-notes-edit-layout.spec.ts`, both "DW-725" fold tests, and the "NoteEditMenu following its bubble (DW-725)" block of `NoteEditMenu.test.tsx` | Pass: the list hands the note's bubble to the edit callback as its third argument, declared in the list's prop type | Playwright, Vitest; reviewer reads the prop type |
+| Must not change (DW-724) | `NoteEditField.remount.test.tsx` | Passes | Vitest |
 | E19-REQ-18, E19-REQ-19 | `package.json`, `package-lock.json`, `src/`, `tests/` | `@tanstack/react-virtual` is a dependency; no `react-virtuoso` entry and no import of it | Reviewer runs a search |
 | INV-1 | The story's diff of the message list | No scroll position, offset, row height or distance from the end computed, stored or written outside the library's options, callback and methods | Reviewer reads the diff |
 | INV-3, INV-4 | Every component and store test that named Virtuoso (Notes, Code) | Each behaviour check kept against the new list; each test that checked only Virtuoso deleted, its name and reason listed in the plan | Reviewer compares the plan's list with the diff |
@@ -98,6 +108,9 @@ npx playwright test tests/e2e/notes/love-notes-partner-edit-place.spec.ts --proj
 - test — tests/e2e/notes/love-notes-back-to-reply.spec.ts
 - test — tests/e2e/notes/love-notes-back-after-resize.spec.ts
 - test — tests/e2e/notes/love-notes-first-frame.spec.ts
+- test — tests/e2e/notes/love-notes-edit-layout.spec.ts (the DW-725 fold tests)
+- test — tests/e2e/notes/love-notes-edit-keyboard.spec.ts (how a spec puts the keyboard up)
+- ledger — _bmad-output/initiative-my-love/deferred-work.md, entries DW-724 and DW-725 (done in PR #615)
 - rule — AGENTS.md, sections Known pitfalls (rewriting a test assertion; a new test fails with its fix reverted; no test file passes 1,000 lines) and Maintained by hand (first frame; screenshots of each changed state)
 
 ## Notes
@@ -112,5 +125,11 @@ npx playwright test tests/e2e/notes/love-notes-partner-edit-place.spec.ts --proj
 - `tests/unit/stores/signOutClearsAccountState.test.ts` and `src/components/love-notes/__tests__/LoveNotes.restore.test.tsx` build a kept place and fail the typecheck once its type changes, though neither names Virtuoso. The first is 1,180 lines and exempt from the test-length hook until epic 10 splits it (DW-603); the story changes only the lines that build the place.
 - The `virtuoso-scroller` test id, which the test helpers find the scroller by, and the `data-item-index` attribute Virtuoso puts on each row, which 11 places in the specs and helpers read (`love-notes-partner-edit-place.spec.ts` and `love-notes-thread.ts` among them), may stay or be renamed; the new list sets them itself, as the prototype did, and a rename changes every helper and spec in the same commit.
 - Code: read 2026-12-05 at `fdfbab66`. Virtuoso is named in `MessageList.tsx` (780 lines), `LoveNoteMessage.tsx`, `NoteEditField.tsx`, `NoteEditMenu.tsx`, `ThreadStandIn.tsx` and `notesSlice.ts`; in the component tests `MessageList.entrance`, `.offlineLoadMore`, `.olderPages`, `.openAtEnd`, `.restore` and `.standIn`, `FailedNoteRemoval`, `NoteRemoval` (these eight through `__tests__/virtuosoKit.tsx`) and `ThreadStandIn`; in the store tests `notesSlice.heldImages`, `.olderPageReplies` and `.threadPlace`; and in `tests/support/helpers/first-frames.ts`, `love-notes-thread.ts` and `love-notes.ts`.
-- Out, staying open in the ledger: DW-712 (follow after Back unchecked on WebKit), DW-716 (a refresh in the first fifth of a second dims once), DW-724 (the edit field's words lost when scrolled away) and DW-753 (a resize at the newest note). The retrospective checks whether the move changed them.
+- Out, staying open in the ledger: DW-712 (follow after Back unchecked on WebKit), DW-716 (a refresh in the first fifth of a second dims once) and DW-753 (a resize at the newest note). The retrospective checks whether the move changed them.
+- Decision: 2026-12-05 (owner, after the deferred-work round after epic 15) the story gains E19-REQ-22 and E19-REQ-30. A note arriving while an edit field is open never pushes the field out of view; when that leaves the new note below the view, the "New message" button shows. How the library does it is in the epic's Notes (Evidence, 2026-12-05); if no option or method of the library meets it, the build stops as blocked.
+- Decision: 2026-12-05 (owner) the new list keeps passing the note's bubble element to its edit callback: `onRequestEdit`'s third argument, declared in the list's prop type. Today `MessageList.tsx` declares two arguments in both prop types and the bubble passes only because TypeScript accepts the extra one, so dropping it raises no type error. The Copy/Edit menu follows its note by that bubble; the "DW-725" fold tests in `love-notes-edit-layout.spec.ts` catch a break.
+- Assumption: 2026-12-05 (PO, from the owner's answers; epic Notes) with a field open, the thread still follows a note that fits with the whole field in view (E19-REQ-05). If the library cannot do both, the field stays in view and the button shows for that note too; the build records it in the plan and a ledger entry and does not stop.
+- A person's own scroll, or their tap on "New message", may move an open field out of view; E19-REQ-17 and E19-REQ-22 bind only what the thread does by itself (epic Notes, Decision 2026-12-05).
+- If the button covers the field's Save or Cancel in the new screenshots, the build files a ledger entry with the screenshot and changes no layout: the button over an open field exists today, and the epic keeps the thread's look unchanged.
+- Already done in PR #615 and not rebuilt here: the open field's typed words, saving flag and error live in `NoteEditDraftProvider`, which `LoveNotes` wraps around the list (DW-724), and `NoteEditMenu` places itself again from the bubble on a scroll, a resize and a Duo fold (DW-725). The rewrite keeps both working.
 - The plan declares `closes_deferred: [DW-727]`.
