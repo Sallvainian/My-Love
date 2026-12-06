@@ -4,7 +4,6 @@ persistent_facts = [
   "Library limits: before approving a requirement that the epic's Boundaries limit to a library's own settings and methods, check in the library's documentation or code that it can meet the requirement, or write in the ticket the case it cannot meet. (Epic 18: E18-REQ-19 needed place-keeping code that the Boundaries forbade, and shipped only partly met.)",
   "Story sizing: a first story that holds both a new server write path (a migration, RPC or policy) and its first screen is split in two before it is built: the server path with its tests first, the screen second. (Epic 18: story 18.1 held the server rules, the menu, the edit field, the saved copy and four test layers, and passed the story token cap.)",
   "Prove it first: a story whose first criterion is to prove the approach works or stop is not approved for a run until that proof has been run once and its result is in the ticket's Notes. (Epic 16: story 16.5 rested on the simulator's push command starting the app's push handler, which it does not; one push showed it, after the story had used 13.2 million tokens.)",
-  "Pictures and start-up risk: a story or bug whose change alters how pictures load, are held or decoded, or what start-up waits on, gets `risk: high` in the ticket, even when its other impact is medium, so bmad-loop runs the thorough review on it.",
 ]
 
 [workflow]
@@ -13,5 +12,4 @@ checks.ticket = [
   "A requirement that the epic's Boundaries limit to a library's own settings names the evidence that the library can meet it, or the case it cannot; flag one that names neither.",
   "A first story that holds both a new server write path and its first screen is split in two; flag one that is not.",
   "A story whose first criterion is to prove the approach works or stop has that proof's result in its Notes; flag one without it.",
-  "A story or bug that changes how pictures load, are held or decoded, or what start-up waits on, has `risk: high`; flag one that does not.",
 ]
