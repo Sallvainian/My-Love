@@ -32,7 +32,7 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 
 ## Requirements
 
-"Stored" means the server has the note; the 15 minutes run from that moment, read from the server, never from the device's clock.
+"Stored" means the server has the note; the 15 minutes run from that moment. The server decides every save by its own clock; the device's clock decides only whether Edit is offered.
 
 - **E18-REQ-01 — Hold opens Edit:** WHEN a person presses and holds a note they sent, stored under 15 minutes ago, the app shall show a menu offering Edit.
 - **E18-REQ-02 — No menu otherwise:** The app shall show no menu on a partner's note, a note stored over 15 minutes ago, or a note not yet stored.
@@ -100,7 +100,7 @@ Either partner corrects a note they sent within 15 minutes, both threads show th
 - Must not change: the trash button and what it does, Retry on a failed note, tapping a picture, the question box on a reply, and a note's time and place in the thread.
 - Must not change: the composer at the bottom, which stays as it is while a field is open.
 - Must not change: where Back from a reply's question box puts the thread when the width did not change, and Love Notes opening at the newest note from the dock (epic 14, R5).
-- Must not change: the message list keeps and restores its place only through Virtuoso's own settings and methods, with no height or scroll code of its own (epic 14, R4 and C2).
+- Must not change: the message list keeps and restores its place only through Virtuoso's own settings and methods (epic 14, R4 and C2). It may read its own width and call Virtuoso's methods from an observer, but it writes no scroll position and keeps no row height.
 - Must not change: date reminders' scheduled notifications (AGENTS.md, Maintained by hand, the date-reminder cancel rule).
 - Must not change: `send-push` and the love-note push, which still sends once for each note.
 - Touch point: the simulator driver (`scripts/sim-driver`) — story 3 adds a press-and-hold step; owner: epic-iphone-duo-native-tab-bar (done).
