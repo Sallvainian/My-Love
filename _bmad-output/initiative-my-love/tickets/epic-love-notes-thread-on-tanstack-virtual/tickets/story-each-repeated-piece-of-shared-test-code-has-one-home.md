@@ -64,7 +64,8 @@ npx playwright test <changed specs> --project=chromium
 - ledger — _bmad-output/initiative-my-love/deferred-work.md, entry DW-702 (the nine kinds and their places)
 - ledger — _bmad-output/initiative-my-love/deferred-work.md, entries DW-761 and DW-762 (done 2026-12-05: the shared first-frame steps, and the photo read globs moved to `reads.ts`)
 - earlier — _bmad-output/initiative-my-love/plan-dw-shared-test-fixture-consolidation.md (DW-313, a tidy-up of the same kind)
-- rule — AGENTS.md, sections Where things are (shared test helpers; Supabase read globs) and Known pitfalls (rewriting a test assertion; no test file passes 1,000 lines)
+- rule — AGENTS.md, section Where things are (shared test helpers; Supabase read globs)
+- rule — .tea/enforce-config.json (`maxFileLines`: no test file passes 1,000 lines)
 
 ## Notes
 
@@ -74,3 +75,4 @@ npx playwright test <changed specs> --project=chromium
 - Code: counts read 2026-12-05 at `7084885f` are in the epic's Notes; `expectTilesShownAtOnce`, which DW-702 names, went with the revert of story 15.4.
 - Decision: 2026-12-05 (PO) the story waits on story 1 only. Story 2 changes the list or its tests only if one of its simulator cases fails; the build order (1, 2, 3) covers that, and a wait on story 2 would let a stop on the simulator hold this story back.
 - The plan declares `closes_deferred: [DW-702]`.
+- Decision: 2026-12-06 (owner) story 2 is dropped (epic Notes), so this story is built next, after story 1; it waits on story 1 only, as before. The two 2026-12-05 lines above that name story 2 are kept as the record.

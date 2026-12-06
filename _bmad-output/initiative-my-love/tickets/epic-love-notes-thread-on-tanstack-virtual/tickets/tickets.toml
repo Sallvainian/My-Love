@@ -1,15 +1,15 @@
 # Epic 19, Love Notes Thread on TanStack Virtual: every planned ticket in build order.
-# Story 1 is the whole move, the half-off-the-top case proven first; story 2 is the iPhone app;
-# story 3 gives repeated test code one home (ledger DW-702).
+# Story 1 is the whole move, the half-off-the-top case proven first; story 2, the iPhone app,
+# was dropped on 2026-12-06; story 3 gives repeated test code one home (ledger DW-702).
 # Built one at a time in this order.
 
 [[entry]]
 id = 1
 type = "story"
 title = "The Love Notes thread runs on TanStack Virtual and keeps a stopped reader still"
-description = "The thread moves from react-virtuoso to TanStack Virtual: a note half off the top that grows no longer moves a stopped reader, and everything else the thread does today works as before. react-virtuoso is uninstalled, and story 2 proves the new list in the iPhone app."
-verify = "Playwright: the half-off-the-top case of love-notes-partner-edit-place.spec.ts passes as a normal test, made green first and 3 of 3 in Chromium and in a new webkit project; every spec in tests/e2e/notes/ and every unit test passes with its checks kept; a note arriving while an edit field is open leaves the whole field in view; the New message button is measured at 390x844; screenshots match main."
-covers = ["E19-REQ-01", "E19-REQ-02", "E19-REQ-03", "E19-REQ-04", "E19-REQ-05", "E19-REQ-06", "E19-REQ-07", "E19-REQ-08", "E19-REQ-09", "E19-REQ-10", "E19-REQ-11", "E19-REQ-12", "E19-REQ-13", "E19-REQ-14", "E19-REQ-15", "E19-REQ-16", "E19-REQ-17", "E19-REQ-18", "E19-REQ-19", "E19-REQ-22", "E19-REQ-30"]
+description = "The thread moves from react-virtuoso to TanStack Virtual: a note half off the top that grows no longer moves a stopped reader, and everything else the thread does today works as before. react-virtuoso is uninstalled."
+verify = "Playwright: the half-off-the-top case of love-notes-partner-edit-place.spec.ts passes as a normal test; every spec in tests/e2e/notes/ and every unit test passes with its checks kept."
+covers = ["E19-REQ-01", "E19-REQ-02", "E19-REQ-03", "E19-REQ-04", "E19-REQ-05", "E19-REQ-06", "E19-REQ-07", "E19-REQ-08", "E19-REQ-09", "E19-REQ-10", "E19-REQ-11", "E19-REQ-12", "E19-REQ-13", "E19-REQ-14", "E19-REQ-15", "E19-REQ-16", "E19-REQ-17", "E19-REQ-18", "E19-REQ-19"]
 invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
 context = ["src/components/love-notes/MessageList.tsx", "_bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-tanstack-virtual/prototype-messagelist-tanstack.patch", "tests/e2e/notes/love-notes-partner-edit-place.spec.ts"]
 after = ["18.2", "18.3", "18.6"]

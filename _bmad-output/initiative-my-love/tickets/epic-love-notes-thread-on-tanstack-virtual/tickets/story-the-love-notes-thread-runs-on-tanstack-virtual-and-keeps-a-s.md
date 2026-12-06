@@ -3,7 +3,7 @@ id: 1
 type: story
 title: "The Love Notes thread runs on TanStack Virtual and keeps a stopped reader still"
 parent: epic-love-notes-thread-on-tanstack-virtual
-covers: [E19-REQ-01, E19-REQ-02, E19-REQ-03, E19-REQ-04, E19-REQ-05, E19-REQ-06, E19-REQ-07, E19-REQ-08, E19-REQ-09, E19-REQ-10, E19-REQ-11, E19-REQ-12, E19-REQ-13, E19-REQ-14, E19-REQ-15, E19-REQ-16, E19-REQ-17, E19-REQ-18, E19-REQ-19, E19-REQ-22, E19-REQ-30]
+covers: [E19-REQ-01, E19-REQ-02, E19-REQ-03, E19-REQ-04, E19-REQ-05, E19-REQ-06, E19-REQ-07, E19-REQ-08, E19-REQ-09, E19-REQ-10, E19-REQ-11, E19-REQ-12, E19-REQ-13, E19-REQ-14, E19-REQ-15, E19-REQ-16, E19-REQ-17, E19-REQ-18, E19-REQ-19]
 invariants: [INV-1, INV-2, INV-3, INV-4]
 context: ["src/components/love-notes/MessageList.tsx", "_bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-tanstack-virtual/prototype-messagelist-tanstack.patch", "tests/e2e/notes/love-notes-partner-edit-place.spec.ts"]
 after: ["18.2", "18.3", "18.6"]
@@ -133,3 +133,4 @@ npx playwright test tests/e2e/notes/love-notes-partner-edit-place.spec.ts --proj
 - If the button covers the field's Save or Cancel in the new screenshots, the build files a ledger entry with the screenshot and changes no layout: the button over an open field exists today, and the epic keeps the thread's look unchanged.
 - Already done in PR #615 and not rebuilt here: the open field's typed words, saving flag and error live in `NoteEditDraftProvider`, which `LoveNotes` wraps around the list (DW-724), and `NoteEditMenu` places itself again from the bubble on a scroll, a resize and a Duo fold (DW-725). The rewrite keeps both working.
 - The plan declares `closes_deferred: [DW-727]`.
+- Decision: 2026-12-06 (owner) E19-REQ-22 and E19-REQ-30 are withdrawn and leave this story's `covers` (epic Notes): with an edit field open the thread follows a new note as it did before the move. The lines above that name them, the 3-of-3 runs, the screenshots and the button-measuring test record what the story was built and checked against; the change that takes the two requirements back out is on pull request #629. Story 2, which the Description names, was dropped the same day, and the epic's Assumption that the Assumption above cites was removed with the two requirements.

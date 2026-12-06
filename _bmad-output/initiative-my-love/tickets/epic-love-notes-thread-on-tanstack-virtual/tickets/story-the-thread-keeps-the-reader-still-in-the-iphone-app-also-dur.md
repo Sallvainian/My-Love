@@ -70,3 +70,4 @@ zsh scripts/sim-driver/check-thread-place.zsh
 - If a case fails, the fix uses only the library's options, callback and methods (INV-1); if none meets it, the build stops as blocked and reports the measurements.
 - Decision: 2026-12-05 (PO) risk medium: a wrong result moves the reader in the iPhone app, but loses no note, and the story changes no app code beyond the label above unless a case fails.
 - The simulator is shared across the Mac; check that no other session is using it before booting or erasing one, and run `sim runner stop` at the end.
+- Dropped: 2026-12-06 (owner) the epic is proved by its Playwright and unit tests, and no simulator proof in the iPhone app is run. E19-REQ-20 and E19-REQ-21 leave the epic with this story; nothing waited on it.
