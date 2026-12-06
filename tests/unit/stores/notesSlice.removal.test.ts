@@ -123,6 +123,7 @@ function fakeFrom(table: string) {
       take = n;
       return api;
     },
+    abortSignal: () => api,
     then(onFulfilled: (r: { data: FakeRow[] | null; error: unknown }) => unknown) {
       if (backend.failNextRead) {
         backend.failNextRead = false;

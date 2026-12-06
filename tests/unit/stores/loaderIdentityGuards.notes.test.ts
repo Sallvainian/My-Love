@@ -176,7 +176,7 @@ import {
  */
 function loveNotesBuilder(result: Promise<{ data: unknown; error: unknown }>) {
   const builder: Record<string, unknown> = {};
-  for (const method of ['select', 'or', 'order', 'limit', 'lt', 'eq', 'upsert']) {
+  for (const method of ['select', 'or', 'order', 'limit', 'lt', 'eq', 'upsert', 'abortSignal']) {
     builder[method] = () => builder;
   }
   builder.then = (onFulfilled: (value: unknown) => unknown, onRejected?: (e: unknown) => unknown) =>

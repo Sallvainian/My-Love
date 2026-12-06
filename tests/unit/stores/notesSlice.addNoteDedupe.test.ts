@@ -13,7 +13,8 @@
  * ever reached through mocked stores, so the real dedupe never executed.
  *
  * The slice is created bare, with no backend fake, because `addNote` is a pure
- * `set()` over the notes array and touches neither Supabase nor Storage.
+ * `set()` over the notes array and touches neither Supabase nor Storage; the
+ * one removal case below gets a server that accepts the removal.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { create, type StateCreator } from 'zustand';
@@ -24,14 +25,15 @@ const PARTNER_ID = '00000000-0000-4000-8000-0000000000b0';
 const NOTE_ID = '00000000-0000-4000-8000-0000000000c0';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
-  supabase: {},
+  // Only a removal reaches the server here (`love_note_removals`), and it is accepted.
+  supabase: { from: () => ({ upsert: async () => ({ data: null, error: null }) }) },
   getPartnerId: vi.fn(async () => PARTNER_ID),
 }));
 
 import { createNotesSlice, type NotesSlice } from '../../../src/stores/slices/notesSlice';
 // For the `afterEach` it registers: every test here ends only once the copy save
 // it started has ended (see `copyWritesEnded`).
-import './notesSliceQueueFixture';
+import { copyIds } from './notesSliceQueueFixture';
 
 type TestStore = NotesSlice & { userId: string | null };
 
@@ -83,5 +85,31 @@ describe('notesSlice.addNote deduplication', () => {
     store.getState().addNote(note({ id: '00000000-0000-4000-8000-0000000000c1' }));
 
     expect(store.getState().notes).toHaveLength(2);
+  });
+});
+
+describe('notesSlice.addNote after a removal (DW-717)', () => {
+  const EARLIER_ID = '00000000-0000-4000-8000-0000000000c2';
+  const LATER_ID = '00000000-0000-4000-8000-0000000000c3';
+  const ids = (store: ReturnType<typeof createTestStore>) =>
+    store.getState().notes.map((n) => n.id);
+
+  it("leaves out a note removed from the thread when the partner's broadcast of it arrives afterwards", async () => {
+    // The thread shows the partner's note before its broadcast arrives (a read
+    // brought it), and it is removed.
+    const store = createTestStore();
+    store.getState().addNote(note({ id: EARLIER_ID, created_at: '2026-09-12T09:00:00.000Z' }));
+    store.getState().addNote(note());
+    await store.getState().removeNote(NOTE_ID);
+    expect(ids(store)).toEqual([EARLIER_ID]);
+    expect(store.getState().notesPendingRemoval).toEqual([NOTE_ID]);
+
+    // The broadcast of the removed note arrives, then a later note.
+    store.getState().addNote(note());
+    store.getState().addNote(note({ id: LATER_ID, created_at: '2026-09-12T11:00:00.000Z' }));
+
+    expect(ids(store)).toEqual([EARLIER_ID, LATER_ID]);
+    // The later note's save is the signal that the saves before it have ended.
+    await vi.waitFor(async () => expect(await copyIds(USER_ID)).toEqual([EARLIER_ID, LATER_ID]));
   });
 });
