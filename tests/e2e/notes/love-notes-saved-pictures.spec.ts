@@ -46,6 +46,7 @@ import { test as base, expect } from '../../support/merged-fixtures';
 import type { TypedSupabaseClient } from '../../support/factories';
 import type { Cleanup } from '../../support/fixtures/cleanup';
 import { abortReads } from '../../support/helpers/abort-reads';
+import { homeShown, reviewShot, type ShotWaits } from '../../support/helpers/first-frame-steps';
 import {
   expectNotesShownAtOnce,
   expectPicturesShownAtOnce,
@@ -58,7 +59,6 @@ import { imageCached } from '../../support/helpers/indexed-db';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
 import { boxOn, noteBubble, tapBox, uploadPicture } from '../../support/helpers/love-notes';
 import {
-  homeShown,
   noteText,
   openingSettled,
   partnerNameShown,
@@ -156,11 +156,9 @@ async function toNewest(page: Page, fixture: Fixture) {
   await letFramesPass(page, 10);
 }
 
-/** A screenshot as the picture of the note carrying `content` first shows, for the review. */
-async function pictureShot(page: Page, testInfo: TestInfo, way: string, content: string) {
-  const picture = noteBubble(page, content).getByRole('img');
-  await expect(picture).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath(`first-picture-${way}.png`) });
+/** What a screenshot as a picture first shows waits for: the note carrying `content` shows it. */
+function pictureShown(page: Page, content: string): ShotWaits {
+  return { shows: [noteBubble(page, content).getByRole('img')] };
 }
 
 /**
@@ -179,7 +177,7 @@ async function scrollThroughPictures(
   await scrollUntil(page, -240, async () => {
     if (!shot && (await noteText(page, b.content).isVisible())) {
       shot = true;
-      await pictureShot(page, testInfo, way, b.content);
+      await reviewShot(page, testInfo, `first-picture-${way}`, pictureShown(page, b.content));
     }
     return atThreadTop(page, fixture)();
   });
@@ -219,7 +217,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFrames(page);
     await navigateTo(page, 'notes');
-    await pictureShot(page, testInfo, 'dock-first', c.content);
+    await reviewShot(page, testInfo, 'first-picture-dock-first', pictureShown(page, c.content));
     await openingSettled(page, fixture.newest);
 
     expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
@@ -233,7 +231,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFrames(page);
     await navigateTo(page, 'notes');
-    await pictureShot(page, testInfo, 'dock-later', c.content);
+    await reviewShot(page, testInfo, 'first-picture-dock-later', pictureShown(page, c.content));
     await openingSettled(page, fixture.newest);
 
     expectPicturesShownAtOnce(await stopRecording(page), { pictures: [c.content] });
@@ -274,7 +272,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFrames(page);
     await page.goBack();
-    await pictureShot(page, testInfo, 'back-daily', c.content);
+    await reviewShot(page, testInfo, 'first-picture-back-daily', pictureShown(page, c.content));
     await openingSettled(page, fixture.today);
 
     const recording = await stopRecording(page);
@@ -298,7 +296,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFrames(page);
     await page.goBack();
-    await pictureShot(page, testInfo, 'back-history', c.content);
+    await reviewShot(page, testInfo, 'first-picture-back-history', pictureShown(page, c.content));
     await openingSettled(page, fixture.earlier);
 
     const recording = await stopRecording(page);
@@ -315,7 +313,7 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFramesOnNextLoad(page);
     await page.reload();
-    await pictureShot(page, testInfo, 'reload', c.content);
+    await reviewShot(page, testInfo, 'first-picture-reload', pictureShown(page, c.content));
     await openingSettled(page, fixture.newest);
 
     expectPicturesShownAtOnce(await stopRecording(page), {
@@ -379,7 +377,12 @@ test.describe('A saved love-note picture shows at its final size on the first fr
 
     await startFramesOnNextLoad(page);
     await page.reload();
-    await pictureShot(page, testInfo, 'reload-reads-aborted', c.content);
+    await reviewShot(
+      page,
+      testInfo,
+      'first-picture-reload-reads-aborted',
+      pictureShown(page, c.content)
+    );
     await expect(noteText(page, fixture.newest)).toBeVisible();
     await expect.poll(reads.count, 'premise: the thread read was aborted').toBeGreaterThan(0);
     await expect

@@ -25,7 +25,7 @@
  *
  * Accounts: this worker's pooled pair, whose events are cleared before and after.
  */
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { abortReads, holdReads, readsPast } from '../../support/helpers/abort-reads';
 import {
@@ -35,6 +35,7 @@ import {
   seedEvent,
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
+import { homeShown, reviewShot, type ShotWaits } from '../../support/helpers/first-frame-steps';
 import {
   firstCountedFrame,
   installFirstFrames,
@@ -45,7 +46,6 @@ import {
   type Recording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy, slowLocalCopyRead } from '../../support/helpers/local-copy';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
@@ -137,21 +137,12 @@ async function homeLoadFinished(page: Page) {
 }
 
 /**
- * A screenshot of Home's events slot as it first shows, for the review. The slot
- * (the line, or `testId`) is scrolled to the middle first: at the top of the page
- * it can sit under the dock, which is fixed over the content.
+ * What a screenshot of Home's events slot as it first shows waits for: Home, and
+ * the slot (the line, or `testId`) scrolled to the middle, since at the top of
+ * the page it can sit under the dock, which is fixed over the content.
  */
-async function firstFrameShot(
-  page: Page,
-  testInfo: TestInfo,
-  name: string,
-  testId = 'events-empty-placeholder'
-) {
-  await expect(page.getByTestId('home-view')).toBeVisible();
-  await page
-    .getByTestId(testId)
-    .evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${name}.png`) });
+function homeSlot(page: Page, testId = 'events-empty-placeholder'): ShotWaits {
+  return { shows: [page.getByTestId('home-view')], centre: page.getByTestId(testId) };
 }
 
 const WAYS = [
@@ -213,7 +204,7 @@ test.describe('Home opens on the saved empty events', () => {
       // Seen from the action, while the slowed copy read still holds the load
       if (offline) await homeLoadFinished(page);
       await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
-      await firstFrameShot(page, testInfo, name);
+      await reviewShot(page, testInfo, `first-frame-${name}`, homeSlot(page));
       if (held) {
         // The read was really held, so the line came from the saved copy
         await readsPast(held, 0);
@@ -250,14 +241,14 @@ test.describe('Home opens on the saved empty events', () => {
     await page.reload();
 
     await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
-    await firstFrameShot(page, testInfo, 'server-has-an-event-line');
+    await reviewShot(page, testInfo, 'first-frame-server-has-an-event-line', homeSlot(page));
     await readsPast(held, 0);
     await expect(page.getByTestId(CARD)).toHaveCount(0);
 
     held.release();
     await expect(page.getByTestId(CARD)).toBeVisible();
     await expect(page.getByTestId('events-empty-placeholder')).toHaveCount(0);
-    await firstFrameShot(page, testInfo, 'server-has-an-event-card', CARD);
+    await reviewShot(page, testInfo, 'first-frame-server-has-an-event-card', homeSlot(page, CARD));
     await letFramesPass(page, 60);
     expectLineAtOnce(await stopRecording(page), true, true);
   });
@@ -289,7 +280,7 @@ test.describe('Home opens on the saved empty events', () => {
     await page.reload();
 
     await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
-    await firstFrameShot(page, testInfo, 'past-only-copy');
+    await reviewShot(page, testInfo, 'first-frame-past-only-copy', homeSlot(page));
     await readsPast(held, 0);
     await letFramesPass(page, 60);
     expectLineAtOnce(await stopRecording(page), true);
@@ -308,7 +299,7 @@ test.describe('Home opens on the saved empty events', () => {
     await page.reload();
 
     await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
-    await firstFrameShot(page, testInfo, 'saved-empty-read-failed');
+    await reviewShot(page, testInfo, 'first-frame-saved-empty-read-failed', homeSlot(page));
     // postgrest-js retries a failed read (1 s, 2 s, 4 s) before it gives up;
     // the store holds the error once Home's load has failed
     await recurseUntil(

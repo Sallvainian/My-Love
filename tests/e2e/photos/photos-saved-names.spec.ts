@@ -29,9 +29,10 @@
  * playwright-utils deviation: the held and aborted requests use `page.route`,
  * which `interceptNetworkCall` cannot hold in place before a reload.
  */
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { resolveOwnPair } from '../../support/helpers/events';
+import { homeShown, reviewShot, type ShotWaits } from '../../support/helpers/first-frame-steps';
 import {
   expectPhotoNamesAtOnce,
   installFirstFrames,
@@ -41,7 +42,6 @@ import {
   stopRecording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import {
@@ -137,14 +137,13 @@ async function prime(page: Page, f: Fixture) {
     .toBe(f.partnerName);
 }
 
-/** The grid is drawn with the album's photos in it; a screenshot for the review. */
-async function firstShot(page: Page, testInfo: TestInfo, way: string, album: SeededPhoto[]) {
-  for (const photo of album) await expect(tile(page, photo.caption)).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${way}.png`) });
+/** What a screenshot of Photos as it first shows waits for: the grid with the album's photos. */
+function albumShown(page: Page, album: SeededPhoto[]): ShotWaits {
+  return { shows: album.map((photo) => tile(page, photo.caption)) };
 }
 
-/** The opening has finished: late frames are in. */
-async function openingSettled(page: Page) {
+/** The late frames of the opening are in the recording. */
+async function lateFramesIn(page: Page) {
   await letFramesPass(page, 40);
 }
 
@@ -172,8 +171,8 @@ test.describe('Photos shows the saved names at the first frame', () => {
     try {
       await startFrames(page);
       await navigateTo(page, 'photos');
-      await firstShot(page, testInfo, 'dock-users-held', album);
-      await openingSettled(page);
+      await reviewShot(page, testInfo, 'first-frame-dock-users-held', albumShown(page, album));
+      await lateFramesIn(page);
 
       expectPhotoNamesAtOnce(await stopRecording(page), expected(f));
     } finally {
@@ -194,8 +193,13 @@ test.describe('Photos shows the saved names at the first frame', () => {
     await page.route(USERS_READS, (route) => route.abort());
     await startFramesOnNextLoad(page);
     await reloadWithoutServerThenGoOffline(page);
-    await firstShot(page, testInfo, 'reload-users-aborted-offline', album);
-    await openingSettled(page);
+    await reviewShot(
+      page,
+      testInfo,
+      'first-frame-reload-users-aborted-offline',
+      albumShown(page, album)
+    );
+    await lateFramesIn(page);
 
     expectPhotoNamesAtOnce(await stopRecording(page), { ...expected(f), reload: true });
   });
@@ -224,8 +228,13 @@ test.describe('Photos shows the saved names at the first frame', () => {
 
     await startFrames(page);
     await navigateTo(page, 'photos');
-    await firstShot(page, testInfo, 'dock-offline-users-aborted', album);
-    await openingSettled(page);
+    await reviewShot(
+      page,
+      testInfo,
+      'first-frame-dock-offline-users-aborted',
+      albumShown(page, album)
+    );
+    await lateFramesIn(page);
 
     expectPhotoNamesAtOnce(await stopRecording(page), expected(f));
   });

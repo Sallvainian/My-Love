@@ -18,11 +18,12 @@
  * and after), so Daily has a revealed day and Partner a streak. The worker pair
  * has no photos, so Photos shows its empty state.
  */
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
 import { clearPairDays, seedPairDays } from '../../support/factories/daily-question';
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { waitClearOfDailyTurns } from '../../support/helpers/events';
+import { homeShown, reviewShot } from '../../support/helpers/first-frame-steps';
 import {
   firstCountedFrame,
   installFirstFrames,
@@ -33,7 +34,6 @@ import {
   type Recording,
 } from '../../support/helpers/first-frames';
 import { savedLocalCopy } from '../../support/helpers/local-copy';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { navigateTo, type NavDestination } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
@@ -124,7 +124,6 @@ const SCREENS: Record<string, Screen> = {
 };
 
 const WAYS = ['tap-online', 'tap-offline', 'reload'] as const;
-type Way = (typeof WAYS)[number];
 
 /** The screen's saved copies are on the device. */
 async function copiesSaved(page: Page, screen: Screen) {
@@ -178,12 +177,6 @@ function expectOpenedAtOnce(recording: Recording, screen: Screen, reload: boolea
   expect(faults, what).toEqual([]);
 }
 
-/** A screenshot of the screen as it first shows, for the review. */
-async function firstFrameShot(page: Page, testInfo: TestInfo, name: string, way: Way) {
-  await expect(page.getByTestId('home-view')).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath(`first-frame-${name}-${way}.png`) });
-}
-
 test.describe('Daily, Photos, Partner and Settings open with no spinner', () => {
   test.describe.configure({ timeout: 120_000 });
 
@@ -219,7 +212,10 @@ test.describe('Daily, Photos, Partner and Settings open with no spinner', () => 
           const shown = screen.oneOf.map((id) => page.getByTestId(id));
           await expect(shown.reduce((any, next) => any.or(next)).first()).toBeVisible();
         }
-        await firstFrameShot(page, testInfo, name, way);
+        // A screenshot of the screen as it first shows, for the review
+        await reviewShot(page, testInfo, `first-frame-${name}-${way}`, {
+          gone: [page.getByTestId('home-view')],
+        });
         if (screen.destination === 'partner') {
           // The partner's own display name, as the saved partner copy holds it
           const copy = await savedLocalCopy<{

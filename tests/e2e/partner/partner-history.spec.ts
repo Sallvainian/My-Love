@@ -27,8 +27,8 @@ import {
 import { resolveWorkerPairIds } from '../../support/factories/events';
 import { holdReads, readsPast } from '../../support/helpers/abort-reads';
 import { waitClearOfDailyTurns } from '../../support/helpers/events';
+import { homeShown } from '../../support/helpers/first-frame-steps';
 import { savedDoneDayCount } from '../../support/helpers/local-copy';
-import { homeShown } from '../../support/helpers/love-notes-first-frame';
 import { emulateSideColumn } from '../../support/helpers/love-notes-thread';
 import { COUPLE_STREAK_READ, DAILY_HISTORY_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
