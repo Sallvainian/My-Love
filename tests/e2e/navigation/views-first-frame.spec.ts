@@ -15,10 +15,10 @@
  * way saves a screenshot as the screen first shows, for the review.
  *
  * One fixture: today and three days ago seeded with both picks (cleared before
- * and after), so Daily has a revealed day and Partner a streak. Photos' tests
- * also seed two photos of the worker pair (removed after), so Photos must draw
- * its grid: an empty album would draw the empty state, where a skeleton put
- * back on a saved album goes unseen.
+ * and after), so Daily has a revealed day and Partner a streak. Photos is
+ * opened twice over: with the worker pair's album empty, so it must draw its
+ * empty state, and with two photos of the pair seeded (removed after), so it
+ * must draw its grid; a skeleton put back on either kind of saved album shows.
  */
 import type { Page } from '@playwright/test';
 import { test as base, expect } from '../../support/merged-fixtures';
@@ -89,6 +89,8 @@ interface Screen {
   forbidden: string[];
   /** The copies the screen's saved data is read from, saved before the way in */
   copies: string[];
+  /** Photos only: how many photos of the worker pair are seeded first (0: the album is empty) */
+  photos?: number;
 }
 
 const SCREENS: Record<string, Screen> = {
@@ -99,6 +101,15 @@ const SCREENS: Record<string, Screen> = {
     forbidden: ['daily-loading'],
     copies: ['daily-days'],
   },
+  'photos-empty': {
+    destination: 'photos',
+    path: '/photos',
+    // The worker pair has no photos, so the saved album is empty
+    required: ['photo-gallery-empty-state'],
+    forbidden: ['photo-gallery-skeleton', 'photo-gallery-grid'],
+    copies: ['photos'],
+    photos: 0,
+  },
   photos: {
     destination: 'photos',
     path: '/photos',
@@ -106,6 +117,7 @@ const SCREENS: Record<string, Screen> = {
     required: ['photo-gallery-grid'],
     forbidden: ['photo-gallery-skeleton', 'photo-gallery-empty-state'],
     copies: ['photos'],
+    photos: 2,
   },
   partner: {
     destination: 'partner',
@@ -182,17 +194,20 @@ test.describe('Daily, Photos, Partner and Settings open with no spinner', () => 
     for (const way of WAYS) {
       test(`[P0] ${name}: ${way}`, async ({ page, supabaseAdmin, cleanup }, testInfo) => {
         const reload = way === 'reload';
-        const album =
-          screen.destination === 'photos'
-            ? await seedPhotos(supabaseAdmin, cleanup, 2, 'first-frame')
-            : [];
-        if (album.length > 0) await expectAlbumIsSeeded(supabaseAdmin, album);
-        /** The album's photos, if any, are in the saved `photos` copy. */
+        const album = screen.photos
+          ? await seedPhotos(supabaseAdmin, cleanup, screen.photos, 'first-frame')
+          : [];
+        // Premise: the pair's album holds exactly the seeded photos (none: it is empty)
+        if (screen.photos !== undefined) await expectAlbumIsSeeded(supabaseAdmin, album);
+        /** Photos only: the saved `photos` copy holds exactly the album. */
         const albumSaved = async () => {
-          if (album.length === 0) return;
+          if (screen.photos === undefined) return;
           await expect
-            .poll(() => savedPhotoIds(page), 'premise: the photos copy holds the album')
-            .toEqual(expect.arrayContaining(album.map((photo) => photo.id)));
+            .poll(
+              async () => (await savedPhotoIds(page))?.sort(),
+              'premise: the photos copy holds the album'
+            )
+            .toEqual(album.map((photo) => photo.id).sort());
         };
         if (reload) {
           // Visit the screen once, so its data is saved on the device, then reload onto it
