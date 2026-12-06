@@ -2169,9 +2169,9 @@ export const createNotesSlice: AppStateCreator<NotesSlice> = (set, get, api) => 
           .lt('created_at', oldestNote.created_at)
           .order('created_at', { ascending: false })
           .limit(limit)
-          // Bounded as every account-data request is: a read that gets no
-          // answer ends as a failed one, so the spinner goes and a later scroll
-          // asks again (DW-713).
+          // Bounded, as the question-box reads beside it are: a read that gets
+          // no answer ends as a failed one, so the spinner goes and a later
+          // scroll asks again (DW-713).
           .abortSignal(requestTimeout());
 
         if (error) {
