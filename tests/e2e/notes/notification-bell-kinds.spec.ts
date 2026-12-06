@@ -50,7 +50,7 @@ import { navigateTo } from '../../support/helpers/navigation';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { acceptFromPartnerTab, seedRequest } from '../../support/helpers/partner-requests';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
-import { DAILY_PICK_SEND, NOTIFICATION_LINES_READ } from '../../support/helpers/reads';
+import { DAILY_PICK_SEND, NOTIFICATION_LINES_READ, EVENTS_PATH } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { deleteRowById } from '../../support/helpers/teardown';
@@ -211,7 +211,7 @@ test.describe('Notification bell: every kind of line', () => {
     await fillNewEventForm(partnerPage, { label: title, date: isoDateDaysFromNow(10, new Date()) });
     const created = partnerPage.waitForResponse(
       (response) =>
-        response.url().includes('/rest/v1/events') && response.request().method() === 'POST'
+        response.url().includes(EVENTS_PATH) && response.request().method() === 'POST'
     );
     await partnerPage.getByTestId('settings-form-add').click();
     expect((await created).status()).toBe(201);

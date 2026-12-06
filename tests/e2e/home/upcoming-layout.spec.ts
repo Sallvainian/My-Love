@@ -35,7 +35,7 @@ import {
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
 import { openHome } from '../../support/helpers/home-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** A seeded event: its place in date order, and its date in days after the anchor. */

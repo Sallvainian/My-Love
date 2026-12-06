@@ -12,6 +12,7 @@
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
+import { COUNTDOWN_MARKS_PATH, PUSH_PREFERENCES_PATH } from '../../support/helpers/reads';
 
 test.describe('Settings notifications on the web', () => {
   test.beforeEach(async ({ page }) => {
@@ -23,10 +24,10 @@ test.describe('Settings notifications on the web', () => {
     const preferenceRequests: string[] = [];
     const markRequests: string[] = [];
     page.on('request', (request) => {
-      if (request.url().includes('/rest/v1/push_preferences')) {
+      if (request.url().includes(PUSH_PREFERENCES_PATH)) {
         preferenceRequests.push(`${request.method()} ${request.url()}`);
       }
-      if (request.url().includes('/rest/v1/countdown_marks')) {
+      if (request.url().includes(COUNTDOWN_MARKS_PATH)) {
         markRequests.push(`${request.method()} ${request.url()}`);
       }
     });

@@ -25,7 +25,7 @@ import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { readStore, signedInUserId } from '../../support/helpers/indexed-db';
 import { composerInput, noteBubble } from '../../support/helpers/love-notes';
-import { partnerRecordRead } from '../../support/helpers/reads';
+import { partnerRecordRead, LOVE_NOTES_PATH } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import type { TypedSupabaseClient } from '../../support/factories';
 import type { Cleanup } from '../../support/fixtures/cleanup';
@@ -35,11 +35,11 @@ import type { InterceptNetworkCallFn } from '@seontechnologies/playwright-utils/
 test.use({ trace: 'off', video: 'off' });
 
 /** The thread read (`love_notes_visible`) and the insert (`love_notes`). */
-const isNotesRest = (url: URL) => url.pathname.startsWith('/rest/v1/love_notes');
+const isNotesRest = (url: URL) => url.pathname.startsWith(LOVE_NOTES_PATH);
 
 /** A note's send: the POST upsert into `love_notes`. */
 const isNoteSend = (request: Request) =>
-  request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/love_notes';
+  request.method() === 'POST' && new URL(request.url()).pathname === LOVE_NOTES_PATH;
 
 /** The signed-in account's queued notes, oldest first. */
 async function queuedRows(page: Page): Promise<{ content: string; createdAt: string }[]> {

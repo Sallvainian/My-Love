@@ -60,7 +60,7 @@ import {
 } from '../../support/helpers/events';
 import { listDate } from '../../support/helpers/dates-list-format';
 import { addEventFromDatesList, eventRowFor } from '../../support/helpers/new-date-forms';
-import { UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
+import { UPCOMING_EVENTS_READ, EVENTS_WRITE } from '../../support/helpers/reads';
 import {
   openDatesList,
   openSettingsFromHome,
@@ -250,7 +250,7 @@ test.describe('Clearing an optional field', () => {
     await expect(page.getByTestId('settings-event-note-field')).toHaveValue(DESCRIPTION_TEXT);
     await page.getByTestId('settings-event-note-field').fill('');
 
-    const updateCall = interceptNetworkCall({ method: 'PATCH', url: '**/rest/v1/events*' });
+    const updateCall = interceptNetworkCall({ method: 'PATCH', url: EVENTS_WRITE });
     await page.getByTestId('settings-field-save').click();
 
     const { status, requestJson } = await updateCall;

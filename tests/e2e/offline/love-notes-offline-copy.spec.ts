@@ -27,15 +27,18 @@ import { goOffline } from '../../support/helpers/offline';
 import { resolveOwnPair } from '../../support/helpers/events';
 import { imageCached } from '../../support/helpers/indexed-db';
 import { noteBubble, uploadPicture } from '../../support/helpers/love-notes';
-import { LOVE_NOTES_READ, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
+import {
+  LOVE_NOTES_READ,
+  STORAGE_OBJECT_READS,
+  LOVE_NOTES_VISIBLE_QUERY_PART,
+  LOVE_NOTES_VISIBLE_REQUESTS,
+} from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
 import type { TypedSupabaseClient } from '../../support/factories';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
-
-const NOTES_REST = '**/rest/v1/love_notes_visible*';
 
 /** Ids in the signed-in account's saved `love-notes` copy, or `null`. */
 async function savedNoteIds(page: Page): Promise<string[] | null> {
@@ -111,7 +114,7 @@ test.describe('Love notes from the local copy', () => {
     // and the device goes offline.
     let abortedReads = 0;
     // playwright-utils deviation: the route must be installed before the next navigation and count and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route(NOTES_REST, (route) => {
+    await page.route(LOVE_NOTES_VISIBLE_REQUESTS, (route) => {
       abortedReads += 1;
       return route.abort();
     });
@@ -160,7 +163,7 @@ test.describe('Love notes from the local copy', () => {
     // playwright-utils deviation: observe mode takes the first matching request and throws when it fails; a fetchNotes the page load started can still be in its partner lookup when the device goes offline, and its read then goes out offline and fails in this window, so this waits for the first successful read.
     const refreshRead = page.waitForResponse(
       (res) =>
-        res.request().method() === 'GET' && res.url().includes('/rest/v1/love_notes_visible?') && res.ok()
+        res.request().method() === 'GET' && res.url().includes(LOVE_NOTES_VISIBLE_QUERY_PART) && res.ok()
     );
     await goOffline(page, false);
     // The reconnect itself re-reads the server (the kind's refresher), and

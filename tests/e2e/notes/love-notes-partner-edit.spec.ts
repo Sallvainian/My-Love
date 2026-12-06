@@ -65,6 +65,7 @@ import {
   type Seed,
 } from '../../support/helpers/love-notes-thread';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import { LOVE_NOTE_REMOVALS_PATH } from '../../support/helpers/reads';
 
 const MINUTE = 60_000;
 const PHONE = { width: 390, height: 844 };
@@ -355,7 +356,7 @@ test.describe("The partner's thread shows an edit", () => {
     await openingSettled(partnerPage, sent);
     const removed = partnerPage.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === '/rest/v1/love_note_removals' &&
+        new URL(response.url()).pathname === LOVE_NOTE_REMOVALS_PATH &&
         response.request().method() === 'POST'
     );
     await noteBubble(partnerPage, sent).getByTestId('note-remove-button').click();

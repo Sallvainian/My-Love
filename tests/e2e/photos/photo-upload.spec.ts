@@ -15,7 +15,7 @@ import { solidPngFile } from '../../support/helpers/love-notes';
 import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
 import { openGallery } from '../../support/helpers/photos';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 
 /** A point in the viewport's top-left corner, outside the centred upload modal. */
 const OUTSIDE_TAP = { x: 4, y: 4 };

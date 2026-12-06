@@ -46,6 +46,7 @@ import {
   uploadCompressedBlob,
   type Store,
 } from './notesSliceQueueFixture';
+import { NO_PARTNER, TEXT_NOTE_NEEDS_CONNECTION } from '../../support/love-note-sentences';
 
 vi.mock('../../../src/api/supabaseClient', () => ({
   supabase: {
@@ -522,7 +523,7 @@ describe('notesSlice offline send queue', () => {
     // Thrown, so the composer keeps the typed text.
     await expect(store.getState().sendNote('nobody')).rejects.toBeInstanceOf(NoteRefusedError);
 
-    expect(store.getState().notesError).toBe('Partner not configured');
+    expect(store.getState().notesError).toBe(NO_PARTNER);
     expect(await queuedIds()).toEqual([]);
     expect(contents(store)).toEqual(['already shown']);
   });
@@ -652,9 +653,7 @@ describe('notesSlice offline send queue', () => {
         NoteRefusedOfflineError
       );
 
-      expect(store.getState().notesError).toBe(
-        'You are offline. Love notes need a connection to send.'
-      );
+      expect(store.getState().notesError).toBe(TEXT_NOTE_NEEDS_CONNECTION);
       expect(lookupPartnerId).not.toHaveBeenCalled();
       expect(store.getState().notes).toEqual([]);
       expect(await queuedIds()).toEqual([]);

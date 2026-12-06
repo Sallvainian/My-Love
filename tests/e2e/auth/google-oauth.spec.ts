@@ -6,6 +6,7 @@
  */
 import { interceptNetworkCall } from '@seontechnologies/playwright-utils/intercept-network-call';
 import { test, expect } from '../../support/merged-fixtures';
+import { AUTH_AUTHORIZE_ALL_REQUESTS, AUTH_AUTHORIZE_REQUESTS } from '../../support/helpers/reads';
 
 test.describe('Google OAuth', () => {
   // Auth tests must run WITHOUT the shared authenticated storage state
@@ -28,7 +29,7 @@ test.describe('Google OAuth', () => {
     await page.goto('/');
     await expect(page.getByTestId('login-screen')).toBeVisible();
 
-    // Supabase signInWithOAuth does a full page navigation to /auth/v1/authorize.
+    // Supabase signInWithOAuth does a full page navigation to the authorize endpoint.
     // Intercept and redirect back to the app URL (not Supabase) to avoid 404.
     const appBaseUrl = page.url().replace(/\/$/, '');
     // An array, not a `let`: a variable assigned only inside this callback stays
@@ -36,7 +37,7 @@ test.describe('Google OAuth', () => {
     // `never` there and the compiler could not check the assertions below.
     const authorizeUrls: string[] = [];
     // playwright-utils deviation: the stub must be in place before the click starts the authorize navigation; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/auth/v1/authorize**', (route) => {
+    await page.route(AUTH_AUTHORIZE_ALL_REQUESTS, (route) => {
       authorizeUrls.push(route.request().url());
       return route.fulfill({
         status: 302,
@@ -52,7 +53,7 @@ test.describe('Google OAuth', () => {
     const authorizeRequested = interceptNetworkCall({
       page,
       method: 'GET',
-      url: '**/auth/v1/authorize*',
+      url: AUTH_AUTHORIZE_REQUESTS,
       timeout: 15_000,
     });
     await page.getByTestId('google-signin-button').click();

@@ -51,7 +51,7 @@ import {
   type NewEventInput,
 } from '../../support/helpers/new-date-forms';
 import { createDatabaseErrorEnvelope } from '../../support/factories/database-error-envelope';
-import { EVENTS_WRITE, UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
+import { EVENTS_WRITE, UPCOMING_EVENTS_READ, EVENTS_REQUESTS } from '../../support/helpers/reads';
 import {
   openDatesList,
   openSettingsFromHome,
@@ -333,7 +333,7 @@ test.describe('Managing events from Settings', () => {
     });
 
     // playwright-utils deviation: the route must be installed before the Dates row is tapped and hold every mount read behind route.fetch until released; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/events*', async (route) => {
+    await page.route(EVENTS_REQUESTS, async (route) => {
       if (route.request().method() !== 'GET') {
         await route.continue();
         return;
@@ -397,7 +397,7 @@ test.describe('Managing events from Settings', () => {
     await expect(rows.nth(1)).toContainText('Settings Snapshot Before Edit E2E');
     await expect(rows.nth(1)).toContainText(listDate(localDateFromIso(editedDate), anchor));
 
-    await page.unroute('**/rest/v1/events*');
+    await page.unroute(EVENTS_REQUESTS);
   });
 
   test('[P0] lists a past event under Past and opens it editable, where Home hides it', async ({
@@ -485,7 +485,7 @@ test.describe(
       // through handleSupabaseError, which prefixes "Database error: ".
       const rejectedCreate = interceptNetworkCall({
         method: 'POST',
-        url: '**/rest/v1/events*',
+        url: EVENTS_WRITE,
         fulfillResponse: {
           status: 500,
           body: createDatabaseErrorEnvelope({

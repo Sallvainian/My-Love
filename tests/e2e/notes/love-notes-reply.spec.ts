@@ -68,6 +68,8 @@ import {
   DAILY_PICK_SEND,
   LOVE_NOTES_READ,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_DAY_BY_ID_REQUESTS,
+  LOVE_NOTES_REQUESTS,
 } from '../../support/helpers/reads';
 import { NOTES_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { recurseUntil } from '../../support/helpers/recurse';
@@ -414,18 +416,18 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     // Neither the thread nor the day answers, so the box can only come from the saved copy
     let partnerAbortedReads = 0;
     // playwright-utils deviation: the route must be installed before the reload and count and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await partner.route('**/rest/v1/love_notes*', (route) => {
+    await partner.route(LOVE_NOTES_REQUESTS, (route) => {
       partnerAbortedReads += 1;
       return route.abort();
     });
-    await partner.route('**/rest/v1/rpc/get_daily_day_by_id*', (route) => route.abort());
+    await partner.route(DAILY_DAY_BY_ID_REQUESTS, (route) => route.abort());
     await partner.reload();
     await expect(partner.getByTestId('love-notes-view')).toBeVisible();
     await recurseUntil(async () => partnerAbortedReads, (v) => { expect(v).toBeGreaterThan(0); });
     await goOffline(partner, true);
     await expectBox(noteBubble(partner, sent), partnerSide);
-    await partner.unroute('**/rest/v1/love_notes*');
-    await partner.unroute('**/rest/v1/rpc/get_daily_day_by_id*');
+    await partner.unroute(LOVE_NOTES_REQUESTS);
+    await partner.unroute(DAILY_DAY_BY_ID_REQUESTS);
     await goOffline(partner, false);
     await navigateTo(partner, 'home');
     await openNotesJoined(partner);
@@ -450,7 +452,7 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     // love_notes call (the thread read and the send) aborted, then goes offline again.
     let abortedCalls = 0;
     // playwright-utils deviation: the route must be installed before the reload and count and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await own.route('**/rest/v1/love_notes*', (route) => {
+    await own.route(LOVE_NOTES_REQUESTS, (route) => {
       abortedCalls += 1;
       return route.abort();
     });
@@ -463,7 +465,7 @@ test.describe('Love Notes: a text reply from the reveal', () => {
     await expect(noteBubble(own, queued)).toContainText('Waiting to send');
     await expectBox(noteBubble(own, queued), ownSide);
     expect(await storedNotes(supabaseAdmin, stamp)).toEqual([{ content: sent, couple_day_id: dayId }]);
-    await own.unroute('**/rest/v1/love_notes*');
+    await own.unroute(LOVE_NOTES_REQUESTS);
 
     await log.step('Back online it is sent with its day and shows its box on both sides');
     await goOffline(own, false);

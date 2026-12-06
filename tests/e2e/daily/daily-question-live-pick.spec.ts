@@ -33,11 +33,10 @@ import {
   DAILY_DAY_READ,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_DAY_PATH,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { MOOD_SUBSCRIBED_LOG, type ReadTracker, trackReads } from '../../support/helpers/request-tracker';
-
-const GET_DAILY_DAY_PATH = '/rest/v1/rpc/get_daily_day';
 
 /**
  * Armed before the page loads: the log is printed once, mid-boot, and a page
@@ -86,8 +85,8 @@ test.describe('Daily question: a partner pick shows live', () => {
 
     await log.step('Both partners open /daily with their channel joined');
     // Trackers and the join logs first, then the navigation they observe.
-    const ownReads = trackReads(page, GET_DAILY_DAY_PATH, 'POST');
-    const partnerReads = trackReads(partnerPage, GET_DAILY_DAY_PATH, 'POST');
+    const ownReads = trackReads(page, DAILY_DAY_PATH, 'POST');
+    const partnerReads = trackReads(partnerPage, DAILY_DAY_PATH, 'POST');
     const ownJoined = channelJoined(page, ownReads);
     const partnerJoined = channelJoined(partnerPage, partnerReads);
 

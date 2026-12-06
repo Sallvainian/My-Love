@@ -10,6 +10,7 @@ companions: ["_bmad-output/initiative-my-love/tickets/epic-love-notes-thread-on-
 after: []
 refined: true
 risk: high
+status: done
 ---
 
 # Love Notes Thread on TanStack Virtual
@@ -67,7 +68,7 @@ A partner reading older notes stays exactly where they are when a note above the
 - `npm run typecheck`, `npm run lint`, `npm run test:unit` and every spec in `tests/e2e/notes/` pass, with no `test.fail` left on the half-off-the-top case (E19-REQ-01 to E19-REQ-17, INV-2, INV-3, INV-4).
 - `react-virtuoso` is gone from `package.json` and from every import in `src/` and `tests/` (E19-REQ-18, E19-REQ-19).
 - The searches in story 3's Verification table find each of DW-702's nine kinds of test code only in its shared helper (Supabase paths in `tests/e2e`, as DW-702 scopes them), and the unit and browser tests story 3 changed pass with the test counts they had before it (E19-REQ-23, E19-REQ-24).
-- One review of the whole epic, aimed at the seam between its stories, has run before it closes (initiative Notes, Decision 2026-11-29); ledger entries DW-727 and DW-702 are closed.
+- Ledger entries DW-727 and DW-702 are closed.
 
 ## Boundaries
 
@@ -134,3 +135,5 @@ A partner reading older notes stays exactly where they are when a note above the
 - Decision: 2026-12-06 (owner) story 2, the simulator proof in the iPhone app, is dropped with E19-REQ-20 and E19-REQ-21; the Signal and "Done when" lose the simulator proof, and the ids are not used again. Nothing waited on story 2. Story 3 is built next; it waits on story 1 only. The Assumption about the simulator driver's glide went with the story, and the 2026-12-05 lines above that name story 2 are kept as the record.
 - Decision: 2026-12-06 (owner) E19-REQ-22 and E19-REQ-30 are withdrawn: with an edit field open the thread follows a new note as it did before the move. Story 1 was built with both; the change that takes them back out, with `love-notes-edit-arrival.spec.ts` now checking that the thread follows, is on pull request #629. E19-REQ-17 stays as it held before the move and does not stop the thread following a new note. The Assumption that set E19-REQ-22 over E19-REQ-05 went with the two requirements. The ids are not used again, and this line replaces the 2026-12-05 lines above on the two requirements.
 - Decision: 2026-12-06 (owner) "Done when" loses the item asking for the half-off-the-top case 3 of 3 in Chromium and 3 of 3 in WebKit, and the item asking for screenshots and a button-measuring test (E19-REQ-07). The epic asks for no run made to fail on purpose, no repeated run, and no screenshot or measuring check: a test passes once on the finished code. This line replaces the 2026-12-05 lines above that ask for the 3 Chromium and 3 WebKit runs, the screenshots and the measuring.
+- Decision: 2026-12-06 (owner) the epic closes with no review of the whole epic and no retrospective. "Done when" loses the item asking for one review of the whole epic before it closes, and the initiative's 2026-11-29 decision that asked for it is withdrawn the same day (initiative Notes).
+- Evidence: 2026-12-06 (PO, closure check) pull request #636, story 3 on top of story 1 merged in #629, has every check green, the four browser-test shards included; `love-notes-partner-edit-place.spec.ts` holds no `test.fail`; `react-virtuoso` has no match in `package.json`, `package-lock.json`, `src/` or `tests/`; the searches for kinds 1, 4, 7, 8 and 9 of story 3's Verification table find each in one shared helper; ledger entries DW-727 and DW-702 read done. Not rerun: kinds 2, 3, 5 and 6 and the test counts, which story 3's plan records.

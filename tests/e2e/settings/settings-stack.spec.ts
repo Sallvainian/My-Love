@@ -18,7 +18,8 @@ import type { Page } from '@playwright/test';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { goOffline } from '../../support/helpers/offline';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { AUTH_API_PART, REST_API_PART } from '../../support/helpers/reads';
 
 const PHOTOS_KEY = 'my-love-photos-over-mobile-data';
 
@@ -85,7 +86,7 @@ test.describe('Settings page stack', () => {
     // THEN: it is saved on the device and nothing is sent
     await expect(page.getByRole('radio', { name: 'Any connection' })).toBeChecked();
     expect(await page.evaluate((key) => localStorage.getItem(key), PHOTOS_KEY)).toBe('true');
-    expect(requests.filter((url) => url.includes('/rest/v1/') || url.includes('/auth/v1/'))).toEqual(
+    expect(requests.filter((url) => url.includes(REST_API_PART) || url.includes(AUTH_API_PART))).toEqual(
       []
     );
 

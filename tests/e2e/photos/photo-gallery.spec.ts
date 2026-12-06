@@ -8,6 +8,7 @@
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { createPhotoInsert } from '../../support/factories/photos';
+import { PHOTOS_QUERY_ALL_REQUESTS, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
 
 test.describe('Photo Gallery', () => {
   test('[P0] 4.3-E2E-001 should display photo gallery view', async ({
@@ -16,7 +17,7 @@ test.describe('Photo Gallery', () => {
   }) => {
     // GIVEN: User is authenticated and navigates to /photos
     const photosCall = interceptNetworkCall({
-      url: '**/rest/v1/photos?**',
+      url: PHOTOS_QUERY_ALL_REQUESTS,
       fulfillResponse: { status: 200, body: [] },
     });
 
@@ -31,7 +32,7 @@ test.describe('Photo Gallery', () => {
   test('[P0] 4.3-E2E-002 should display upload button', async ({ page, interceptNetworkCall }) => {
     // GIVEN: User is on photo gallery (empty state)
     const photosCall = interceptNetworkCall({
-      url: '**/rest/v1/photos?**',
+      url: PHOTOS_QUERY_ALL_REQUESTS,
       fulfillResponse: { status: 200, body: [] },
     });
 
@@ -65,7 +66,7 @@ test.describe('Photo Gallery', () => {
     ];
 
     const photosCall = interceptNetworkCall({
-      url: '**/rest/v1/photos?**',
+      url: PHOTOS_QUERY_ALL_REQUESTS,
       method: 'GET',
       fulfillResponse: {
         status: 200,
@@ -74,7 +75,7 @@ test.describe('Photo Gallery', () => {
     });
 
     // Stub storage URLs so thumbnails resolve
-    await page.route('**/storage/v1/object/**', (route) =>
+    await page.route(STORAGE_OBJECT_READS, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'image/jpeg',

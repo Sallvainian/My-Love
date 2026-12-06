@@ -41,11 +41,10 @@ import {
   DAILY_NUDGE_SEND,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_NUDGE_PATH,
 } from '../../support/helpers/reads';
 import { trackReads } from '../../support/helpers/request-tracker';
 import { dismissStreakUp } from '../../support/helpers/streak-up';
-
-const SEND_DAILY_NUDGE_PATH = '/rest/v1/rpc/send_daily_nudge';
 
 type SendTracker = ReturnType<typeof trackReads>;
 
@@ -120,8 +119,8 @@ const test = base.extend<{ setup: PairSetup }>({
     const partnerPage = await partnerContext.newPage();
 
     // Counters first, then the loads they observe.
-    const ownSends = trackReads(page, SEND_DAILY_NUDGE_PATH, 'POST');
-    const partnerSends = trackReads(partnerPage, SEND_DAILY_NUDGE_PATH, 'POST');
+    const ownSends = trackReads(page, DAILY_NUDGE_PATH, 'POST');
+    const partnerSends = trackReads(partnerPage, DAILY_NUDGE_PATH, 'POST');
 
     // The partner opens first: their read writes their zone.
     await openDaily(partnerPage, 'goto');

@@ -36,22 +36,16 @@ import {
   DAILY_PICK_SEND,
   PARTNER_ID_READS,
   SECOND_CONTEXT_READ_TIMEOUT,
+  PENDING_REQUESTS_READ,
+  USERS_SELECT_ID_READ,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { dismissStreakUp, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { dismissStreakUp } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
+import { KIT_PAGE, KIT_CARD } from '../../support/helpers/kit-colours';
 
 type Scheme = 'light' | 'dark';
-
-const KIT_PAGE = {
-  light: 'rgb(253, 244, 247)', // #fdf4f7
-  dark: 'rgb(11, 14, 20)', // #0b0e14
-} as const;
-
-const KIT_CARD = {
-  light: 'rgb(255, 255, 255)', // #ffffff
-  dark: 'rgb(20, 25, 37)', // #141925
-} as const;
 
 const PARTNER_ID = randomUUID();
 const PARTNER_NAME = 'Harper Evangeline Montgomery-Whitfield';
@@ -110,7 +104,7 @@ async function openStubbedPartner(
   const partnerProfile = fulfillOn({
     page,
     method: 'GET',
-    url: '**/rest/v1/users?select=id*',
+    url: USERS_SELECT_ID_READ,
     fulfillResponse: {
       status: 200,
       body: { id: PARTNER_ID, email: 'partner@example.test', display_name: PARTNER_NAME },
@@ -120,7 +114,7 @@ async function openStubbedPartner(
   const requests = fulfillOn({
     page,
     method: 'POST',
-    url: '**/rest/v1/rpc/get_my_pending_partner_requests',
+    url: PENDING_REQUESTS_READ,
     fulfillResponse: { status: 200, body: [] },
     timeout: 15000,
   });
@@ -354,7 +348,7 @@ test.describe('Partner page streak', () => {
     const requests = fulfillOn({
       page,
       method: 'POST',
-      url: '**/rest/v1/rpc/get_my_pending_partner_requests',
+      url: PENDING_REQUESTS_READ,
       fulfillResponse: { status: 200, body: [] },
       timeout: 15000,
     });

@@ -66,9 +66,8 @@ import {
   goOffline,
 } from './notesSliceCopyFixture';
 import { serialized } from './serializedState';
+import { SERVER_UNREACHABLE, NO_PARTNER } from '../../support/love-note-sentences';
 
-/** The banner for a partner lookup, or a page read, that got no answer from the server. */
-const SERVER_UNREACHABLE = "Couldn't reach the server. Check your connection and try again.";
 /** The banner for a thread load that failed for a reason with no sentence of its own. */
 const LOAD_FAILED = "Couldn't load your notes. Try again.";
 /** The banner for a thread load with nobody signed in. */
@@ -227,7 +226,7 @@ describe('notesSlice love-notes local copy', () => {
 
       await store.getState().fetchNotes();
 
-      expect(store.getState().notesError).toBe('Partner not configured');
+      expect(store.getState().notesError).toBe(NO_PARTNER);
       expect(savedIds()).toEqual(['1']);
     });
 

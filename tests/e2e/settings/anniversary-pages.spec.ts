@@ -20,7 +20,7 @@ import { dayMonth } from '../../support/helpers/dates-list-format';
 import { isoDateDaysFromNow, localDateFromIso, resolveOwnPair } from '../../support/helpers/events';
 import { ANNIVERSARIES_WRITE } from '../../support/helpers/reads';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 test.describe("Settings > Dates > an anniversary's page", () => {

@@ -43,15 +43,17 @@ import {
   LOVE_NOTE_SEND,
   LOVE_NOTES_READ,
   SECOND_CONTEXT_READ_TIMEOUT,
+  PARTNER_REQUEST_SEND,
+  PARTNER_SEARCH_READ,
+  PENDING_REQUESTS_PATH,
+  PENDING_REQUESTS_READ,
+  restTablePath,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { NOTES_SUBSCRIBED_LOG } from '../../support/helpers/request-tracker';
 import { createThrowaway, signIn, type Throwaway } from '../../support/helpers/throwaway-account';
 import { dismissWelcomeSplash, WELCOME_SPLASH_KEY } from '../../support/helpers/welcome-splash';
-
-const PARTNER_SEARCH = '**/rest/v1/rpc/find_partner_by_email';
-const REQUEST_SEND = '**/rest/v1/partner_requests*';
-const PENDING_REQUESTS = '**/rest/v1/rpc/get_my_pending_partner_requests';
+import { NO_PARTNER } from '../../support/love-note-sentences';
 
 const MISSING = "No account uses that email — check it's the one they sign in with.";
 const TAKEN = 'That account is already connected with a partner.';
@@ -147,7 +149,7 @@ async function signInToPartnerTab(page: Page, account: Throwaway): Promise<void>
 function trackReads(page: Page, table: string) {
   const counts = { started: 0, settled: 0 };
   const isRead = (request: Request) =>
-    request.method() === 'GET' && new URL(request.url()).pathname === `/rest/v1/${table}`;
+    request.method() === 'GET' && new URL(request.url()).pathname === restTablePath(table);
   // playwright-utils deviation: counts every read a page starts and settles, to prove none is in flight and none follows; interceptNetworkCall's observe mode latches onto the first matching request only.
   page.on('request', (request) => {
     if (isRead(request)) counts.started += 1;
@@ -178,7 +180,7 @@ async function searchFor(
   text: string
 ) {
   await page.getByLabel("Your partner's email").fill(text);
-  const search = interceptNetworkCall({ method: 'POST', url: PARTNER_SEARCH });
+  const search = interceptNetworkCall({ method: 'POST', url: PARTNER_SEARCH_READ });
   await page.getByTestId('partner-search-submit').click();
   return search;
 }
@@ -191,7 +193,7 @@ async function searchFor(
 async function waitOnNotesUnlinked(page: Page) {
   const threadReads = trackReads(page, 'love_notes_visible');
   await openAndJoin(page, 'notes', NOTES_SUBSCRIBED_LOG);
-  await expect(page.getByTestId('notes-error-banner')).toHaveText('Partner not configured');
+  await expect(page.getByTestId('notes-error-banner')).toHaveText(NO_PARTNER);
   return threadReads;
 }
 
@@ -306,11 +308,11 @@ test.describe('Connecting with a partner', () => {
     const pendingAnswers: unknown[] = [];
     // playwright-utils deviation: keeps every answer of a read that runs more than once, so the assertion can take the latest; interceptNetworkCall's observe mode latches onto the first matching request only.
     page.on('response', (response) => {
-      if (new URL(response.url()).pathname === '/rest/v1/rpc/get_my_pending_partner_requests') {
+      if (new URL(response.url()).pathname === PENDING_REQUESTS_PATH) {
         void response.json().then((body: unknown) => pendingAnswers.push(body), () => {});
       }
     });
-    const sent = interceptNetworkCall({ method: 'POST', url: REQUEST_SEND });
+    const sent = interceptNetworkCall({ method: 'POST', url: PARTNER_REQUEST_SEND });
     await page.getByTestId(`send-request-${b.userId}`).click();
     expect((await sent).status).toBe(201);
     await expect(page.getByTestId('sent-requests-list')).toContainText(b.name);
@@ -349,7 +351,7 @@ test.describe('Connecting with a partner', () => {
     const receivedList = observeOn({
       page: bPage,
       method: 'POST',
-      url: PENDING_REQUESTS,
+      url: PENDING_REQUESTS_READ,
       timeout: SECOND_CONTEXT_READ_TIMEOUT,
     });
     await signInToPartnerTab(bPage, b);

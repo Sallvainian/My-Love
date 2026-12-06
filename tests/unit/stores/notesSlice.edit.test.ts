@@ -64,6 +64,7 @@ import {
   stateIds,
   deferred,
 } from './notesSliceCopyFixture';
+import { SERVER_UNREACHABLE } from '../../support/love-note-sentences';
 
 /** What supabase-js answers for a fetch that failed before any response. */
 const TRANSPORT_FAILURE = {
@@ -72,7 +73,6 @@ const TRANSPORT_FAILURE = {
   details: '',
   hint: '',
 };
-const CONNECTION_FAILED = "Couldn't reach the server. Check your connection and try again.";
 /** What PostgREST answers, with a 503, while it cannot read the database's schema. */
 const SCHEMA_CACHE_FAILURE = {
   code: 'PGRST002',
@@ -201,7 +201,7 @@ describe('notesSlice.editNote', () => {
   it.each([
     ['a server error with no sentence of its own', SCHEMA_CACHE_FAILURE, NOTE_EDIT_FAILED_MESSAGE],
     ['a refusal of the words', WORDS_REFUSED, NOTE_EDIT_FAILED_MESSAGE],
-    ['a request that got no answer', TRANSPORT_FAILURE, CONNECTION_FAILED],
+    ['a request that got no answer', TRANSPORT_FAILURE, SERVER_UNREACHABLE],
   ])(
     'on %s, throws the sentence and leaves the note and banner alone',
     async (_name, failure, sentence) => {

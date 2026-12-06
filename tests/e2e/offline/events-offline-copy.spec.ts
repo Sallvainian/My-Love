@@ -23,7 +23,7 @@ import {
   seedEvent,
 } from '../../support/helpers/events';
 import { navigateTo } from '../../support/helpers/navigation';
-import { UPCOMING_EVENTS_READ } from '../../support/helpers/reads';
+import { UPCOMING_EVENTS_READ, EVENTS_REQUESTS } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import { deleteRowById } from '../../support/helpers/teardown';
 
@@ -107,7 +107,7 @@ test.describe('Events from the local copy', () => {
     // the saved copy alone — this session never had a server answer.
     await goOffline(page, false);
     // playwright-utils deviation: the route must be installed before the next navigation and abort every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/events*', (route) => route.abort());
+    await page.route(EVENTS_REQUESTS, (route) => route.abort());
     // The reload stays on /settings/dates, whose list comes from the copy.
     await page.goto('/settings/dates');
     await expect(page.getByRole('heading', { level: 1, name: 'Dates' })).toBeVisible();

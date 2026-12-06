@@ -21,7 +21,7 @@ import {
   seedEvent,
 } from '../../support/helpers/events';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 test.describe('Settings > Dates > an event\'s page', () => {

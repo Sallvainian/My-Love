@@ -24,7 +24,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../../support/merged-fixtures';
 import { isoDateDaysFromNow, resolveOwnPair, seedEvent } from '../../support/helpers/events';
 import { openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const SCHEMES = ['light', 'dark'] as const;

@@ -8,6 +8,7 @@
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { deleteSentNote, noteBubble } from '../../support/helpers/love-notes';
+import { LOVE_NOTES_ALL_REQUESTS } from '../../support/helpers/reads';
 
 test.describe('Love Notes', () => {
   /**
@@ -33,7 +34,7 @@ test.describe('Love Notes', () => {
   }) => {
     // GIVEN: User navigates to /notes
     const notesCall = interceptNetworkCall({
-      url: '**/rest/v1/love_notes**',
+      url: LOVE_NOTES_ALL_REQUESTS,
     });
 
     await page.goto('/notes');
@@ -56,7 +57,7 @@ test.describe('Love Notes', () => {
   }) => {
     // GIVEN: User is on love notes view
     const notesCall = interceptNetworkCall({
-      url: '**/rest/v1/love_notes**',
+      url: LOVE_NOTES_ALL_REQUESTS,
     });
 
     await page.goto('/notes');
@@ -71,7 +72,7 @@ test.describe('Love Notes', () => {
   test('[P0] 4.2-E2E-003 should send a text message', async ({ page, interceptNetworkCall }) => {
     // GIVEN: User is on love notes with input field
     const notesCall = interceptNetworkCall({
-      url: '**/rest/v1/love_notes**',
+      url: LOVE_NOTES_ALL_REQUESTS,
     });
 
     await page.goto('/notes');
@@ -85,7 +86,7 @@ test.describe('Love Notes', () => {
 
     const sendCall = interceptNetworkCall({
       method: 'POST',
-      url: '**/rest/v1/love_notes**',
+      url: LOVE_NOTES_ALL_REQUESTS,
     });
 
     await page.getByLabel(/send message/i).click();

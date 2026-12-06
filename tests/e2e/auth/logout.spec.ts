@@ -30,6 +30,12 @@ import {
   LOVE_NOTES_READ,
   PHOTOS_LIST_READ,
   UPCOMING_EVENTS_READ,
+  ANNIVERSARIES_QUERY_REQUESTS,
+  AUTH_LOGOUT_PATH,
+  AUTH_LOGOUT_REQUESTS,
+  CUSTOM_MESSAGES_READ,
+  FAVORITES_QUERY_REQUESTS,
+  UNREGISTER_PUSH_DEVICES_REQUESTS,
 } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
 import {
@@ -41,7 +47,7 @@ import {
 } from '../../support/helpers/signed-in-store';
 import { watchFailedRequests } from '../../support/helpers/failed-requests';
 import { REFRESH_ROUTE, expireStoredAccessToken } from '../../support/helpers/stored-session';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /**
@@ -235,7 +241,7 @@ test.describe('Signing in again after the session ends', () => {
     const signOutCall = answerLogOut(interceptNetworkCall);
     // No real push registration is deleted.
     const unregisterCall = interceptNetworkCall({
-      url: '**/rest/v1/rpc/unregister_all_push_devices*',
+      url: UNREGISTER_PUSH_DEVICES_REQUESTS,
       method: 'POST',
       fulfillResponse: { status: 200, body: {} },
     });
@@ -515,17 +521,17 @@ test.describe('Logout Flow', () => {
         ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
         : route.fallback();
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/anniversaries?*', serve([
+    await page.route(ANNIVERSARIES_QUERY_REQUESTS, serve([
       { id: 'srv-device', user_id: 'seed', event_date: '2024-02-14', label: LABEL, description: null,
         client_key: 'seed', created_at: at, updated_at: at },
     ]));
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/custom_messages?*', serve([
+    await page.route(CUSTOM_MESSAGES_READ, serve([
       { id: 'srv-device-custom', user_id: 'seed', text: CUSTOM, category: 'custom', active: true,
         is_favorite: true, tags: [], client_key: 'seed', created_at: at, updated_at: at },
     ]));
     // playwright-utils deviation: the route must be installed before the next navigation and answer every match; interceptNetworkCall registers its route inside a test.step the caller cannot await, so nothing guarantees it is in place first.
-    await page.route('**/rest/v1/message_favorites?*', serve([]));
+    await page.route(FAVORITES_QUERY_REQUESTS, serve([]));
     await page.goto('/');
     await expect(page.getByTestId('nav-dock')).toBeVisible();
     const userId = await page.evaluate(() => window.__APP_STORE__!.getState().userId!);
@@ -727,7 +733,7 @@ test.describe('Log out with no server', () => {
       name: 'with the log-out request aborted',
       // playwright-utils deviation: every log-out request must be aborted, so that none reaches the server and ends the sign-in every test of this worker shares; interceptNetworkCall answers one match and cannot abort.
       loseServer: (page: Page) =>
-        page.route('**/auth/v1/logout**', (route) => route.abort('internetdisconnected')),
+        page.route(AUTH_LOGOUT_REQUESTS, (route) => route.abort('internetdisconnected')),
       beforeReload: async () => {},
     },
   ];
@@ -741,7 +747,7 @@ test.describe('Log out with no server', () => {
       const unansweredLogOuts: string[] = [];
       // playwright-utils deviation: counts the log-out requests that fail with no response; interceptNetworkCall's observe mode throws on a request that gets no response, so it cannot observe one that fails.
       page.on('requestfailed', (request) => {
-        if (new URL(request.url()).pathname.endsWith('/auth/v1/logout')) {
+        if (new URL(request.url()).pathname.endsWith(AUTH_LOGOUT_PATH)) {
           unansweredLogOuts.push(`${request.method()} ${request.failure()?.errorText ?? ''}`);
         }
       });

@@ -43,14 +43,10 @@ import {
 } from '../../support/helpers/reads';
 import { findLightSurfaces } from '../../support/helpers/light-surfaces';
 import { homeEventsSettled, openSettingsFromHome } from '../../support/helpers/settings-screen';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { KIT_PAGE } from '../../support/helpers/kit-colours';
 
 type Scheme = 'light' | 'dark';
-
-const PAGE_GROUND: Record<Scheme, string> = {
-  light: 'rgb(253, 244, 247)', // #fdf4f7
-  dark: 'rgb(11, 14, 20)', // #0b0e14
-};
 
 /** The read that carries a screen's data, and the step that sends it. */
 interface ScreenRead {
@@ -159,7 +155,7 @@ async function sweep(page: Page, name: string, colorScheme: Scheme): Promise<voi
   });
 
   const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(ground, `${name} body ground in ${colorScheme}`).toBe(PAGE_GROUND[colorScheme]);
+  expect(ground, `${name} body ground in ${colorScheme}`).toBe(KIT_PAGE[colorScheme]);
 
   // The scrollbar is the one global surface outside any component: its track
   // must be the theme's page ground, not the pre-kit #fdf2f8 pink. Chromium
@@ -169,7 +165,7 @@ async function sweep(page: Page, name: string, colorScheme: Scheme): Promise<voi
     () => getComputedStyle(document.documentElement).scrollbarColor
   );
   expect(
-    scrollbar.endsWith(` ${PAGE_GROUND[colorScheme]}`),
+    scrollbar.endsWith(` ${KIT_PAGE[colorScheme]}`),
     `${name} scrollbar-color in ${colorScheme}: ${scrollbar}`
   ).toBe(true);
 

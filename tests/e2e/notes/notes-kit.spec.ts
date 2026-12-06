@@ -26,28 +26,17 @@ import {
   UPLOAD_FUNCTION,
 } from '../../support/helpers/love-notes';
 import { installFakeKeyboard, setKeyboard } from '../../support/helpers/keyboard';
-import { KIT_INK } from '../../support/helpers/kit-colours';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import {
+  KIT_INK,
+  KIT_PAGE,
+  KIT_CARD,
+  KIT_CARD2,
+  KIT_FILL,
+} from '../../support/helpers/kit-colours';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { LOVE_NOTES_ALL_REQUESTS } from '../../support/helpers/reads';
 
 type Scheme = 'light' | 'dark';
-
-const KIT_PAGE = {
-  light: 'rgb(253, 244, 247)', // #fdf4f7
-  dark: 'rgb(11, 14, 20)', // #0b0e14
-} as const;
-
-const KIT_CARD = {
-  light: 'rgb(255, 255, 255)', // #ffffff
-  dark: 'rgb(20, 25, 37)', // #141925
-} as const;
-
-const KIT_CARD2 = {
-  light: 'rgb(246, 238, 242)', // #f6eef2
-  dark: 'rgb(28, 34, 48)', // #1c2230
-} as const;
-
-/** `fill` is the same pink in both themes. */
-const KIT_FILL = 'rgb(219, 39, 119)'; // #db2777
 
 /** The composer's bottom pad, `pb-3` in src/components/love-notes/MessageInput.tsx. */
 const COMPOSER_BOTTOM_PAD_PX = 12;
@@ -289,7 +278,7 @@ test.describe('Love Notes on the style kit', () => {
       page,
       interceptNetworkCall,
     }) => {
-      const notesCall = interceptNetworkCall({ url: '**/rest/v1/love_notes**' });
+      const notesCall = interceptNetworkCall({ url: LOVE_NOTES_ALL_REQUESTS });
       await openNotes(page, colorScheme);
       await notesCall;
 
@@ -297,7 +286,7 @@ test.describe('Love Notes on the style kit', () => {
       await page.getByLabel(/love note message input/i).fill(uniqueMessage);
       sentNote = uniqueMessage;
 
-      const sendCall = interceptNetworkCall({ method: 'POST', url: '**/rest/v1/love_notes**' });
+      const sendCall = interceptNetworkCall({ method: 'POST', url: LOVE_NOTES_ALL_REQUESTS });
       await page.getByLabel(/send message/i).click();
 
       const message = noteBubble(page, uniqueMessage);

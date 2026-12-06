@@ -7,11 +7,12 @@
  * real `NotificationsPage`, store, `supabase` client and CSS for the pool account whose
  * session the fixture already holds, so the requests below are the ones the iOS shell makes.
  *
- * Every `/rest/v1/push_preferences` request is recorded from before the navigation, because
- * the page loads the switches when it mounts.
+ * Every request to the push preferences table (`PUSH_PREFERENCES_PATH`) is recorded from before
+ * the navigation, because the page loads the switches when it mounts.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../support/merged-fixtures';
+import { PUSH_PREFERENCES_PATH } from '../../support/helpers/reads';
 
 const HARNESS = '/tests/support/harnesses/notifications-page.html';
 /** The harness's script, as it appears in the stack of an error its `mount()` throws. */
@@ -34,7 +35,7 @@ interface PreferenceRequest {
 }
 
 function isPreferencesRequest(url: string): boolean {
-  return new URL(url).pathname === '/rest/v1/push_preferences';
+  return new URL(url).pathname === PUSH_PREFERENCES_PATH;
 }
 
 async function storedSwitch(page: Page, key: string): Promise<boolean | undefined> {

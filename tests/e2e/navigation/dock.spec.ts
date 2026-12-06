@@ -17,7 +17,8 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { navigateTo } from '../../support/helpers/navigation';
 import { emulateSideColumn, SIDE_COLUMN } from '../../support/helpers/love-notes-thread';
 import { createPhotoInsert } from '../../support/factories/photos';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
+import { PHOTOS_QUERY_ALL_REQUESTS, STORAGE_OBJECT_READS } from '../../support/helpers/reads';
 
 const DOCK_DESTINATIONS = ['home', 'daily', 'notes', 'photos', 'partner'] as const;
 /** The dock's accessible names, in DOM order. */
@@ -182,7 +183,7 @@ test.describe('Bottom Dock', () => {
     // The header Upload button renders only beside a non-empty grid, so photos are mocked
     // rather than left to whatever the pool account holds.
     const photosCall = interceptNetworkCall({
-      url: '**/rest/v1/photos?**',
+      url: PHOTOS_QUERY_ALL_REQUESTS,
       method: 'GET',
       fulfillResponse: {
         status: 200,
@@ -203,7 +204,7 @@ test.describe('Bottom Dock', () => {
     });
 
     // Stub storage URLs so thumbnails resolve
-    await page.route('**/storage/v1/object/**', (route) =>
+    await page.route(STORAGE_OBJECT_READS, (route) =>
       route.fulfill({
         status: 200,
         contentType: 'image/jpeg',

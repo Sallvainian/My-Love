@@ -41,13 +41,13 @@ import {
   DAILY_NUDGE_SEND,
   DAILY_PICK_SEND,
   SECOND_CONTEXT_READ_TIMEOUT,
+  DAILY_NUDGE_PATH,
 } from '../../support/helpers/reads';
 import { trackReads } from '../../support/helpers/request-tracker';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts).
 test.use({ trace: 'off', video: 'off' });
 
-const SEND_DAILY_NUDGE_PATH = '/rest/v1/rpc/send_daily_nudge';
 const OFFLINE_SENTENCE = 'You are offline. Your nudge needs a connection to send.';
 
 test.describe('Daily question: nudge the partner', () => {
@@ -99,7 +99,7 @@ test.describe('Daily question: nudge the partner', () => {
     expect((await partnerRead).status).toBe(200);
 
     await log.step('The worker opens /daily and picks: the waiting card has an enabled Nudge');
-    const sends = trackReads(page, SEND_DAILY_NUDGE_PATH, 'POST');
+    const sends = trackReads(page, DAILY_NUDGE_PATH, 'POST');
     const ownRead = interceptNetworkCall({ method: 'POST', url: DAILY_DAY_READ });
     await page.goto('/daily');
     expect((await ownRead).status).toBe(200);

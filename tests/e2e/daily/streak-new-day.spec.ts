@@ -79,7 +79,7 @@ import { dockShown, navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
 import { recurseUntil } from '../../support/helpers/recurse';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 // Tracing corrupts when the context goes offline (see network-status.spec.ts);

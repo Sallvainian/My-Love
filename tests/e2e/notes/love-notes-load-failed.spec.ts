@@ -15,7 +15,7 @@
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { LOVE_NOTES_READ } from '../../support/helpers/reads';
-import { PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 /** What the banner reads when a thread load failed for a reason with no sentence of its own. */

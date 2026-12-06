@@ -25,7 +25,8 @@ import { isoDateDaysFromNow, waitClearOfDailyTurns } from '../../support/helpers
 import { KIT_INK } from '../../support/helpers/kit-colours';
 import { navigateTo } from '../../support/helpers/navigation';
 import { COUPLE_STREAK_READ } from '../../support/helpers/reads';
-import { expectOnScreenClearOfDock, PHONE_VIEWPORT } from '../../support/helpers/streak-up';
+import { expectOnScreenClearOfDock } from '../../support/helpers/streak-up';
+import { PHONE_VIEWPORT } from '../../support/helpers/viewports';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 
 const SCHEMES = ['light', 'dark'] as const;

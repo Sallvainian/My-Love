@@ -9,11 +9,7 @@
  */
 import { test, expect } from '../../support/merged-fixtures';
 import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
-
-const PAGE_GROUND = {
-  light: 'rgb(253, 244, 247)', // #fdf4f7
-  dark: 'rgb(11, 14, 20)', // #0b0e14
-} as const;
+import { KIT_PAGE } from '../../support/helpers/kit-colours';
 
 /** Kit accent. */
 const KIT_ACCENT = {
@@ -47,7 +43,7 @@ test.describe('Style kit chrome', () => {
         const style = getComputedStyle(document.body);
         return { color: style.backgroundColor, image: style.backgroundImage };
       });
-      expect(ground).toEqual({ color: PAGE_GROUND[colorScheme], image: 'none' });
+      expect(ground).toEqual({ color: KIT_PAGE[colorScheme], image: 'none' });
 
       const wordmark = page.getByTestId('app-wordmark');
       await expect(wordmark).toBeVisible();

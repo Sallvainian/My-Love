@@ -26,6 +26,7 @@ import type { Locator, Page } from '@playwright/test';
 import { HOLD_MS } from '../../../src/components/love-notes/usePressAndHold';
 import type { TypedSupabaseClient } from '../factories';
 import type { Cleanup } from '../fixtures/cleanup';
+import { SERVER_UNREACHABLE } from '../love-note-sentences';
 import { expect } from '../merged-fixtures';
 import { resolveOwnPair } from './events';
 import { firstCountedFrame, type Recording } from './first-frames';
@@ -45,7 +46,7 @@ export const cancelEdit = (page: Page) => page.getByRole('button', { name: 'Canc
 export const EDIT_OFFLINE = 'You are offline. Edits need a connection to save.';
 export const EDIT_TOO_LATE = 'This note can no longer be edited.';
 export const EDIT_FAILED = "Couldn't save your edit. Try again.";
-export const CONNECTION_FAILED = "Couldn't reach the server. Check your connection and try again.";
+export const CONNECTION_FAILED = SERVER_UNREACHABLE;
 
 /**
  * A note to seed: whose it is, its words, when the server stored it, a picture,
