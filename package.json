@@ -51,7 +51,7 @@
     "motion": "^15.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-window": "^2.5.4",
+    "react-window": "^2.5.5",
     "react-window-infinite-loader": "^2.0.2",
     "workbox-window": "^7.4.1",
     "zustand": "^5.1.0"
