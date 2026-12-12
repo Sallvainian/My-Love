@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@capacitor/core": "^8.6.3",
-    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/haptics": "^9.0.0",
     "@capacitor/ios": "^8.6.3",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/push-notifications": "^8.1.3",
