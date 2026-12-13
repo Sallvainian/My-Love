@@ -33,47 +33,47 @@ checksum = "sha256:879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97
 url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip"
 
 [[tools.supabase]]
-version = "3.5.0"
+version = "3.6.0"
 backend = "aqua:supabase/cli"
 
 [tools.supabase."platforms.linux-arm64"]
-checksum = "sha256:d2f9dff3c7f26f90f886df4ea5d9c3db49a9695a4df9a43c3582542c8c5187b8"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818382951"
+checksum = "sha256:94741f3afa5c9329941173cf8f83861939a10b95712050dd50370118f05a54fd"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859804119"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.linux-arm64-musl"]
-checksum = "sha256:d2f9dff3c7f26f90f886df4ea5d9c3db49a9695a4df9a43c3582542c8c5187b8"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818382951"
+checksum = "sha256:94741f3afa5c9329941173cf8f83861939a10b95712050dd50370118f05a54fd"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859804119"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.linux-x64"]
-checksum = "sha256:bde26c74b368a8f564e931fd2094c1549405ed62e047e42238eb8e38a9fa869c"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818383185"
+checksum = "sha256:cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859804433"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.linux-x64-musl"]
-checksum = "sha256:bde26c74b368a8f564e931fd2094c1549405ed62e047e42238eb8e38a9fa869c"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818383185"
+checksum = "sha256:cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859804433"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.macos-arm64"]
-checksum = "sha256:cb2a3640d496c20ad376b4a7bae709c228ef22d95bd6860c9c250f0dd35ba282"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818382434"
+checksum = "sha256:419ca2ac42fdac3eef5a3474a4c6d0c1786e6d533c2f60604ed68b3e9b9df9fc"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859803676"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.macos-x64"]
-checksum = "sha256:1239c00fdbaab557e09d439806494c71344e42d0c1cca2664d0e75d9d9a7881b"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818382694"
+checksum = "sha256:a7bead32c02dfca7cbe29ed283e1b3ee594ae7f4f03795deaafe6ef504c8f1e0"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859803845"
 provenance = "github-attestations"
 
 [tools.supabase."platforms.windows-x64"]
-checksum = "sha256:9fde196302ad75c6cd70535332286119092157ef5f2d843d00f850c7e02351f3"
-url = "https://github.com/supabase/cli/releases/download/v3.5.0/supabase_windows_amd64.tar.gz"
-url_api = "https://api.github.com/repos/supabase/cli/releases/assets/818383771"
+checksum = "sha256:8bc768123573319566b1c6682d3636560306b8c887902943ba8922845fae1249"
+url = "https://github.com/supabase/cli/releases/download/v3.6.0/supabase_windows_amd64.tar.gz"
+url_api = "https://api.github.com/repos/supabase/cli/releases/assets/859804872"
 provenance = "github-attestations"
