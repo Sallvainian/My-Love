@@ -368,12 +368,12 @@ jobs:
   # The shell's foreground push choice (PushPresentationRule.swift) and its
   # pushed-streak store (PushedStreakStore.swift), each compiled with swiftc
   # and run as a plain macOS program: no simulator, no Xcode project build.
-  # `xcode-27` is GitHub's arm64 image whose Xcode is 27, the major version
-  # the shell is built with.
+  # `macos-26` is GitHub's default arm64 macOS image (`macos-latest` today),
+  # pinned so a move of that label never changes the compiler unannounced.
   # ============================================
   swift-tests:
     name: iOS Shell Swift Tests
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 10
     needs: [changes]
     if: needs.changes.outputs.swift == 'true'
