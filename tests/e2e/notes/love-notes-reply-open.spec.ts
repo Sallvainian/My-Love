@@ -373,6 +373,9 @@ test.describe('Love Notes: tapping a reply question box', () => {
     await cancelEdit(page).click();
     await expect(editField(page)).toHaveCount(0);
     await expect(boxOn(page, reply)).toBeEnabled();
+    // Cancel shrinks the row a moment before the list moves to its new end: the
+    // place Back returns to is read once the list is there
+    await expectAtField(page, reply);
     const before = await topOf(page, reply);
     await tapBox(page, reply, opens);
 
