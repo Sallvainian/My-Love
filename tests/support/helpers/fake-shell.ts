@@ -22,7 +22,7 @@
  *
  * Every other native branch stays quiet: no other plugin gets a header, so each
  * reports unavailable, the live updater (`services/nativeUpdates.ts`) included,
- * which therefore never requests `latest.json`.
+ * which therefore never requests the update file.
  */
 import type { Page } from '@playwright/test';
 import { expect } from '../merged-fixtures';

@@ -44,7 +44,7 @@ interface ImportMetaEnv {
 
   /**
    * Where the native shell checks for live updates (optional). Defaults to the
-   * production site's updates/latest.json; point it at `wrangler dev` to test
+   * production site's updates/latest-capacitor-9.json; point it at `wrangler dev` to test
    * an update locally.
    */
   readonly VITE_LIVE_UPDATE_URL?: string;

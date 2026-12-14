@@ -40,7 +40,10 @@ EMAILS=(simdriver@test.example.com simdriver-partner@test.example.com
   simdriver-unlinked@test.example.com simdriver-unlinked-other@test.example.com)
 # A shell that must stay on its own web code checks an address nothing
 # answers: a failed check leaves it on the build it has (story 7's Setup).
-DEAD_UPDATE_URL=http://127.0.0.1:9/updates/latest.json
+# The file scripts/package-live-update.sh writes and the shell asks for
+# (LIVE_UPDATE_FILE in src/services/nativeUpdates.ts).
+UPDATE_FILE=latest-capacitor-9.json
+DEAD_UPDATE_URL=http://127.0.0.1:9/updates/$UPDATE_FILE
 DEVICE_ARG=${SIM_DEVICE:-}
 UDID=
 
@@ -967,7 +970,7 @@ cmd_build() {
     dir=$WORK/stage/tree
     id=sim-tree-$(date +%s)
   fi
-  [[ -n $port ]] && update_url=http://127.0.0.1:$port/updates/latest.json
+  [[ -n $port ]] && update_url=http://127.0.0.1:$port/updates/$UPDATE_FILE
   # A live-update test needs an install with no downloaded bundle in its data,
   # which only a reinstall gives, so --update-port always rebuilds.
   local fp why=
@@ -1070,7 +1073,7 @@ cmd_serve_update() {
   local dir=$WORK/stage/tree base=http://127.0.0.1:$port id=sim-tree-$(date +%s)
   say "staging the working tree in $dir"
   sync_stage $dir
-  build_web $dir $id $base/updates/latest.json $readout
+  build_web $dir $id $base/updates/$UPDATE_FILE $readout
   stage package-live-update zsh -c 'cd $1 && GITHUB_SHA=$2 UPDATE_BASE_URL=$3 scripts/package-live-update.sh' \
     sim-package $dir $id $base
   rm -rf $WORK/serve
@@ -1078,11 +1081,11 @@ cmd_serve_update() {
   nohup python3 -I -c "$SERVE_PY" $port $WORK/serve >$WORK/logs/serve.log 2>&1 &!
   print -- $! >$SERVE_PID
   local tries=0
-  until curl -sf -m 2 -o /dev/null $base/updates/latest.json; do
+  until curl -sf -m 2 -o /dev/null $base/updates/$UPDATE_FILE; do
     (( ++tries < 20 )) || { cmd_serve_update --stop; die 1 "update server did not start (log: $WORK/logs/serve.log)"; }
     sleep 0.25
   done
-  say "serving $id at $base/updates/latest.json (pid $(cat $SERVE_PID); stop with sim serve-update --stop)"
+  say "serving $id at $base/updates/$UPDATE_FILE (pid $(cat $SERVE_PID); stop with sim serve-update --stop)"
 }
 
 # ---- accounts ----------------------------------------------------------------

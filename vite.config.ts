@@ -31,7 +31,7 @@ export default defineConfig(() => ({
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     // Names the build for live updates: deploy.yml publishes the same value as
-    // updates/latest.json's version, and the native shell downloads a bundle
+    // the live-update file's version, and the native shell downloads a bundle
     // only when the two differ. A local build never matches a published one.
     __BUILD_ID__: JSON.stringify(process.env.GITHUB_SHA ?? `local-${Date.now()}`),
   },

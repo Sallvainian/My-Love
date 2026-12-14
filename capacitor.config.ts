@@ -19,7 +19,7 @@ const config: CapacitorConfig = {
       presentationOptions: ['badge'],
     },
     // Updates come from the Cloudflare site, not Capgo's cloud:
-    // src/services/nativeUpdates.ts checks updates/latest.json and downloads
+    // src/services/nativeUpdates.ts checks updates/latest-capacitor-9.json and downloads
     // the bundle that scripts/package-live-update.sh published.
     CapacitorUpdater: {
       autoUpdate: false,
