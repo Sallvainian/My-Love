@@ -8,9 +8,16 @@
  *
  * So a Capacitor major upgrade that forgets to rename the file fails here, and
  * so does a rename that misses one of the four places.
+ *
+ * The same upgrade must raise the app's build number. A shell installed over an
+ * older one keeps the older one's data, the web build it had downloaded
+ * included, and the updater plugin starts that build again unless the app's
+ * build number has changed (`resetWhenUpdate`). Left running, that older web
+ * code would ask for its own file for ever.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import capacitorConfig from '../../../capacitor.config';
 import { LIVE_UPDATE_FILE } from '../../../src/services/nativeUpdates';
 
 /** The major of an installed package, from its own package.json. */
@@ -39,6 +46,20 @@ describe('the live-update file', () => {
     expect(native.map((name) => [name, installedMajor(name)])).toEqual(
       native.map((name) => [name, major])
     );
+  });
+
+  it("comes with a build number whose first part is that major, in both of the project's configurations", () => {
+    const project = readFileSync('ios/App/App.xcodeproj/project.pbxproj', 'utf8');
+    const firstParts = [...project.matchAll(/CURRENT_PROJECT_VERSION = ([^;]+);/g)].map((m) =>
+      Number(m[1].replace(/"/g, '').split('.')[0])
+    );
+    const major = installedMajor('@capacitor/core');
+
+    expect(firstParts).toEqual([major, major]);
+  });
+
+  it('is downloaded whatever its version reads as: the plugin does not compare it with the app version', () => {
+    expect(capacitorConfig.plugins?.CapacitorUpdater?.builtinMinimum).toBe(false);
   });
 
   it('is the file scripts/package-live-update.sh writes', () => {
