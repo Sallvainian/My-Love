@@ -21,6 +21,7 @@ import { dismissWelcomeSplash } from '../../support/helpers/welcome-splash';
 import { eventDateFrom, type SeededEvent } from '../../support/factories/events';
 import { navigateTo } from '../../support/helpers/navigation';
 import { EVENTS_PAGE_SIZE, localDateFromIso } from '../../support/helpers/events';
+import { countEventsLoads, eventsLoads } from '../../support/helpers/events-loads';
 import { listDate } from '../../support/helpers/dates-list-format';
 import { fillNewEventForm, openNewEventForm } from '../../support/helpers/new-date-forms';
 import { observeReadAfterNavigation } from '../../support/helpers/read-after-navigation';
@@ -247,14 +248,8 @@ test.describe('Dates list events history pagination', () => {
     // than that window's last row. Every events load raises `eventsIsLoading` in
     // the same tick it starts, so a count of those rises from here on proves the
     // return started none.
-    await page.evaluate(() => {
-      const store = window.__APP_STORE__!;
-      const counter = window as unknown as { __eventsLoads: number; __stopCounting: () => void };
-      counter.__eventsLoads = 0;
-      counter.__stopCounting = store.subscribe((state, previous) => {
-        if (state.eventsIsLoading && !previous.eventsIsLoading) counter.__eventsLoads += 1;
-      });
-    });
+    await countEventsLoads(page);
+    const loadsBeforeAdd = (await eventsLoads(page)).started;
     await openNewEventForm(page);
     await fillNewEventForm(page, {
       label: 'New deep-past event',
@@ -269,12 +264,7 @@ test.describe('Dates list events history pagination', () => {
     expect(id).toBeTruthy();
     await expect(page.getByTestId(rowTestId(id))).toContainText('New deep-past event');
     await expect(page.locator(ALL_ROWS)).toHaveCount(EVENTS_PAGE_SIZE + 1);
-    const loadsOnReturn = await page.evaluate(() => {
-      const counter = window as unknown as { __eventsLoads: number; __stopCounting: () => void };
-      counter.__stopCounting();
-      return counter.__eventsLoads;
-    });
-    expect(loadsOnReturn).toBe(0);
+    expect((await eventsLoads(page)).started - loadsBeforeAdd).toBe(0);
     await loadHistory(page, interceptNetworkCall, allRows);
 
     await reloadDatesList(page);

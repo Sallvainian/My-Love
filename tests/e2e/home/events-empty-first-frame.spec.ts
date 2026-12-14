@@ -35,6 +35,7 @@ import {
   seedEvent,
   waitClearOfDailyTurns,
 } from '../../support/helpers/events';
+import { countEventsLoads, eventsLoads } from '../../support/helpers/events-loads';
 import { homeShown, reviewShot, type ShotWaits } from '../../support/helpers/first-frame-steps';
 import {
   firstCountedFrame,
@@ -123,17 +124,21 @@ function expectLineAtOnce(recording: Recording, reload: boolean, cardAllowed = f
 }
 
 /**
- * Home's own `loadEvents()` has run and finished: seen loading, then not. The copy
- * read is slowed in the offline ways, so the loading state outlasts a poll.
+ * Home's own `loadEvents()` has run and finished: an events load has finished
+ * since `finishedBefore` was read, and none is running. The loads are counted
+ * inside the page (`countEventsLoads`): offline the load is over as soon as the
+ * slowed copy read answers, which can be before the page's load returns here.
  */
-async function homeLoadFinished(page: Page) {
-  const loading = () => page.evaluate(() => window.__APP_STORE__?.getState().eventsIsLoading);
-  await recurseUntil(loading, (value) => {
-    expect(value, "premise: Home's events load started").toBe(true);
-  });
-  await recurseUntil(loading, (value) => {
-    expect(value, "Home's events load finished").toBe(false);
-  });
+async function homeLoadFinished(page: Page, finishedBefore: number) {
+  await recurseUntil(
+    () => eventsLoads(page),
+    (loads) => {
+      expect(loads.finished, "premise: Home's events load ran and finished").toBeGreaterThan(
+        finishedBefore
+      );
+      expect(loads.loading, 'no events load is still running').toBe(false);
+    }
+  );
 }
 
 /**
@@ -163,6 +168,8 @@ test.describe('Home opens on the saved empty events', () => {
       let held: { count: () => number; release: () => void } | null = null;
       let aborted: { count: () => number } | null = null;
       let readsBeforeTap = 0;
+      // The reloaded document counts its events loads from its start
+      let loadsFinishedBefore = 0;
 
       if (way === 'reload on Home, read held') {
         held = await holdReads(page, UPCOMING_EVENTS_READ);
@@ -171,6 +178,7 @@ test.describe('Home opens on the saved empty events', () => {
       } else if (way === 'reload on Home, offline') {
         aborted = await abortReads(page, UPCOMING_EVENTS_READ);
         await slowEventsCopyRead(page, COPY_READ_DELAY_MS);
+        await countEventsLoads(page);
         await page.addInitScript(() => {
           Object.defineProperty(navigator, 'onLine', { get: () => false, configurable: true });
         });
@@ -189,6 +197,7 @@ test.describe('Home opens on the saved empty events', () => {
         // Home's load always reads the (slowed) saved copy
         held = await holdReads(page, UPCOMING_EVENTS_READ);
         await slowEventsCopyRead(page, COPY_READ_DELAY_MS);
+        await countEventsLoads(page);
         await page.goto('/photos');
         await expect(page.getByTestId('nav-dock')).toBeVisible();
         await expect(page.getByTestId('app-data-loading-screen')).toHaveCount(0);
@@ -196,13 +205,13 @@ test.describe('Home opens on the saved empty events', () => {
         await goOffline(page, true);
         await expect(page.getByTestId('network-status-label')).toHaveText('Offline');
         readsBeforeTap = held.count();
+        loadsFinishedBefore = (await eventsLoads(page)).finished;
         await startFrames(page);
         await navigateTo(page, 'home');
       }
 
       const offline = way === 'reload on Home, offline' || way === 'dock tap, offline';
-      // Seen from the action, while the slowed copy read still holds the load
-      if (offline) await homeLoadFinished(page);
+      if (offline) await homeLoadFinished(page, loadsFinishedBefore);
       await expect(page.getByTestId('events-empty-placeholder')).toBeVisible();
       await reviewShot(page, testInfo, `first-frame-${name}`, homeSlot(page));
       if (held) {

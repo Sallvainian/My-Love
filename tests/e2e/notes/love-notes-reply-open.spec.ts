@@ -56,7 +56,12 @@ import {
   FRAME_MS,
   openEdit,
 } from '../../support/helpers/love-notes-edit';
-import { expectNear, goBackToNotes, topOf } from '../../support/helpers/love-notes-thread';
+import {
+  expectAtField,
+  expectNear,
+  goBackToNotes,
+  topOf,
+} from '../../support/helpers/love-notes-thread';
 import { navigateTo } from '../../support/helpers/navigation';
 import { goOffline } from '../../support/helpers/offline';
 import {
@@ -334,6 +339,9 @@ test.describe('Love Notes: tapping a reply question box', () => {
     // The box opens the day it names in Daily when that is the page's date, else in Past questions
     const opens = isoDateDaysFromNow(0, anchor) === isoDateDaysFromNow(0, new Date()) ? 'daily' : 'history';
     await openNotes(page, reply);
+    // The boxes fill in after the notes and each grows its row: the hold below is
+    // made at the bubble's place, so the thread is at its newest note first
+    await expectAtField(page, reply);
     const keptPlace = () =>
       page.evaluate(() => window.__APP_STORE__?.getState().noteThreadPlace ?? null);
 
