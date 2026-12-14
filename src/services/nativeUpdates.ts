@@ -1,8 +1,9 @@
 /**
  * Live updates for the native iOS shell (Capacitor), with no Capgo account.
  *
- * Every deploy publishes the built site as a zip next to `updates/latest.json`
- * (scripts/package-live-update.sh). The shell compares that file's version
+ * Every deploy publishes the built site as a zip next to
+ * `updates/latest-capacitor-9.json` (scripts/package-live-update.sh). The shell
+ * compares that file's version
  * with the build it is running (`__BUILD_ID__`) on launch, each time the app
  * comes back to the front, and every `CHECK_EVERY_MS` while it stays open, so
  * a deploy is found without reopening the app. A newer bundle is downloaded
@@ -24,7 +25,20 @@
 import { Capacitor } from '@capacitor/core';
 import { logger } from '../utils/logger';
 
-const DEFAULT_UPDATE_URL = 'https://my-love.sallvain.workers.dev/updates/latest.json';
+/**
+ * The file a deploy publishes its build under, named for the Capacitor major
+ * this web code is built against. A live update swaps only the web code, and
+ * web code built against one Capacitor major must not land in a shell whose
+ * native code is another. A shell asks for the file its own web code names, so
+ * an installed shell with an older Capacitor keeps asking for a file no deploy
+ * publishes any more and stays on the build it has until it is reinstalled.
+ * scripts/package-live-update.sh, deploy.yml's health check and
+ * scripts/sim-driver/sim name the same file
+ * (tests/unit/services/liveUpdateFile.test.ts).
+ */
+export const LIVE_UPDATE_FILE = 'latest-capacitor-9.json';
+
+const DEFAULT_UPDATE_URL = `https://my-love.sallvain.workers.dev/updates/${LIVE_UPDATE_FILE}`;
 
 /** What the update check is doing, for UpdateToast and NotificationsBell. */
 export type UpdateStatus =
@@ -167,7 +181,7 @@ export async function startNativeUpdates(): Promise<void> {
 }
 
 /**
- * Fetches `latest.json` and downloads and queues a newer build. One check at a
+ * Fetches the update file and downloads and queues a newer build. One check at a
  * time; a build already downloading or queued is not asked about again this
  * launch. Never throws.
  */
@@ -193,7 +207,7 @@ async function runCheck(): Promise<void> {
 
     const latest: unknown = await response.json();
     if (!isLatestBundle(latest)) {
-      console.warn('[NativeUpdates] latest.json is missing version, url or checksum');
+      console.warn('[NativeUpdates] The update file is missing version, url or checksum');
       return;
     }
     if (latest.version === __BUILD_ID__) return;

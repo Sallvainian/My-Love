@@ -148,7 +148,7 @@ jobs:
         run: npm run test:smoke
 
       # The native shell's live update: this build as a zip plus the
-      # updates/latest.json it checks on launch. GITHUB_SHA is the id the build
+      # updates/latest-capacitor-9.json it checks on launch. GITHUB_SHA is the id the build
       # step baked in as __BUILD_ID__.
       - name: Package live update
         run: scripts/package-live-update.sh
@@ -280,8 +280,8 @@ jobs:
             echo "✅ PWA manifest accessible (HTTP 200, application/manifest+json)"
 
             # Check the native shell's live-update file, the same way: the SPA
-            # fallback would answer a missing latest.json with index.html.
-            UPDATE_RESULT=$(curl -s -o /dev/null -w "%{http_code} %{content_type}" -L "${DEPLOYMENT_URL}updates/latest.json" || echo "000")
+            # fallback would answer a missing file with index.html.
+            UPDATE_RESULT=$(curl -s -o /dev/null -w "%{http_code} %{content_type}" -L "${DEPLOYMENT_URL}updates/latest-capacitor-9.json" || echo "000")
             UPDATE_CODE=${UPDATE_RESULT%% *}
             if [ "$UPDATE_CODE" != "200" ]; then
               echo "❌ Live update file returned HTTP $UPDATE_CODE (expected 200)"

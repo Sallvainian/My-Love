@@ -19,13 +19,18 @@ const config: CapacitorConfig = {
       presentationOptions: ['badge'],
     },
     // Updates come from the Cloudflare site, not Capgo's cloud:
-    // src/services/nativeUpdates.ts checks updates/latest.json and downloads
+    // src/services/nativeUpdates.ts checks updates/latest-capacitor-9.json and downloads
     // the bundle that scripts/package-live-update.sh published.
     CapacitorUpdater: {
       autoUpdate: false,
       // Off: by default the plugin reports device ids, crashes and JavaScript
       // errors to plugin.capgo.app, a service this app has no account with.
       statsUrl: '',
+      // Off: on, the plugin refuses a build whose version reads lower than the
+      // app's 1.0. A build's version here is its commit id, not a number that
+      // follows the app's, and an id such as 0cd5233e reads as 0.0.0. The
+      // plugin's default was off before version 9.
+      builtinMinimum: false,
     },
   },
 };

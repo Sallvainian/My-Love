@@ -1,6 +1,6 @@
 /**
  * nativeUpdates — the native shell's self-hosted live updates: confirm the
- * running bundle, then download and queue a newer one from latest.json.
+ * running bundle, then download and queue a newer one from the update file.
  * __BUILD_ID__ is 'test-build' (vitest.config.ts).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -115,12 +115,13 @@ describe('startNativeUpdates', () => {
     expect(updater.notifyAppReady.mock.invocationCallOrder[0]).toBeLessThan(
       fetchMock.mock.invocationCallOrder[0]
     );
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/updates\/latest\.json$/), {
-      cache: 'no-store',
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://my-love.sallvain.workers.dev/updates/latest-capacitor-9.json',
+      { cache: 'no-store' }
+    );
   });
 
-  it('downloads nothing when latest.json names the running build', async () => {
+  it('downloads nothing when the update file names the running build', async () => {
     stubFetch({ ...LATEST, version: 'test-build' });
 
     await run();
@@ -162,7 +163,7 @@ describe('startNativeUpdates', () => {
     expect(updater.next).toHaveBeenCalledWith({ id: 'dl-1' });
   });
 
-  it('ignores a latest.json without a checksum', async () => {
+  it('ignores an update file without a checksum', async () => {
     stubFetch({ version: LATEST.version, url: LATEST.url });
 
     await run();
