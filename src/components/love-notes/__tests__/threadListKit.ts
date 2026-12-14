@@ -97,9 +97,6 @@ function makeInstance() {
   return instance;
 }
 
-/** The fake instance `useVirtualizer` returns. */
-export type FakeVirtualizer = ReturnType<typeof makeInstance>;
-
 /** What the fake recorded, shared with the test through module state. */
 export const thread = {
   /** The options the list was last rendered with */

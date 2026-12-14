@@ -10,8 +10,6 @@ import { type MyLoveDBSchema, DB_VERSION, openMyLoveDB } from './dbSchema';
 import type { MarkSyncedOutcome } from './moodSyncPayload';
 import { matchesMoodSyncFingerprint } from './moodSyncPayload';
 
-export type { MarkSyncedOutcome };
-
 /** What `mergeServerMoods` compares of a local row: its sync flag and content. */
 export interface MoodMergeSnapshot {
   synced: boolean;
