@@ -91,6 +91,19 @@
       "groupName": "vitest"
     },
     {
+      "description": "TypeScript 7.0 ships no JavaScript API, and typescript-eslint, whose peer range is typescript <6.1.0, refuses to load with it (\"typescript-eslint does not support TS 7.0\"), so ESLint cannot run and the Lint & Type Check job fails. Stay on 6 until typescript-eslint supports TypeScript 7 (typescript-eslint issue 10940).",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Dependabot never touched package.json overrides: they are hand-kept security floors scoped per major (\"uuid@^8.0.0\": \"^11.1.1\"), and a bump would move every package using that line, majors included, with no person looking.",
       "matchManagers": [
         "npm"
