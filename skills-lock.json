@@ -157,6 +157,14 @@
       "source": "bmad-code-org/bmad-loop",
       "sourceType": "github"
     },
+    "bmad-optimize": {
+      "commit": "58e251ee1f82690c4a597ed9a73f45adef3a8bfa",
+      "computedHash": "e55f23d3650b1039fee20a2448246a7c60579734d64de73db61bb6bfa8151ad0",
+      "ref": "dev",
+      "skillPath": "skills/toolsmith/bmad-optimize/SKILL.md",
+      "source": "bmad-code-org/BMAD-METHOD",
+      "sourceType": "github"
+    },
     "bmad-party-mode": {
       "commit": "a85ad2f2b72eb72a812cc13e8bee49f1d8295fb4",
       "computedHash": "a786f1f410e86019e3a26a54dacf66183d074f4c5d036f3dcff5b6798457052d",
