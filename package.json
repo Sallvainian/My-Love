@@ -37,24 +37,24 @@
     "deadcode": "bash scripts/deadcode.sh"
   },
   "dependencies": {
-    "@capacitor/core": "^9.2.0",
+    "@capacitor/core": "^9.2.1",
     "@capacitor/haptics": "^9.0.0",
-    "@capacitor/ios": "^9.2.0",
+    "@capacitor/ios": "^9.2.1",
     "@capacitor/local-notifications": "^9.0.1",
     "@capacitor/push-notifications": "^9.0.3",
-    "@capgo/capacitor-updater": "^9.1.7",
+    "@capgo/capacitor-updater": "^9.1.9",
     "@supabase/supabase-js": "^2.121.0",
     "@tanstack/react-virtual": "^3.15.4",
     "dompurify": "^3.5.2",
     "idb": "^8.0.4",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-window": "^2.5.7",
     "react-window-infinite-loader": "^2.0.2",
     "workbox-window": "^7.4.1",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
