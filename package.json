@@ -17,6 +17,7 @@
     "typecheck": "tsc -b --force",
     "lint": "eslint src tests scripts --no-error-on-unmatched-pattern --ignore-pattern 'tests/playwright-report/**' --ignore-pattern 'tests/test-results/**' --ignore-pattern 'playwright-report/**' --ignore-pattern 'test-results/**' --ignore-pattern '_bmad-output/**' --ignore-pattern '_bmad/**' --ignore-pattern '.codex/**'",
     "preview": "npx vite preview",
+    "postinstall": "[ -n \"$CI\" ] || playwright install chromium webkit || echo 'Browser download failed. Run: npx playwright install chromium webkit'",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
     "test:unit:ui": "vitest --ui",
