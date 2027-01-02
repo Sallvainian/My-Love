@@ -1,8 +1,8 @@
 {
   "skills": {
     "bmad": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "391b4cd2c2db560bd5ecb707ddbf04e2e70853ca64290d8b49f1db4e5445e348",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "a78470ec777dc5a2b53e4ec4abbb6e04073cbe03ee1bfdacceaad766f01604fb",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -57,10 +57,18 @@
       "sourceType": "github"
     },
     "bmad-agent-ux-designer": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "a2880f5769f48d093a72a1046b708b04c8005aeb0433e5431138da1241781b92",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "8bb9e4c9b92f11777ae2928311114234f620e4c5ce6a4ee8da691c3f21c0a587",
       "ref": "dev",
       "skillPath": "skills/method/bmad-agent-ux-designer/SKILL.md",
+      "source": "bmad-code-org/BMAD-METHOD",
+      "sourceType": "github"
+    },
+    "bmad-artifact": {
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "9f320f146ca8a5f9a87e260d3732b2e80881c2289c2683dac7857f80b4057620",
+      "ref": "dev",
+      "skillPath": "skills/core-tools/bmad-artifact/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
@@ -96,17 +104,25 @@
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
+    "bmad-creative-agent-director": {
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "df0c270286ce7ddbf0c28a052eddd248063c43640f076b7ea0b9f89dc4c43075",
+      "ref": "dev",
+      "skillPath": "skills/creative/bmad-creative-agent-director/SKILL.md",
+      "source": "bmad-code-org/BMAD-METHOD",
+      "sourceType": "github"
+    },
     "bmad-customize": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "d4a062cec528146b0933a7d2694e5bfbcf8c01857746306c0980f9abc72b740b",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "88d915d1411c141d9e2c9eb982ea1bbfe2883ce0cb0b32304f81b27b586481b7",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-customize/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
     "bmad-deep-recon": {
-      "commit": "58e251ee1f82690c4a597ed9a73f45adef3a8bfa",
-      "computedHash": "119cc9d613cfde61209075329657dbc22ae76c8074a1bdde0d5d4d1b97b2ef19",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "e68ef08e8fec1fcb9e9bc4443c5ad015f9e0b1ab2688c6bf193e726dd16c4d6f",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-deep-recon/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -121,8 +137,8 @@
       "sourceType": "github"
     },
     "bmad-facilitate": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "e330f61340896732d5a1d2f2b30ef1692b9f792c941042897707287f2ece51db",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "f1f4a29f15ef56415f1235b6ee636c19e0beff165776ad9d3570fc62f4c62f06",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-facilitate/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -133,6 +149,14 @@
       "computedHash": "a0e8069231f784c8e06e7d47fb99609eed988e33933518bb0c12b2682119844f",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-forge-idea/SKILL.md",
+      "source": "bmad-code-org/BMAD-METHOD",
+      "sourceType": "github"
+    },
+    "bmad-founder-agent-advisor": {
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "12025053ca46101c1bbf28a55eb41c014f749f2b7761dbab38b6138b2408ca61",
+      "ref": "dev",
+      "skillPath": "skills/founder/bmad-founder-agent-advisor/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
@@ -166,8 +190,8 @@
       "sourceType": "github"
     },
     "bmad-party-mode": {
-      "commit": "58e251ee1f82690c4a597ed9a73f45adef3a8bfa",
-      "computedHash": "b30f63b6c526722a0a43d7045e01ec401e6f19903f744cacf33ebe6cc99eaeaf",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "9c9079826ce2db9b78aafbdabbe3aad1bfa66089f600a16313c76348211e45f5",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-party-mode/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -182,16 +206,16 @@
       "sourceType": "github"
     },
     "bmad-retrospective": {
-      "commit": "58e251ee1f82690c4a597ed9a73f45adef3a8bfa",
-      "computedHash": "6e925be7f0822af04e69c8d685868a71f2fdfc3e2697b24e0de560e217b7a3ba",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "15be9c9498943030dce87e8474706c5635b47b108616f416ded6d2d6a99b39c9",
       "ref": "dev",
       "skillPath": "skills/method/bmad-retrospective/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
     "bmad-review": {
-      "commit": "58e251ee1f82690c4a597ed9a73f45adef3a8bfa",
-      "computedHash": "9a6f688655ef37ad88dcacf2475d457fbb62cff735dd6677945794e592ac7c60",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "6e8b59159be128d3e7a04149c9420585b3ced30e8de13c6322adca446fbb019d",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmad-review/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -269,8 +293,8 @@
       "sourceType": "github"
     },
     "bmad-toolsmith": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "6da56dcf52facd58bc2b7a0c0b9117abf8886ad1d264ba681310da59827de7a6",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "5c944cb42cc9ea04df53da5341fe8743483908fe5e62855ed34ac2b8ef54da02",
       "ref": "dev",
       "skillPath": "skills/toolsmith/bmad-toolsmith/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
@@ -292,16 +316,16 @@
       "sourceType": "github"
     },
     "bmod-core-tools": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "1aa0c7df344f564b9ecaa75e02d53a94482b14e1c0735303028183f3ab474fe9",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "e3d3af54a3427f2287d410de16e15939786ab8cbee782d0e04f9c547d0991f4a",
       "ref": "dev",
       "skillPath": "skills/core-tools/bmod-core-tools/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
       "sourceType": "github"
     },
     "bmod-method": {
-      "commit": "1bb07e239c442d6ecec652137a7ddc6eb6da8ff9",
-      "computedHash": "8ad51e730dcd99855d1d036c7cc4e058621012e69c745e84c9a0724233b6d1bd",
+      "commit": "7ef50e61905d2f455cf32dfc89a43cafc3c04ca9",
+      "computedHash": "c9af7928e3f67d9511b82bc4d9fc93ec5f1b418ca3945d8c7b891a81dce85afb",
       "ref": "dev",
       "skillPath": "skills/method/bmod-method/SKILL.md",
       "source": "bmad-code-org/BMAD-METHOD",
