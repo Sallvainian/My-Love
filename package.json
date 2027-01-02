@@ -106,14 +106,14 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "glob": "^14.0.6",
+    "glob": "^15.0.14",
     "unzipper": "^0.12.5",
     "js-yaml": "^4.2.0",
     "serialize-javascript": "^7.0.5",
     "picomatch@^2.0.0": "^2.3.2",
     "picomatch@^4.0.0": "^4.0.4",
     "adm-zip": "^0.6.0",
-    "ws": "^8.21.0",
+    "ws": "^8.23.4",
     "fast-uri": "^3.1.5",
     "tmp": "^0.2.6",
     "flatted": "^3.4.2",
